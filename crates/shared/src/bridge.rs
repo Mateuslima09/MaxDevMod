@@ -1,0 +1,354 @@
+//! Shared-memory [`Bridge`] layout (`WPB7` v60) and Windows file-mapping lifecycle ([`BridgeMapping`]).
+
+use std::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
+
+use windows::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
+use windows::Win32::System::Memory::{
+    CreateFileMappingW, FILE_MAP_ALL_ACCESS, MEMORY_MAPPED_VIEW_ADDRESS, MapViewOfFile, PAGE_READWRITE, UnmapViewOfFile,
+};
+use windows::core::HSTRING;
+
+use crate::economy::{BankBlock, FleetBlock, FuelBill, JobMarketBlock, MoneyEvents, RouteBlock};
+use crate::input::{Keybind, PointerBlock, TypingBlock};
+use crate::seqlock::SeqLock;
+use crate::telemetry::{JobInfo, Nearby, Telemetry, TruckInfo};
+
+/// The bridge's name: its version in it, so an app and a plugin of different versions never share one (a
+/// bridge is laid out as whichever opened it first; one of another version, still held by a game or an app,
+/// would keep its layout until both are gone). [`BridgeMapping::matches`] still guards it.
+pub fn bridge_name() -> String {
+    format!("Local\\WestPlay.Bridge.v{BRIDGE_VERSION}")
+}
+pub const BRIDGE_MAGIC: u32 = u32::from_le_bytes(*b"WPB7");
+pub const BRIDGE_VERSION: u32 = 60;
+
+#[repr(C)]
+pub struct Bridge {
+    pub magic: AtomicU32,
+    pub version: AtomicU32,
+    pub plugin: PluginBlock,
+    pub host: HostBlock,
+    pub route: RouteBlock,
+    pub typing: TypingBlock,
+    pub job_market: JobMarketBlock,
+    pub bank: BankBlock,
+    pub fleet: FleetBlock,
+}
+
+/// Written by the game plugin.
+#[repr(C)]
+pub struct PluginBlock {
+    pub pid: AtomicU32,
+    /// Incremented on every presented game frame.
+    pub heartbeat: AtomicU64,
+    /// LUID of the GPU the game renders on; the app must create its frame texture on the same adapter.
+    pub adapter_luid_low: AtomicU32,
+    pub adapter_luid_high: AtomicI32,
+    /// Layout of the most recently drawn WestPlay screen: its index in [`crate::screen_layouts`] plus one, or 0
+    /// when none has been drawn yet.
+    pub screen_layout: AtomicU32,
+    /// Game frame (`heartbeat` value) in which a WestPlay screen was last drawn.
+    pub screen_frame: AtomicU64,
+    /// Game frame in which the cab's mark ([`crate::CAB_MARK_WIDTH`]) was last drawn: the camera in the cab then.
+    pub cab_frame: AtomicU64,
+    /// Whether the truck the player is in is one WestPlay shows in, as the plugin last saw ([`crate::TRUCK_SUPPORTED`],
+    /// [`crate::TRUCK_UNSUPPORTED`]; 0: not known yet, since the truck changed).
+    pub truck_supported: AtomicU32,
+    pub telemetry: SeqLock<Telemetry>,
+    /// The truck the player is driving (empty strings when there is none).
+    pub truck: SeqLock<TruckInfo>,
+    /// The player's job (`active` false when there is none).
+    pub job: SeqLock<JobInfo>,
+    /// Mouse input for the WestPlay screen while the player holds the interaction key.
+    pub pointer: PointerBlock,
+    /// Under TruckersMP: the players around the player, from TruckersMP's SDK (the plugin's `truckersmp`).
+    pub nearby: SeqLock<Nearby>,
+    /// Each [`Keybind`]'s presses so far (first 6): kept at fixed size 6 so existing shared-memory offsets never shift.
+    pub keybind_presses: [AtomicU32; 6],
+    /// The money the game moved as the player played (the SDK's gameplay events), for the phone's Nupay.
+    pub money: SeqLock<MoneyEvents>,
+    /// The mouse's speed while walking (Modo Personagem), in percent, as the player set it in the game (`-` and
+    /// `=` while walking): the app takes it into its settings (and sets it back to 0). 0: nothing new.
+    pub character_sensitivity: AtomicU32,
+    /// 1 while the player is on foot (Modo Personagem: walking, getting out, climbing in), 0 in the cab: the truck's
+    /// music then comes muffled, the camera outside the cab, whether or not its cab was seen drawn first (owner
+    /// 2026-11-06: on foot, skipping a song, it came clear; the app had started with the player already out).
+    pub on_foot: AtomicU32,
+    /// The paper the player asked for at the clerk by the trailer ([`crate::NOTE_PICKUP`], [`crate::NOTE_DELIVERY`]; 0: none):
+    /// the app shows it to sign ([`crate::PHONE_PAPER`]) until the plugin takes it back.
+    pub note_wanted: AtomicU32,
+    /// The fuel the player filled by hand, to pay at the pump's attendant ([`FuelBill`]; its `id` 0: none asked):
+    /// the app shows it on the phone's Nupay to pay ([`crate::PHONE_PAPER`]) until the plugin takes it back.
+    pub fuel_bill: SeqLock<FuelBill>,
+    /// The fuel filled by hand and still owed to the pump's attendant (its `id` 0: nothing owed), as soon as it's
+    /// owed: the app tells it on the phone (owner 2026-11-20: "there's no message saying you have to pay").
+    pub fuel_owed: SeqLock<FuelBill>,
+    /// Presses of `Keybind::RoughRoad` (appended at end to preserve shared-memory layout compatibility).
+    pub rough_road_presses: AtomicU32,
+    /// Live 3D dirt status (Phase 4): bits 0..8 truck pct (0..100), bits 8..16 trailer pct (0..100),
+    /// bit 16 = at gas station (stopped), bit 17 = washing in progress.
+    pub dirt_state: AtomicU32,
+    /// Live truck cab window opening published by the plugin (`cab_windows.rs`):
+    /// packed by [`crate::pack_windows_open`] (left & right window `0.0..=1.0`, `bit 31 = 1` when valid).
+    pub windows_open: AtomicU32,
+    /// Live truck gearbox & H-shifter state published by the plugin (`telemetry.rs`):
+    /// packed by [`crate::pack_gearbox_state`] (shifter type, forward/reverse gear counts, range/caixa,
+    /// splitter reduzida/normal, H-shifter slot, RPM limit).
+    pub gearbox_state: AtomicU32,
+}
+
+impl PluginBlock {
+    pub fn keybind_press_slot(&self, keybind: Keybind) -> &AtomicU32 {
+        match keybind {
+            Keybind::RoughRoad => &self.rough_road_presses,
+            other => &self.keybind_presses[other as usize],
+        }
+    }
+}
+
+/// Written by the app.
+#[repr(C)]
+pub struct HostBlock {
+    pub pid: AtomicU32,
+    /// Incremented regularly while the app runs.
+    pub heartbeat: AtomicU64,
+    /// Generation of the shared frame texture ([`crate::frame_texture_name`]); 0 when there is none.
+    pub frame_generation: AtomicU32,
+    pub frame_width: AtomicU32,
+    pub frame_height: AtomicU32,
+    /// Incremented after each frame written to the shared texture.
+    pub frame_seq: AtomicU64,
+    /// 1 while WestPlay should cover the truck's screen; 0 shows the game's original screen.
+    pub screen_enabled: AtomicU32,
+    /// The key the player holds to use the screen (a Windows virtual-key code, from the app's settings);
+    /// 0 until the app has set it, meaning [`crate::DEFAULT_INTERACTION_KEY`].
+    pub interaction_key: AtomicU32,
+    /// 1: the interaction key is pressed once to use the screen and again to stop (toggled), not held.
+    pub interaction_toggle: AtomicU32,
+    /// Each [`Keybind`]'s key ([`crate::keybind_value`], first 6): kept at fixed size 6 so existing offsets never shift.
+    pub keybinds: [AtomicU32; 6],
+    /// The phone's shared frame ([`crate::phone_texture_name`]), as `frame_generation` and `frame_seq` the screen's.
+    pub phone_generation: AtomicU32,
+    pub phone_seq: AtomicU64,
+    /// 1 while the phone is out: the plugin draws it over the game. [`crate::PHONE_PEEKS`] while it's put away with a
+    /// notification on it: only its top is drawn, at the bottom of the screen, and it takes no mouse or keys.
+    pub phone_shown: AtomicU32,
+    /// The truck's commands held from the phone now ([`crate::TRUCK_COMMANDS`], bit by bit): the plugin's input device
+    /// gives each to the game as held.
+    pub truck_commands: AtomicU64,
+    /// 1 while the Modo Personagem is on (the app's settings): F8 walks with the truck stopped. Off by default.
+    pub character_enabled: AtomicU32,
+    /// The mouse's speed while walking, in percent ([`crate::CHARACTER_SENSITIVITY`]); 0 until the app has set it.
+    pub character_sensitivity: AtomicU32,
+    /// The key getting out of the truck and back in (a Windows virtual-key code); 0 until the app has set it
+    /// (F8 then).
+    pub character_key: AtomicU32,
+    /// The person walking: one more than its place in [`crate::CHARACTER_PEOPLE`]; 0 until the app has set it.
+    pub character_person: AtomicU32,
+    /// The key hints bar over the game (what can be done now: get out, back in, the phone, the screen): 2 hidden
+    /// in the app's settings, else shown (0 until the app has set it).
+    pub character_hints: AtomicU32,
+    /// The key showing and hiding the key hints bar in the game (a Windows virtual-key code); 0: none.
+    pub character_hints_key: AtomicU32,
+    /// The paper the player collected, signed ([`crate::NOTE_PICKUP`], [`crate::NOTE_DELIVERY`]) or put down ([`crate::NOTE_LEFT`]):
+    /// the plugin takes it (and sets it back to 0).
+    pub note_done: AtomicU32,
+    /// The cargo's papers and coupling by hand (owner 2026-11-11): 1 on, 2 off (the phone's Settings); 0 until the
+    /// app has said, taken as off.
+    pub freight_papers: AtomicU32,
+    /// Refuelling by hand at the truck's tank (owner 2026-11-11): 1 on, 2 off (the phone's Settings); 0 until the
+    /// app has said, taken as off.
+    pub manual_refuel: AtomicU32,
+    /// Whether the truck stands at a fuel pump (the game's green icon), by the played map's pumps
+    /// (`westplay_host::pumps`): 0 the pumps aren't known (a map built before they were kept), 1 at one, 2 at none.
+    pub at_pump: AtomicU32,
+    /// The fuel bill paid on the phone (its [`FuelBill::id`]), or put down unpaid (with [`crate::FUEL_NOT_PAID`]): the
+    /// plugin takes it (and sets it back to 0).
+    pub fuel_paid: AtomicU32,
+    /// Paying the fuel filled by hand at the pump's attendant (owner 2026-11-13: its own switch): 1 on, 2 off (the
+    /// app's settings); 0 until the app has said, taken as on.
+    pub pay_attendant: AtomicU32,
+    /// Where the reversing camera shows the game's rear-view mirrors on the screen frame (plugin/src/mirror.rs): left,
+    /// top, width and height in the frame's pixels, the page see-through there; a width of 0 while it doesn't.
+    pub mirror_rect: [AtomicU32; 4],
+    /// Live screen sharpness tier (`SCREEN_RES_*`): applied immediately in D3D11 on the next frame (0: game default).
+    pub screen_resolution: AtomicU32,
+    /// Split-screen mode (0: off, 1: left, 2: right): when non-zero, the game draws its own map alongside WestPlay.
+    pub screen_split: AtomicU32,
+    /// 1 while MaxDevMod is handed to the truck (the page hidden, the game's own screen and map showing): the
+    /// high-resolution screen (plugin/src/hires.rs) stands aside then, as its picture has no game's map under it
+    /// (owner 2026-11-20: hidden, the screen went black where the map should be). 0 shown, or not said yet.
+    pub screen_handed_over: AtomicU32,
+    /// Which of the game's virtual mirrors show on the screen (`VIRTUAL_MIRRORS_*`, the phone's Settings, owner
+    /// 2026-11-18); 0 until the app has said, taken as the right one only. The reversing camera is made from the
+    /// driver's side one whatever is chosen (plugin/src/hide_virtual.rs).
+    pub virtual_mirrors: AtomicU32,
+    /// 1: keep the in-cabin screen powered on even when the truck's electrics/engine are off; 0: turn off with electrics.
+    pub keep_screen_on: AtomicU32,
+    /// The player's own phone as a steering wheel (owner 2026-11-19, remote.rs's wheel page): 1 while a wheel page
+    /// is connected and talking; the plugin gives the game the values below only then (the player's keyboard and
+    /// wheel work as ever otherwise). The app sets it back to 0 when the phone closes or goes quiet.
+    pub wheel_active: AtomicU32,
+    /// The phone wheel's steering, an `f32`'s bits ([`f32::to_bits`]): -1 full left to 1 full right.
+    pub wheel_steering: AtomicU32,
+    /// The phone wheel's throttle and brake pedals, `f32` bits each: 0 up to 1 all the way down.
+    pub wheel_throttle: AtomicU32,
+    pub wheel_brake: AtomicU32,
+    /// Incremented on every value the phone wheel sent: the plugin lets go of the wheel if it stops changing (the
+    /// app gone without saying so).
+    pub wheel_seq: AtomicU64,
+    /// The reversing camera moved by the player on its screen (owner 2026-11-20: "can I adjust it myself?"): a count
+    /// of the presses (above the low byte) and the last one ([`crate::CAMERA_NUDGE_BACK`]…); the plugin keeps each truck's
+    /// and trailer's own.
+    pub camera_nudge: AtomicU32,
+    /// MaxDevMod's own floating screen in the cab (owner 2026-11-20: "a screen of our own, in any truck, no accessory"):
+    /// a count of the presses (above the low byte) and the last one ([`crate::FLOAT_TOGGLE`]…). The plugin keeps whether
+    /// it's on and each truck's place (crates/plugin float_screen.rs).
+    pub float_screen: AtomicU32,
+    /// Brake fade (owner 2026-11-21, host brake_fade.rs): how much of the player's brake is left, an `f32`'s bits,
+    /// 0.15..1; 0 (never set) or 1, all of it. The plugin takes the rest away (plugin/src/commands.rs).
+    pub brake_strength: AtomicU32,
+    /// The truck's and the trailer's disc temperatures (°C, `f32` bits; the trailer's NaN without one), for the
+    /// brakes' HUD and sounds.
+    pub brake_temp_truck: AtomicU32,
+    pub brake_temp_trailer: AtomicU32,
+    /// The brake fade's sounds (owner 2026-11-21): bit 16 set once the app said; bits 0-7 the squeal's volume and
+    /// bits 8-15 the warning's, 0 (off) to 100; bit 17 set while braking grinds (host brake_fade.rs `grinds`: the
+    /// hottest disc, later with a cooler one beside it).
+    pub brake_sound: AtomicU32,
+    /// The brakes' HUD (owner 2026-11-21, plugin/src/brake_hud.rs): bit 8 set once the app said; bit 0 shown,
+    /// bits 1-2 its corner ([`crate::BRAKE_HUD_BOTTOM_LEFT`]…), bits 3-4 its size (0 small, 1 medium, 2 large),
+    /// bit 5 shown while walking in Modo Personagem (0 hides it on foot).
+    pub brake_hud: AtomicU32,
+    /// The brake left from which the dashboard's warning sounds, as the player chose its temperature on the phone
+    /// (owner 2026-11-21: "an option for when the alarm comes"): an `f32`'s bits; 0, not said
+    /// ([`crate::BRAKE_ALARM_STRENGTH`]).
+    pub brake_alarm: AtomicU32,
+    /// Keybind for `Keybind::RoughRoad` (appended at end to preserve shared-memory layout compatibility).
+    pub rough_road_key: AtomicU32,
+    /// Active width and height of the in-game handheld shared texture (iPhone or vertical iPad).
+    pub phone_width: AtomicU32,
+    pub phone_height: AtomicU32,
+    /// Live 3D dirt config: bits 0..2 intensity (0=off,1=light,2=realistic,3=intense), bit 2 = simulate
+    /// station wash (1=yes, 0=wash anywhere), bits 8..16 rain pct (0..100), bit 16 = configured.
+    pub dirt_config: AtomicU32,
+    /// Incremented by the host whenever the player taps Wash on the phone.
+    pub dirt_wash_seq: AtomicU32,
+    /// Live native truck LOW-beam headlight configuration (applied immediately in RAM every frame without restarting):
+    /// bit 63 = configured, bits 0..4 = low color (0..=7), bits 8..16 = intensity %,
+    /// bits 16..24 = range %, bits 24..32 = spread angle %, bits 32..40 = pitch offset + 16 (degrees).
+    pub headlight_beam: AtomicU64,
+    /// Live native truck HIGH-beam (+ aux) headlight configuration, completely independent from low beam:
+    /// bit 63 = configured, bits 0..4 = high color (0=SameAsLow, 1..=8=Original..Purple),
+    /// bits 8..16 = intensity %, bits 16..24 = range %, bits 24..32 = spread angle %, bits 32..40 = pitch offset + 16 (degrees).
+    pub headlight_high_beam: AtomicU64,
+    /// Live exterior bodywork water-droplets config (`pack_rain_drops_config`):
+    /// bit 31 = configured, bits 0..3 = intensity (0=Off, 1=Light, 2=Realistic, 3=Heavy),
+    /// bit 4 = test/simulate rain on bodywork, bits 8..16 = live in-game rain intensity % (0..=100).
+    pub rain_drops_config: AtomicU32,
+    /// Live gearbox HUD config (`pack_gear_hud`, plugin/src/gear_hud.rs):
+    /// bit 63 = configured, bit 0 = shown, bits 1..3 = corner, bits 3..5 = size preset,
+    /// bit 5 = show on foot, bit 6 = show RPM bar, bits 8..16 = offset_x (-50..=50 + 64),
+    /// bits 16..24 = offset_y (-50..=50 + 64), bits 24..32 = scale_pct (60..=180),
+    /// bits 32..40 = opacity_pct (35..=100).
+    pub gear_hud: AtomicU64,
+    /// Manual trailer coupling on foot (dedicated switch independent of `freight_papers`):
+    /// 1 = on (blocks cab coupling key/button and requires coupling/uncoupling on foot),
+    /// 2 = off (vanilla cab coupling), 0 = unset (falls back to `freight_papers` for older hosts).
+    pub manual_coupling: AtomicU32,
+}
+
+impl HostBlock {
+    pub fn keybind_slot(&self, keybind: Keybind) -> &AtomicU32 {
+        match keybind {
+            Keybind::RoughRoad => &self.rough_road_key,
+            other => &self.keybinds[other as usize],
+        }
+    }
+}
+
+/// A mapping of the [`Bridge`] shared memory. Whichever process maps it first creates it (zeroed).
+pub struct BridgeMapping {
+    handle: HANDLE,
+    view: MEMORY_MAPPED_VIEW_ADDRESS,
+}
+
+// SAFETY: the mapping's handle and view may be used from any thread; what's in it is shared through atomics
+// and `SeqLock`s.
+unsafe impl Send for BridgeMapping {}
+// SAFETY: as for `Send`: the bridge's fields are atomics and `SeqLock`s, made to be shared.
+unsafe impl Sync for BridgeMapping {}
+
+impl BridgeMapping {
+    pub fn open() -> windows::core::Result<Self> {
+        let size = size_of::<Bridge>();
+        // SAFETY: the mapping is the bridge's size, so the view holds one `Bridge`, zeroed when new (a valid
+        // `Bridge`: atomics and plain data); it's closed if it can't be viewed.
+        unsafe {
+            let handle = CreateFileMappingW(
+                INVALID_HANDLE_VALUE,
+                None,
+                PAGE_READWRITE,
+                0,
+                size as u32,
+                &HSTRING::from(bridge_name()),
+            )?;
+            let view = MapViewOfFile(handle, FILE_MAP_ALL_ACCESS, 0, 0, size);
+            if view.Value.is_null() {
+                let error = windows::core::Error::from_thread();
+                let _ = CloseHandle(handle);
+                return Err(error);
+            }
+            let mapping = Self { handle, view };
+            let bridge = mapping.bridge();
+            if bridge.magic.load(Ordering::Acquire) != BRIDGE_MAGIC {
+                bridge.version.store(BRIDGE_VERSION, Ordering::Relaxed);
+                bridge.magic.store(BRIDGE_MAGIC, Ordering::Release);
+            }
+            Ok(mapping)
+        }
+    }
+
+    pub fn bridge(&self) -> &Bridge {
+        // SAFETY: the view holds a `Bridge` (see `open`), mapped as long as `self`, which the borrow can't
+        // outlive; it's shared only through atomics and `SeqLock`s.
+        unsafe { &*(self.view.Value as *const Bridge) }
+    }
+
+    /// Whether the bridge is laid out as this build's ([`BRIDGE_VERSION`]): whichever side opened it first set
+    /// its own version, and a plugin and an app of different versions read each other's blocks at the wrong
+    /// places (a dev plugin with an older app took the driving keys for typing). Neither uses one that
+    /// doesn't match.
+    pub fn matches(&self) -> bool {
+        self.bridge().version.load(Ordering::Acquire) == BRIDGE_VERSION
+    }
+}
+
+impl Drop for BridgeMapping {
+    fn drop(&mut self) {
+        // SAFETY: the view and the handle are this mapping's own, unmapped and closed once, as it goes.
+        unsafe {
+            let _ = UnmapViewOfFile(self.view);
+            let _ = CloseHandle(self.handle);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_bridges_name_carries_its_version() {
+        assert_eq!(bridge_name(), format!("Local\\WestPlay.Bridge.v{}", BRIDGE_VERSION));
+    }
+
+    #[test]
+    fn two_mappings_share_memory() {
+        let a = BridgeMapping::open().unwrap();
+        let b = BridgeMapping::open().unwrap();
+        a.bridge().host.frame_seq.store(42, Ordering::Release);
+        assert_eq!(b.bridge().host.frame_seq.load(Ordering::Acquire), 42);
+        assert_eq!(b.bridge().magic.load(Ordering::Acquire), BRIDGE_MAGIC);
+    }
+}
