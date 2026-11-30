@@ -126,6 +126,7 @@ export const words: CompanionWords = {
       gunslinger: 'Pistolero',
       stout: 'Le Costaud',
       builder: 'L’Ingénieure',
+      maxdevmod: 'MaxDevMod',
     },
     personNote: 'S’applique la prochaine fois que vous descendez.',
     restartNote: 'Le jeu est ouvert : redémarrez-le pour appliquer le changement de personnage.',

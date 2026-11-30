@@ -19,7 +19,11 @@ export const GLIDE_STOP = 0.02
 export const SPEED_WINDOW = 80
 
 /** Not dragged to scroll: controls with a drag of their own. */
-const OWN_DRAG = '[role="slider"], input, textarea, select, .yt-bar, .keyboard, .maplibregl-canvas, [data-own-drag]'
+const OWN_DRAG =
+  '[role="slider"], input, textarea, select, .yt-bar, .keyboard, .maplibregl-canvas, .ios-pages, .ios-scroll-track, .fifth-wheel, .paper, .yt-ipad-scrub, .ytm-slider, [data-own-drag]'
+
+/** Horizontal-only chip bars where a plain mouse wheel scrolls sideways naturally. */
+const HORIZONTAL_WHEEL_ONLY = '.ytm-chips, .yt-chips'
 
 export type Axis = 'x' | 'y'
 
@@ -67,6 +71,15 @@ function setScroll(element: HTMLElement, axis: Axis, value: number): void {
   else element.scrollTop = value
 }
 
+function scaleOf(element: HTMLElement, axis: Axis): number {
+  const rect = element.getBoundingClientRect()
+  const local = axis === 'x' ? element.offsetWidth : element.offsetHeight
+  const rendered = axis === 'x' ? rect.width : rect.height
+  if (local <= 0 || rendered <= 0) return 1
+  const ratio = rendered / local
+  return Number.isFinite(ratio) && ratio > 0.05 ? ratio : 1
+}
+
 /** Starts drag-to-scroll on the page; returns the function that stops it. */
 export function installDragScroll(): () => void {
   let press: { target: Element; x: number; y: number; pointer: number } | null = null
@@ -75,6 +88,7 @@ export function installDragScroll(): () => void {
     axis: Axis
     from: number
     start: number
+    scale: number
     samples: [number, number][]
     snap: string
   } | null = null
@@ -82,6 +96,7 @@ export function installDragScroll(): () => void {
 
   const down = (event: PointerEvent) => {
     cancelAnimationFrame(gliding)
+    if (event.pointerType === 'touch') return
     if (event.button !== 0 || !(event.target instanceof Element) || event.target.closest(OWN_DRAG)) return
     press = { target: event.target, x: event.clientX, y: event.clientY, pointer: event.pointerId }
   }
@@ -89,7 +104,7 @@ export function installDragScroll(): () => void {
   const finish = (swallowClick: boolean) => {
     press = null
     if (!drag) return
-    const { scroller, axis, samples, snap } = drag
+    const { scroller, axis, scale, samples, snap } = drag
     drag = null
     if (swallowClick) {
       // What it's let go over isn't clicked: the drag was the gesture.
@@ -101,7 +116,7 @@ export function installDragScroll(): () => void {
       setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 0)
     }
 
-    const speed = -releaseSpeed(samples)
+    const speed = -releaseSpeed(samples) / scale
     scroller.style.scrollSnapType = snap
     if (getComputedStyle(scroller).scrollSnapType !== 'none') {
       // A list that snaps settles on a snap point, carried on the way it was flung.
@@ -141,10 +156,11 @@ export function installDragScroll(): () => void {
       const snap = scroller.style.scrollSnapType
       scroller.style.scrollSnapType = 'none'
       const from = axis === 'x' ? press.x : press.y
-      drag = { scroller, axis, from, start: scrollOf(scroller, axis), samples: [], snap }
+      const scale = scaleOf(scroller, axis)
+      drag = { scroller, axis, from, start: scrollOf(scroller, axis), scale, samples: [], snap }
     }
     const at = drag.axis === 'x' ? event.clientX : event.clientY
-    setScroll(drag.scroller, drag.axis, drag.start - (at - drag.from))
+    setScroll(drag.scroller, drag.axis, drag.start - (at - drag.from) / drag.scale)
     drag.samples.push([event.timeStamp, at])
     if (drag.samples.length > 32) drag.samples.shift()
   }
@@ -152,6 +168,17 @@ export function installDragScroll(): () => void {
   const up = (event: PointerEvent) => {
     if (!press || event.pointerId !== press.pointer) return
     finish(true)
+  }
+
+  const wheel = (event: WheelEvent) => {
+    if (!(event.target instanceof Element) || event.deltaY === 0) return
+    if (Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return
+    const wantHorizontal = event.shiftKey || event.target.closest(HORIZONTAL_WHEEL_ONLY) !== null
+    if (!wantHorizontal) return
+    const scroller = scrollerFor(event.target, 'x')
+    if (!scroller) return
+    event.preventDefault()
+    scroller.scrollLeft += event.deltaY / scaleOf(scroller, 'x')
   }
 
   const cancel = () => {
@@ -162,6 +189,7 @@ export function installDragScroll(): () => void {
   window.addEventListener('pointermove', move, true)
   window.addEventListener('pointerup', up, true)
   window.addEventListener('pointercancel', up, true)
+  window.addEventListener('wheel', wheel, { capture: true, passive: false })
   window.addEventListener('blur', cancel)
   document.addEventListener('visibilitychange', cancel)
   return () => {
@@ -170,6 +198,7 @@ export function installDragScroll(): () => void {
     window.removeEventListener('pointermove', move, true)
     window.removeEventListener('pointerup', up, true)
     window.removeEventListener('pointercancel', up, true)
+    window.removeEventListener('wheel', wheel, true)
     window.removeEventListener('blur', cancel)
     document.removeEventListener('visibilitychange', cancel)
   }

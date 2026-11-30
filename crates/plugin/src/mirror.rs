@@ -59,7 +59,11 @@ static FRAME: AtomicU64 = AtomicU64::new(0);
 /// The frame our mirror last changed at, and how long the same before the camera is shown (owner 2026-11-19: going
 /// into reverse the camera flicked from mirror to mirror a second before it held: the page covers it till then).
 static OURS_CHANGED_AT: AtomicU64 = AtomicU64::new(0);
-const OURS_STEADY: u64 = 30;
+/// How many frames `ours` must stay unchanged before `rear_camera::ready()` reveals the camera.
+const OURS_STEADY: u64 = 8;
+/// Minimum frames between side-mismatch mirror switches to prevent rapid A<->B ping-pong on trucks
+/// with dual high-quality mirrors (e.g. ATS Volvo VNL 2025).
+const WRONG_SIDE_COOLDOWN: u64 = 90;
 
 /// Whether our mirror has stayed the same a while (`OURS_STEADY` frames).
 pub fn ours_steady() -> bool {
@@ -605,14 +609,16 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
             // second's wait made the camera flicker, owner 2026-11-14).
             let gone = now.saturating_sub(state.0.ours_seen) > 3;
             let ours_glass = any_virtual && !crate::hide_virtual::is_virtual(ours);
-            let ours_wrong = any_driver && crate::rear_camera::side_of_texture(ours) == -driver;
+            let since_switch = now.saturating_sub(OURS_CHANGED_AT.load(Ordering::Relaxed));
+            let ours_wrong =
+                any_driver && crate::rear_camera::side_of_texture(ours) == -driver && since_switch >= WRONG_SIDE_COOLDOWN;
             if best != ours && (ours == 0 || gone || ours_glass || ours_wrong || best_score > ours_score * 1.5) {
                 log!("retrovisor: our mirror is now {best:#x} (drawn {best_score:.1}, the one before {ours_score:.1})");
                 state.0.ours = best;
                 OURS.store(best, Ordering::Relaxed);
                 OURS_CHANGED_AT.store(now, Ordering::Relaxed);
                 state.0.ours_seen = now;
-            } else if ours != 0 && crate::rear_camera::ours_wrong_side() {
+            } else if ours != 0 && since_switch >= WRONG_SIDE_COOLDOWN && crate::rear_camera::ours_wrong_side() {
                 // Ours holding the other side's view a while (the game hands the views round its textures): the
                 // other main mirror drawn is ours now, the driver's side one's (owner 2026-11-18).
                 if HIGH_QUALITY_LAST.load(Ordering::Relaxed) {

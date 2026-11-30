@@ -437,6 +437,7 @@ type ModsStamp = (
     Vec<(PathBuf, u64, Option<SystemTime>)>,
     westplay_setup::low_suspension::Level,
     westplay_setup::low_suspension::Damping,
+    westplay_setup::headlights::Config,
 );
 
 /// Keeps WestPlay's mod as the installed mods want it: the tablet in every truck with its slots, the game's and its
@@ -448,9 +449,24 @@ pub fn watch_installed_mods(store: &SetupStore) {
     let inner = store.0.clone();
     let watch = move || {
         let mut looked = None;
+        let mut last_full = std::time::Instant::now() - MODS_LOOK;
+        let mut last_cfg = (
+            westplay_setup::low_suspension::level(),
+            westplay_setup::low_suspension::damping(),
+            westplay_setup::headlights::config(),
+        );
         loop {
-            look_at_mods(&inner, &mut looked);
-            std::thread::sleep(MODS_LOOK);
+            let now_cfg = (
+                westplay_setup::low_suspension::level(),
+                westplay_setup::low_suspension::damping(),
+                westplay_setup::headlights::config(),
+            );
+            if now_cfg != last_cfg || last_full.elapsed() >= MODS_LOOK {
+                last_cfg = now_cfg;
+                last_full = std::time::Instant::now();
+                look_at_mods(&inner, &mut looked);
+            }
+            std::thread::sleep(Duration::from_secs(2));
         }
     };
     if let Err(error) = std::thread::Builder::new().name("westplay-mods".into()).spawn(watch) {
@@ -491,6 +507,7 @@ fn look_at_mods(inner: &Inner, looked: &mut Option<ModsStamp>) {
         westplay_setup::own_character::stamp(),
         westplay_setup::low_suspension::level(),
         westplay_setup::low_suspension::damping(),
+        westplay_setup::headlights::config(),
     );
     if looked.as_ref() == Some(&stamp) {
         return;
@@ -511,6 +528,18 @@ fn look_at_mods(inner: &Inner, looked: &mut Option<ModsStamp>) {
                 westplay_setup::low_suspension::damping()
             ),
             Err(error) => log!("setup: the low suspension archive not made: {error}"),
+        }
+    }
+    // Custom headlights archive (color, intensity, range, beam width, aim pitch: Faróis app).
+    if let Some(dir) = ours.parent()
+        && !westplay_setup::headlights::current(dir, &version)
+    {
+        match westplay_setup::headlights::make(&files, &mods, dir, &version) {
+            Ok(count) => log!(
+                "setup: custom headlights archive made ({:?}: {count} head_light files), for the next start",
+                westplay_setup::headlights::config()
+            ),
+            Err(error) => log!("setup: custom headlights archive not made: {error}"),
         }
     }
     let (mod_trucks, apart) = tablet::mod_trucks_and_marks(&mods);

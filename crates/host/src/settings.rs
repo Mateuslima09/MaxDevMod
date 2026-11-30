@@ -9,6 +9,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -64,7 +65,7 @@ pub struct Settings {
     /// Seconds of smooth road before automatic suspension lowers back down (3..=15, 0 = default 7 s; owner 2026-11-22).
     #[serde(deserialize_with = "lenient")]
     pub suspension_auto_return: u8,
-    /// Seconds of hard braking before automatic suspension raises a little (1..=5, 0 = default 2 s; owner 2026-11-23).
+    /// Hard-braking raise delay (`15` = 15 ms, `30` = 30 ms, `1..=5` = 1..5 s, `0` = default 2 s; owner 2026-11-23).
     #[serde(deserialize_with = "lenient")]
     pub suspension_auto_brake: u8,
     /// Brake fade (owner 2026-11-21, brake_fade.rs): the brakes heat up and, overheated, lose force. On at first.
@@ -100,6 +101,121 @@ pub struct Settings {
     /// phone/iPad in clean stereo even in Modo Personagem).
     #[serde(deserialize_with = "lenient")]
     pub audio_output: AudioOutput,
+    /// Whether the game plugin (`westplay.dll`) automatically starts MaxDevMod in the background when ETS2 or ATS
+    /// launches. Synced to `Documents\WestPlay\auto_launch.txt` so the plugin can read the executable path directly.
+    #[serde(deserialize_with = "lenient")]
+    pub launch_with_game: bool,
+    /// Headlights app settings: auto twilight/rain headlights, highway DRL, and native beam customization
+    /// (`westplay_farois.scs`: color, intensity, range, spread angle, aim pitch).
+    #[serde(deserialize_with = "lenient")]
+    pub headlights: HeadlightSettings,
+    /// 3D per-piece truck & trailer dirt intensity (`0` = Off by default on fresh install, `1` = Light,
+    /// `2` = Realistic, `3` = Intense, `4` = Test). Persisted so players who opt in keep their choice.
+    #[serde(deserialize_with = "lenient")]
+    pub dirt_intensity: u8,
+    /// Whether WAP washing requires stopping at a gas station / garage / workshop (`true` by default).
+    #[serde(deserialize_with = "lenient")]
+    pub dirt_simulate_station: Shown,
+    /// Exterior bodywork water-droplets intensity (`0` = Off by default on fresh install, `1` = Light,
+    /// `2` = Realistic, `3` = Heavy). Independent from dirt and persisted across sessions.
+    #[serde(deserialize_with = "lenient")]
+    pub rain_drops_intensity: u8,
+    /// Live gearbox HUD (Câmbio) settings: shown, corner, fine X/Y position, size preset + fine scale %,
+    /// opacity %, RPM bar toggle, and on-foot visibility.
+    #[serde(deserialize_with = "lenient")]
+    pub gear_hud: GearHudSettings,
+}
+
+/// Saved settings for the in-game Gearbox HUD (`plugin/src/gear_hud.rs`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GearHudSettings {
+    #[serde(deserialize_with = "lenient")]
+    pub enabled: bool,
+    #[serde(deserialize_with = "lenient")]
+    pub corner: BrakeHudCorner,
+    #[serde(deserialize_with = "lenient")]
+    pub size: BrakeHudSize,
+    #[serde(deserialize_with = "lenient")]
+    pub on_foot: bool,
+    #[serde(deserialize_with = "lenient")]
+    pub show_rpm: bool,
+    #[serde(deserialize_with = "lenient")]
+    pub offset_x: i8,
+    #[serde(deserialize_with = "lenient")]
+    pub offset_y: i8,
+    #[serde(deserialize_with = "lenient")]
+    pub scale_pct: u8,
+    #[serde(deserialize_with = "lenient")]
+    pub opacity_pct: u8,
+}
+
+impl Default for GearHudSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            corner: BrakeHudCorner::BottomRight,
+            size: BrakeHudSize::Medium,
+            on_foot: false,
+            show_rpm: true,
+            offset_x: 0,
+            offset_y: 0,
+            scale_pct: 100,
+            opacity_pct: 88,
+        }
+    }
+}
+
+impl GearHudSettings {
+    pub fn sanitized(self) -> Self {
+        Self {
+            offset_x: self.offset_x.clamp(-50, 50),
+            offset_y: self.offset_y.clamp(-50, 50),
+            scale_pct: self.scale_pct.clamp(60, 180),
+            opacity_pct: self.opacity_pct.clamp(35, 100),
+            ..self
+        }
+    }
+
+    pub fn pack(self) -> u64 {
+        let s = self.sanitized();
+        westplay_shared::pack_gear_hud(westplay_shared::GearHudConfig {
+            enabled: s.enabled,
+            corner: s.corner as u8,
+            size: s.size as u8,
+            on_foot: s.on_foot,
+            show_rpm: s.show_rpm,
+            offset_x: s.offset_x,
+            offset_y: s.offset_y,
+            scale_pct: s.scale_pct,
+            opacity_pct: s.opacity_pct,
+        })
+    }
+}
+
+/// Daytime Running Light / Highway Headlight automation mode.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DrlMode {
+    #[default]
+    Off,
+    Parking,
+    LowBeam,
+}
+
+/// Saved settings for the Faróis (Headlights) app.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HeadlightSettings {
+    /// Automatically turns on Low Beam at dusk/night or in rain and turns off in clear daylight.
+    #[serde(deserialize_with = "lenient")]
+    pub auto_lights: bool,
+    /// Daytime / highway running light mode (`off` | `parking` | `lowBeam`).
+    #[serde(deserialize_with = "lenient")]
+    pub drl: DrlMode,
+    /// Native SCS headlight beam customization (`westplay_farois.scs`).
+    #[serde(deserialize_with = "lenient")]
+    pub beam: westplay_setup::headlights::Config,
 }
 
 /// Where YouTube / music audio is routed.
@@ -139,11 +255,22 @@ pub fn suspension_auto_return(settings: &Settings) -> u8 {
     }
 }
 
-/// Hard-braking raise delay in seconds (1..=5, default 2 when unset/0).
+/// Hard-braking raise delay setting (`15` = 15 ms, `30` = 30 ms, `1..=5` = 1..5 s, `0` = default 2 s).
 pub fn suspension_auto_brake(settings: &Settings) -> u8 {
     match settings.suspension_auto_brake {
         0 => 2,
+        15 => 15,
+        30 => 30,
         secs => secs.clamp(1, 5),
+    }
+}
+
+/// Hard-braking raise delay as a `Duration` (`15` -> 15 ms, `30` -> 30 ms, `1..=5` -> 1..5 s).
+pub fn suspension_auto_brake_duration(settings: &Settings) -> Duration {
+    match suspension_auto_brake(settings) {
+        15 => Duration::from_millis(15),
+        30 => Duration::from_millis(30),
+        secs => Duration::from_secs(u64::from(secs)),
     }
 }
 
@@ -350,11 +477,13 @@ pub struct CharacterSettings {
     pub hints: Shown,
     #[serde(deserialize_with = "lenient")]
     pub hints_key: HintsKey,
-    /// The cargo's papers and coupling by hand, refuelling by hand, and paying that fuel at the pump's attendant:
+    /// The cargo's papers, coupling by hand, refuelling by hand, and paying that fuel at the pump's attendant:
     /// each on at first (owner 2026-11-13: "a switch for each, in the app and on the phone", the in-game phone's
     /// Settings the same ones).
     #[serde(deserialize_with = "lenient")]
     pub papers: Shown,
+    #[serde(deserialize_with = "lenient")]
+    pub coupling: Shown,
     #[serde(deserialize_with = "lenient")]
     pub refuel: Shown,
     #[serde(deserialize_with = "lenient")]
@@ -371,6 +500,7 @@ impl Default for CharacterSettings {
             hints: Shown::default(),
             hints_key: HintsKey::default(),
             papers: Shown::default(),
+            coupling: Shown::default(),
             refuel: Shown::default(),
             pay_attendant: Shown::default(),
         }
@@ -971,7 +1101,7 @@ mod tests {
         assert_eq!((settings.character.key.get(), settings.character.person.get()), (0x77, 0));
         let chosen = parse(r#"{"version": 2, "character": {"key": 117, "person": 1}}"#).unwrap();
         assert_eq!((chosen.character.key.get(), chosen.character.person.get()), (117, 1));
-        let wrong = parse(r#"{"version": 2, "character": {"key": 999, "person": 6}}"#).unwrap();
+        let wrong = parse(r#"{"version": 2, "character": {"key": 999, "person": 7}}"#).unwrap();
         assert_eq!((wrong.character.key.get(), wrong.character.person.get()), (0x77, 0));
         let set = parse(r#"{"version": 2, "character": {"enabled": true, "sensitivity": 999}}"#).unwrap();
         assert!(set.character.enabled);
@@ -1023,6 +1153,7 @@ mod tests {
                 hints: Shown(false),
                 hints_key: HintsKey::new(0x79 as f64),
                 papers: Shown(false),
+                coupling: Shown(false),
                 refuel: Shown(true),
                 pay_attendant: Shown(false),
             },
@@ -1033,6 +1164,7 @@ mod tests {
         assert!(json.contains("\"key\": 5"), "{json}");
         assert!(json.contains("\"mode\": \"toggle\""), "{json}");
         assert!(json.contains("\"truckStrip\": \"off\""), "{json}");
+        assert!(json.contains("\"coupling\": false"), "{json}");
         assert!(json.contains("\"payAttendant\": false"), "{json}");
         assert_eq!(parse(&json).unwrap(), settings);
     }

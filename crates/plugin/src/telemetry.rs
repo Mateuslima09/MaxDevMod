@@ -8,7 +8,9 @@ use std::ffi::{CStr, CString, c_char, c_void};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use westplay_shared::{FixedStr, JobInfo, Telemetry, TruckInfo};
+use westplay_shared::{
+    FixedStr, GearboxSnapshot, JobInfo, ShifterKind, Telemetry, TruckInfo, pack_gearbox_state,
+};
 
 use crate::scs::{
     ChannelCallback, ConfigurationEvent, EventCallback, SCS_RESULT_OK, SCS_TELEMETRY_EVENT_CONFIGURATION,
@@ -67,6 +69,14 @@ pub fn head_default() -> [f32; 3] {
     [cx + hx, cy + hy, cz + hz]
 }
 
+/// Live cab suspension transform in chassis-local space: `(cabin_pivot, cabin_offset_pos, cabin_offset_rot_turns)`.
+/// Used by exterior dirt & raindrop rendering so painted cab surfaces move in locked step with cab air suspension.
+pub fn cabin_suspension() -> ([f32; 3], [f32; 3], [f32; 3]) {
+    let pivot = *CABIN.lock().unwrap_or_else(|e| e.into_inner());
+    let (offset, rot) = *CABIN_OFFSET.lock().unwrap_or_else(|e| e.into_inner());
+    (pivot, offset, rot)
+}
+
 /// The trailer the SDK tells of (the job's, or the player's own), for the cargo's papers and coupling by hand
 /// (`character::freight`): whether it's coupled, where it is and how it's turned (metres; heading in turns; not
 /// `placed` until the SDK has said), and where its coupling pin is in it (the "trailer" configuration's
@@ -98,6 +108,7 @@ pub struct ExtraTrailer {
     pub heading: f32,
     pub pitch: f32,
     pub roll: f32,
+    pub hook_z: f32,
     pub wheel_count: usize,
     pub wheel_at: [[f32; 3]; crate::reversing::MOST_WHEELS],
 }
@@ -111,6 +122,7 @@ impl ExtraTrailer {
             heading: 0.0,
             pitch: 0.0,
             roll: 0.0,
+            hook_z: 0.0,
             wheel_count: 0,
             wheel_at: [[0.0; 3]; crate::reversing::MOST_WHEELS],
         }
@@ -145,6 +157,187 @@ pub fn fuel() -> f32 {
 /// Whether the truck's engine runs.
 pub fn engine_on() -> bool {
     SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner()).engine_enabled
+}
+
+/// Live gearbox & H-shifter metadata from SCS SDK `"controls"`, `"hshifter"`, `"truck"`, and live selector channels.
+#[derive(Clone, Debug)]
+struct GearboxState {
+    shifter: ShifterKind,
+    forward_gears: u8,
+    reverse_gears: u8,
+    rpm_limit: f32,
+    selector_count: u8,
+    range_bit: Option<usize>,
+    split_bit: Option<usize>,
+    hshifter_slot: u8,
+    selectors: [bool; 4],
+    last_range_high: bool,
+    last_split_high: bool,
+}
+
+impl GearboxState {
+    const fn new() -> Self {
+        Self {
+            shifter: ShifterKind::Automatic,
+            forward_gears: 12,
+            reverse_gears: 2,
+            rpm_limit: 2500.0,
+            selector_count: 0,
+            range_bit: None,
+            split_bit: None,
+            hshifter_slot: 0,
+            selectors: [false; 4],
+            last_range_high: false,
+            last_split_high: false,
+        }
+    }
+
+    fn snapshot(&mut self, displayed_gear: i32) -> GearboxSnapshot {
+        let fg = self.forward_gears;
+        let rg = self.reverse_gears;
+        let rpm_limit_100 = ((self.rpm_limit / 100.0).round() as i32).clamp(15, 60) as u8;
+        let mut crawler = false;
+        let (has_range, range_high, has_split, split_high) =
+            if self.shifter == ShifterKind::HShifter && self.selector_count > 0 {
+                let hr = self.range_bit.is_some();
+                let rh = self.range_bit.is_some_and(|b| self.selectors[b]);
+                let hs = self.split_bit.is_some();
+                let sh = self.split_bit.is_some_and(|b| self.selectors[b]);
+                if displayed_gear > 0 && ((fg == 14 || fg == 18) && displayed_gear <= 2 || (fg == 13 && displayed_gear == 1)) {
+                    crawler = true;
+                }
+                self.last_range_high = rh;
+                self.last_split_high = sh;
+                (hr, rh, hs, sh)
+            } else {
+                // Automatic / Sequential / Arcade: infer authentic truck range (Caixa) & splitter (Reduzida/Normal).
+                let has_range = fg >= 9;
+                let has_split = fg >= 12;
+                let (rh, sh) = if displayed_gear > 0 {
+                    let g = displayed_gear as u8;
+                    match fg {
+                        14 => {
+                            if g <= 2 {
+                                crawler = true;
+                                (false, g == 2)
+                            } else {
+                                (g > 8, g % 2 == 0)
+                            }
+                        }
+                        18 => {
+                            if g <= 2 {
+                                crawler = true;
+                                (false, g == 2)
+                            } else {
+                                (g > 10, g % 2 == 0)
+                            }
+                        }
+                        13 => {
+                            if g == 1 {
+                                crawler = true;
+                                (false, false)
+                            } else if g <= 5 {
+                                (false, true)
+                            } else {
+                                (true, (g - 6) % 2 == 1)
+                            }
+                        }
+                        16 => (g > 8, g % 2 == 0),
+                        12 => (g > 6, g % 2 == 0),
+                        10 => (g > 5, true),
+                        _ => (g > fg / 2, g % 2 == 0),
+                    }
+                } else if displayed_gear < 0 {
+                    let r = (-displayed_gear) as u8;
+                    let rh = rg > 2 && r > rg / 2;
+                    let sh = if rg >= 2 { r % 2 == 0 } else { true };
+                    (rh, sh)
+                } else {
+                    (self.last_range_high, self.last_split_high)
+                };
+                self.last_range_high = rh;
+                self.last_split_high = sh;
+                (has_range, rh, has_split, sh)
+            };
+        GearboxSnapshot {
+            shifter: self.shifter,
+            forward_gears: fg,
+            reverse_gears: rg,
+            has_range,
+            range_high,
+            has_split,
+            split_high,
+            crawler,
+            slot: self.hshifter_slot.min(15),
+            rpm_limit_100,
+        }
+    }
+}
+
+static GEARBOX: Mutex<GearboxState> = Mutex::new(GearboxState::new());
+
+/// Detects which H-shifter selector bit is Range (Caixa Baixa/Alta) and which is Splitter (Reduzida/Normal)
+/// directly from the game's `"hshifter"` slot mapping (`(handle, selectors, gear)`).
+fn detect_hshifter_selectors(selector_count: u8, slots: &[(u32, u32, i32)]) -> (Option<usize>, Option<usize>) {
+    let n = (selector_count as usize).min(4);
+    if n == 0 {
+        return (None, None);
+    }
+    let mut bit_deltas: Vec<(usize, i32)> = Vec::new();
+    for bit in 0..n {
+        let mask = 1u32 << bit;
+        let mut diffs: Vec<i32> = Vec::new();
+        for &(h0, s0, g0) in slots {
+            if g0 <= 0 || (s0 & mask) != 0 {
+                continue;
+            }
+            for &(h1, s1, g1) in slots {
+                if h1 == h0 && g1 > 0 && s1 == (s0 | mask) {
+                    diffs.push((g1 - g0).abs());
+                }
+            }
+        }
+        if !diffs.is_empty() {
+            diffs.sort_unstable();
+            bit_deltas.push((bit, diffs[diffs.len() / 2]));
+        }
+    }
+    let mut range_bit = None;
+    let mut split_bit = None;
+    for &(bit, delta) in &bit_deltas {
+        if delta <= 2 && split_bit.is_none() {
+            split_bit = Some(bit);
+        } else if delta >= 3 && range_bit.is_none() {
+            range_bit = Some(bit);
+        }
+    }
+    // Fallback to standard ETS2/ATS selector convention if pairs were incomplete.
+    if range_bit.is_none() && split_bit.is_none() {
+        if n >= 2 {
+            range_bit = Some(0);
+            split_bit = Some(1);
+        } else {
+            range_bit = Some(0);
+        }
+    } else if n >= 2 && (range_bit.is_none() || split_bit.is_none()) {
+        for bit in 0..n {
+            if range_bit == Some(bit) || split_bit == Some(bit) {
+                continue;
+            }
+            if range_bit.is_none() {
+                range_bit = Some(bit);
+            } else if split_bit.is_none() {
+                split_bit = Some(bit);
+            }
+        }
+    }
+    (range_bit, split_bit)
+}
+
+/// Latest live gearbox snapshot (shifter type, forward/reverse gears, range/caixa, splitter reduzida/normal).
+pub fn gearbox_snapshot() -> GearboxSnapshot {
+    let displayed = SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner()).displayed_gear;
+    GEARBOX.lock().unwrap_or_else(|e| e.into_inner()).snapshot(displayed)
 }
 
 /// The tank's size (litres: the "truck" configuration's `fuel.capacity`), 0 until the SDK has said.
@@ -245,6 +438,11 @@ static SNAPSHOT: Mutex<Telemetry> = Mutex::new(Telemetry {
     float_pose: [0.0; 6],
     camera_side: 0.0,
     camera_roll: 0.0,
+    parking_lights: false,
+    beacon_lights: false,
+    hazard_lights: false,
+    aux_front_lights: 0,
+    aux_roof_lights: 0,
 });
 
 /// Where the driver's head is by default in the truck's cab (the "truck" configuration's `head.position`).
@@ -255,6 +453,9 @@ static HEAD_DEFAULT: Mutex<[f32; 3]> = Mutex::new([0.0; 3]);
 /// Where the cab turns in the truck (the "truck" configuration's `cabin.position`), published with every
 /// snapshot.
 static CABIN: Mutex<[f32; 3]> = Mutex::new([0.0; 3]);
+/// Live cab suspension displacement `[x, y, z]` (metres) and rotation `[heading, pitch, roll]` (turns)
+/// from the SCS SDK `truck.cabin.offset` channel.
+static CABIN_OFFSET: Mutex<([f32; 3], [f32; 3])> = Mutex::new(([0.0; 3], [0.0; 3]));
 
 #[derive(Clone, Copy)]
 enum Field {
@@ -277,9 +478,15 @@ enum Field {
     ParkingBrake,
     LowBeam,
     HighBeam,
+    ParkingLights,
+    BeaconLights,
+    HazardLights,
+    AuxFrontLights,
+    AuxRoofLights,
     LeftBlinker,
     RightBlinker,
     HeadOffset,
+    CabinOffset,
     Steering,
     Brake,
     BrakeTemperature,
@@ -306,6 +513,14 @@ const EXTRA_TRAILER_PLACEMENT_CONTEXT: usize = 0x4100;
 /// Contexts for wheel road-surface substance indices (`truck.wheel.substance` and `trailer.wheel.substance`).
 const TRUCK_SUBSTANCE_CONTEXT: usize = 0x5000;
 const TRAILER_SUBSTANCE_CONTEXT: usize = 0x6000;
+/// Contexts for live wheel rotation (`wheel.rotation`, turns) and axle lift (`wheel.lift.offset`, metres).
+const TRUCK_ROTATION_CONTEXT: usize = 0x7000;
+const TRAILER_ROTATION_CONTEXT: usize = 0x8000;
+const TRUCK_LIFT_CONTEXT: usize = 0x9000;
+const TRAILER_LIFT_CONTEXT: usize = 0xA000;
+/// Contexts for live H-shifter handle slot (`truck.hshifter.slot`) and range/splitter toggles (`truck.hshifter.select`).
+const HSHIFTER_SLOT_CONTEXT: usize = 0xB000;
+const HSHIFTER_SELECT_CONTEXT: usize = 0xB100;
 
 const CHANNELS: &[(&str, u32, Field)] = &[
     ("truck.world.placement", SCS_VALUE_TYPE_DPLACEMENT, Field::Placement),
@@ -327,9 +542,15 @@ const CHANNELS: &[(&str, u32, Field)] = &[
     ("truck.brake.parking", SCS_VALUE_TYPE_BOOL, Field::ParkingBrake),
     ("truck.light.beam.low", SCS_VALUE_TYPE_BOOL, Field::LowBeam),
     ("truck.light.beam.high", SCS_VALUE_TYPE_BOOL, Field::HighBeam),
+    ("truck.light.parking", SCS_VALUE_TYPE_BOOL, Field::ParkingLights),
+    ("truck.light.beacon", SCS_VALUE_TYPE_BOOL, Field::BeaconLights),
+    ("truck.light.hazard", SCS_VALUE_TYPE_BOOL, Field::HazardLights),
+    ("truck.light.aux.front", SCS_VALUE_TYPE_U32, Field::AuxFrontLights),
+    ("truck.light.aux.roof", SCS_VALUE_TYPE_U32, Field::AuxRoofLights),
     ("truck.light.lblinker", SCS_VALUE_TYPE_BOOL, Field::LeftBlinker),
     ("truck.light.rblinker", SCS_VALUE_TYPE_BOOL, Field::RightBlinker),
     ("truck.head.offset", SCS_VALUE_TYPE_FPLACEMENT, Field::HeadOffset),
+    ("truck.cabin.offset", SCS_VALUE_TYPE_FPLACEMENT, Field::CabinOffset),
     ("truck.effective.steering", SCS_VALUE_TYPE_FLOAT, Field::Steering),
     ("truck.effective.brake", SCS_VALUE_TYPE_FLOAT, Field::Brake),
     // Brake fade (owner 2026-11-21, docs/fadiga-freio/PLANO.md): the game's brake temperature and the pedal before it.
@@ -425,6 +646,23 @@ pub unsafe fn register(params: &TelemetryInitParamsV100) {
                 .count();
             log!("telemetry: {channel} of {wheels} wheels registered");
         }
+        // Live wheel rotation & axle lift offset so 3D tire dirt rotates and lifts with each wheel.
+        for (channel, base) in [
+            ("truck.wheel.rotation", TRUCK_ROTATION_CONTEXT),
+            ("trailer.wheel.rotation", TRAILER_ROTATION_CONTEXT),
+            ("truck.wheel.lift.offset", TRUCK_LIFT_CONTEXT),
+            ("trailer.wheel.lift.offset", TRAILER_LIFT_CONTEXT),
+        ] {
+            let Ok(c_name) = CString::new(channel) else { continue };
+            let wheels = (0..crate::reversing::MOST_WHEELS)
+                .filter(|&wheel| {
+                    let context = (base + wheel) as *mut c_void;
+                    register_channel(c_name.as_ptr(), wheel as u32, SCS_VALUE_TYPE_FLOAT, 0, on_channel, context)
+                        == SCS_RESULT_OK
+                })
+                .count();
+            log!("telemetry: {channel} of {wheels} wheels registered");
+        }
         // Additional coupled trailers (`trailer.1`..=`trailer.3`) for multi-trailer brake smoke.
         let mut extra_registered = 0usize;
         for i in 0..EXTRA_TRAILERS_COUNT {
@@ -453,6 +691,36 @@ pub unsafe fn register(params: &TelemetryInitParamsV100) {
         }
         if extra_registered > 0 {
             log!("telemetry: {extra_registered} extra trailers registered");
+        }
+        // Live H-shifter slot & range/splitter toggle channels for the Gear HUD.
+        if let Ok(slot_name) = CString::new("truck.hshifter.slot") {
+            let _ = register_channel(
+                slot_name.as_ptr(),
+                SCS_U32_NIL,
+                SCS_VALUE_TYPE_U32,
+                0,
+                on_channel,
+                HSHIFTER_SLOT_CONTEXT as *mut c_void,
+            );
+        }
+        if let Ok(sel_name) = CString::new("truck.hshifter.select") {
+            let mut sel_ok = 0usize;
+            for idx in 0..4u32 {
+                if register_channel(
+                    sel_name.as_ptr(),
+                    idx,
+                    SCS_VALUE_TYPE_BOOL,
+                    0,
+                    on_channel,
+                    (HSHIFTER_SELECT_CONTEXT + idx as usize) as *mut c_void,
+                ) == SCS_RESULT_OK
+                {
+                    sel_ok += 1;
+                }
+            }
+            if sel_ok > 0 {
+                log!("telemetry: {sel_ok} hshifter selectors registered");
+            }
         }
     }
 }
@@ -567,6 +835,8 @@ unsafe fn on_game_event(event: u32, info: *const c_void) {
                     ] = crate::rear_camera::nudged(&published);
                     (published.float_on, published.float_seen, published.float_pose) = crate::float_screen::published(&published);
                     bridge.plugin.telemetry.write(&published);
+                    let gb = GEARBOX.lock().unwrap_or_else(|e| e.into_inner()).snapshot(published.displayed_gear);
+                    bridge.plugin.gearbox_state.store(pack_gearbox_state(gb), Ordering::Release);
                 }
                 let (speed, paused) = (snapshot.speed, snapshot.paused);
                 drop(snapshot);
@@ -607,6 +877,8 @@ unsafe fn on_configuration(configuration: &ConfigurationEvent) {
         }
         match CStr::from_ptr(configuration.id).to_bytes() {
             b"truck" => on_truck(configuration),
+            b"controls" => on_controls(configuration),
+            b"hshifter" => on_hshifter(configuration),
             b"job" => on_job(configuration),
             // The first trailer (a game from before trailers were numbered says it without its number).
             b"trailer" | b"trailer.0" => {
@@ -652,12 +924,27 @@ unsafe fn on_truck(configuration: &ConfigurationEvent) {
         let mut cabin = [0.0; 3];
         let mut hook = None;
         let mut fuel_capacity = 0.0;
+        let mut forward_gears = 0u32;
+        let mut reverse_gears = 0u32;
+        let mut rpm_limit = 0.0f32;
         let mut configured = crate::reversing::Configured::default();
         for attribute in configuration.attributes() {
             configured.take(attribute);
             match CStr::from_ptr(attribute.name).to_bytes() {
                 b"fuel.capacity" => {
                     fuel_capacity = attribute.value.float();
+                    continue;
+                }
+                b"gears.forward" => {
+                    forward_gears = attribute.value.u32();
+                    continue;
+                }
+                b"gears.reverse" => {
+                    reverse_gears = attribute.value.u32();
+                    continue;
+                }
+                b"rpm.limit" => {
+                    rpm_limit = attribute.value.float();
                     continue;
                 }
                 b"hook.position" => {
@@ -699,11 +986,90 @@ unsafe fn on_truck(configuration: &ConfigurationEvent) {
         *CABIN.lock().unwrap_or_else(|e| e.into_inner()) = cabin;
         *TRUCK_HOOK.lock().unwrap_or_else(|e| e.into_inner()) = hook;
         *FUEL_CAPACITY.lock().unwrap_or_else(|e| e.into_inner()) = fuel_capacity;
+        {
+            let mut gb = GEARBOX.lock().unwrap_or_else(|e| e.into_inner());
+            if forward_gears > 0 {
+                gb.forward_gears = forward_gears.min(31) as u8;
+            }
+            if reverse_gears > 0 {
+                gb.reverse_gears = reverse_gears.min(7) as u8;
+            }
+            if rpm_limit > 500.0 {
+                gb.rpm_limit = rpm_limit;
+            }
+        }
         crate::reversing::truck_configured(&configured);
         if let Some(bridge) = bridge::get() {
             bridge.plugin.truck.write(&truck);
         }
         crate::screens::truck_changed(truck.id.as_str());
+        crate::dirt::truck_changed(truck.id.as_str());
+    }
+}
+
+/// Reads `"controls"` configuration (`shifter.type`: arcade / automatic / manual / hshifter).
+///
+/// # Safety
+/// As [`on_configuration`].
+unsafe fn on_controls(configuration: &ConfigurationEvent) {
+    // SAFETY: the attributes' names and string values are the SDK's, alive through the call.
+    unsafe {
+        for attribute in configuration.attributes() {
+            if CStr::from_ptr(attribute.name).to_bytes() == b"shifter.type"
+                && let Some(kind) = attribute.value.string()
+            {
+                let shifter = match kind.as_str() {
+                    "automatic" => ShifterKind::Automatic,
+                    "manual" => ShifterKind::Sequential,
+                    "hshifter" => ShifterKind::HShifter,
+                    _ => ShifterKind::Arcade,
+                };
+                let mut gb = GEARBOX.lock().unwrap_or_else(|e| e.into_inner());
+                if gb.shifter != shifter {
+                    log!("gearbox: shifter type -> {kind}");
+                    gb.shifter = shifter;
+                }
+            }
+        }
+    }
+}
+
+/// Reads `"hshifter"` configuration (`selector.count`, `slot.gear`, `slot.handle.position`, `slot.selectors`)
+/// and automatically identifies which toggle bit is Range (Caixa) vs Splitter (Reduzida/Normal).
+///
+/// # Safety
+/// As [`on_configuration`].
+unsafe fn on_hshifter(configuration: &ConfigurationEvent) {
+    // SAFETY: the attributes' names are the SDK's, alive through the call.
+    unsafe {
+        let mut selector_count = 0u8;
+        let mut handles: Vec<(u32, u32)> = Vec::new();
+        let mut sel_masks: Vec<(u32, u32)> = Vec::new();
+        let mut gears: Vec<(u32, i32)> = Vec::new();
+        for attribute in configuration.attributes() {
+            match CStr::from_ptr(attribute.name).to_bytes() {
+                b"selector.count" => selector_count = attribute.value.u32().min(4) as u8,
+                b"slot.handle.position" => handles.push((attribute.index, attribute.value.u32())),
+                b"slot.selectors" => sel_masks.push((attribute.index, attribute.value.u32())),
+                b"slot.gear" => gears.push((attribute.index, attribute.value.s32())),
+                _ => {}
+            }
+        }
+        let mut slots: Vec<(u32, u32, i32)> = Vec::new();
+        for &(idx, gear) in &gears {
+            let handle = handles.iter().find(|&&(i, _)| i == idx).map_or(0, |&(_, h)| h);
+            let mask = sel_masks.iter().find(|&&(i, _)| i == idx).map_or(0, |&(_, m)| m);
+            slots.push((handle, mask, gear));
+        }
+        let (range_bit, split_bit) = detect_hshifter_selectors(selector_count, &slots);
+        let mut gb = GEARBOX.lock().unwrap_or_else(|e| e.into_inner());
+        gb.selector_count = selector_count;
+        gb.range_bit = range_bit;
+        gb.split_bit = split_bit;
+        log!(
+            "gearbox: hshifter selectors={selector_count}, slots={}, range_bit={range_bit:?}, split_bit={split_bit:?}",
+            slots.len()
+        );
     }
 }
 
@@ -735,9 +1101,18 @@ unsafe fn on_extra_trailer(slot: usize, configuration: &ConfigurationEvent) {
         }
         let mut extras = EXTRA_TRAILERS.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(t) = extras.get_mut(slot) {
+            t.hook_z = configured.hook[2];
             t.wheel_count = configured.count;
             for at in 0..crate::reversing::MOST_WHEELS {
                 t.wheel_at[at] = if at < configured.count { configured.wheels[at].at } else { [0.0; 3] };
+            }
+            if configured.count > 0 {
+                log!(
+                    "trailer.{}: hook_z={:.2}, {} wheels",
+                    slot + 1,
+                    t.hook_z,
+                    configured.count
+                );
             }
         }
     }
@@ -800,8 +1175,20 @@ unsafe fn on_channel_value(value: *const ScsValue, context: *mut c_void) {
     // SAFETY: `value` is the SDK's, of the type the channel was registered with (each `Field` reads its own),
     // or null.
     unsafe {
-        // A wheel's suspension, the truck's or the trailer's (`register`): metres pressed in.
         let at = context as usize;
+        // Live H-shifter handle slot & range/splitter toggle channels for the Gear HUD.
+        if at == HSHIFTER_SLOT_CONTEXT {
+            let slot = value.as_ref().map_or(0, ScsValue::u32).min(15) as u8;
+            GEARBOX.lock().unwrap_or_else(|e| e.into_inner()).hshifter_slot = slot;
+            return;
+        }
+        if (HSHIFTER_SELECT_CONTEXT..HSHIFTER_SELECT_CONTEXT + 4).contains(&at) {
+            let idx = at - HSHIFTER_SELECT_CONTEXT;
+            let on = value.as_ref().is_some_and(ScsValue::bool);
+            GEARBOX.lock().unwrap_or_else(|e| e.into_inner()).selectors[idx] = on;
+            return;
+        }
+        // A wheel's suspension, the truck's or the trailer's (`register`): metres pressed in.
         if (TRUCK_SUBSTANCE_CONTEXT..TRUCK_SUBSTANCE_CONTEXT + crate::reversing::MOST_WHEELS).contains(&at) {
             if let Some(v) = value.as_ref() {
                 crate::dirt::set_wheel_substance(false, at - TRUCK_SUBSTANCE_CONTEXT, v.u32());
@@ -847,6 +1234,26 @@ unsafe fn on_channel_value(value: *const ScsValue, context: *mut c_void) {
                 }
             } else if let Some(slot) = vehicles.deflection.get_mut(at - SUSPENSION_CONTEXT) {
                 *slot = deflection;
+            }
+            return;
+        }
+        if (TRUCK_ROTATION_CONTEXT..TRAILER_LIFT_CONTEXT + crate::reversing::MOST_WHEELS).contains(&at) {
+            let v = value.as_ref().map_or(0.0, ScsValue::float);
+            let mut vehicles = crate::reversing::VEHICLES.lock().unwrap_or_else(|e| e.into_inner());
+            if at >= TRAILER_LIFT_CONTEXT {
+                if let Some(slot) = vehicles.trailer_wheel_lift.get_mut(at - TRAILER_LIFT_CONTEXT) {
+                    *slot = v;
+                }
+            } else if at >= TRUCK_LIFT_CONTEXT {
+                if let Some(slot) = vehicles.truck_wheel_lift.get_mut(at - TRUCK_LIFT_CONTEXT) {
+                    *slot = v;
+                }
+            } else if at >= TRAILER_ROTATION_CONTEXT {
+                if let Some(slot) = vehicles.trailer_wheel_rotation.get_mut(at - TRAILER_ROTATION_CONTEXT) {
+                    *slot = v;
+                }
+            } else if let Some(slot) = vehicles.truck_wheel_rotation.get_mut(at - TRUCK_ROTATION_CONTEXT) {
+                *slot = v;
             }
             return;
         }
@@ -906,12 +1313,22 @@ unsafe fn on_channel_value(value: *const ScsValue, context: *mut c_void) {
             Field::ParkingBrake => s.parking_brake = value.bool(),
             Field::LowBeam => s.low_beam = value.bool(),
             Field::HighBeam => s.high_beam = value.bool(),
+            Field::ParkingLights => s.parking_lights = value.bool(),
+            Field::BeaconLights => s.beacon_lights = value.bool(),
+            Field::HazardLights => s.hazard_lights = value.bool(),
+            Field::AuxFrontLights => s.aux_front_lights = value.u32().min(2) as u8,
+            Field::AuxRoofLights => s.aux_roof_lights = value.u32().min(2) as u8,
             Field::LeftBlinker => s.left_blinker = value.bool(),
             Field::RightBlinker => s.right_blinker = value.bool(),
             Field::HeadOffset => {
                 let p = value.fplacement();
                 (s.head_x, s.head_y, s.head_z) = (p.x, p.y, p.z);
                 (s.head_heading, s.head_pitch) = (p.heading, p.pitch);
+            }
+            Field::CabinOffset => {
+                let p = value.fplacement();
+                *CABIN_OFFSET.lock().unwrap_or_else(|e| e.into_inner()) =
+                    ([p.x, p.y, p.z], [p.heading, p.pitch, p.roll]);
             }
             Field::Steering => s.steering = value.float(),
             Field::Brake => s.brake = value.float(),
@@ -951,11 +1368,19 @@ fn reset(s: &mut Telemetry, field: Field) {
         Field::ParkingBrake => s.parking_brake = d.parking_brake,
         Field::LowBeam => s.low_beam = d.low_beam,
         Field::HighBeam => s.high_beam = d.high_beam,
+        Field::ParkingLights => s.parking_lights = d.parking_lights,
+        Field::BeaconLights => s.beacon_lights = d.beacon_lights,
+        Field::HazardLights => s.hazard_lights = d.hazard_lights,
+        Field::AuxFrontLights => s.aux_front_lights = d.aux_front_lights,
+        Field::AuxRoofLights => s.aux_roof_lights = d.aux_roof_lights,
         Field::LeftBlinker => s.left_blinker = d.left_blinker,
         Field::RightBlinker => s.right_blinker = d.right_blinker,
         Field::HeadOffset => {
             (s.head_x, s.head_y, s.head_z) = (d.head_x, d.head_y, d.head_z);
             (s.head_heading, s.head_pitch) = (d.head_heading, d.head_pitch);
+        }
+        Field::CabinOffset => {
+            *CABIN_OFFSET.lock().unwrap_or_else(|e| e.into_inner()) = ([0.0; 3], [0.0; 3]);
         }
         Field::Steering => s.steering = d.steering,
         Field::Brake => s.brake = d.brake,

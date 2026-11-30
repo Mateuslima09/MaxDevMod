@@ -125,6 +125,7 @@ export const words: CompanionWords = {
       gunslinger: '총잡이',
       stout: '통통이',
       builder: '현장 소장',
+      maxdevmod: 'MaxDevMod',
     },
     personNote: '다음에 내릴 때부터 적용됩니다.',
     restartNote: '게임이 실행 중입니다. 캐릭터 변경을 적용하려면 게임을 다시 시작하세요.',

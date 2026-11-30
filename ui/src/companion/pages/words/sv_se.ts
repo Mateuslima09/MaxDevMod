@@ -126,6 +126,7 @@ export const words: CompanionWords = {
       gunslinger: 'Revolverman',
       stout: 'Bamse',
       builder: 'Ingenjören',
+      maxdevmod: 'MaxDevMod',
     },
     personNote: 'Gäller nästa gång du kliver ur.',
     restartNote: 'Spelet är öppet: starta om det för att bytet av figur ska gälla.',

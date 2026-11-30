@@ -127,6 +127,7 @@ export const words: CompanionWords = {
       gunslinger: 'Pisztolyhős',
       stout: 'Pocakos',
       builder: 'Mérnöknő',
+      maxdevmod: 'MaxDevMod',
     },
     personNote: 'A következő kiszálláskor lép életbe.',
     restartNote: 'A játék fut: indítsd újra, hogy a karaktercsere érvénybe lépjen.',

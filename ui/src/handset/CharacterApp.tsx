@@ -29,8 +29,23 @@ export function CharacterApp({ words }: { words: CharacterWords }) {
                 postToHost({ type: 'characterPerson', person: place })
               }}
             >
-              <img src={person.picture} alt="" draggable={false} />
-              <span>{name(words, place)}</span>
+              {here && (
+                <span className="handset-person-check" aria-hidden="true">
+                  <svg viewBox="0 0 16 16" width="11" height="11" fill="none">
+                    <path
+                      d="M3.2 8.4 6.4 11.6 12.8 4.8"
+                      stroke="currentColor"
+                      strokeWidth="2.3"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                </span>
+              )}
+              <div className="handset-person-stage">
+                <img src={person.picture} alt="" draggable={false} />
+              </div>
+              <span className="handset-person-name">{name(words, place)}</span>
             </button>
           )
         })}
@@ -60,7 +75,7 @@ export const CHARACTER_WORDS: Record<'en' | 'pt', CharacterWords> = {
 }
 
 /** WestPlay's own people, in the bridge's `CHARACTER_PEOPLE` order (as the companion's `CHARACTER_PEOPLE`). */
-const PEOPLE = [
+const PEOPLE: readonly { picture: string; kind: 'man' | 'woman'; off?: boolean; label?: string }[] = [
   { picture: '/characters/wt.png', kind: 'man' },
   { picture: '/characters/wm.png', kind: 'woman' },
   { picture: '/characters/wc.png', kind: 'man' },
@@ -70,11 +85,15 @@ const PEOPLE = [
   { picture: '/characters/wg.png', kind: 'man', off: true },
   // The woman in the hard hat and safety vest (owner 2026-11-20).
   { picture: '/characters/wo.png', kind: 'woman' },
-] as const
+  // The MaxDevMod branded man (owner 2026-11-29).
+  { picture: '/characters/wx.png', kind: 'man', label: 'MaxDevMod' },
+]
 
-/** "Man 1", "Woman 1"… each kind numbered from 1. */
+/** "Man 1", "Woman 1"… each kind numbered from 1 (or the person's own brand label if set). */
 function name(words: CharacterWords, place: number): string {
-  const kind = PEOPLE[place]?.kind ?? 'man'
-  const n = PEOPLE.slice(0, place + 1).filter((person) => person.kind === kind).length
+  const chosen = PEOPLE[place]
+  if (chosen?.label) return chosen.label
+  const kind = chosen?.kind ?? 'man'
+  const n = PEOPLE.slice(0, place + 1).filter((person) => person.kind === kind && !person.off).length
   return (kind === 'man' ? words.man : words.woman).replaceAll('{n}', String(n))
 }

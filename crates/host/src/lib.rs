@@ -38,6 +38,7 @@ mod spotify;
 pub mod startup;
 mod tiktok;
 mod truck_commands;
+mod auto_lights;
 mod auto_suspension;
 mod brake_fade;
 mod typing;
@@ -374,6 +375,7 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
     // The truck's commands the phones hold, for the plugin's input device.
     let mut truck_commands = truck_commands::TruckCommands::default();
     let mut auto_suspension = auto_suspension::AutoSuspension::default();
+    let mut auto_lights = auto_lights::AutoLights::default();
     // Brake fade (brake_fade.rs): only modelled and logged for now (docs/fadiga-freio/PLANO.md, phase B).
     let mut brake_fade = brake_fade::BrakeFade::default();
     let mut brake_fade_logged: Option<Instant> = None;
@@ -381,6 +383,14 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
     let mut brake_told = 0u8;
     let mut brakes_posted: Option<Instant> = None;
     let mut last_weather: Option<weather::Weather> = None;
+    let initial_settings = config.settings.get();
+    let mut dirt_intensity: u32 = u32::from(initial_settings.dirt_intensity.min(4));
+    let mut dirt_simulate_station: bool = initial_settings.dirt_simulate_station.0;
+    let mut rain_drops_intensity: u32 = u32::from(initial_settings.rain_drops_intensity.min(3));
+    let mut rain_drops_test: bool = false;
+    let mut last_dirt_packed: u32 = u32::MAX;
+    let mut last_gearbox_raw: u32 = 0;
+    bridge.bridge().host.gear_hud.store(initial_settings.gear_hud.pack(), Ordering::Release);
     // The player's account, for the phone's Nupay (wallet.rs).
     let mut wallet_game = westplay_setup::game::current();
     let mut wallet = wallet::Wallet::open(&config.data_dir, wallet_game.sdk_id());
@@ -398,6 +408,7 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
     }
     let mut map_shown: (Option<String>, Option<u64>) = (None, None);
     let mut map_pumps: Option<Vec<[f32; 2]>> = None;
+    let mut map_wash_sites: Vec<[f32; 2]> = Vec::new();
     let mut status = Status {
         webview_version: webview.version.clone(),
         cab_adapter: cab_gpu.and_then(|luid| graphics::name_of(luid, &adapters)),
@@ -932,6 +943,7 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
             host.character_hints_key.store(character.hints_key.get(), Ordering::Release);
             let switch = |on: settings::Shown| if on.0 { 1 } else { 2 };
             host.freight_papers.store(switch(character.papers), Ordering::Release);
+            host.manual_coupling.store(switch(character.coupling), Ordering::Release);
             host.manual_refuel.store(switch(character.refuel), Ordering::Release);
             host.pay_attendant.store(switch(character.pay_attendant), Ordering::Release);
             host.virtual_mirrors.store(config.settings.get().virtual_mirrors.bridge_value(), Ordering::Release);
@@ -989,16 +1001,24 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
         // The truck's commands the phones hold, as the plugin gives them to the game.
         // And the suspension by itself, if the player turned it on (auto_suspension.rs).
         let susp_settings = config.settings.get();
+        let now = Instant::now();
         let auto_held = auto_suspension.tick_with_damping(
             susp_settings.suspension_auto,
             susp_settings.suspension_damping,
             Duration::from_secs(u64::from(settings::suspension_auto_delay(&susp_settings))),
             Duration::from_secs(u64::from(settings::suspension_auto_return(&susp_settings))),
-            Duration::from_secs(u64::from(settings::suspension_auto_brake(&susp_settings))),
+            settings::suspension_auto_brake_duration(&susp_settings),
             last_telemetry.as_ref(),
-            Instant::now(),
+            now,
         );
-        host.truck_commands.store(truck_commands.held(Instant::now()) | auto_held, Ordering::Release);
+        let lights_held = auto_lights.tick(
+            susp_settings.headlights.auto_lights,
+            susp_settings.headlights.drl,
+            last_telemetry.as_ref(),
+            last_weather.as_ref(),
+            now,
+        );
+        host.truck_commands.store(truck_commands.held(now) | auto_held | lights_held, Ordering::Release);
         // Brake fade: the discs' temperatures and the brake left, logged every 2 s while the truck moves.
         {
             let job = bridge.bridge().plugin.job.read().filter(|job| job.active && job.cargo_loaded);
@@ -1235,11 +1255,17 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                 map_shown = (update.folder.clone(), update.built);
                 let _ = webview.post_json(&maps::map_message(map_shown.0.as_deref(), map_shown.1));
                 (status.map_folder, status.map_built) = map_shown.clone();
-                // The map's fuel pumps, for refuelling by hand (pumps.rs).
+                // The map's fuel pumps, for refuelling by hand (pumps.rs), plus garages & workshops for WAP washing.
                 map_pumps = map_shown.0.as_deref().and_then(|folder| pumps::load(&maps_dir, folder));
+                map_wash_sites = map_shown
+                    .0
+                    .as_deref()
+                    .map(|folder| pumps::load_wash_sites(&maps_dir, folder))
+                    .unwrap_or_default();
                 log!(
-                    "[pumps] {} of the map shown",
-                    map_pumps.as_ref().map_or("none known".to_owned(), |p| p.len().to_string())
+                    "[pumps] {} of the map shown ({} wash sites: fuel/garage/service)",
+                    map_pumps.as_ref().map_or("none known".to_owned(), |p| p.len().to_string()),
+                    map_wash_sites.len()
                 );
                 (config.on_status)(&status);
             }
@@ -1444,6 +1470,7 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                     last_job = None;
                     last_layout = None;
                     typing_state = None;
+                    last_gearbox_raw = 0;
                     let route = route_message
                         .iter()
                         .chain(&route_stops_message)
@@ -1583,16 +1610,86 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                         log!("[screen] keep screen on with truck off: {}", if on { "on" } else { "off" });
                     }
                 }
+                Some(PageMessage::Dirt { intensity, simulate_station, wash, rain_intensity, rain_test }) => {
+                    let mut settings = config.settings.get();
+                    let mut changed = false;
+                    if let Some(level) = intensity {
+                        dirt_intensity = level.min(4);
+                        if settings.dirt_intensity != dirt_intensity as u8 {
+                            settings.dirt_intensity = dirt_intensity as u8;
+                            changed = true;
+                        }
+                    }
+                    if let Some(sim) = simulate_station {
+                        dirt_simulate_station = sim;
+                        if settings.dirt_simulate_station.0 != sim {
+                            settings.dirt_simulate_station = settings::Shown(sim);
+                            changed = true;
+                        }
+                    }
+                    if let Some(rlevel) = rain_intensity {
+                        rain_drops_intensity = rlevel.min(3);
+                        if rain_drops_intensity == 0 {
+                            rain_drops_test = false;
+                        }
+                        if settings.rain_drops_intensity != rain_drops_intensity as u8 {
+                            settings.rain_drops_intensity = rain_drops_intensity as u8;
+                            changed = true;
+                        }
+                    }
+                    if let Some(rtest) = rain_test {
+                        rain_drops_test = rtest;
+                        if rtest && rain_drops_intensity == 0 {
+                            rain_drops_intensity = 2;
+                            settings.rain_drops_intensity = 2;
+                            changed = true;
+                        }
+                    }
+                    if changed {
+                        config.settings.set(settings.clone());
+                        (config.on_settings)(&settings);
+                    }
+                    let rain_pct =
+                        last_weather.as_ref().and_then(|w| w.wetness).map_or(0, u32::from).min(100);
+                    let active_rain_pct: u8 = last_weather.as_ref().map_or(0, |w| {
+                        let wet = w.wetness.unwrap_or(0).min(100);
+                        if w.now == weather::Sky::Rain { wet.max(65) } else { wet }
+                    });
+                    let at_wash_site = last_telemetry.as_ref().is_some_and(|t| {
+                        pumps::told(map_pumps.as_deref(), [t.x, t.z]) == 1
+                            || pumps::at_wash_site(&map_wash_sites, [t.x, t.z])
+                    });
+                    let cfg = (dirt_intensity & 0x7)
+                        | (u32::from(dirt_simulate_station) << 3)
+                        | (u32::from(at_wash_site) << 4)
+                        | ((rain_pct & 0xFF) << 8)
+                        | (1 << 16);
+                    bridge.bridge().host.dirt_config.store(cfg, Ordering::Release);
+                    bridge.bridge().host.rain_drops_config.store(
+                        westplay_shared::pack_rain_drops_config(
+                            rain_drops_intensity as u8,
+                            rain_drops_test,
+                            active_rain_pct,
+                        ),
+                        Ordering::Release,
+                    );
+                    if wash == Some(true) {
+                        bridge.bridge().host.dirt_wash_seq.fetch_add(1, Ordering::AcqRel);
+                    }
+                    last_dirt_packed = u32::MAX;
+                }
                 // The Modo Personagem's switches, from a phone (the game's, or the player's own): the app's settings,
                 // the companion's Personagem page the same (owner 2026-11-13).
                 Some(
                     message @ (PageMessage::FreightPapers { .. }
+                    | PageMessage::ManualCoupling { .. }
                     | PageMessage::ManualRefuel { .. }
                     | PageMessage::PayAttendant { .. }),
                 ) => {
                     let mut settings = config.settings.get();
                     let (slot, on, what) = match message {
                         PageMessage::FreightPapers { on } => (&mut settings.character.papers, on, "papers"),
+                        PageMessage::ManualCoupling { on } => (&mut settings.character.coupling, on, "coupling"),
                         PageMessage::ManualRefuel { on } => (&mut settings.character.refuel, on, "refuel"),
                         PageMessage::PayAttendant { on } => (&mut settings.character.pay_attendant, on, "pay"),
                         _ => unreachable!(),
@@ -1673,15 +1770,20 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                         log!("[handset] the suspension smooth-road return delay: {secs} s");
                     }
                 }
-                // Hard-braking raise delay (1..=5 s), from the Suspensão app (owner 2026-11-23).
+                // Hard-braking raise delay (15 ms, 30 ms, or 1..=5 s), from the Suspensão app (owner 2026-11-23).
                 Some(PageMessage::SuspensionAutoBrake { secs }) => {
-                    let secs = secs.clamp(1, 5);
+                    let val = match secs {
+                        15 => 15,
+                        30 => 30,
+                        s => s.clamp(1, 5),
+                    };
                     let mut settings = config.settings.get();
-                    if settings::suspension_auto_brake(&settings) != secs {
-                        settings.suspension_auto_brake = secs;
+                    if settings::suspension_auto_brake(&settings) != val {
+                        settings.suspension_auto_brake = val;
                         config.settings.set(settings.clone());
                         (config.on_settings)(&settings);
-                        log!("[handset] the suspension braking raise delay: {secs} s");
+                        let unit = if val == 15 || val == 30 { "ms" } else { "s" };
+                        log!("[handset] the suspension braking raise delay: {val} {unit}");
                     }
                 }
                 // Brake fade, on or off and how soon (owner 2026-11-21).
@@ -2006,6 +2108,140 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                     // The player's own suspension press: the suspension by itself waits.
                     if down && command.contains("susp") {
                         auto_suspension.manual(Instant::now());
+                    }
+                    // The player's own headlight switch press: pause auto-headlights for 60 s.
+                    if down && matches!(command.as_str(), "light" | "lightoff" | "lightpark" | "lighton") {
+                        auto_lights.note_manual(Instant::now());
+                    }
+                }
+                Some(PageMessage::HeadlightsFlash) => {
+                    auto_lights.trigger_double_flash(Instant::now());
+                }
+                Some(PageMessage::GearHud {
+                    enabled,
+                    corner,
+                    size,
+                    on_foot,
+                    show_rpm,
+                    offset_x,
+                    offset_y,
+                    scale_pct,
+                    opacity_pct,
+                }) => {
+                    let mut settings = config.settings.get();
+                    if let Some(on) = enabled {
+                        settings.gear_hud.enabled = on;
+                    }
+                    if let Some(c) = corner {
+                        settings.gear_hud.corner = c;
+                    }
+                    if let Some(sz) = size {
+                        settings.gear_hud.size = sz;
+                    }
+                    if let Some(on) = on_foot {
+                        settings.gear_hud.on_foot = on;
+                    }
+                    if let Some(on) = show_rpm {
+                        settings.gear_hud.show_rpm = on;
+                    }
+                    if let Some(v) = offset_x {
+                        settings.gear_hud.offset_x = v;
+                    }
+                    if let Some(v) = offset_y {
+                        settings.gear_hud.offset_y = v;
+                    }
+                    if let Some(v) = scale_pct {
+                        settings.gear_hud.scale_pct = v;
+                    }
+                    if let Some(v) = opacity_pct {
+                        settings.gear_hud.opacity_pct = v;
+                    }
+                    settings.gear_hud = settings.gear_hud.sanitized();
+                    bridge.bridge().host.gear_hud.store(settings.gear_hud.pack(), Ordering::Release);
+                    if settings != config.settings.get() {
+                        config.settings.set(settings.clone());
+                        (config.on_settings)(&settings);
+                        log!("[handset] gear hud: {:?}", settings.gear_hud);
+                    }
+                }
+                Some(PageMessage::Headlights {
+                    auto_lights: auto_on,
+                    drl,
+                    low_color,
+                    high_color,
+                    intensity,
+                    range,
+                    angle,
+                    pitch,
+                    high_intensity,
+                    high_range,
+                    high_angle,
+                    high_pitch,
+                }) => {
+                    let mut settings = config.settings.get();
+                    let prev = settings.headlights;
+                    if let Some(on) = auto_on {
+                        settings.headlights.auto_lights = on;
+                    }
+                    if let Some(mode) = drl {
+                        settings.headlights.drl = mode;
+                    }
+                    if let Some(c) = low_color {
+                        settings.headlights.beam.low_color = c;
+                    }
+                    if let Some(c) = high_color {
+                        settings.headlights.beam.high_color = c;
+                    }
+                    if let Some(v) = intensity {
+                        settings.headlights.beam.intensity = v;
+                    }
+                    if let Some(v) = range {
+                        settings.headlights.beam.range = v;
+                    }
+                    if let Some(v) = angle {
+                        settings.headlights.beam.angle = v;
+                    }
+                    if let Some(v) = pitch {
+                        settings.headlights.beam.pitch = v;
+                    }
+                    if let Some(v) = high_intensity {
+                        settings.headlights.beam.high_intensity = v;
+                    }
+                    if let Some(v) = high_range {
+                        settings.headlights.beam.high_range = v;
+                    }
+                    if let Some(v) = high_angle {
+                        settings.headlights.beam.high_angle = v;
+                    }
+                    if let Some(v) = high_pitch {
+                        settings.headlights.beam.high_pitch = v;
+                    }
+                    settings.headlights.beam = settings.headlights.beam.sanitized();
+                    let b = settings.headlights.beam;
+                    bridge.bridge().host.headlight_beam.store(
+                        westplay_shared::pack_headlight_beam(
+                            b.low_color.code(),
+                            b.intensity,
+                            b.range,
+                            b.angle,
+                            b.pitch,
+                        ),
+                        Ordering::Release,
+                    );
+                    bridge.bridge().host.headlight_high_beam.store(
+                        westplay_shared::pack_headlight_beam(
+                            b.high_color.code(),
+                            b.high_intensity,
+                            b.high_range,
+                            b.high_angle,
+                            b.high_pitch,
+                        ),
+                        Ordering::Release,
+                    );
+                    if settings.headlights != prev {
+                        config.settings.set(settings.clone());
+                        (config.on_settings)(&settings);
+                        log!("[handset] headlights updated: {:?}", settings.headlights);
                     }
                 }
                 Some(PageMessage::VolumeShown { volume }) => {
@@ -2771,6 +3007,13 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                 let _ = webview.post_json(&serde_json::json!({ "type": "menuGone", "gone": gone }).to_string());
             }
             let distance = camera::Camera::distance(telemetry, outside).unwrap_or(0.0) as f32;
+            let (win_l, win_r) =
+                westplay_shared::unpack_windows_open(plugin.windows_open.load(Ordering::Acquire)).unwrap_or((0.0, 0.0));
+            let window_open = if outside {
+                camera::effective_window_open(win_l, win_r, camera::Camera::local_x(telemetry))
+            } else {
+                0.0
+            };
             let turn = game_settings.camera().steering_turn(telemetry.steering);
             let head = speakers::Head::of(telemetry).turned(turn);
             // The truck's speakers: its parts' for a truck whose speakers come with them (none until they're
@@ -2782,22 +3025,23 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
             };
             // When audio output is routed to the phone/iPad (`Device`), play clean stereo directly without truck
             // speaker spatialization or outside-cab muffling (so YouTube & music work cleanly in Modo Personagem).
-            let (eff_speakers, eff_outside, eff_distance) = if audio_output == settings::AudioOutput::Device {
-                (None, false, 0.0)
-            } else {
-                (truck_speakers, outside, distance)
-            };
+            let (eff_speakers, eff_outside, eff_distance, eff_window_open) =
+                if audio_output == settings::AudioOutput::Device {
+                    (None, false, 0.0, 0.0)
+                } else {
+                    (truck_speakers, outside, distance, window_open)
+                };
             if let Some(player) = &youtube {
-                let _ = player.cab(eff_speakers, head, eff_outside, eff_distance, equalizer, spectrum);
+                let _ = player.cab(eff_speakers, head, eff_outside, eff_distance, eff_window_open, equalizer, spectrum);
             }
             if let Some(player) = &apple_music {
-                let _ = player.cab(eff_speakers, head, eff_outside, eff_distance, equalizer, spectrum);
+                let _ = player.cab(eff_speakers, head, eff_outside, eff_distance, eff_window_open, equalizer, spectrum);
             }
             if let Some(player) = &youtube_music {
-                let _ = player.cab(eff_speakers, head, eff_outside, eff_distance, equalizer, spectrum);
+                let _ = player.cab(eff_speakers, head, eff_outside, eff_distance, eff_window_open, equalizer, spectrum);
             }
             if let Some(player) = &spotify {
-                let _ = player.cab(eff_speakers, head, eff_outside, eff_distance, equalizer, spectrum);
+                let _ = player.cab(eff_speakers, head, eff_outside, eff_distance, eff_window_open, equalizer, spectrum);
             }
         }
 
@@ -2822,10 +3066,104 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
         if last_telemetry_post.elapsed() >= telemetry_every {
             last_telemetry_post = Instant::now();
             let plugin = &bridge.bridge().plugin;
-            // Whether the truck stands at a fuel pump, told to the plugin (refuelling by hand).
+            // Whether the truck stands at a fuel pump (refuelling by hand) or at a gas station / garage / workshop (WAP wash).
+            let mut at_wash_site = false;
             if let Some(telemetry) = plugin.telemetry.read() {
                 let at = pumps::told(map_pumps.as_deref(), [telemetry.x, telemetry.z]);
                 bridge.bridge().host.at_pump.store(at, Ordering::Release);
+                at_wash_site = at == 1 || pumps::at_wash_site(&map_wash_sites, [telemetry.x, telemetry.z]);
+            }
+            // Keep 3D dirt & bodywork rain-drops config synced to plugin, and forward live state to phone/iPad.
+            let rain_pct = last_weather.as_ref().and_then(|w| w.wetness).map_or(0, u32::from).min(100);
+            let active_rain_pct: u8 = last_weather.as_ref().map_or(0, |w| {
+                let wet = w.wetness.unwrap_or(0).min(100);
+                if w.now == weather::Sky::Rain { wet.max(65) } else { wet }
+            });
+            let dirt_cfg = (dirt_intensity & 0x7)
+                | (u32::from(dirt_simulate_station) << 3)
+                | (u32::from(at_wash_site) << 4)
+                | ((rain_pct & 0xFF) << 8)
+                | (1 << 16);
+            bridge.bridge().host.dirt_config.store(dirt_cfg, Ordering::Release);
+            bridge.bridge().host.rain_drops_config.store(
+                westplay_shared::pack_rain_drops_config(
+                    rain_drops_intensity as u8,
+                    rain_drops_test,
+                    active_rain_pct,
+                ),
+                Ordering::Release,
+            );
+            // Sync live Gear HUD settings to plugin (`HostBlock::gear_hud`) and forward live gearbox snapshot to phone.
+            bridge.bridge().host.gear_hud.store(config.settings.get().gear_hud.pack(), Ordering::Release);
+            let gb_raw = bridge.bridge().plugin.gearbox_state.load(Ordering::Acquire);
+            if gb_raw != last_gearbox_raw
+                && let Some(gb) = westplay_shared::unpack_gearbox_state(gb_raw)
+            {
+                last_gearbox_raw = gb_raw;
+                let shifter_word = match gb.shifter {
+                    westplay_shared::ShifterKind::Arcade => "arcade",
+                    westplay_shared::ShifterKind::Automatic => "automatic",
+                    westplay_shared::ShifterKind::Sequential => "sequential",
+                    westplay_shared::ShifterKind::HShifter => "hshifter",
+                };
+                let msg = serde_json::json!({
+                    "type": "gearbox",
+                    "shifter": shifter_word,
+                    "forwardGears": gb.forward_gears,
+                    "reverseGears": gb.reverse_gears,
+                    "hasRange": gb.has_range,
+                    "rangeHigh": gb.range_high,
+                    "hasSplit": gb.has_split,
+                    "splitHigh": gb.split_high,
+                    "crawler": gb.crawler,
+                    "slot": gb.slot,
+                    "rpmLimit": u32::from(gb.rpm_limit_100) * 100,
+                });
+                let _ = webview.post_json(&msg.to_string());
+            }
+            let hl = config.settings.get().headlights.beam.sanitized();
+            bridge.bridge().host.headlight_beam.store(
+                westplay_shared::pack_headlight_beam(
+                    hl.low_color.code(),
+                    hl.intensity,
+                    hl.range,
+                    hl.angle,
+                    hl.pitch,
+                ),
+                Ordering::Release,
+            );
+            bridge.bridge().host.headlight_high_beam.store(
+                westplay_shared::pack_headlight_beam(
+                    hl.high_color.code(),
+                    hl.high_intensity,
+                    hl.high_range,
+                    hl.high_angle,
+                    hl.high_pitch,
+                ),
+                Ordering::Release,
+            );
+            let dirt_raw = plugin.dirt_state.load(Ordering::Acquire);
+            if dirt_raw != last_dirt_packed {
+                last_dirt_packed = dirt_raw;
+                let truck_pct = dirt_raw & 0xFF;
+                let trailer_pct = (dirt_raw >> 8) & 0xFF;
+                let at_station = (dirt_raw & (1 << 16)) != 0;
+                let washing = (dirt_raw & (1 << 17)) != 0;
+                let wet_pct = ((dirt_raw >> 24) & 0xFF).min(100);
+                let msg = serde_json::json!({
+                    "type": "dirt",
+                    "truckPct": truck_pct,
+                    "trailerPct": trailer_pct,
+                    "atStation": at_station,
+                    "washing": washing,
+                    "intensity": dirt_intensity,
+                    "simulateStation": dirt_simulate_station,
+                    "rainIntensity": rain_drops_intensity,
+                    "rainTest": rain_drops_test,
+                    "wetPct": wet_pct,
+                });
+                let json = msg.to_string();
+                let _ = webview.post_json(&json);
             }
             // A write the game never finished (it crashed in the middle) reads as nothing: nothing to send. A
             // game that closed leaves its last telemetry behind: not sent (a page reloading would power on).
@@ -3504,6 +3842,7 @@ fn settings_message(settings: &settings::Settings) -> String {
         "equalizerCustom": settings.sound.custom,
         "characterPerson": settings.character.person.get(),
         "freightPapers": settings.character.papers.0,
+        "manualCoupling": settings.character.coupling.0,
         "manualRefuel": settings.character.refuel.0,
         "payAttendant": settings.character.pay_attendant.0,
         "virtualMirrors": settings.virtual_mirrors,
@@ -3526,6 +3865,8 @@ fn settings_message(settings: &settings::Settings) -> String {
         "brakeSmoke": settings.brake_smoke.0,
         "brakeAlarm": settings::brake_alarm_c(&settings),
         "audioOutput": settings.audio_output,
+        "headlights": settings.headlights,
+        "gearHud": settings.gear_hud,
     })
     .to_string()
 }
@@ -3556,6 +3897,15 @@ enum PageMessage {
     ScreenResolution { resolution: westplay_setup::game_mod::ScreenResolution },
     /// Keep the in-cabin screen powered on even when the truck's ignition/electrics are off.
     KeepScreenOn { on: bool },
+    /// Live 3D dirt settings & wash command from the phone/iPad.
+    #[serde(rename_all = "camelCase")]
+    Dirt {
+        intensity: Option<u32>,
+        simulate_station: Option<bool>,
+        wash: Option<bool>,
+        rain_intensity: Option<u32>,
+        rain_test: Option<bool>,
+    },
     /// The players' tone, set in the cab's Settings (Equalizer): the player's curve (bass, mid and treble, dB
     /// each), and whether it plays (Custom) or the speakers as tuned (Recommended).
     Equalizer {
@@ -3622,6 +3972,7 @@ enum PageMessage {
     /// The Modo Personagem's switches (a phone's Settings): the cargo's papers and coupling by hand, refuelling by
     /// hand, paying at the pump's attendant.
     FreightPapers { on: bool },
+    ManualCoupling { on: bool },
     ManualRefuel { on: bool },
     PayAttendant { on: bool },
     /// Which of the game's virtual mirrors show (a phone's Settings): `none`, `right`, `left` or `both`.
@@ -3673,6 +4024,37 @@ enum PageMessage {
     JobMarketIcon { id: u32, icon: String, cargo_id: String },
     /// Live handheld form-factor switch (`phone` = iPhone 340x720, `ipad` = vertical iPad 560x760).
     PhoneDevice { device: String },
+    /// Faróis (Headlights) app settings update (auto twilight/rain, DRL, and independent Low/High beam color, intensity, range, angle & pitch).
+    #[serde(rename_all = "camelCase")]
+    Headlights {
+        auto_lights: Option<bool>,
+        drl: Option<settings::DrlMode>,
+        low_color: Option<westplay_setup::headlights::ColorPreset>,
+        high_color: Option<westplay_setup::headlights::HighBeamColor>,
+        intensity: Option<u16>,
+        range: Option<u16>,
+        angle: Option<u16>,
+        pitch: Option<i8>,
+        high_intensity: Option<u16>,
+        high_range: Option<u16>,
+        high_angle: Option<u16>,
+        high_pitch: Option<i8>,
+    },
+    /// Faróis app: trigger a crisp 2x courtesy high-beam flash (`lighthorn`).
+    HeadlightsFlash,
+    /// Câmbio (Gear HUD) settings update from the phone/iPad.
+    #[serde(rename_all = "camelCase")]
+    GearHud {
+        enabled: Option<bool>,
+        corner: Option<settings::BrakeHudCorner>,
+        size: Option<settings::BrakeHudSize>,
+        on_foot: Option<bool>,
+        show_rpm: Option<bool>,
+        offset_x: Option<i8>,
+        offset_y: Option<i8>,
+        scale_pct: Option<u8>,
+        opacity_pct: Option<u8>,
+    },
 }
 
 /// The page's rectangle for the mirrors as the bridge has it (whole pixels, within the frame): none (all 0) if it's
@@ -4157,6 +4539,7 @@ mod tests {
                 "equalizerCustom": false,
                 "characterPerson": 0,
                 "freightPapers": true,
+                "manualCoupling": true,
                 "manualRefuel": true,
                 "payAttendant": true,
                 "virtualMirrors": "right",

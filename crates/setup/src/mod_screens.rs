@@ -217,12 +217,30 @@ fn inspect_single_interior(
     Some(InteriorInfo { gps_script, mesh })
 }
 
-/// True only for UI scripts that actually draw a GPS screen (never speedometers, trip computers, or radios).
+/// True only for in-cabin GPS UI scripts (never Route Advisor / F3 overlays, HUDs, world maps, speedometers, or radios).
 fn is_gps_only_script(script_path: &str, text: &str) -> bool {
+    let file = script_path.rsplit('/').next().unwrap_or(script_path).to_ascii_lowercase();
+    const FORBIDDEN: &[&str] = &[
+        "adviser",
+        "advisor",
+        "hud",
+        "world_map",
+        "minimap",
+        "overlay",
+        "convoy",
+        "desktop",
+        "menu",
+        "editor",
+        "photo",
+        "tutorial",
+        "chat",
+    ];
+    if FORBIDDEN.iter().any(|word| file.contains(word)) {
+        return false;
+    }
     if text.contains("ui::map") {
         return true;
     }
-    let file = script_path.rsplit('/').next().unwrap_or(script_path).to_ascii_lowercase();
     file.contains("gps") && text.contains("ui::group") && text.contains("id: 100")
 }
 
@@ -459,5 +477,17 @@ mod tests {
         for root in mods {
             let _ = std::fs::remove_dir_all(root);
         }
+    }
+
+    #[test]
+    fn ignores_route_advisor_and_hud_scripts() {
+        let map_script = "SiiNunit\n{\nui::map : _nameless.map {}\nui::group : _nameless.on {\n id: 100\n}\n}\n";
+        assert!(!is_gps_only_script("ui/adviser_gps.sii", map_script));
+        assert!(!is_gps_only_script("ui/adviser_map.sii", map_script));
+        assert!(!is_gps_only_script("ui/adviser.sii", map_script));
+        assert!(!is_gps_only_script("ui/world_map.sii", map_script));
+        assert!(!is_gps_only_script("ui/hud_minimap.sii", map_script));
+        assert!(is_gps_only_script("ui/gmaps_volvo_gps.sii", map_script));
+        assert!(is_gps_only_script("ui/dashboard/custom_gps.sii", map_script));
     }
 }

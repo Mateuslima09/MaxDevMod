@@ -126,6 +126,7 @@ export const words: CompanionWords = {
       gunslinger: 'მსროლელი',
       stout: 'ჩასუქებული',
       builder: 'ინჟინერი',
+      maxdevmod: 'MaxDevMod',
     },
     personNote: 'მოქმედებს შემდეგ ჩასვლაზე.',
     restartNote: 'თამაში გახსნილია: გადატვირთეთ, რომ პერსონაჟის შეცვლა ამოქმედდეს.',

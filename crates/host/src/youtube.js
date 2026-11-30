@@ -403,6 +403,84 @@
       channelId: channelIdIn(l),
     }
   }
+  // A track inside a YouTube Music Mix (`RD…`) playlist panel.
+  const fromPlaylistPanelVideo = (v) => {
+    if (!v?.videoId || v.unplayableText) return null
+    const duration = text(v.lengthText)
+    return {
+      video: v.videoId,
+      title: text(v.title),
+      channel: text(v.longBylineText ?? v.shortBylineText),
+      avatar: null,
+      thumbnail: image(v.thumbnail?.thumbnails),
+      duration,
+      views: '',
+      age: '',
+      live: false,
+      channelId: (v.longBylineText ?? v.shortBylineText)?.runs?.[0]?.navigationEndpoint?.browseEndpoint?.browseId ?? null,
+    }
+  }
+  const MUSIC_RE =
+    /\b(official\s+(hd\s+|4k\s+)?(music\s+)?video|official\s+audio|clipe\s+oficial|v[ií]deo\s+oficial|[aá]udio\s+oficial|ao\s+vivo|ac[uú]stico|lyric\s+video|lyrics|letra|remix|feat\.?|ft\.?|m[uú]sica|sertanejo|piseiro|arrocha|pagode|mod[aã]o|buteco|funk|trap|brega|forr[oó]|dvd\s+completo|dj\s+\w+)\b/i
+  const NON_MUSIC_RE =
+    /\b(gameplay|ets\s*2|euro\s*truck|american\s*truck|podcast|cortes\s+do|vlog|tutorial|unboxing|review|not[ií]cias|jornal|react|reagindo|epis[oó]dio|cap[ií]tulo)\b/i
+  const findMixPlaylistId = (items, videoId) => {
+    const ids = []
+    for (const item of items) {
+      const l = item.lockupViewModel
+      if (l?.contentId && /^RD[\w-]{6,}$/.test(l.contentId)) ids.push(l.contentId)
+      const radioId = item.compactRadioRenderer?.playlistId ?? item.compactPlaylistRenderer?.playlistId
+      if (radioId && /^RD[\w-]{6,}$/.test(radioId)) ids.push(radioId)
+    }
+    return ids.find((id) => id === `RD${videoId}` || id.startsWith(`RDAMVM`)) ?? ids[0] ?? null
+  }
+  const detectMusic = (videoId, data, flatSecondary, preferMusic) => {
+    const mixId = findMixPlaylistId(flatSecondary, videoId)
+    if (preferMusic || mixId) return { isMusic: true, mixId }
+    try {
+      const pr = player()?.getPlayerResponse?.()
+      if (pr?.videoDetails?.videoId === videoId) {
+        if (pr.microformat?.playerMicroformatRenderer?.category === 'Music') return { isMusic: true, mixId: null }
+        const author = pr.videoDetails?.author ?? ''
+        const title = pr.videoDetails?.title ?? ''
+        if (/ - Topic$|VEVO$/i.test(author) || MUSIC_RE.test(title) || MUSIC_RE.test(author)) {
+          return { isMusic: true, mixId: null }
+        }
+      }
+    } catch {}
+    const primary = data?.contents?.twoColumnWatchNextResults?.results?.results?.contents ?? []
+    const primaryJson = stringify(primary)
+    if (
+      primaryJson.includes('BADGE_STYLE_TYPE_VERIFIED_ARTIST') ||
+      primaryJson.includes('musicDescriptionShelfRenderer') ||
+      primaryJson.includes('MUSIC_VIDEO_TYPE')
+    ) {
+      return { isMusic: true, mixId: null }
+    }
+    const primaryInfo = primary.find((c) => c.videoPrimaryInfoRenderer)?.videoPrimaryInfoRenderer
+    const secondaryInfo = primary.find((c) => c.videoSecondaryInfoRenderer)?.videoSecondaryInfoRenderer
+    const title = text(primaryInfo?.title)
+    const owner = text(secondaryInfo?.owner?.videoOwnerRenderer?.title)
+    if (/ - Topic$|VEVO$/i.test(owner) || MUSIC_RE.test(title) || MUSIC_RE.test(owner)) {
+      return { isMusic: true, mixId: null }
+    }
+    return { isMusic: false, mixId: null }
+  }
+  const mixVideosFrom = (mixData, currentVideoId) => {
+    const playlist = mixData?.contents?.twoColumnWatchNextResults?.playlist?.playlist
+    const contents = playlist?.contents ?? []
+    const raw = contents.map((item) => fromPlaylistPanelVideo(item.playlistPanelVideoRenderer)).filter(Boolean)
+    const curIdx = raw.findIndex((v) => v.video === currentVideoId)
+    const ordered = curIdx >= 0 ? [...raw.slice(curIdx + 1), ...raw.slice(0, curIdx)] : raw
+    const seen = new Set([currentVideoId])
+    const unique = []
+    for (const v of ordered) {
+      if (!v.video || !v.title || seen.has(v.video)) continue
+      seen.add(v.video)
+      unique.push(v)
+    }
+    return unique
+  }
   const videosIn = (items) =>
     items
       .map((item) => {
@@ -549,7 +627,32 @@
         case 'related': {
           const data = await innertube('next', { videoId: command.video })
           const results = data.contents?.twoColumnWatchNextResults?.secondaryResults?.secondaryResults?.results ?? []
-          reply({ videos: videosIn(results.flatMap((r) => r.itemSectionRenderer?.contents ?? [r])) })
+          const flat = results.flatMap((r) => r.itemSectionRenderer?.contents ?? [r])
+          const { isMusic, mixId } = detectMusic(command.video, data, flat, !!command.music)
+          if (isMusic) {
+            try {
+              const mixData = await innertube('next', {
+                videoId: command.video,
+                playlistId: mixId || `RD${command.video}`,
+              })
+              const mixVideos = mixVideosFrom(mixData, command.video)
+              if (mixVideos.length >= 2) {
+                reply({ videos: mixVideos, music: true })
+                break
+              }
+            } catch {}
+            // Fallback if YouTube has no RD Mix for this specific upload: prefer music-like related items
+            // and push obvious non-music videos (gameplay, vlogs, podcasts) to the bottom.
+            const raw = videosIn(flat)
+            const musicOnly = raw.filter((v) => !NON_MUSIC_RE.test(v.title) && !NON_MUSIC_RE.test(v.channel))
+            const prioritized = [
+              ...musicOnly.filter((v) => MUSIC_RE.test(v.title) || MUSIC_RE.test(v.channel) || / - Topic$|VEVO$/i.test(v.channel)),
+              ...musicOnly.filter((v) => !MUSIC_RE.test(v.title) && !MUSIC_RE.test(v.channel) && !/ - Topic$|VEVO$/i.test(v.channel)),
+            ]
+            reply({ videos: prioritized.length ? prioritized : raw, music: true })
+            break
+          }
+          reply({ videos: videosIn(flat), music: false })
           break
         }
         case 'suggest': {
@@ -714,7 +817,7 @@
       return
     }
     if (command.action === 'outside') {
-      cab.outside(command.on, command.distance)
+      cab.outside(command.on, command.distance, command.windowOpen)
       return
     }
     if (command.action === 'head') {
@@ -903,6 +1006,9 @@
     // Once it has played (YouTube has the video by then; not while it's asked for again past a hold).
     if (played === data.video_id) {
       try {
+        // Keep YouTube's own hidden sidebar autoplay OFF so only WestPlay's Up Next / Music Mix advances playback.
+        if (p.getAutonavState?.() === 2) p.setAutonavState?.(1)
+        else p.setAutonav?.(false)
         keepCaptions(p, data.video_id, wantedTrack(data.video_id, tracks))
         keepQuality(p, data.video_id)
         keepRate(p)

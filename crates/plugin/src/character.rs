@@ -49,7 +49,7 @@ use crate::navigation::Image;
 
 mod climb;
 mod driver;
-mod freight;
+pub(crate) mod freight;
 mod meter;
 mod notice;
 mod person;
@@ -57,7 +57,8 @@ mod probe;
 mod refuel;
 mod steps;
 
-pub(crate) use steps::{BrakeSound, brake as brake_sound, brake_loop};
+pub(crate) use refuel::at_wash_notice;
+pub(crate) use steps::{BrakeSound, brake as brake_sound, brake_loop, flashlight_click, wash_loop};
 
 /// The configuration scene starting its walking camera: `mov r8, [rsi+world]; lea rdx, [rsi+placement];
 /// mov rcx, r15; call start; mov eax, 0xdfffffff; lock xadd [rdi], eax; mov rdx, r15; mov rcx, r14; call assign`.
@@ -357,6 +358,10 @@ struct Walking {
     nozzle_blend: f32,
     nozzle_phase: f32,
     nozzle_body_mode: bool,
+    /// Saved camera mode (third person or not) when entering 1st-person WAP pressure-wash mode (`wash_mode`).
+    wash_was_third: Option<bool>,
+    /// Saved camera mode when equipping the 3D tactical flashlight (`flashlight_mode`); cleared if the player manually toggles `V`.
+    flashlight_was_third: Option<bool>,
 }
 
 // SAFETY: game objects, used only on its main thread.
@@ -383,6 +388,21 @@ struct State {
 // SAFETY: game objects (the clerk's person), used only on its main thread.
 unsafe impl Send for freight::Freight {}
 
+/// Latest world position `[x, y, z]` of the walking character while Modo Personagem is active (`None` in cab).
+static PLAYER_WORLD_POS: Mutex<Option<[f64; 3]>> = Mutex::new(None);
+/// Whether the 3rd-person character body mesh is currently visible on screen (`false` in cab or 1st person / WAP mode).
+static PLAYER_BODY_VISIBLE: AtomicBool = AtomicBool::new(false);
+
+/// Returns the walking character's world position while on foot, or `None` when in the cab.
+pub fn world_position() -> Option<[f64; 3]> {
+    *PLAYER_WORLD_POS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// True ONLY when the 3rd-person character body is actually rendered on screen (never in 1st person / WAP mode).
+pub fn body_visible() -> bool {
+    PLAYER_BODY_VISIBLE.load(Ordering::Acquire)
+}
+
 static STATE: Mutex<State> = Mutex::new(State {
     game: None,
     walking: None,
@@ -408,9 +428,13 @@ static WAS_HINTS: AtomicBool = AtomicBool::new(false);
 /// Whether the game was paused (its menu open) at the last frame: the phone is put away as it opens.
 static WAS_PAUSED: AtomicBool = AtomicBool::new(false);
 static WAS_FLASHLIGHT: AtomicBool = AtomicBool::new(false);
+static WAS_WASH: AtomicBool = AtomicBool::new(false);
 /// The key changing first and third person while walking (the plan's V; the game's diff lock, kept from it while
 /// walking), as a virtual key and a scan code.
 const VIEW_KEY: (u16, u32) = (b'V' as u16, 0x2f);
+/// The key equipping / stowing the 1st-person WAP pressure washer on foot (L; truck lights, kept from the game while
+/// walking at a wash site or holding the washer).
+const WASH_KEY: (u16, u32) = (b'L' as u16, 0x26);
 /// Run over: carried faster than this (m/s; running is 2.6) for this long (seconds), on the ground.
 const CARRIED_OVER: f64 = 5.0;
 const CARRIED_FOR: f32 = 0.2;
@@ -449,12 +473,10 @@ const CAMERA_GAP: f64 = 0.3;
 const CAMERA_NEAREST: f64 = 0.6;
 const CAMERA_BACK: f64 = 3.0;
 
-/// L on foot: the flashlight on or off (kept from the game too: its L is the truck's lights).
-const FLASHLIGHT_KEY: (u16, u32) = (b'L' as u16, 0x26);
-/// Whether the flashlight is on offer (L, the key bar). Off since 2026-11-05 (owner: "leave the flashlight for
-/// now"): no light of the game's lit on a mover of the plugin's, a `light_source` nor a `flare_blink` (`INVESTIGACAO.md`
-/// §7.11). Off, L goes to the game as in the cab.
-const FLASHLIGHT_ON: bool = false;
+/// F on foot: the 3D tactical LED flashlight on or off (kept from the game while walking; completely separate from L WAP).
+const FLASHLIGHT_KEY: (u16, u32) = (b'F' as u16, 0x21);
+/// Whether the D3D11 tactical LED flashlight is enabled on foot (`F` key + HUD hint bar).
+const FLASHLIGHT_ON: bool = true;
 /// The flashlight's mover (WestPlay's mod: `westplay_setup::flashlight::MOVER`), and where it's held from the
 /// eyes (metres: to the right, down, forward). Even the game's own `mover.light_flare` showed no flare in the hand
 /// (owner's test, 2026-11-05): the people's spawning (`person::show_thing`) seems not to make a model's hookups.
@@ -549,8 +571,10 @@ pub fn takes(key: u32) -> bool {
     // 2026-11-04, "it's changing the truck's gear").
     let generic =
         [VK_SHIFT, VK_LSHIFT, VK_RSHIFT, VK_CONTROL, VK_LCONTROL, VK_RCONTROL].iter().any(|k| u32::from(k.0) == key);
+    let wash_active = crate::wash_mode::is_active() || crate::dirt::can_use_wap();
     generic
         || CAMERA_KEYS.contains(&key)
+        || (wash_active && u32::from(virtual_key(WASH_KEY)) == key)
         || CONTROL_KEYS
             .iter()
             .chain([&VIEW_KEY, &FLASHLIGHT_KEY].into_iter().filter(|&&k| FLASHLIGHT_ON || k != FLASHLIGHT_KEY))
@@ -574,10 +598,12 @@ fn virtual_key((vk, scancode): (u16, u32)) -> u16 {
 
 /// The same for DirectInput's keyboard (a scan code).
 pub fn takes_scancode(scancode: u32) -> bool {
+    let wash_active = crate::wash_mode::is_active() || crate::dirt::can_use_wap();
     freight::takes_scancode(scancode)
         || refuel::takes_scancode(scancode)
         || WALKING.load(Ordering::Acquire)
             && (CAMERA_SCANCODES.contains(&scancode)
+                || (wash_active && scancode == WASH_KEY.1)
                 || CONTROL_KEYS
                     .iter()
                     .chain([&VIEW_KEY, &FLASHLIGHT_KEY].into_iter().filter(|&&k| FLASHLIGHT_ON || k != FLASHLIGHT_KEY))
@@ -609,6 +635,8 @@ pub fn on_frame_end() {
         crate::input::newly_down(&WAS_FLASHLIGHT, really_down(VIRTUAL_KEY(virtual_key(FLASHLIGHT_KEY))))
             && shown
             && FLASHLIGHT_ON;
+    let wash_pressed =
+        crate::input::newly_down(&WAS_WASH, really_down(VIRTUAL_KEY(virtual_key(WASH_KEY)))) && shown;
     let hints_key = crate::bridge::get().map_or(0, |b| b.host.character_hints_key.load(Ordering::Acquire));
     let hints_down = hints_key != 0 && really_down(VIRTUAL_KEY(hints_key as u16)) && shown;
     if crate::input::newly_down(&WAS_HINTS, hints_down) {
@@ -635,6 +663,8 @@ pub fn on_frame_end() {
         bridge.plugin.on_foot.store(u32::from(state.walking.is_some()), Ordering::Release);
     }
     if state.walking.is_none() {
+        *PLAYER_WORLD_POS.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        PLAYER_BODY_VISIBLE.store(false, Ordering::Release);
         crate::fuel_bubble::set(None);
     }
     if let Some(key) = state.release.take() {
@@ -781,22 +811,80 @@ pub fn on_frame_end() {
             stop(state, "F8 held", true);
             return;
         }
-        if flashlight_pressed
-            && let (Some(Some(game)), Some(walking)) = (&state.game, &mut state.walking)
-            && walking.climb.is_none()
-        {
-            // SAFETY: on the game's main thread, with the walking camera `start` made and holds.
-            unsafe { switch_flashlight(game, walking) };
+        // 3D Tactical LED Flashlight toggle (`F` key while on foot; separate from `L` WAP pressure washer).
+        if let (Some(Some(game)), Some(walking)) = (&state.game, &mut state.walking) {
+            let can_flashlight = walking.climb.is_none()
+                && walking.descend.is_none()
+                && walking.nozzle_was_third.is_none()
+                && !crate::wash_mode::is_active();
+            if crate::flashlight_mode::is_active() {
+                if flashlight_pressed || !can_flashlight {
+                    crate::flashlight_mode::set_active(false);
+                    if let Some(was_third) = walking.flashlight_was_third.take() {
+                        // SAFETY: on the game's main thread, with the walking camera `start` made and holds.
+                        unsafe { set_third_person(game, walking, was_third, true) };
+                    }
+                }
+            } else if can_flashlight && flashlight_pressed {
+                walking.flashlight_was_third = Some(walking.third_person);
+                // Lock to 1st-person with headless body hidden while holding the 3D tactical flashlight (same as WAP).
+                // SAFETY: on the game's main thread, with the walking camera `start` made and holds.
+                unsafe { set_third_person(game, walking, false, false) };
+                crate::flashlight_mode::set_active(true);
+            }
         }
         if view_pressed
             && let (Some(Some(game)), Some(walking)) = (&state.game, &mut state.walking)
             && walking.nozzle_was_third.is_none()
+            && walking.wash_was_third.is_none()
+            && walking.flashlight_was_third.is_none()
+            && !crate::flashlight_mode::is_active()
         {
             let third = !walking.third_person;
             THIRD_PERSON_LAST.store(third, Ordering::Relaxed);
             // SAFETY: on the game's main thread, with the walking camera `start` made and holds.
             unsafe { set_third_person(game, walking, third, true) };
         }
+        // 1st-person WAP pressure-washer mode toggle (`L` key or phone Wash button while on foot at a wash site).
+        let want_wash_enter = crate::wash_mode::take_enter_request();
+        if let (Some(Some(game)), Some(walking)) = (&state.game, &mut state.walking) {
+            let can_wap = crate::dirt::can_use_wap()
+                && walking.climb.is_none()
+                && walking.descend.is_none()
+                && walking.nozzle_was_third.is_none();
+            if crate::wash_mode::is_active() {
+                if wash_pressed || !can_wap {
+                    crate::wash_mode::set_active(false);
+                    if let Some(was_third) = walking.wash_was_third.take() {
+                        // SAFETY: on the game's main thread, with the walking camera `start` made and holds.
+                        unsafe { set_third_person(game, walking, was_third, true) };
+                    }
+                }
+            } else if can_wap && (wash_pressed || want_wash_enter) {
+                let saved_third = if crate::flashlight_mode::is_active() {
+                    crate::flashlight_mode::set_active(false);
+                    walking.flashlight_was_third.take().unwrap_or(walking.third_person)
+                } else {
+                    walking.third_person
+                };
+                walking.wash_was_third = Some(saved_third);
+                // Force 1st-person view with headless body hidden so the 3D WAP lance aligns cleanly!
+                // SAFETY: on the game's main thread, with the walking camera `start` made and holds.
+                unsafe { set_third_person(game, walking, false, false) };
+                crate::wash_mode::set_active(true);
+            }
+        }
+        let can_tool_input = shown && !paused && !crate::input::interaction_active() && state.walking.is_some();
+        crate::wash_mode::update_input(can_tool_input);
+        let (fl_first_person, fl_speed) = state.walking.as_ref().map_or((true, 0.0), |w| {
+            let spd = if w.moving {
+                if really_down(VIRTUAL_KEY(virtual_key(CONTROL_KEYS[RUN]))) { RUN_SPEED } else { WALK_SPEED }
+            } else {
+                0.0
+            };
+            (!w.third_person, spd)
+        });
+        crate::flashlight_mode::update_input(can_tool_input, fl_first_person, fl_speed);
         if pressed && let Some(far) = far {
             log!("character: {far:.1} m from the driver's door: walk up to it to get in (or hold F8)");
             tell(state, notice::Why::FarFromDoor);
@@ -822,13 +910,13 @@ pub fn on_frame_end() {
             state.switching = None;
             log!("character: not walking: F8 again");
         } else if frames >= 2 {
-            match try_start(state) {
+            let wait_mirrors = WAITING_MIRRORS.load(Ordering::Relaxed) && frames < MIRRORS_FRAMES;
+            match try_start_with_mirrors(state, wait_mirrors) {
                 Ok(()) => {
                     state.switching = None;
                     WAITING_MIRRORS.store(false, Ordering::Relaxed);
                 }
-                // The mirrors off, camera 0 next, its wait afresh (it had used the mirrors' and gave up: owner
-                // 2026-11-14, F8 pressed twice to get out).
+                // The mirrors off (or timed out), camera 0 next, its wait afresh.
                 Err(NOT_ON_SCREEN) if WAITING_MIRRORS.swap(false, Ordering::Relaxed) => {
                     CAMERA_0.send(true);
                     state.release = Some(CAMERA_0);
@@ -856,6 +944,7 @@ pub fn on_frame_end() {
             }
             Err(MIRRORS_ON) => {
                 log!("character: walking once the virtual mirrors are off");
+                crate::virtual_toggle::turn_off_first();
                 WAITING_MIRRORS.store(true, Ordering::Relaxed);
                 state.switching = Some(0);
             }
@@ -895,23 +984,48 @@ fn publish_hints(state: &State) {
             }
             // By the clerk, at the fifth wheel (`freight`), or at a pump (`refuel`):
             // inside 2-stage Refuelling Mode show both [Enter] Hold to refuel and [E] Exit refuel mode.
-            if refuel::in_mode(state) {
+            if crate::wash_mode::is_active() {
+                let soap = crate::wash_mode::is_soap_mode();
+                let lmb_label = if language() == "pt" { "Mouse Esq" } else { "LMB" };
+                let rmb_label = if language() == "pt" { "Mouse Dir" } else { "RMB" };
+                hints.push(Hint::single(lmb_label.into(), 0x01, if soap { Action::SpraySoap } else { Action::SprayWap }));
+                hints.push(Hint::single(
+                    rmb_label.into(),
+                    0x02,
+                    if soap { Action::SwitchToWater } else { Action::SwitchToSoap },
+                ));
+                let wash_vk = u32::from(virtual_key(WASH_KEY));
+                hints.push(Hint::single(key_name(wash_vk), wash_vk, Action::StopWashWap));
+            } else if refuel::in_mode(state) {
                 let pump_vk = refuel::activate_vk(state);
                 hints.push(Hint::single(key_name(pump_vk), pump_vk, Action::PumpFuel));
                 let interact_vk = u32::from(virtual_key((b'E' as u16, 0x12)));
                 hints.push(Hint::single(key_name(interact_vk), interact_vk, Action::StopRefuel));
-            } else if let Some(action) = freight::offer(state).or_else(|| refuel::offer(state)) {
-                let interact_vk = u32::from(virtual_key((b'E' as u16, 0x12)));
-                hints.push(Hint::single(key_name(interact_vk), interact_vk, action));
+            } else {
+                if let Some(action) = freight::offer(state).or_else(|| refuel::offer(state)) {
+                    let interact_vk = u32::from(virtual_key((b'E' as u16, 0x12)));
+                    hints.push(Hint::single(key_name(interact_vk), interact_vk, action));
+                }
+                if crate::dirt::can_use_wap() {
+                    let wash_vk = u32::from(virtual_key(WASH_KEY));
+                    hints.push(Hint::single(key_name(wash_vk), wash_vk, Action::WashWap));
+                }
             }
-            if FLASHLIGHT_ON {
-                let action = if walking.flashlight.is_some() { Action::FlashlightOff } else { Action::Flashlight };
+            if FLASHLIGHT_ON && !crate::wash_mode::is_active() {
+                let fl_on = crate::flashlight_mode::is_active();
+                let action = if fl_on { Action::FlashlightOff } else { Action::Flashlight };
                 let fl_vk = u32::from(virtual_key(FLASHLIGHT_KEY));
                 hints.push(Hint::single(key_name(fl_vk), fl_vk, action));
+                if fl_on {
+                    let rmb_label = if language() == "pt" { "Mouse Dir" } else { "RMB" };
+                    hints.push(Hint::single(rmb_label.into(), 0x02, Action::FlashlightMode));
+                }
             }
-            // The camera: first or third person.
-            let view_vk = u32::from(virtual_key(VIEW_KEY));
-            hints.push(Hint::single(key_name(view_vk), view_vk, Action::Camera));
+            // The camera: first or third person (locked to 1st person while holding the WAP washer or flashlight).
+            if !crate::wash_mode::is_active() && !crate::flashlight_mode::is_active() {
+                let view_vk = u32::from(virtual_key(VIEW_KEY));
+                hints.push(Hint::single(key_name(view_vk), view_vk, Action::Camera));
+            }
             // Crouching (Ctrl).
             let crouch_vk = u32::from(virtual_key(CONTROL_KEYS[CROUCH_CONTROL]));
             hints.push(Hint::single(key_name(crouch_vk), crouch_vk, Action::Crouch));
@@ -978,7 +1092,9 @@ const NO_PARKING_BRAKE: &str = "the truck must be on its parking brake";
 /// being turned off, one stayed on, shown in the walking mode as the game's test picture; walking, the game takes no
 /// keys, F2 included). Tried again each frame, a while at most.
 const MIRRORS_ON: &str = "the game's virtual mirrors are being turned off first";
-const MIRRORS_FRAMES: u32 = 600;
+/// Maximum frames (~1.8 s at 60 FPS) to wait for F2 to turn off virtual mirrors before proceeding to step out anyway
+/// so the player is NEVER trapped inside the truck!
+const MIRRORS_FRAMES: u32 = 110;
 /// Whether walking is waiting for the virtual mirrors to be off.
 static WAITING_MIRRORS: AtomicBool = AtomicBool::new(false);
 
@@ -1015,6 +1131,10 @@ fn tell(state: &State, why: notice::Why) {
 }
 
 fn try_start(state: &mut State) -> Result<(), &'static str> {
+    try_start_with_mirrors(state, true)
+}
+
+fn try_start_with_mirrors(state: &mut State, wait_mirrors: bool) -> Result<(), &'static str> {
     // The game's code first (on the game's main thread, the end of a frame): its notices tell why not.
     // SAFETY: the code is the game's, read as it lies.
     state.game.get_or_insert_with(|| unsafe { locate() });
@@ -1043,8 +1163,7 @@ fn try_start(state: &mut State) -> Result<(), &'static str> {
         );
         return Err(if truck.speed.abs() > STOPPED { NOT_STOPPED } else { NO_PARKING_BRAKE });
     }
-    if crate::virtual_toggle::mirrors_on() {
-        crate::virtual_toggle::turn_off_first();
+    if wait_mirrors && crate::virtual_toggle::mirrors_on() {
         return Err(MIRRORS_ON);
     }
     let Some(Some(game)) = state.game.as_ref() else { return Err("the game's code isn't the version WestPlay knows") };
@@ -1215,6 +1334,8 @@ unsafe fn start(game: &Game, truck: &crate::telemetry::Truck) -> Result<Walking,
             nozzle_blend: 0.0,
             nozzle_phase: 0.0,
             nozzle_body_mode: false,
+            wash_was_third: None,
+            flashlight_was_third: None,
             camera_reach: 0.0,
             pushed_for: 0.0,
             skip_descend: false,
@@ -1553,6 +1674,8 @@ unsafe fn step(state: &mut State) -> Result<(), &'static str> {
         // In a jump, the third-person camera at the height it left from (`jump_ground`), lower if the player falls
         // lower (off a step); back with them as they land.
         let [ex, ey, ez] = placement.world();
+        *PLAYER_WORLD_POS.lock().unwrap_or_else(|e| e.into_inner()) = Some([ex, ey, ez]);
+        PLAYER_BODY_VISIBLE.store(walking.third_person && !walking.hide_body, Ordering::Release);
         let camera_y = if walking.airborne {
             ey.min(*walking.jump_ground.get_or_insert(ey))
         } else {
@@ -1939,9 +2062,9 @@ const WALK_SPEED: f32 = 1.6;
 const RUN_SPEED: f32 = 3.2;
 /// In first person, how soon after setting off the first step is heard (seconds).
 const FIRST_STEP_AFTER: f32 = 0.15;
-/// The view last chosen with V on foot (third person or first), for the next time out of the truck; first person
-/// until V is first pressed (while the game runs).
-static THIRD_PERSON_LAST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The view last chosen with V on foot (third person or first), for the next time out of the truck; starts in
+/// third person on the first step-out (while the game runs).
+static THIRD_PERSON_LAST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 /// Out on the ground, how long before the door is heard shut behind (seconds).
 const DOOR_SHUT_AFTER: f32 = 0.35;
 /// The run control's place among the walking camera's (`CONTROL_KEYS`).
@@ -2321,6 +2444,10 @@ unsafe fn begin_climb(state: &mut State, truck: &crate::telemetry::Truck) -> boo
         walking.nozzle_was_third = None;
         walking.nozzle_saved_look = None;
         walking.nozzle_exit_look = None;
+        walking.wash_was_third = None;
+        walking.flashlight_was_third = None;
+        crate::wash_mode::set_active(false);
+        crate::flashlight_mode::set_active(false);
         crate::fuel_bubble::set(None);
         walking.climb = Some(match eyes {
             Some(eyes) => climb::Climb::from_behind(from.world(), eyes.world(), walking.look_yaw, walking.look_pitch, truck),
@@ -2377,6 +2504,8 @@ unsafe fn climb_frame(walking: &mut Walking, out: bool) -> Result<bool, &'static
 /// Gives the input back as it was and lets the walking camera go; back to the cab (the game's camera 1 key)
 /// if `to_cab`.
 fn stop(state: &mut State, why: &str, to_cab: bool) {
+    crate::wash_mode::set_active(false);
+    crate::flashlight_mode::set_active(false);
     crate::fuel_bubble::set(None);
     let Some(walking) = state.walking.take() else { return };
     WALKING.store(false, Ordering::Release);

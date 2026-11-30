@@ -127,6 +127,7 @@ export const words: CompanionWords = {
       gunslinger: 'Revolverheld',
       stout: 'Kräftiger',
       builder: 'Ingenieurin',
+      maxdevmod: 'MaxDevMod',
     },
     personNote: 'Gilt ab dem nächsten Aussteigen.',
     restartNote: 'Das Spiel läuft: Starte es neu, damit der Wechsel der Figur wirkt.',

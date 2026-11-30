@@ -91,6 +91,7 @@ let settings: Settings = {
     hints: true,
     hintsKey: 0,
     papers: true,
+    coupling: true,
     refuel: true,
     payAttendant: true,
   },

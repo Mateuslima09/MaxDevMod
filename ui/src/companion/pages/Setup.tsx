@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Button, Checking, Group, Note, Panel, Row, Status, Tick } from '../room/parts'
+import { Button, Checking, Group, Note, Panel, Row, Status, Switch, Tick } from '../room/parts'
 import { banner, explain, gameSummary, useGameRunning, useWords } from '../room/room'
 import { GLOW, useScreen, useScreenAt } from '../room/screen'
 import { checkGame, type InstallReport, installIntoGame } from '../setup'
@@ -12,7 +12,8 @@ import { companionWords } from './words'
  * screen, the check's scan while the game is looked at, and WestPlay booting again after a reinstall.
  */
 export function Setup(props: PageProps) {
-  const { setup, cw, check, checked, uninstall, tutorial } = props
+  const { setup, settings: settingsState, cw, check, checked, uninstall, tutorial } = props
+  const { settings, update } = settingsState
   const screen = useScreen()
   const words = useWords()
   const w = cw.setup
@@ -102,6 +103,19 @@ export function Setup(props: PageProps) {
             )
           }
         />
+        {settings && (
+          <Row
+            title="Abrir e fechar com o jogo"
+            detail="Abre o MaxDevMod automaticamente em segundo plano ao iniciar o ETS2 ou ATS e fecha automaticamente ao sair do jogo."
+            accessory={
+              <Switch
+                on={settings.launchWithGame === true}
+                label="Abrir e fechar com o jogo"
+                change={(launchWithGame) => update({ ...settings, launchWithGame })}
+              />
+            }
+          />
+        )}
       </Group>
       {check?.modProblem && (
         <Note tone="bad">

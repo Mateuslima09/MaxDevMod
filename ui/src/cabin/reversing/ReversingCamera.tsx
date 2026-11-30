@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { cabClock, type CameraNudge, hasVideoUnder, postToHost } from '../../shared/host'
 import { coverLiveMap } from '../maps/liveMap'
+import { mapFrameDue } from '../maps/frameCap'
 import { NO_MAP, useMapData } from '../maps/mapData'
 import { isNight } from '../state/appearance'
 import { useLive } from '../state/store'
@@ -153,6 +154,10 @@ function CameraScreen() {
     cameraView().guides = guides
   }, [guides])
 
+  useEffect(() => {
+    cameraView().picture = !mirror
+  }, [mirror])
+
   // The beeps only with the camera in the cab (owner 2026-11-14: outside it they only get in the way): quiet at once
   // as it leaves (the picture holds still out of view, so its next reading may not come).
   const inCab = useLive((state) => state.screenSeen)
@@ -163,6 +168,7 @@ function CameraScreen() {
   useEffect(() => {
     if (!host.current) return
     const view = cameraView()
+    view.picture = !(useLive.getState().telemetry?.mirror === true && hasVideoUnder())
     let last = ''
     view.show(host.current, data ?? NO_MAP, night ? 'dark' : 'light', (next) => {
       const live = useLive.getState()
@@ -265,11 +271,22 @@ function MirrorHole({ guides }: { guides: boolean }) {
     const canvas = lines.current
     if (!canvas) return
     let frame = 0
-    const draw = () => {
-      drawOurGuides(canvas, guides ? useLive.getState().telemetry : null)
+    let due = 0
+    let lastTelemetry: ReturnType<typeof useLive.getState>['telemetry'] | undefined = undefined
+    let lastSize = ''
+    const draw = (now: number) => {
       frame = requestAnimationFrame(draw)
+      const next = mapFrameDue(now, due)
+      if (next === null) return
+      due = next
+      const telemetry = guides ? useLive.getState().telemetry : null
+      const size = `${canvas.clientWidth}x${canvas.clientHeight}`
+      if (telemetry === lastTelemetry && size === lastSize) return
+      lastTelemetry = telemetry
+      lastSize = size
+      drawOurGuides(canvas, telemetry)
     }
-    draw()
+    frame = requestAnimationFrame(draw)
     return () => cancelAnimationFrame(frame)
   }, [guides])
   useEffect(() => {

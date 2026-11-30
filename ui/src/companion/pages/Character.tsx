@@ -28,6 +28,7 @@ export function Character({ settings: state, cw, status }: PageProps) {
     hints: true,
     hintsKey: 0,
     papers: true,
+    coupling: true,
     refuel: true,
     payAttendant: true,
   }
@@ -137,20 +138,26 @@ export function Character({ settings: state, cw, status }: PageProps) {
             }
           />
           {/* The ways of playing on foot (owner 2026-11-13: a switch for each, here and on the phone). */}
-          {(['papers', 'refuel', 'payAttendant'] as const).map((which) => (
-            <Row
-              key={which}
-              title={w[which]}
-              detail={w[`${which}Detail`]}
-              accessory={
-                <Switch
-                  on={character[which] !== false}
-                  label={w[which]}
-                  change={(on) => update({ ...settings, character: { ...character, [which]: on } })}
-                />
-              }
-            />
-          ))}
+          {(['coupling', 'papers', 'refuel', 'payAttendant'] as const).map((which) => {
+            const title = w[which] ?? 'Manual coupling'
+            const detail =
+              w[`${which}Detail`] ??
+              'Requires getting out of the truck to couple and uncouple the trailer on foot (E), blocking the cab coupling key/button. Off, the game couples from the cab as always.'
+            return (
+              <Row
+                key={which}
+                title={title}
+                detail={detail}
+                accessory={
+                  <Switch
+                    on={character[which] !== false}
+                    label={title}
+                    change={(on) => update({ ...settings, character: { ...character, [which]: on } })}
+                  />
+                }
+              />
+            )
+          })}
           <PercentRow
             saved={character.sensitivity}
             label={w.speed}

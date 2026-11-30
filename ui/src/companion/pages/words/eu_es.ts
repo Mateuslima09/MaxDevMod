@@ -127,6 +127,7 @@ export const words: CompanionWords = {
       gunslinger: 'Pistolaria',
       stout: 'Potzoloa',
       builder: 'Ingeniaria',
+      maxdevmod: 'MaxDevMod',
     },
     personNote: 'Hurrengo aldiz jaisten zarenean aplikatzen da.',
     restartNote: 'Jokoa irekita dago: berrabiarazi pertsonaia-aldaketa aplikatzeko.',

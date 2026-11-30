@@ -125,6 +125,7 @@ export const words: CompanionWords = {
       gunslinger: 'Püssimees',
       stout: 'Tüse',
       builder: 'Insener',
+      maxdevmod: 'MaxDevMod',
     },
     personNote: 'Kehtib järgmisel väljumisel.',
     restartNote: 'Mäng on avatud: tegelase vahetuse rakendamiseks taaskäivita see.',

@@ -40,6 +40,8 @@ interface YouTubeStore {
   views: View[]
   /** The current video's Up next (`null` until YouTube has answered). */
   upNext: YouTubeVideo[] | null
+  /** True while playing a music video / Music Mix session, so Up Next stays locked on music tracks. */
+  musicSession: boolean
   /** The playlist playing, in its order (Next and autoplay go through it, in place of Up next). */
   queue: Queue | null
   /** The captions for every video: the track last picked (its language on the videos after), or none. */
@@ -120,6 +122,7 @@ export const useYouTube = create<YouTubeStore>()(
       holdSidebar: false,
       views: [],
       upNext: null,
+      musicSession: false,
       queue: null,
       captions: null,
       quality: 'auto',
@@ -194,7 +197,7 @@ const ANSWER_MS = 20_000
 export type Question =
   | { action: 'search'; query: string; more?: string; filter?: 'channels' | 'playlists' }
   | { action: 'suggest'; query: string }
-  | { action: 'related'; video: string }
+  | { action: 'related'; video: string; music?: boolean }
   | { action: 'feed'; which: 'home' | 'subscriptions'; more?: string }
   | { action: 'channel'; channel: string; more?: string }
   | { action: 'subscribe'; channel: string; on: boolean }
@@ -272,6 +275,23 @@ export function receiveAnswer(id: number, answer: YouTubeAnswer): void {
 let loading: Loading | null = null
 // Whether a report has come since the page loaded (the first one puts YouTube's picture where it belongs).
 let reported = false
+// Video ID we already triggered auto-advance for on `state === 0` (ended), preventing duplicate skips.
+let autoAdvancedFor: string | null = null
+
+/** Advances to the next video/song once when the current video finishes (works whether full-screen, minimized on the
+ * Dashboard/Map, or on the iPad). Runs on the cabin page only so cabin + handset never race. */
+function maybeAutoAdvance(): void {
+  if (isPhonePage()) return
+  const { state, current, open, queue, upNext } = useYouTube.getState()
+  if (!state || !current || state.video !== current.video || state.state !== 0 || current.live || state.live) return
+  if (autoAdvancedFor === current.video) return
+  // Wait for `upNext` to finish loading before giving up (fetchUpNext calls `maybeAutoAdvance()` when it arrives).
+  if (!queue && upNext === null) return
+  const next = nextVideo()
+  if (!next) return
+  autoAdvancedFor = current.video
+  play(next, open)
+}
 
 /** What YouTube's player says. It's in the host, and outlives the page: what plays is what it says plays. */
 export function receiveState(state: YouTubeState | null): void {
@@ -280,17 +300,24 @@ export function receiveState(state: YouTubeState | null): void {
   const { current: shown, open } = useYouTube.getState()
   const followed = follow(shown?.video ?? null, state?.video ?? null, loading, now)
   loading = followed.loading
-  if (followed.shown === 'clear') useYouTube.setState({ current: null, open: false, upNext: null, queue: null })
+  if (followed.shown === 'clear') {
+    autoAdvancedFor = null
+    useYouTube.setState({ current: null, open: false, upNext: null, musicSession: false, queue: null })
+  }
   if (followed.shown === 'restore' && state?.video) restore(state)
   // The page (re)loaded with YouTube running: its picture is under the page until something shows it.
   // Never auto-hide from a phone/handset page when it loads while the cab is playing.
   if (state && !reported && !open && !isPhonePage()) command({ action: 'hide' })
   reported = state !== null
   const { current } = useYouTube.getState()
+  if (state && current && state.video === current.video && state.state === 1 && autoAdvancedFor === current.video) {
+    autoAdvancedFor = null
+  }
   // How far the video playing is, for Continue watching (a live stream has no "how far").
   if (state && current && state.video === current.video && !state.live && state.duration > 0) {
     rememberProgress(current, state.time, state.duration)
   }
+  maybeAutoAdvance()
 }
 
 /** The video YouTube's player plays, shown as playing again (the page reloaded): as it was listed, if it was
@@ -312,14 +339,19 @@ function restore(state: YouTubeState): void {
     },
     upNext: null,
   })
-  fetchUpNext(video)
+  fetchUpNext(video, useYouTube.getState().musicSession)
 }
 
 /** Asks for `video`'s Up next, kept if it's still the video playing when it comes. */
-function fetchUpNext(video: string): void {
-  ask({ action: 'related', video }).then((answer) => {
+function fetchUpNext(video: string, preferMusic = false): void {
+  ask({ action: 'related', video, ...(preferMusic ? { music: true } : {}) }).then((answer) => {
     if (useYouTube.getState().current?.video !== video) return
-    useYouTube.setState({ upNext: (answer.videos ?? []).filter((v) => v.video !== video) })
+    const isMusic = answer.music === true || (preferMusic && answer.music !== false)
+    useYouTube.setState({
+      upNext: (answer.videos ?? []).filter((v) => v.video !== video),
+      musicSession: isMusic,
+    })
+    maybeAutoAdvance()
   })
 }
 
@@ -365,11 +397,16 @@ export function toggleMute(): void {
 /** Plays `video`, full screen unless `fullScreen` is false (from where it was left, if it was watched
  * before); in `queue` (a playlist), or in the one playing if it's one of its videos. */
 export function play(video: YouTubeVideo, fullScreen = true, queue?: Queue): void {
-  const before = useYouTube.getState().watched.find((w) => w.video.video === video.video)
+  const prev = useYouTube.getState()
+  const before = prev.watched.find((w) => w.video.video === video.video)
+  // Stay locked in music mode when advancing through a Music Mix's Up Next; reset when the player picks a fresh video.
+  const keepMusic = !queue && prev.musicSession && !!prev.upNext?.some((v) => v.video === video.video)
+  autoAdvancedFor = null
   useYouTube.setState((store) => ({
     current: video,
     open: fullScreen || store.open,
     upNext: null,
+    musicSession: keepMusic,
     queue: queue ?? (store.queue?.videos.some((v) => v.video === video.video) ? store.queue : null),
     watched: [
       { video, time: before?.time ?? 0, duration: before?.duration ?? 0 },
@@ -383,11 +420,16 @@ export function play(video: YouTubeVideo, fullScreen = true, queue?: Queue): voi
   command({ action: 'captions', track: captions })
   command({ action: 'quality', quality })
   command({ action: 'rate', rate })
-  // Picked up where it was left, unless it was (nearly) over (a playlist plays each from its start).
-  const resume = !useYouTube.getState().queue && before && before.time > 10 && before.duration - before.time > 30
+  // Picked up where it was left, unless it was (nearly) over (a playlist or music track plays from its start).
+  const resume =
+    !useYouTube.getState().queue &&
+    !keepMusic &&
+    before &&
+    before.time > 10 &&
+    before.duration - before.time > 30
   command(resume ? { action: 'load', video: video.video, start: before.time } : { action: 'load', video: video.video })
   if (useYouTube.getState().queue) extendQueue()
-  else fetchUpNext(video.video)
+  else fetchUpNext(video.video, keepMusic)
 }
 
 /** The playlist's next videos, asked for as it nears the end of those it has. */
@@ -421,7 +463,7 @@ export function comingUp(store: Pick<YouTubeStore, 'queue' | 'upNext' | 'current
 export function nextVideo(): YouTubeVideo | null {
   const store = useYouTube.getState()
   if (store.queue) return comingUp(store)[0] ?? null
-  const recent = new Set(store.watched.slice(0, 5).map((w) => w.video.video))
+  const recent = new Set(store.watched.slice(0, store.musicSession ? 12 : 5).map((w) => w.video.video))
   return store.upNext?.find((v) => !recent.has(v.video)) ?? store.upNext?.[0] ?? null
 }
 
@@ -506,9 +548,10 @@ export function leavePlayer(): void {
 /** Stops the video: paused, and no longer the video playing. */
 export function stopVideo(): void {
   loading = null
+  autoAdvancedFor = null
   // YouTube closes (it's started again for the next video): nothing plays, after a reload too.
   command({ action: 'close' })
-  useYouTube.setState({ current: null, open: false, returnToPlayer: false, upNext: null, queue: null })
+  useYouTube.setState({ current: null, open: false, returnToPlayer: false, upNext: null, musicSession: false, queue: null })
 }
 
 /** Closes the full-screen player; the video plays on, heard. */

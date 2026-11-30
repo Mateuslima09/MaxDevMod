@@ -129,12 +129,8 @@ function OpenPlayer() {
     return () => clearTimeout(timer)
   }, [controls, playing, queue, menu])
 
-  // One ends: the next plays, as YouTube's autoplay.
-  useEffect(() => {
-    if (!ended || current?.live) return
-    const next = nextVideo()
-    if (next) play(next)
-  }, [ended, current])
+  // Auto-advance on video end is handled centrally in `youtube.ts` (`maybeAutoAdvance`) so it works
+  // both in full-screen Player and while minimized on Dashboard/Map/iPad without racing.
 
   if (!current) return null
   const cover = started !== current.video

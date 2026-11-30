@@ -58,13 +58,27 @@ pub enum Action {
     RaiseLegs,
     /// Enter (`activate`) while inside 2-stage Refuelling Mode: hold to pump fuel.
     PumpFuel,
+    /// L on foot at a gas station / garage / workshop: equip the 1st-person WAP pressure washer.
+    WashWap,
+    /// L while holding the WAP pressure washer: put it away.
+    StopWashWap,
+    /// Hold Left Mouse Button while holding the WAP in water mode: rinse with high-pressure water.
+    SprayWap,
+    /// Hold Left Mouse Button while holding the WAP in soap mode: apply snow-foam soap.
+    SpraySoap,
+    /// Right Mouse Button while holding the WAP in soap mode: switch to water rinse.
+    SwitchToWater,
+    /// Right Mouse Button while holding the WAP in water mode: switch to snow-foam soap.
+    SwitchToSoap,
+    /// Right Mouse Button while holding the tactical flashlight: cycle Normal / Turbo / Warm focus.
+    FlashlightMode,
 }
 
 impl Action {
     /// Concise action label in the game's language (two letters), English otherwise.
     pub(crate) fn words(self, language: &str) -> &'static str {
         let i = self as usize;
-        let words: [&str; 19] = match language {
+        let words: [&str; 26] = match language {
             "pt" => [
                 "Sair do caminhão",
                 "Entrar no caminhão",
@@ -85,6 +99,13 @@ impl Action {
                 "Baixar os pés da carreta",
                 "Subir os pés da carreta",
                 "Segure para abastecer",
+                "Lavar com WAP",
+                "Guardar WAP",
+                "Enxaguar",
+                "Passar sabão",
+                "Modo água",
+                "Modo sabão",
+                "Foco da lanterna",
             ],
             "es" => [
                 "Bajar del camión",
@@ -106,6 +127,13 @@ impl Action {
                 "Bajar las patas del remolque",
                 "Subir las patas del remolque",
                 "Mantén para repostar",
+                "Lavar con hidrolavadora",
+                "Guardar hidrolavadora",
+                "Enjuagar",
+                "Aplicar espuma",
+                "Modo agua",
+                "Modo jabón",
+                "Modo de luz",
             ],
             "de" => [
                 "Aussteigen",
@@ -127,6 +155,13 @@ impl Action {
                 "Stützen absenken",
                 "Stützen hochkurbeln",
                 "Gedrückt halten zum Tanken",
+                "Mit Hochdruck reinigen",
+                "Hochdruckreiniger weglegen",
+                "Abspülen",
+                "Einschäumen",
+                "Wassermodus",
+                "Schaummodus",
+                "Lichtmodus",
             ],
             "fr" => [
                 "Descendre du camion",
@@ -148,6 +183,13 @@ impl Action {
                 "Descendre les béquilles",
                 "Remonter les béquilles",
                 "Maintenir pour faire le plein",
+                "Laver au Karcher",
+                "Ranger le Karcher",
+                "Rincer",
+                "Appliquer mousse",
+                "Mode eau",
+                "Mode savon",
+                "Mode lampe",
             ],
             "it" => [
                 "Scendi dal camion",
@@ -169,6 +211,13 @@ impl Action {
                 "Abbassare i piedini",
                 "Alzare i piedini",
                 "Tieni premuto per fare rifornimento",
+                "Lava con idropulitrice",
+                "Riponi idropulitrice",
+                "Risciacqua",
+                "Insapona",
+                "Modalità acqua",
+                "Modalità sapone",
+                "Fascio luce",
             ],
             "pl" => [
                 "Wysiądź",
@@ -190,6 +239,13 @@ impl Action {
                 "Opuść podpory",
                 "Podnieś podpory",
                 "Przytrzymaj, aby zatankować",
+                "Umyj myjką",
+                "Schowaj myjkę",
+                "Spłucz",
+                "Nałóż pianę",
+                "Tryb wody",
+                "Tryb piany",
+                "Tryb światła",
             ],
             "ru" => [
                 "Выйти",
@@ -211,6 +267,13 @@ impl Action {
                 "Опустить опоры",
                 "Поднять опоры",
                 "Удерживайте для заправки",
+                "Мыть мойкой",
+                "Убрать мойку",
+                "Смыть водой",
+                "Нанести пену",
+                "Режим воды",
+                "Режим пены",
+                "Режим луча",
             ],
             "tr" => [
                 "Tırdan in",
@@ -232,6 +295,13 @@ impl Action {
                 "Ayakları indir",
                 "Ayakları kaldır",
                 "Yakıt almak için basılı tut",
+                "Basınçlı yıka",
+                "Yıkamayı bırak",
+                "Durula",
+                "Köpük sık",
+                "Su modu",
+                "Köpük modu",
+                "Işık modu",
             ],
             "nl" => [
                 "Uitstappen",
@@ -253,6 +323,13 @@ impl Action {
                 "Poten laten zakken",
                 "Poten omhoog draaien",
                 "Ingedrukt houden om te tanken",
+                "Hogedrukreiniger",
+                "Reiniger opbergen",
+                "Afspoelen",
+                "Inschuimen",
+                "Watermodus",
+                "Zeepmodus",
+                "Lichtstand",
             ],
             "cs" => [
                 "Vystoupit",
@@ -274,6 +351,13 @@ impl Action {
                 "Spustit podpěry",
                 "Zvednout podpěry",
                 "Podržte pro tankování",
+                "Umýt wapkou",
+                "Uložit wapku",
+                "Opláchnout",
+                "Napěnit",
+                "Režim vody",
+                "Režim pěny",
+                "Režim světla",
             ],
             _ => [
                 "Get out",
@@ -295,6 +379,13 @@ impl Action {
                 "Lower the trailer's legs",
                 "Raise the trailer's legs",
                 "Hold to refuel",
+                "Pressure wash (WAP)",
+                "Put away washer",
+                "Rinse water",
+                "Spray soap",
+                "Water mode",
+                "Soap mode",
+                "Beam mode",
             ],
         };
         words[i]
@@ -345,6 +436,7 @@ pub fn toggle() {
 /// A key's name as the keyboard has it ("F8", "Alt", "4"), the mouse's side buttons by number.
 pub fn key_name(vk: u32) -> String {
     match vk {
+        0x01 => return "LMB".into(),
         0x04 => return "Mouse 3".into(),
         0x05 => return "Mouse 4".into(),
         0x06 => return "Mouse 5".into(),

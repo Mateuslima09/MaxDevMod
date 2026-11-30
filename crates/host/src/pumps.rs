@@ -8,6 +8,10 @@ use std::path::Path;
 /// How near a pump's point the truck (its own point, by the cab) is taken to stand at it, metres along the
 /// ground: about as far as the game's green icon lets the tank be filled.
 const REACH: f32 = 7.0;
+/// Generous yard radius (metres) around gas stations, garages, and workshops where 1st-person WAP washing is allowed.
+const WASH_SITE_REACH: f64 = 38.0;
+/// Must match `westplay_mapdata::area::METRES_PER_DEGREE`.
+const METRES_PER_DEGREE: f64 = 111_319.490_793_273_57;
 
 /// The pumps of the map in `folder` (in WestPlay's `maps`), each as the game's x and z (metres); `None`: a map
 /// built before pumps were kept, or none to read.
@@ -16,6 +20,36 @@ pub fn load(maps: &Path, folder: &str) -> Option<Vec<[f32; 2]>> {
     let manifest: serde_json::Value = serde_json::from_slice(&std::fs::read(map.join("map.json")).ok()?).ok()?;
     let file = map.join(manifest["pumps"].as_str()?);
     serde_json::from_slice(&std::fs::read(file).ok()?).ok()
+}
+
+/// Loads all valid truck-washing locations (`fuel` stations, `garage`s, and `service` workshops) from the map's
+/// `places.json` and `pumps.json`, returned in game ground metres `[x, z]`.
+pub fn load_wash_sites(maps: &Path, folder: &str) -> Vec<[f32; 2]> {
+    let mut sites = load(maps, folder).unwrap_or_default();
+    let map = maps.join(folder);
+    let Ok(manifest_bytes) = std::fs::read(map.join("map.json")) else { return sites };
+    let Ok(manifest) = serde_json::from_slice::<serde_json::Value>(&manifest_bytes) else { return sites };
+    let Some(places_rel) = manifest["places"].as_str() else { return sites };
+    let Ok(places_bytes) = std::fs::read(map.join(places_rel)) else { return sites };
+    let Ok(places) = serde_json::from_slice::<Vec<serde_json::Value>>(&places_bytes) else { return sites };
+    for entry in places {
+        let kind = entry["kind"].as_str().unwrap_or("");
+        if matches!(kind, "fuel" | "garage" | "service")
+            && let Some(at) = entry["at"].as_array()
+            && at.len() >= 2
+            && let (Some(lng), Some(lat)) = (at[0].as_f64(), at[1].as_f64())
+        {
+            sites.push([(lng * METRES_PER_DEGREE) as f32, (-lat * METRES_PER_DEGREE) as f32]);
+        }
+    }
+    sites
+}
+
+/// Whether `truck` (`[x, z]` in game metres) is parked at a gas station, garage, or workshop.
+pub fn at_wash_site(sites: &[[f32; 2]], truck: [f64; 2]) -> bool {
+    sites
+        .iter()
+        .any(|p| (f64::from(p[0]) - truck[0]).hypot(f64::from(p[1]) - truck[1]) <= WASH_SITE_REACH)
 }
 
 /// Whether `truck` (the game's x and z) stands at one of `pumps`.

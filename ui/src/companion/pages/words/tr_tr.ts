@@ -125,6 +125,7 @@ export const words: CompanionWords = {
       gunslinger: 'Silahşor',
       stout: 'Tombul',
       builder: 'Mühendis',
+      maxdevmod: 'MaxDevMod',
     },
     personNote: 'Bir sonraki inişinizde geçerli olur.',
     restartNote: 'Oyun açık: karakter değişikliğinin uygulanması için oyunu yeniden başlatın.',

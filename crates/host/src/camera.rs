@@ -128,6 +128,40 @@ impl Camera {
         let seat = truck.to_world(head);
         Some(camera.iter().zip(seat).map(|(c, s)| (c - s).powi(2)).sum::<f64>().sqrt())
     }
+
+    /// Camera's lateral position in the truck's local space (metres; negative = left/driver side, positive = right
+    /// side), or `None` when camera world position is unavailable.
+    pub fn local_x(telemetry: &westplay_shared::Telemetry) -> Option<f64> {
+        if !telemetry.camera_known {
+            return None;
+        }
+        let truck = Pose::of(telemetry);
+        let camera = [telemetry.camera_x as f64, telemetry.camera_y as f64, telemetry.camera_z as f64];
+        let local = truck.to_truck(camera);
+        local[0].is_finite().then_some(local[0])
+    }
+}
+
+/// Computes the effective exterior acoustic window openness (`0.0` = closed .. `1.0` = fully open) from the truck's
+/// left and right window positions (`0.0..=1.0`) and the listener's lateral side relative to the cab (`cam_local_x`:
+/// `< 0` left side, `> 0` right side, `None` = centered).
+///
+/// Standing on the same side as an open window transmits 100% of its openness; standing on the opposite side still
+/// lets ~45% leak around the cab; opening both windows increases openness smoothly from front, rear, and sides.
+pub fn effective_window_open(left: f32, right: f32, cam_local_x: Option<f64>) -> f32 {
+    let l = if left.is_finite() { left.clamp(0.0, 1.0) } else { 0.0 };
+    let r = if right.is_finite() { right.clamp(0.0, 1.0) } else { 0.0 };
+    if l <= 0.001 && r <= 0.001 {
+        return 0.0;
+    }
+    let side = cam_local_x.map_or(0.0f32, |x| (x / 1.5).clamp(-1.0, 1.0) as f32);
+    let w_left = 0.725 - 0.275 * side; // 1.0 on left side, 0.725 center, 0.45 on right side
+    let w_right = 0.725 + 0.275 * side; // 0.45 on left side, 0.725 center, 1.0 on right side
+    let a = l * w_left;
+    let b = r * w_right;
+    let primary = a.max(b);
+    let secondary = a.min(b);
+    (primary + secondary * 0.35).clamp(0.0, 1.0)
 }
 
 /// While the game is paused: whether its menu has gone, the still picture shown before the truck moves on.
@@ -202,7 +236,6 @@ impl Pose {
     }
 
     /// A point in the world in the truck's own space: [`Pose::to_world`] undone.
-    #[cfg(test)]
     fn to_truck(&self, point: [f64; 3]) -> [f64; 3] {
         let [x, y, z] = [point[0] - self.at[0], point[1] - self.at[1], point[2] - self.at[2]];
         let (x, z) = (x * self.heading.cos() - z * self.heading.sin(), x * self.heading.sin() + z * self.heading.cos());
@@ -425,5 +458,19 @@ mod tests {
         assert!(!camera.outside_or_far(S, 12, 12, true, false, false));
         // Paused while inside: stays inside even if pause menu moves the camera far away.
         assert!(!camera.outside_or_far(S, 12, 50, true, true, true));
+    }
+
+    #[test]
+    fn open_windows_increase_exterior_acoustics_directionally() {
+        // Both closed: 0 everywhere.
+        assert_eq!(effective_window_open(0.0, 0.0, Some(-2.0)), 0.0);
+        assert_eq!(effective_window_open(0.0, 0.0, Some(2.0)), 0.0);
+        // Standing beside the open left window: full openness (1.0); opposite side still leaks (~0.45).
+        assert!((effective_window_open(1.0, 0.0, Some(-2.0)) - 1.0).abs() < 0.01);
+        assert!((effective_window_open(1.0, 0.0, Some(2.0)) - 0.45).abs() < 0.01);
+        // Half-open left window on left side = 0.50 (smoothly proportional).
+        assert!((effective_window_open(0.5, 0.0, Some(-2.0)) - 0.5).abs() < 0.01);
+        // Both windows fully open at front/rear center -> near 1.0.
+        assert!(effective_window_open(1.0, 1.0, Some(0.0)) > 0.95);
     }
 }

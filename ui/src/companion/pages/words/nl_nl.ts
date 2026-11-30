@@ -127,6 +127,7 @@ export const words: CompanionWords = {
       gunslinger: 'Revolverheld',
       stout: 'Stevige',
       builder: 'Ingenieur',
+      maxdevmod: 'MaxDevMod',
     },
     personNote: 'Geldt vanaf de volgende keer dat je uitstapt.',
     restartNote: 'Het spel is open: start het opnieuw om de wissel van personage toe te passen.',

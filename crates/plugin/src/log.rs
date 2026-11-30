@@ -146,10 +146,15 @@ pub fn set_game(game_id: &str) {
     let _ = GAME_ID.set(game_id.to_owned());
 }
 
+/// WestPlay's root folder in Documents (`Documents\WestPlay`).
+pub fn westplay_dir() -> PathBuf {
+    log_dir().parent().map_or_else(|| documents_dir().join("WestPlay"), Path::to_path_buf)
+}
+
 /// The game's own folder in WestPlay's (`westplay_shared::westplay_game_folder`): its mod and the files setup writes
 /// with it. ATS's is WestPlay's folder itself.
 pub fn game_dir() -> PathBuf {
-    let westplay = log_dir().parent().map_or_else(|| documents_dir().join("WestPlay"), Path::to_path_buf);
+    let westplay = westplay_dir();
     match GAME_ID.get().and_then(|id| westplay_shared::westplay_game_folder(id)) {
         Some(folder) => westplay.join(folder),
         None => westplay,

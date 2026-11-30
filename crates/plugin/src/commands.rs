@@ -212,9 +212,16 @@ unsafe extern "system" fn next_event(event: *mut InputEvent, flags: u32, _contex
                 axis.store(0, Ordering::Relaxed);
             }
         }
-        let phones = bridge::get()
+        let mut phones = bridge::get()
             .filter(|_| bridge::host_alive())
             .map_or(0, |bridge| bridge.host.truck_commands.load(Ordering::Acquire));
+        if crate::character::freight::blocks_attach()
+            && let Some(attach_idx) = TRUCK_COMMANDS.iter().position(|name| *name == "attach")
+            && phones & (1u64 << attach_idx) != 0
+        {
+            phones &= !(1u64 << attach_idx);
+            crate::character::freight::note_blocked_attach_held();
+        }
         let wanted = wanted(phones, OWN_HELD.load(Ordering::Acquire));
         let reported = REPORTED.load(Ordering::Relaxed);
         let changed = wanted ^ reported;

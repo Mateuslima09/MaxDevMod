@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from 'react'
+import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from 'react'
 import { useText } from '../../state/text'
 import { EqualizerGlyph, MoreGlyph, PlayGlyph } from './glyphs'
 import {
@@ -164,25 +164,62 @@ export function MoodButton({ item }: { item: YouTubeMusicItem }) {
   )
 }
 
-/** A shelf's head: the small line over its title, its title, and its "More". */
-export function SectionHead({ section }: { section: YouTubeMusicSection }) {
+/** A shelf's head: the small line over its title, its title, optional horizontal scroll arrows, and its "More". */
+export function SectionHead({
+  section,
+  scrollNav,
+}: {
+  section: YouTubeMusicSection
+  scrollNav?: { canLeft: boolean; canRight: boolean; step: (dir: -1 | 1) => void } | null
+}) {
   const text = useText()
   const more = section.more
-  if (!section.title && !section.strapline) return null
+  const showArrows = Boolean(scrollNav && (scrollNav.canLeft || scrollNav.canRight))
+  if (!section.title && !section.strapline && !showArrows) return null
   return (
     <header className="ytm-section-head">
       <span className="ytm-section-titles">
         {section.strapline && <span className="ytm-strapline">{section.strapline}</span>}
         {section.title && <h2>{section.title}</h2>}
       </span>
-      {more && (
-        <button
-          type="button"
-          className="ytm-pill outline"
-          onClick={() => openView({ kind: 'browse', title: section.title, page: more })}
-        >
-          {text.youtubeMusic.more}
-        </button>
+      {(showArrows || more) && (
+        <span className="ytm-section-actions">
+          {showArrows && scrollNav && (
+            <span className="ytm-shelf-arrows">
+              <button
+                type="button"
+                className="ytm-shelf-arrow"
+                aria-label="Scroll left"
+                disabled={!scrollNav.canLeft}
+                onClick={() => scrollNav.step(-1)}
+              >
+                <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden>
+                  <path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                className="ytm-shelf-arrow"
+                aria-label="Scroll right"
+                disabled={!scrollNav.canRight}
+                onClick={() => scrollNav.step(1)}
+              >
+                <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden>
+                  <path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </button>
+            </span>
+          )}
+          {more && (
+            <button
+              type="button"
+              className="ytm-pill outline"
+              onClick={() => openView({ kind: 'browse', title: section.title, page: more })}
+            >
+              {text.youtubeMusic.more}
+            </button>
+          )}
+        </span>
       )}
     </header>
   )
@@ -191,6 +228,37 @@ export function SectionHead({ section }: { section: YouTubeMusicSection }) {
 /** A page's shelf, as YouTube Music lays it out: cards side by side, Quick picks' columns of four songs, songs
  * one under another, mood buttons, words. */
 export function Section({ section }: { section: YouTubeMusicSection }) {
+  const isHorizontal = section.style !== 'songs' && section.style !== 'moods' && section.style !== 'about'
+  const scrollerRef = useRef<HTMLDivElement | null>(null)
+  const [nav, setNav] = useState({ canLeft: false, canRight: false })
+
+  useEffect(() => {
+    const el = scrollerRef.current
+    if (!isHorizontal || !el) return
+    const update = () => {
+      const maxScroll = el.scrollWidth - el.clientWidth
+      setNav({
+        canLeft: el.scrollLeft > 4,
+        canRight: maxScroll > 4 && el.scrollLeft < maxScroll - 4,
+      })
+    }
+    update()
+    el.addEventListener('scroll', update, { passive: true })
+    const ro = new ResizeObserver(update)
+    ro.observe(el)
+    return () => {
+      el.removeEventListener('scroll', update)
+      ro.disconnect()
+    }
+  }, [isHorizontal, section.items.length])
+
+  const step = (dir: -1 | 1) => {
+    const el = scrollerRef.current
+    if (!el) return
+    const amount = Math.max(220, Math.round(el.clientWidth * 0.78))
+    el.scrollBy({ left: dir * amount, behavior: 'smooth' })
+  }
+
   let body: ReactNode
   switch (section.style) {
     case 'columns': {
@@ -200,7 +268,7 @@ export function Section({ section }: { section: YouTubeMusicSection }) {
         columns[columns.length - 1].push(item)
       })
       body = (
-        <div className="ytm-columns">
+        <div ref={scrollerRef} className="ytm-columns">
           {columns.map((column, index) => (
             <div key={index} className="ytm-column">
               {column.map((item, at) => (
@@ -224,7 +292,7 @@ export function Section({ section }: { section: YouTubeMusicSection }) {
     case 'moods':
     case 'moodRows':
       body = (
-        <div className={section.style === 'moods' ? 'ytm-moods' : 'ytm-mood-rows'}>
+        <div ref={section.style === 'moodRows' ? scrollerRef : undefined} className={section.style === 'moods' ? 'ytm-moods' : 'ytm-mood-rows'}>
           {section.items.map((item, index) => (
             <MoodButton key={`${item.title}-${index}`} item={item} />
           ))}
@@ -236,7 +304,7 @@ export function Section({ section }: { section: YouTubeMusicSection }) {
       break
     default:
       body = (
-        <div className="ytm-shelf">
+        <div ref={scrollerRef} className="ytm-shelf">
           {section.items.map((item, index) => (
             <Card key={`${item.browse?.id ?? item.video ?? item.title}-${index}`} item={item} />
           ))}
@@ -245,7 +313,7 @@ export function Section({ section }: { section: YouTubeMusicSection }) {
   }
   return (
     <section className={`ytm-section ${section.style}`}>
-      <SectionHead section={section} />
+      <SectionHead section={section} scrollNav={isHorizontal ? { ...nav, step } : null} />
       {body}
     </section>
   )

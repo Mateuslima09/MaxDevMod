@@ -49,12 +49,16 @@ export interface Settings {
     /** The key hints bar over the game (shown at first), and the key showing and hiding it there (0: none). */
     hints: boolean
     hintsKey: KeyCode
-    /** The cargo's papers and coupling by hand, refuelling by hand, and paying that fuel at the pump's attendant:
+    /** The cargo's papers, coupling by hand, refuelling by hand, and paying that fuel at the pump's attendant:
      * on at first, the phones' Settings the same switches. */
     papers: boolean
+    coupling?: boolean
     refuel: boolean
     payAttendant: boolean
   }
+  /** Whether the game plugin (`westplay.dll`) automatically starts MaxDevMod in the background when ETS2 or ATS
+   * launches. */
+  launchWithGame?: boolean
 }
 
 /** Mirrors the bridge's `CHARACTER_SENSITIVITY` (the app corrects anything outside it). */
@@ -73,6 +77,8 @@ export const CHARACTER_PEOPLE = {
     { picture: '/characters/wg.png', kind: 'man', name: 'stout', off: true },
     // The woman in the hard hat and safety vest (owner 2026-11-20).
     { picture: '/characters/wo.png', kind: 'woman', name: 'builder' },
+    // The MaxDevMod branded man (owner 2026-11-29).
+    { picture: '/characters/wx.png', kind: 'man', name: 'maxdevmod' },
   ] as const,
   default: 0,
 }

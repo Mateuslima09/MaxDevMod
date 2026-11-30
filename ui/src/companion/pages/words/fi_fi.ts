@@ -126,6 +126,7 @@ export const words: CompanionWords = {
       gunslinger: 'Pyssysankari',
       stout: 'Nalle',
       builder: 'Insinööri',
+      maxdevmod: 'MaxDevMod',
     },
     personNote: 'Tulee voimaan, kun seuraavan kerran nouset ulos.',
     restartNote: 'Peli on auki: käynnistä se uudelleen, jotta hahmon vaihto tulee voimaan.',

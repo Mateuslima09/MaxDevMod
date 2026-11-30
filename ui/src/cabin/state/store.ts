@@ -30,6 +30,9 @@ import {
   type CursorSize,
   type AudioOutput,
   type Damping,
+  type GearHudSettings,
+  type HeadlightSettings,
+  type ShifterKind,
   type PendingLoan,
   type WalletLoan,
   type WalletLoanOffer,
@@ -374,6 +377,17 @@ export interface LiveState {
     offers: WalletLoanOffer[]
     pendingLoan: PendingLoan | null
   } | null
+  dirt: {
+    truckPct: number
+    trailerPct: number
+    atStation: boolean
+    washing: boolean
+    intensity: number
+    simulateStation: boolean
+    rainIntensity: number
+    rainTest: boolean
+    wetPct: number
+  }
   /** The kind of screen the game draws WestPlay on; `null` until it has drawn one. */
   screenLayout: ScreenLayoutId | null
   /** The cities whose garages the player owns, and their headquarters' (none until the host has read their
@@ -447,6 +461,7 @@ export const useCharacter = create<{ person: number | null; opened: { app: strin
  * Settings): on until the host says. */
 export const useCharacterSwitches = create<{
   freightPapers: boolean
+  manualCoupling: boolean
   manualRefuel: boolean
   payAttendant: boolean
   virtualMirrors: VirtualMirrors
@@ -472,8 +487,11 @@ export const useCharacterSwitches = create<{
   /** Whether the auto reset is in the games' options as chosen (`null`: not said yet). */
   suspensionApplied: boolean | null
   keepScreenOn: boolean
+  headlights: HeadlightSettings
+  gearHud: GearHudSettings
 }>()(() => ({
   freightPapers: true,
+  manualCoupling: true,
   manualRefuel: true,
   payAttendant: true,
   virtualMirrors: 'right',
@@ -498,6 +516,60 @@ export const useCharacterSwitches = create<{
   brakeAlarm: 360,
   suspensionApplied: null,
   keepScreenOn: false,
+  headlights: {
+    autoLights: false,
+    drl: 'off',
+    beam: {
+      lowColor: 'original',
+      highColor: 'sameAsLow',
+      intensity: 100,
+      range: 100,
+      angle: 100,
+      pitch: 0,
+      highIntensity: 100,
+      highRange: 100,
+      highAngle: 100,
+      highPitch: 0,
+    },
+  },
+  gearHud: {
+    enabled: true,
+    corner: 'bottomRight',
+    size: 'medium',
+    onFoot: false,
+    showRpm: true,
+    offsetX: 0,
+    offsetY: 0,
+    scalePct: 100,
+    opacityPct: 88,
+  },
+}))
+
+/** Live gearbox & H-shifter range/splitter state from the game plugin. */
+export const useGearbox = create<{
+  shifter: ShifterKind
+  forwardGears: number
+  reverseGears: number
+  hasRange: boolean
+  rangeHigh: boolean
+  hasSplit: boolean
+  splitHigh: boolean
+  crawler: boolean
+  slot: number
+  rpmLimit: number
+  seen: boolean
+}>()(() => ({
+  shifter: 'automatic',
+  forwardGears: 12,
+  reverseGears: 2,
+  hasRange: true,
+  rangeHigh: false,
+  hasSplit: true,
+  splitHigh: true,
+  crawler: false,
+  slot: 0,
+  rpmLimit: 2500,
+  seen: false,
 }))
 
 /** TikTok under the phone in the game's page (crates/host tiktok.rs), as the host last said: whether it's signed
@@ -526,6 +598,17 @@ export const useLive = create<LiveState>()(() => ({
   truck: previewTruck(),
   job: null,
   wallet: null,
+  dirt: {
+    truckPct: 0,
+    trailerPct: 0,
+    atStation: false,
+    washing: false,
+    intensity: 0,
+    simulateStation: true,
+    rainIntensity: 0,
+    rainTest: false,
+    wetPct: 0,
+  },
   screenLayout: previewLayout(),
   ownedGarages: [],
   headquarters: null,
@@ -628,6 +711,21 @@ function receiveHostMessage(now: () => number): (message: HostMessage) => void {
       }
       case 'truck':
         useLive.setState({ truck: hasTruck(message.data) ? message.data : null })
+        break
+      case 'dirt':
+        useLive.setState((was) => ({
+          dirt: {
+            truckPct: message.truckPct,
+            trailerPct: message.trailerPct,
+            atStation: message.atStation,
+            washing: message.washing,
+            intensity: message.intensity,
+            simulateStation: message.simulateStation,
+            rainIntensity: message.rainIntensity ?? was.dirt.rainIntensity,
+            rainTest: message.rainTest ?? was.dirt.rainTest,
+            wetPct: message.wetPct ?? was.dirt.wetPct,
+          },
+        }))
         break
       case 'wallet':
         useLive.setState({
@@ -779,6 +877,7 @@ function receiveHostMessage(now: () => number): (message: HostMessage) => void {
         if (typeof message.characterPerson === 'number') useCharacter.setState({ person: message.characterPerson })
         useCharacterSwitches.setState((was) => ({
           freightPapers: message.freightPapers ?? was.freightPapers,
+          manualCoupling: message.manualCoupling ?? was.manualCoupling,
           manualRefuel: message.manualRefuel ?? was.manualRefuel,
           payAttendant: message.payAttendant ?? was.payAttendant,
           virtualMirrors: message.virtualMirrors ?? was.virtualMirrors,
@@ -794,12 +893,24 @@ function receiveHostMessage(now: () => number): (message: HostMessage) => void {
               : was.suspensionAutoReturn,
           suspensionAutoBrake:
             typeof message.suspensionAutoBrake === 'number'
-              ? Math.min(5, Math.max(1, Math.round(message.suspensionAutoBrake)))
+              ? message.suspensionAutoBrake === 15 || message.suspensionAutoBrake === 30
+                ? message.suspensionAutoBrake
+                : Math.min(5, Math.max(1, Math.round(message.suspensionAutoBrake)))
               : was.suspensionAutoBrake,
           suspensionLowFront: message.suspensionLowFront ?? was.suspensionLowFront,
           suspensionDamping: message.suspensionDamping ?? was.suspensionDamping,
           cursorSize: message.cursorSize ?? was.cursorSize,
           audioOutput: message.audioOutput ?? was.audioOutput,
+          headlights: message.headlights
+            ? {
+                autoLights: message.headlights.autoLights ?? was.headlights.autoLights,
+                drl: message.headlights.drl ?? was.headlights.drl,
+                beam: {
+                  ...was.headlights.beam,
+                  ...message.headlights.beam,
+                },
+              }
+            : was.headlights,
           brakeFade: message.brakeFade ?? was.brakeFade,
           brakeFadeLevel: message.brakeFadeLevel ?? was.brakeFadeLevel,
           brakeSquealVolume: message.brakeSquealVolume ?? was.brakeSquealVolume,
@@ -811,9 +922,25 @@ function receiveHostMessage(now: () => number): (message: HostMessage) => void {
           brakeSmoke: message.brakeSmoke ?? was.brakeSmoke,
           brakeAlarm: message.brakeAlarm ?? was.brakeAlarm,
           keepScreenOn: message.keepScreenOn ?? was.keepScreenOn,
+          gearHud: message.gearHud ? { ...was.gearHud, ...message.gearHud } : was.gearHud,
         }))
         break
       }
+      case 'gearbox':
+        useGearbox.setState({
+          shifter: message.shifter,
+          forwardGears: message.forwardGears,
+          reverseGears: message.reverseGears,
+          hasRange: message.hasRange,
+          rangeHigh: message.rangeHigh,
+          hasSplit: message.hasSplit,
+          splitHigh: message.splitHigh,
+          crawler: message.crawler,
+          slot: message.slot,
+          rpmLimit: message.rpmLimit,
+          seen: true,
+        })
+        break
       case 'tiktok':
         useTikTok.setState({
           signedIn: message.signedIn,
