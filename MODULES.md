@@ -22,8 +22,10 @@ Contrato IPC sem dependências pesadas compartilhado por todos os crates Rust. T
 Plugin nativo carregado pelo ETS2/ATS (e TruckersMP).
 
 ### Fachadas de Domínio 3.0
+- **`core.rs` (MAXDEV CORE):** agrega `bridge`, `hooks` e `log`.
 - **`life.rs` (MAXDEV LIFE):** agrega `character`, `character::person` (`mover`), `character::animation`, `character::behavior`, `character::climb`, `character::driver`, `character::steps`.
 - **`interaction.rs` (MAXDEV INTERACTION):** agrega `InteractionDomain`, `hints`, `hud`, `character::prompts`, `input`, `keyboard`, `keybinds`, `typing`, `commands`, `character::freight`, `character::refuel`, `wash_mode`, `flashlight_mode`, `brake_hud`, `gear_hud`, `fuel_meter`, `fuel_bubble`, `fade`, `job_transition`.
+- **`game.rs` (MAXDEV GAME INTEGRATION):** agrega `scs`, `telemetry`, `d3d`, `screens`, `hires`, `brake_smoke` (`scene_capture`), `dirt`/`dirt_render`, `mirror*`, `rear_camera`, `reversing`, `float_screen`, `handset`, `headlights`, `cab_windows`, `navigation`, `bank`, `fleet`, `job_market`, `money`, `camera`, `ray`, `mod_mount`, `truckersmp`.
 
 ### Principais Submódulos Estruturados
 - **`character/`**:
