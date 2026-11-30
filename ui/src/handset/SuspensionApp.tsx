@@ -355,6 +355,8 @@ export function SuspensionApp({ words }: { words: SuspensionWords }) {
                 <span className="ios-row-detail">{words.autoBrake}</span>
                 <Segmented
                   options={[
+                    ['15', '15ms'],
+                    ['30', '30ms'],
                     ['1', '1s'],
                     ['2', '2s'],
                     ['3', '3s'],

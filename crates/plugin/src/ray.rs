@@ -469,10 +469,10 @@ static CAMERA: Mutex<CameraRay> = Mutex::new(CameraRay { ask: None, answer: None
 const CAMERA_LAYERS: u32 = 1 << 1 | 1 << 2 | 1 << 4 | 1 << 6 | 1 << 7 | 1 << 8 | 1 << 10;
 /// Frames an answer is kept for (the game casts about 50 times a second on foot).
 const CAMERA_FRESH: u64 = 10;
-/// Camera rays cast (this session), and how many before the guard says ok for them (about a minute on foot).
+/// Camera rays cast (this session), and how many before the guard says ok for them (~3 s on foot).
 static CAMERA_CASTS: AtomicU32 = AtomicU32::new(0);
 static CAMERA_TESTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-const CAMERA_CONFIRM: u32 = 3000;
+const CAMERA_CONFIRM: u32 = 150;
 
 /// Asks for the camera's ray this frame: from `from` to `to` (world metres).
 pub fn camera_ask(from: [f64; 3], to: [f64; 3]) {

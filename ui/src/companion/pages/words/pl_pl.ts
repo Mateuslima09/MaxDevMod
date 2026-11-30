@@ -126,6 +126,7 @@ export const words: CompanionWords = {
       gunslinger: 'Rewolwerowiec',
       stout: 'Grubasek',
       builder: 'Inżynierka',
+      maxdevmod: 'MaxDevMod',
     },
     personNote: 'Działa od następnego wysiadania.',
     restartNote: 'Gra jest uruchomiona: uruchom ją ponownie, aby zmiana postaci zadziałała.',

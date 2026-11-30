@@ -80,6 +80,12 @@ export interface CameraView {
   extraObstacles: Obstacle[]
   /** Whether the guide lines are drawn (Settings). */
   guides: boolean
+  /**
+   * Whether the MapLibre 3D picture itself is rendered (`false` while the plugin's real mirror camera covers the
+   * screen via `MirrorHole`, avoiding a hidden 3D WebGL map saturating the shared WebView2 GPU process and starving
+   * YouTube playback). Sensors and trailer articulation still update either way.
+   */
+  picture: boolean
 }
 
 interface Sample {
@@ -123,6 +129,8 @@ function makeView(): CameraView {
   let map: maplibregl.Map | null = null
   let shownData: MapData | null = null
   let shownAppearance: Appearance | null = null
+  let wantedData: MapData | null = null
+  let wantedAppearance: Appearance | null = null
   let frame: number | null = null
   let onFrame: (frame: Frame) => void = () => {}
   const samples: Sample[] = []
@@ -132,26 +140,39 @@ function makeView(): CameraView {
   let path: PathPoint[] = []
   let rig: Rig | null = null
 
+  function ensureMap(): maplibregl.Map | null {
+    if (!result.picture || !wantedData || !wantedAppearance) return null
+    if (!map || shownData !== wantedData) {
+      map?.remove()
+      map = makeMap(wantedData, wantedAppearance)
+      shownData = wantedData
+      shownAppearance = wantedAppearance
+      gridFrom = null
+      map.resize()
+    } else if (shownAppearance !== wantedAppearance) {
+      map.setStyle(cameraStyle(wantedAppearance, wantedData))
+      shownAppearance = wantedAppearance
+      gridFrom = null
+      map.resize()
+    }
+    return map
+  }
+
   const result: CameraView = {
     element,
     extraObstacles: [],
     guides: true,
+    picture: true,
     show(host, data, appearance, frameCallback) {
       onFrame = frameCallback
+      wantedData = data
+      wantedAppearance = appearance
       if (element.parentElement !== host) host.appendChild(element)
-      if (!map || shownData !== data) {
-        map?.remove()
-        map = makeMap(data, appearance)
-        shownData = data
-        shownAppearance = appearance
-        gridFrom = null
-      } else if (shownAppearance !== appearance) {
-        map.setStyle(cameraStyle(appearance, data))
-        shownAppearance = appearance
-        gridFrom = null
+      if (result.picture) {
+        ensureMap()?.resize()
       }
-      map.resize()
       samples.length = 0
+      obstaclesAt = -Infinity
       if (frame === null) frame = requestAnimationFrame(step)
     },
     hide() {
@@ -186,7 +207,7 @@ function makeView(): CameraView {
     frame = requestAnimationFrame(step)
     const live = useLive.getState()
     const telemetry = live.telemetry
-    if (!telemetry || !map) return
+    if (!telemetry) return
     const last = samples.at(-1)
     if (!last || last.telemetry !== telemetry) {
       samples.push({ at: now, telemetry })
@@ -201,9 +222,23 @@ function makeView(): CameraView {
     rig = rigOf(between(a.telemetry, b.telemetry, k))
     if (!rig) return
     const rear = rearOf(rig)
+    if (!result.picture) {
+      if (now - obstaclesAt > OBSTACLES_EVERY_MS) {
+        obstaclesAt = now
+        obstacles = othersAround(rear.at).map((ring): Obstacle => ({ kind: 'outline', ring }))
+      }
+      onFrame({
+        readings: withRays(readSensors(rear, [...obstacles, ...result.extraObstacles]), b.telemetry),
+        trailer: rig.trailer !== null,
+        articulation: rig.trailer ? wrap(rig.trailer.heading - rig.heading) : 0,
+      })
+      return
+    }
+    const target = ensureMap()
+    if (!target) return
     if (now - obstaclesAt > OBSTACLES_EVERY_MS) {
       obstaclesAt = now
-      obstacles = readObstacles(map, rear.at)
+      obstacles = readObstacles(target, rear.at)
     }
     path = reversePath(rig, GUIDE_LENGTH)
     onFrame({
@@ -213,8 +248,8 @@ function makeView(): CameraView {
     })
     // The picture is sent to the game only while it's seen (crates/host camera.rs Unseen): the sensors go on.
     if (!live.screenSeen) return
-    if (shownData?.blank) drawGrid(map, rear.at)
-    placeCamera(map, rig)
+    if (shownData?.blank) drawGrid(target, rear.at)
+    placeCamera(target, rig)
   }
 
   function placeCamera(target: maplibregl.Map, rig: Rig) {

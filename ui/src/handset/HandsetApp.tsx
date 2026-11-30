@@ -51,6 +51,8 @@ import { SideKeys } from './SideKeys'
 import { SuspensionApp, SUSPENSION_WORDS } from './SuspensionApp'
 import { FloatScreenApp, FLOAT_SCREEN_WORDS } from './FloatScreenApp'
 import { BrakesApp, BRAKES_WORDS } from './BrakesApp'
+import { GearsApp, GEARS_WORDS } from './GearsApp'
+import { LightsApp, LIGHTS_WORDS } from './LightsApp'
 import { JobMarketApp, JOB_MARKET_WORDS } from './JobMarketApp'
 import { GarageApp } from './GarageApp'
 import { TutorialOverlay } from './TutorialOverlay'
@@ -58,6 +60,7 @@ import { cancelActiveJob } from './jobMarketBridge'
 import { ScrollThumb } from './ScrollThumb'
 import { Scaled } from './Scaled'
 import { ScreenFitList } from './ScreenFitList'
+import { installDragScroll } from '../cabin/shell/dragScroll'
 import { Keyboard, MapView, SpotifyApp, YouTubeMusicApp } from './lazy'
 import '../cabin/dashboard/dashboard.css'
 import '../cabin/apps/apps.css'
@@ -78,6 +81,8 @@ const CAB_APPS: AppId[] = ['maps', 'youtubeMusic', 'spotify']
 export function HandsetApp({ remote }: { remote: boolean }) {
   useEffect(() => connectHost(), [])
   useEffect(() => followTimeZone(), [])
+  // Enable mouse click-and-drag scrolling (horizontal shelves like YT Music / Spotify & vertical lists) on the in-game phone/iPad.
+  useEffect(() => (remote ? undefined : installDragScroll()), [remote])
   // The game's language, else (the game not running) the device's: a phone in Portuguese said in English had its
   // browser offer to translate it.
   const language = languageOf(useLive((state) => state.gameLanguage) ?? navigator.language.toLowerCase())
@@ -206,7 +211,7 @@ export function HandsetApp({ remote }: { remote: boolean }) {
                   language={language === 'pt' ? 'pt' : 'en'}
                 />
               )}
-              {app === 'truck' && <TruckApp words={words} units={prefs.units} />}
+              {app === 'truck' && <TruckApp words={words} units={prefs.units} language={language === 'pt' ? 'pt' : 'en'} />}
               {app === 'settings' && (
                 <SettingsApp
                   words={words}
@@ -225,6 +230,13 @@ export function HandsetApp({ remote }: { remote: boolean }) {
               {app === 'suspension' && <SuspensionApp words={SUSPENSION_WORDS[language === 'pt' ? 'pt' : 'en']} />}
               {app === 'camera' && <CameraApp words={words} />}
               {app === 'brakes' && <BrakesApp words={BRAKES_WORDS[language === 'pt' ? 'pt' : 'en']} />}
+              {app === 'gears' && <GearsApp words={GEARS_WORDS[language === 'pt' ? 'pt' : 'en']} />}
+              {app === 'lights' && (
+                <LightsApp
+                  words={LIGHTS_WORDS[language === 'pt' ? 'pt' : 'en']}
+                  language={language === 'pt' ? 'pt' : 'en'}
+                />
+              )}
               {app === 'jobMarket' && (
                 <JobMarketApp
                   words={JOB_MARKET_WORDS[language === 'pt' ? 'pt' : 'en']}
@@ -508,10 +520,29 @@ function FreightApp({
 }
 
 /** The truck as the game says it is now: speed, gear, engine, fuel and its range. */
-function TruckApp({ words, units }: { words: Words; units: Prefs['units'] }) {
+function TruckApp({ words, units, language }: { words: Words; units: Prefs['units']; language: 'en' | 'pt' }) {
   const truck = useLive((state) => state.truck)
   const t = useLive((state) => state.telemetry)
+  const dirt = useLive((state) => state.dirt)
   if (!t) return <Empty>{words.noGame}</Empty>
+  const pt = language === 'pt'
+  const dirtLabel = (pct: number) =>
+    pct < 8
+      ? pt
+        ? 'Limpo'
+        : 'Clean'
+      : pct < 35
+        ? pt
+          ? 'Empoeirado'
+          : 'Dusty'
+        : pct < 70
+          ? pt
+            ? 'Sujo'
+            : 'Dirty'
+          : pt
+            ? 'Enlameado'
+            : 'Muddy'
+  const canWash = !dirt.washing && (dirt.truckPct > 0 || dirt.trailerPct > 0) && (!dirt.simulateStation || dirt.atStation)
   const fuel = units === 'mi' ? `${Math.round(t.fuel / LITRES_PER_GALLON)} gal` : `${Math.round(t.fuel)} L`
   const onOff = (on: boolean) => (on ? words.on : words.off)
   return (
@@ -526,6 +557,189 @@ function TruckApp({ words, units }: { words: Words; units: Prefs['units'] }) {
           {words.gear} {formatGear(t.displayedGear)} · {Math.round(t.engineRpm).toLocaleString()} RPM
         </div>
       </article>
+      <List
+        header={pt ? 'Sujeira & Lavagem 3D' : '3D Dirt & Wash'}
+        footer={
+          dirt.intensity === 0
+            ? pt
+              ? 'Sujeira 3D vem desligada por padrão. Escolha um nível acima (Leve, Realista ou Intenso) se quiser ativar.'
+              : '3D dirt is off by default. Choose a level above (Light, Realistic, or Intense) if you want to enable it.'
+            : dirt.simulateStation
+              ? dirt.atStation
+                ? pt
+                  ? 'No posto/garagem/oficina: desça do caminhão e aperte L para lavar com a WAP!'
+                  : 'At station/garage/workshop: step out and press L to wash with the pressure washer!'
+                : pt
+                  ? 'Pare em um posto, garagem ou oficina para lavar com a WAP, ou desative a simulação acima.'
+                  : 'Stop at a gas station, garage or workshop to wash with the pressure washer, or disable simulation above.'
+              : pt
+                ? 'Lavagem liberada em qualquer lugar (use L a pé para a WAP ou o botão abaixo).'
+                : 'Washing enabled anywhere (press L on foot for the pressure washer or use the button below).'
+        }
+      >
+        <Row
+          label={pt ? 'Caminhão' : 'Truck'}
+          value={`${dirt.truckPct}% · ${dirtLabel(dirt.truckPct)}`}
+        />
+        {t.trailerConnected && (
+          <Row
+            label={pt ? 'Carreta' : 'Trailer'}
+            value={`${dirt.trailerPct}% · ${dirtLabel(dirt.trailerPct)}`}
+          />
+        )}
+        <Row
+          label={
+            <Segmented
+              options={[
+                ['0', pt ? 'Off' : 'Off'],
+                ['1', pt ? 'Leve' : 'Light'],
+                ['2', pt ? 'Realista' : 'Realistic'],
+                ['3', pt ? 'Intenso' : 'Intense'],
+                ['4', pt ? 'Teste' : 'Test'],
+              ]}
+              chosen={String(dirt.intensity)}
+              choose={(v) => {
+                const intensity = Number(v)
+                useLive.setState((s) => ({ dirt: { ...s.dirt, intensity } }))
+                postToHost({ type: 'dirt', intensity })
+              }}
+            />
+          }
+        />
+        <Row
+          label={
+            <span className="ios-alert-row">
+              <span>{pt ? 'Simular lavagem nos postos' : 'Simulate station wash'}</span>
+              <Segmented
+                options={[
+                  ['on', words.on],
+                  ['off', words.off],
+                ]}
+                chosen={dirt.simulateStation ? 'on' : 'off'}
+                choose={(v) => {
+                  const simulateStation = v === 'on'
+                  useLive.setState((s) => ({ dirt: { ...s.dirt, simulateStation } }))
+                  postToHost({ type: 'dirt', simulateStation })
+                }}
+              />
+            </span>
+          }
+        />
+        <button
+          type="button"
+          className="ios-row ios-row-action"
+          disabled={!canWash}
+          onClick={() => postToHost({ type: 'dirt', wash: true })}
+        >
+          {dirt.washing
+            ? pt
+              ? 'Lavando caminhão e carreta...'
+              : 'Washing truck & trailer...'
+            : dirt.truckPct === 0 && dirt.trailerPct === 0
+              ? pt
+                ? 'Veículo já está limpo'
+                : 'Vehicle is already clean'
+              : dirt.simulateStation && !dirt.atStation
+                ? pt
+                  ? 'Vá a um posto para lavar'
+                  : 'Go to a gas station to wash'
+                : pt
+                  ? 'Lavar caminhão e carreta'
+                  : 'Wash truck & trailer'}
+        </button>
+      </List>
+      <List
+        header={pt ? 'Gotas de Água na Lataria' : 'Bodywork Water Drops'}
+        footer={
+          dirt.rainIntensity === 0
+            ? pt
+              ? 'Vem desligado por padrão. Escolha Leve, Realista ou Forte para ver gotas escorrendo na lataria com chuva, vento e lavagem WAP.'
+              : 'Off by default. Choose Light, Realistic, or Heavy to see water droplets running across the bodywork with rain, wind, and WAP washing.'
+            : dirt.rainTest
+              ? pt
+                ? 'Modo teste ativo: acelere para ver o vento empurrando as gotas pela lateral e capô do caminhão e da carreta!'
+                : 'Test mode active: accelerate to watch airflow sweep droplets across the truck & trailer bodywork!'
+              : pt
+                ? 'Gotas aparecem automaticamente na chuva ou ao lavar com a WAP, reagem ao vento conforme a velocidade e secam sozinhas depois.'
+                : 'Droplets appear automatically in rain or after WAP washing, react to wind speed, and dry naturally afterward.'
+        }
+      >
+        <Row
+          label={pt ? 'Lataria' : 'Bodywork'}
+          value={
+            dirt.rainIntensity === 0
+              ? pt
+                ? 'Desligado'
+                : 'Off'
+              : `${dirt.wetPct}% · ${
+                  dirt.wetPct < 8
+                    ? pt
+                      ? 'Seca'
+                      : 'Dry'
+                    : dirt.wetPct < 45
+                      ? pt
+                        ? 'Úmida'
+                        : 'Damp'
+                      : dirt.wetPct < 80
+                        ? pt
+                          ? 'Molhada'
+                          : 'Wet'
+                        : pt
+                          ? 'Encharcada'
+                          : 'Soaked'
+                }`
+          }
+        />
+        <Row
+          label={
+            <Segmented
+              options={[
+                ['0', 'Off'],
+                ['1', pt ? 'Leve' : 'Light'],
+                ['2', pt ? 'Realista' : 'Realistic'],
+                ['3', pt ? 'Forte' : 'Heavy'],
+              ]}
+              chosen={String(dirt.rainIntensity)}
+              choose={(v) => {
+                const rainIntensity = Number(v)
+                useLive.setState((s) => ({
+                  dirt: {
+                    ...s.dirt,
+                    rainIntensity,
+                    rainTest: rainIntensity === 0 ? false : s.dirt.rainTest,
+                  },
+                }))
+                postToHost({ type: 'dirt', rainIntensity })
+              }}
+            />
+          }
+        />
+        <Row
+          label={
+            <span className="ios-alert-row">
+              <span>{pt ? 'Simular chuva (teste)' : 'Test rain on bodywork'}</span>
+              <Segmented
+                options={[
+                  ['on', words.on],
+                  ['off', words.off],
+                ]}
+                chosen={dirt.rainTest ? 'on' : 'off'}
+                choose={(v) => {
+                  const rainTest = v === 'on'
+                  useLive.setState((s) => ({
+                    dirt: {
+                      ...s.dirt,
+                      rainTest,
+                      rainIntensity: rainTest && s.dirt.rainIntensity === 0 ? 2 : s.dirt.rainIntensity,
+                    },
+                  }))
+                  postToHost({ type: 'dirt', rainTest })
+                }}
+              />
+            </span>
+          }
+        />
+      </List>
       <List header={words.fuel}>
         <Row icon={<RowIcon tone="#ff9f0a">{GLYPH_FUEL}</RowIcon>} label={words.fuel} value={fuel} />
         <Row
@@ -973,6 +1187,14 @@ function SettingsApp({
       {/* The Modo Personagem's switches: the app's settings (owner 2026-11-13: in the app and on the phone too),
           the same here, on the player's own phone and on the companion's Personagem page. */}
       <SwitchList
+        header={words.manualCoupling}
+        footer={words.manualCouplingHint}
+        icon={<RowIcon tone="#ff9500">{GLYPH_COUPLING}</RowIcon>}
+        on={switches.manualCoupling}
+        change={(on) => postToHost({ type: 'manualCoupling', on })}
+        words={words}
+      />
+      <SwitchList
         header={words.freightPapers}
         footer={words.freightPapersHint}
         icon={<RowIcon tone="#1f8f4a">{GLYPH_PAPER}</RowIcon>}
@@ -1095,6 +1317,12 @@ const GLYPH_LIGHT = <path d="M10 6a6 6 0 0 0 0 12h2V6ZM14 8h7M14 12h7M14 16h7" /
 const GLYPH_PAPER = (
   <path d="M6 2h9l4 4v16H6Zm8 1.5V7h3.5ZM9 11h7v1.6H9Zm0 3.4h7V16H9Zm0 3.4h4.5v1.6H9Z" fillRule="evenodd" />
 )
+const GLYPH_COUPLING = (
+  <path
+    d="M8.5 7A4.5 4.5 0 0 0 8.5 16h2v-2.2h-2a2.3 2.3 0 0 1 0-4.6h2V7Zm7 0h-2v2.2h2a2.3 2.3 0 0 1 0 4.6h-2V16h2a4.5 4.5 0 0 0 0-9ZM8 10.6h8v1.8H8Z"
+    fillRule="evenodd"
+  />
+)
 /** The game's notifications' groups in Settings, each with its glyph. */
 const ALERT_ICONS: Record<AlertGroup, ReactNode> = {
   moneyIn: <RowIcon tone="#8a05be">{GLYPH_MONEY}</RowIcon>,
@@ -1146,6 +1374,8 @@ const WORDS = {
       camera: 'Rear Camera',
       floatScreen: 'Screen',
       brakes: 'Brakes',
+      gears: 'Gears',
+      lights: 'Headlights',
       jobMarket: 'Jobs',
       garage: 'Company',
       youtube: 'YouTube',
@@ -1247,9 +1477,12 @@ const WORDS = {
       rest: 'Rest (fatigue)',
       job: 'Jobs and deadlines',
     } satisfies Record<AlertGroup, string>,
-    freightPapers: 'Cargo papers and coupling by hand',
+    manualCoupling: 'Manual coupling',
+    manualCouplingHint:
+      'Requires getting out of the truck to couple and uncouple the trailer at the fifth wheel (E). Blocks the coupling key or wheel button inside the cab. Needs the Modo Personagem.',
+    freightPapers: 'Cargo papers',
     freightPapersHint:
-      'On a job with your own truck: get out, sign the cargo’s bill with the clerk by the trailer, then couple the trailer at the fifth wheel (E). At the other end, the recipient signs before you can deliver. Needs the Modo Personagem.',
+      'On a job with your own truck: get out and sign the cargo’s bill with the clerk by the trailer before coupling or loading, and get the recipient’s signature before delivering. Needs the Modo Personagem.',
     manualRefuel: 'Refuelling by hand',
     manualRefuelHint:
       'At a pump, the refuel key in the cab no longer fills the tank: get out, walk to the truck’s tank (beside it, behind the cab) and press E. E again stops. Needs the Modo Personagem.',
@@ -1333,6 +1566,8 @@ const WORDS = {
       camera: 'Câmera de Ré',
       floatScreen: 'Tela',
       brakes: 'Freios',
+      gears: 'Câmbio',
+      lights: 'Faróis',
       jobMarket: 'Cargas',
       garage: 'Empresa',
       youtube: 'YouTube',
@@ -1434,9 +1669,12 @@ const WORDS = {
       rest: 'Descanso (sono)',
       job: 'Fretes e prazos',
     } satisfies Record<AlertGroup, string>,
-    freightPapers: 'Nota fiscal e engate manual',
+    manualCoupling: 'Engate manual',
+    manualCouplingHint:
+      'Obriga descer do caminhão para engatar e desengatar a carreta na quinta roda (E), bloqueando a tecla ou botão de engate dentro da cabine. Precisa do Modo Personagem.',
+    freightPapers: 'Nota fiscal',
     freightPapersHint:
-      'Nos fretes com o seu caminhão: desça, assine a nota fiscal com o conferente ao lado da carreta e engate a carreta na quinta roda (E). Na entrega, o destinatário assina antes de você poder entregar. Precisa do Modo Personagem.',
+      'Nos fretes com o seu caminhão: desça e assine a nota fiscal com o conferente antes de engatar ou carregar, e pegue a assinatura na entrega. Precisa do Modo Personagem.',
     manualRefuel: 'Abastecimento manual',
     manualRefuelHint:
       'Na bomba, a tecla de abastecer na cabine não enche mais o tanque: desça, vá até o tanque do caminhão (ao lado dele, atrás da cabine) e aperte E. E de novo para. Precisa do Modo Personagem.',

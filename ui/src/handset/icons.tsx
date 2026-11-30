@@ -18,6 +18,8 @@ export type AppId =
   | 'camera'
   | 'floatScreen'
   | 'brakes'
+  | 'gears'
+  | 'lights'
   | 'jobMarket'
   | 'garage'
   | 'youtube'
@@ -108,6 +110,32 @@ const GLYPHS: Record<AppId, ReactNode> = {
       <circle cx="12" cy="12" r="8.5" fill="#ff453a" />
       <circle cx="12" cy="12" r="3" fill="#ffffff" />
       <path d="M17 3.5a9.5 9.5 0 0 1 4 5l-3 1.4a6.5 6.5 0 0 0-2.6-3.4Z" fill="#ffffff" />
+    </>
+  ),
+  // Câmbio (Gear HUD): classic H-pattern truck shifter gate with highlighted knob.
+  gears: (
+    <>
+      <path
+        d="M6.5 5.5v13M12 5.5v13M17.5 5.5v6.5H6.5"
+        {...STROKE}
+        stroke="#ffffff"
+        strokeWidth={2.1}
+      />
+      <circle cx="6.5" cy="5.5" r="1.4" fill="#ffffff" />
+      <circle cx="12" cy="5.5" r="1.4" fill="#ffffff" />
+      <circle cx="17.5" cy="5.5" r="2.1" fill="#30d158" />
+      <circle cx="6.5" cy="18.5" r="1.4" fill="#ffffff" />
+      <circle cx="12" cy="18.5" r="1.4" fill="#ffffff" />
+    </>
+  ),
+  // Faróis (Headlights): glowing automotive headlight dome + 3 high/low beam light rays.
+  lights: (
+    <>
+      <path
+        d="M12.5 6.2c-4.3 0-7.5 2.5-7.5 5.8s3.2 5.8 7.5 5.8c1.1 0 1.8-.8 1.8-1.8V8c0-1-.7-1.8-1.8-1.8Z"
+        fill="#ffffff"
+      />
+      <path d="M16.8 8.2 21 6.8M17.2 12h4.2M16.8 15.8 21 17.2" {...STROKE} stroke="#ffe066" strokeWidth={2.1} />
     </>
   ),
   floatScreen: (

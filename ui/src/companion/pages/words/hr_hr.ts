@@ -126,6 +126,7 @@ export const words: CompanionWords = {
       gunslinger: 'Revolveraš',
       stout: 'Debeljko',
       builder: 'Inženjerka',
+      maxdevmod: 'MaxDevMod',
     },
     personNote: 'Vrijedi od sljedećeg izlaska.',
     restartNote: 'Igra je otvorena: ponovno je pokreni da bi se promjena lika primijenila.',

@@ -125,6 +125,7 @@ export const words: CompanionWords = {
       gunslinger: 'Pištoľník',
       stout: 'Tučko',
       builder: 'Inžinierka',
+      maxdevmod: 'MaxDevMod',
     },
     personNote: 'Platí od najbližšieho vystúpenia.',
     restartNote: 'Hra je spustená: reštartujte ju, aby sa zmena postavy prejavila.',

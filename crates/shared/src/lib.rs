@@ -356,6 +356,113 @@ pub struct PluginBlock {
     pub fuel_owed: SeqLock<FuelBill>,
     /// Presses of `Keybind::RoughRoad` (appended at end to preserve shared-memory layout compatibility).
     pub rough_road_presses: AtomicU32,
+    /// Live 3D dirt status (Phase 4): bits 0..8 truck pct (0..100), bits 8..16 trailer pct (0..100),
+    /// bit 16 = at gas station (stopped), bit 17 = washing in progress.
+    pub dirt_state: AtomicU32,
+    /// Live truck cab window opening published by the plugin (`cab_windows.rs`):
+    /// packed by [`pack_windows_open`] (left & right window `0.0..=1.0`, `bit 31 = 1` when valid).
+    pub windows_open: AtomicU32,
+    /// Live truck gearbox & H-shifter state published by the plugin (`telemetry.rs`):
+    /// packed by [`pack_gearbox_state`] (shifter type, forward/reverse gear counts, range/caixa,
+    /// splitter reduzida/normal, H-shifter slot, RPM limit).
+    pub gearbox_state: AtomicU32,
+}
+
+/// Shifter type reported by SCS SDK `"controls"` -> `"shifter.type"`.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ShifterKind {
+    #[default]
+    Arcade = 0,
+    Automatic = 1,
+    Sequential = 2,
+    HShifter = 3,
+}
+
+impl ShifterKind {
+    pub fn from_u8(v: u8) -> Self {
+        match v & 3 {
+            1 => Self::Automatic,
+            2 => Self::Sequential,
+            3 => Self::HShifter,
+            _ => Self::Arcade,
+        }
+    }
+}
+
+/// Live gearbox & range/splitter snapshot unpacked from [`PluginBlock::gearbox_state`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct GearboxSnapshot {
+    pub shifter: ShifterKind,
+    /// Total forward gears on this transmission (e.g. 6, 12, 14, 16, 18).
+    pub forward_gears: u8,
+    /// Total reverse gears on this transmission (e.g. 1, 2, 4).
+    pub reverse_gears: u8,
+    /// True when the transmission / H-shifter has a Range (Caixa Baixa / Caixa Alta) split.
+    pub has_range: bool,
+    /// True = Caixa Alta (2ª caixa), False = Caixa Baixa (1ª caixa).
+    pub range_high: bool,
+    /// True when the transmission / H-shifter has a Splitter (Reduzida / Normal).
+    pub has_split: bool,
+    /// True = Normal (Alta / H), False = Reduzida (Baixa / L).
+    pub split_high: bool,
+    /// True when currently in crawler gear (C1/C2 on 14/18-speed boxes).
+    pub crawler: bool,
+    /// Active H-shifter gate slot (`0` = neutral, `1..=15`).
+    pub slot: u8,
+    /// Engine RPM limit in hundreds (e.g. `25` = 2500 RPM).
+    pub rpm_limit_100: u8,
+}
+
+/// Bit-packs [`GearboxSnapshot`] into [`PluginBlock::gearbox_state`] (`bit 31 = 1` when valid).
+pub fn pack_gearbox_state(g: GearboxSnapshot) -> u32 {
+    (1u32 << 31)
+        | u32::from((g.shifter as u8) & 0x3)
+        | (u32::from(g.forward_gears.min(31)) << 2)
+        | (u32::from(g.reverse_gears.min(7)) << 7)
+        | (u32::from(g.has_range) << 10)
+        | (u32::from(g.range_high) << 11)
+        | (u32::from(g.has_split) << 12)
+        | (u32::from(g.split_high) << 13)
+        | (u32::from(g.crawler) << 14)
+        | (u32::from(g.slot.min(15)) << 15)
+        | (u32::from(g.rpm_limit_100.min(63)) << 19)
+}
+
+/// Unpacks [`PluginBlock::gearbox_state`] if published (`bit 31 == 1`).
+pub fn unpack_gearbox_state(bits: u32) -> Option<GearboxSnapshot> {
+    if (bits & (1u32 << 31)) == 0 {
+        return None;
+    }
+    Some(GearboxSnapshot {
+        shifter: ShifterKind::from_u8((bits & 0x3) as u8),
+        forward_gears: ((bits >> 2) & 0x1F) as u8,
+        reverse_gears: ((bits >> 7) & 0x7) as u8,
+        has_range: (bits & (1 << 10)) != 0,
+        range_high: (bits & (1 << 11)) != 0,
+        has_split: (bits & (1 << 12)) != 0,
+        split_high: (bits & (1 << 13)) != 0,
+        crawler: (bits & (1 << 14)) != 0,
+        slot: ((bits >> 15) & 0xF) as u8,
+        rpm_limit_100: ((bits >> 19) & 0x3F) as u8,
+    })
+}
+
+/// Bit-packs live truck left & right window opening (`0.0` = closed .. `1.0` = fully open) for [`PluginBlock::windows_open`].
+pub fn pack_windows_open(left: f32, right: f32) -> u32 {
+    let l = (left.clamp(0.0, 1.0) * 1000.0).round() as u32;
+    let r = (right.clamp(0.0, 1.0) * 1000.0).round() as u32;
+    (1u32 << 31) | ((r & 0x3FF) << 16) | (l & 0x3FF)
+}
+
+/// Unpacks [`PluginBlock::windows_open`] into `(left, right)` in `0.0..=1.0` if published (`bit 31 == 1`).
+pub fn unpack_windows_open(bits: u32) -> Option<(f32, f32)> {
+    if (bits & (1u32 << 31)) == 0 {
+        return None;
+    }
+    let l = ((bits & 0x3FF).min(1000) as f32) / 1000.0;
+    let r = (((bits >> 16) & 0x3FF).min(1000) as f32) / 1000.0;
+    Some((l, r))
 }
 
 impl PluginBlock {
@@ -670,6 +777,130 @@ pub struct HostBlock {
     /// Active width and height of the in-game handheld shared texture (iPhone or vertical iPad).
     pub phone_width: AtomicU32,
     pub phone_height: AtomicU32,
+    /// Live 3D dirt config: bits 0..2 intensity (0=off,1=light,2=realistic,3=intense), bit 2 = simulate
+    /// station wash (1=yes, 0=wash anywhere), bits 8..16 rain pct (0..100), bit 16 = configured.
+    pub dirt_config: AtomicU32,
+    /// Incremented by the host whenever the player taps Wash on the phone.
+    pub dirt_wash_seq: AtomicU32,
+    /// Live native truck LOW-beam headlight configuration (applied immediately in RAM every frame without restarting):
+    /// bit 63 = configured, bits 0..4 = low color (0..=7), bits 8..16 = intensity %,
+    /// bits 16..24 = range %, bits 24..32 = spread angle %, bits 32..40 = pitch offset + 16 (degrees).
+    pub headlight_beam: AtomicU64,
+    /// Live native truck HIGH-beam (+ aux) headlight configuration, completely independent from low beam:
+    /// bit 63 = configured, bits 0..4 = high color (0=SameAsLow, 1..=8=Original..Purple),
+    /// bits 8..16 = intensity %, bits 16..24 = range %, bits 24..32 = spread angle %,
+    /// bits 32..40 = pitch offset + 16 (degrees).
+    pub headlight_high_beam: AtomicU64,
+    /// Live exterior bodywork water-droplets config (`pack_rain_drops_config`):
+    /// bit 31 = configured, bits 0..3 = intensity (0=Off, 1=Light, 2=Realistic, 3=Heavy),
+    /// bit 4 = test/simulate rain on bodywork, bits 8..16 = live in-game rain intensity % (0..=100).
+    pub rain_drops_config: AtomicU32,
+    /// Live gearbox HUD config (`pack_gear_hud`, plugin/src/gear_hud.rs):
+    /// bit 63 = configured, bit 0 = shown, bits 1..3 = corner, bits 3..5 = size preset,
+    /// bit 5 = show on foot, bit 6 = show RPM bar, bits 8..16 = offset_x (-50..=50 + 64),
+    /// bits 16..24 = offset_y (-50..=50 + 64), bits 24..32 = scale_pct (60..=180),
+    /// bits 32..40 = opacity_pct (35..=100).
+    pub gear_hud: AtomicU64,
+    /// Manual trailer coupling on foot (dedicated switch independent of `freight_papers`):
+    /// 1 = on (blocks cab coupling key/button and requires coupling/uncoupling on foot),
+    /// 2 = off (vanilla cab coupling), 0 = unset (falls back to `freight_papers` for older hosts).
+    pub manual_coupling: AtomicU32,
+}
+
+/// Unpacked live Gear HUD configuration from [`HostBlock::gear_hud`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GearHudConfig {
+    pub enabled: bool,
+    pub corner: u8,
+    pub size: u8,
+    pub on_foot: bool,
+    pub show_rpm: bool,
+    pub offset_x: i8,
+    pub offset_y: i8,
+    pub scale_pct: u8,
+    pub opacity_pct: u8,
+}
+
+/// Bit-packs [`GearHudConfig`] into [`HostBlock::gear_hud`].
+pub fn pack_gear_hud(c: GearHudConfig) -> u64 {
+    let ox = (c.offset_x.clamp(-50, 50) as i16 + 64) as u64;
+    let oy = (c.offset_y.clamp(-50, 50) as i16 + 64) as u64;
+    let sc = u64::from(c.scale_pct.clamp(60, 180));
+    let op = u64::from(c.opacity_pct.clamp(35, 100));
+    (1u64 << 63)
+        | u64::from(c.enabled)
+        | (u64::from(c.corner & 3) << 1)
+        | (u64::from(c.size.min(2)) << 3)
+        | (u64::from(c.on_foot) << 5)
+        | (u64::from(c.show_rpm) << 6)
+        | ((ox & 0xFF) << 8)
+        | ((oy & 0xFF) << 16)
+        | ((sc & 0xFF) << 24)
+        | ((op & 0xFF) << 32)
+}
+
+/// Unpacks [`HostBlock::gear_hud`] if configured (`bit 63 == 1`).
+pub fn unpack_gear_hud(bits: u64) -> Option<GearHudConfig> {
+    if (bits & (1u64 << 63)) == 0 {
+        return None;
+    }
+    let ox = (((bits >> 8) & 0xFF) as i16 - 64).clamp(-50, 50) as i8;
+    let oy = (((bits >> 16) & 0xFF) as i16 - 64).clamp(-50, 50) as i8;
+    let sc = (((bits >> 24) & 0xFF) as u8).clamp(60, 180);
+    let op = (((bits >> 32) & 0xFF) as u8).clamp(35, 100);
+    Some(GearHudConfig {
+        enabled: (bits & 1) != 0,
+        corner: ((bits >> 1) & 3) as u8,
+        size: (((bits >> 3) & 3) as u8).min(2),
+        on_foot: (bits & (1 << 5)) != 0,
+        show_rpm: (bits & (1 << 6)) != 0,
+        offset_x: ox,
+        offset_y: oy,
+        scale_pct: sc,
+        opacity_pct: op,
+    })
+}
+
+/// Bit-packs live bodywork rain-droplet settings for [`HostBlock::rain_drops_config`].
+pub fn pack_rain_drops_config(intensity: u8, test_mode: bool, active_rain_pct: u8) -> u32 {
+    (1u32 << 31)
+        | u32::from(intensity.min(3))
+        | (u32::from(test_mode) << 4)
+        | (u32::from(active_rain_pct.min(100)) << 8)
+}
+
+/// Unpacks [`HostBlock::rain_drops_config`] into `(intensity 0..=3, test_mode, active_rain_pct 0..=100)`.
+pub fn unpack_rain_drops_config(bits: u32) -> Option<(u8, bool, u8)> {
+    if (bits & (1u32 << 31)) == 0 {
+        return None;
+    }
+    let intensity = ((bits & 0x7) as u8).min(3);
+    let test_mode = (bits & (1 << 4)) != 0;
+    let rain_pct = (((bits >> 8) & 0xFF) as u8).min(100);
+    Some((intensity, test_mode, rain_pct))
+}
+
+/// Bit-packs live single-beam headlight parameters for [`HostBlock::headlight_beam`] / [`HostBlock::headlight_high_beam`].
+pub fn pack_headlight_beam(color: u8, intensity: u16, range: u16, angle: u16, pitch: i8) -> u64 {
+    let c = u64::from(color.min(8));
+    let i = u64::from(intensity.clamp(40, 220));
+    let r = u64::from(range.clamp(60, 220));
+    let a = u64::from(angle.clamp(70, 140));
+    let p = u64::from((pitch.clamp(-3, 3) + 16) as u8);
+    (1u64 << 63) | c | (i << 8) | (r << 16) | (a << 24) | (p << 32)
+}
+
+/// Unpacks [`HostBlock::headlight_beam`] or [`HostBlock::headlight_high_beam`] if configured (`bit 63 == 1`).
+pub fn unpack_headlight_beam(bits: u64) -> Option<(u8, u16, u16, u16, i8)> {
+    if (bits & (1u64 << 63)) == 0 {
+        return None;
+    }
+    let color = (bits & 0xF) as u8;
+    let intensity = (((bits >> 8) & 0xFF) as u16).clamp(40, 220);
+    let range = (((bits >> 16) & 0xFF) as u16).clamp(60, 220);
+    let angle = (((bits >> 24) & 0xFF) as u16).clamp(70, 140);
+    let pitch = (((bits >> 32) & 0xFF) as i16 - 16).clamp(-3, 3) as i8;
+    Some((color.min(8), intensity, range, angle, pitch))
 }
 
 impl HostBlock {
@@ -755,7 +986,7 @@ pub const CHARACTER_KEY: u32 = 0x77;
 /// mover walking as them (`westplay_setup::own_character::PEOPLE`: the tattooed man, `wt_`, the woman, `wm_`, and the cowboy, `wc_`), in the
 /// order the companion shows their pictures, the first the default. In WestPlay's mod only when their files are on
 /// the PC: without them, [`CHARACTER_GAME_PERSON`] walks instead.
-pub const CHARACTER_PEOPLE: [&str; 6] = ["wt_walk", "wm_walk", "wc_walk", "wh_walk", "wg_walk", "wo_walk"];
+pub const CHARACTER_PEOPLE: [&str; 7] = ["wt_walk", "wm_walk", "wc_walk", "wh_walk", "wg_walk", "wo_walk", "wx_walk"];
 pub const CHARACTER_PERSON: usize = 0;
 /// A person of the game's own (the man `m_vanilla_ice_01`, in ETS2 and ATS), walking when the chosen one's files
 /// aren't on the PC.
@@ -810,6 +1041,12 @@ pub const TRUCK_COMMANDS: &[&str] = &[
     "looksteer",
     // Cycles the truck's built-in dashboard GPS map zoom (owner 2026-11-22: zoom button on Dashboard GameMapHole).
     "dashmapzoom",
+    // Headlights app direct controls: direct light switch positions, high-beam flash (lighthorn), and F4 lights panel.
+    "lightoff",
+    "lightpark",
+    "lighton",
+    "lighthorn",
+    "adj_lights",
 ];
 
 const _: () = assert!(TRUCK_COMMANDS.len() <= 64);
@@ -1513,6 +1750,13 @@ pub struct Telemetry {
     /// Reversing camera lateral shift (metres, right positive) and lateral tilt / roll (degrees, right positive).
     pub camera_side: f32,
     pub camera_roll: f32,
+    /// Additional live light states for the Faróis (Headlights) app (`truck.light.*` SDK channels).
+    pub parking_lights: bool,
+    pub beacon_lights: bool,
+    pub hazard_lights: bool,
+    /// Front & roof auxiliary lights (`0` = off, `1` = dimmed, `2` = full).
+    pub aux_front_lights: u8,
+    pub aux_roof_lights: u8,
 }
 
 /// Identity of the current truck, from the SDK's "truck" configuration.

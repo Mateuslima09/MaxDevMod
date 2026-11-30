@@ -590,6 +590,16 @@ unsafe extern "system" fn vs_cb(this: *mut c_void, start: u32, count: u32, buffe
         }
         crate::rear_camera::note_vs_cb(start, count);
         guarded(|| crate::float_screen::on_vs_constant_buffers(this, start, count, buffers));
+        guarded(|| {
+            crate::brake_smoke::on_vs_constant_buffers1(
+                this,
+                start,
+                count,
+                buffers,
+                std::ptr::null(),
+                std::ptr::null(),
+            )
+        });
         let original: VsCb = std::mem::transmute(VS_CB.original(this));
         original(this, start, count, buffers)
     }
@@ -619,14 +629,20 @@ unsafe extern "system" fn vs_cb1(
 unsafe extern "system" fn draw_indexed(this: *mut c_void, count: u32, start: u32, base: i32) {
     // SAFETY: see above.
     unsafe {
+        let original: DrawIndexedFn = std::mem::transmute(DRAW_INDEXED.original(this));
+        if crate::dirt_render::in_draw() {
+            return original(this, count, start, base);
+        }
         if crate::hide_virtual::skip_draw("DrawIndexed", count, start) || crate::rear_camera::skip_draw("DrawIndexed", count) {
             return;
         }
         if armed() {
             guarded(|| on_draw(this, "DrawIndexed", count, start, base));
         }
-        let original: DrawIndexedFn = std::mem::transmute(DRAW_INDEXED.original(this));
-        original(this, count, start, base)
+        original(this, count, start, base);
+        if !crate::hooks::in_westplay() && crate::dirt_render::has_active_piece() {
+            guarded(|| crate::dirt_render::tag_current_draw(this, || original(this, count, start, base)));
+        }
     }
 }
 
@@ -654,14 +670,24 @@ unsafe extern "system" fn draw_indexed_instanced(
 ) {
     // SAFETY: see above.
     unsafe {
+        let original: DrawIndexedInstancedFn = std::mem::transmute(DRAW_INDEXED_INSTANCED.original(this));
+        if crate::dirt_render::in_draw() {
+            return original(this, count, instances, start, base, first_instance);
+        }
         if crate::hide_virtual::skip_draw("DrawIndexedInstanced", count, start) || crate::rear_camera::skip_draw("DrawIndexedInstanced", count) {
             return;
         }
         if armed() {
             guarded(|| on_draw(this, "DrawIndexedInstanced", count, start, base));
         }
-        let original: DrawIndexedInstancedFn = std::mem::transmute(DRAW_INDEXED_INSTANCED.original(this));
-        original(this, count, instances, start, base, first_instance)
+        original(this, count, instances, start, base, first_instance);
+        if !crate::hooks::in_westplay() && crate::dirt_render::has_active_piece() {
+            guarded(|| {
+                crate::dirt_render::tag_current_draw(this, || {
+                    original(this, count, instances, start, base, first_instance)
+                })
+            });
+        }
     }
 }
 

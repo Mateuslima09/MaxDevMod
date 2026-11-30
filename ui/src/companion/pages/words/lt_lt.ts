@@ -125,6 +125,7 @@ export const words: CompanionWords = {
       gunslinger: 'Šaulys',
       stout: 'Storulis',
       builder: 'Inžinierė',
+      maxdevmod: 'MaxDevMod',
     },
     personNote: 'Galioja nuo kito išlipimo.',
     restartNote: 'Žaidimas atidarytas: paleiskite jį iš naujo, kad veikėjo keitimas įsigaliotų.',

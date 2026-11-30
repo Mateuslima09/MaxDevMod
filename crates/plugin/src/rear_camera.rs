@@ -85,7 +85,7 @@ pub fn active() -> bool {
 /// frames' votes): the page covers the screen until then (owner 2026-11-19: "going into reverse the screen shows the
 /// map, then the plain mirror, then the camera").
 static ON_AT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-const READY_AFTER: u64 = 20;
+const READY_AFTER: u64 = 8;
 
 /// Whether our camera has been on long enough to be shown.
 pub fn ready() -> bool {

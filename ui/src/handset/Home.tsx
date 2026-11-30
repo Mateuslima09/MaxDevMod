@@ -26,19 +26,8 @@ const DRAG = 14
 /** The apps in the dock, on every page; and each page's own. */
 const DOCK: AppId[] = ['maps', 'music', 'youtubeMusic', 'spotify']
 const PAGE_ONE: AppId[] = ['freight', 'truck', 'commands', 'settings']
-const PAGE_TWO: AppId[] = [
-  'jobMarket',
-  'garage',
-  'youtube',
-  'nupay',
-  'services',
-  'character',
-  'tiktok',
-  'suspension',
-  'camera',
-  'floatScreen',
-  'brakes',
-]
+const PAGE_TWO: AppId[] = ['jobMarket', 'garage', 'youtube', 'nupay', 'services', 'character', 'tiktok', 'suspension']
+const PAGE_THREE: AppId[] = ['camera', 'floatScreen', 'brakes', 'gears', 'lights']
 
 /** The home screen's page last shown: back from an app, the phone is on the page it was left on (owner 2026-11-11:
  * out of TikTok, on the second page, it went back to the first, "to drag again each time"). */
@@ -73,7 +62,7 @@ const IPAD_PAGE_ONE: AppId[] = [
   'services',
   'settings',
 ]
-const IPAD_PAGE_TWO: AppId[] = ['character', 'music', 'suspension', 'camera', 'floatScreen', 'brakes']
+const IPAD_PAGE_TWO: AppId[] = ['character', 'music', 'suspension', 'camera', 'floatScreen', 'brakes', 'gears', 'lights']
 
 export function Home({
   words,
@@ -88,12 +77,15 @@ export function Home({
   remote: boolean
   ipad?: boolean
 }) {
-  const [page, showPage] = useState(lastPage)
+  const pageCount = ipad ? 2 : 3
+  const [rawPage, showPage] = useState(lastPage)
+  const page = Math.min(rawPage, pageCount - 1)
   const setPage = (next: number) => {
-    lastPage = next
-    showPage(next)
+    const clamped = Math.max(0, Math.min(pageCount - 1, next))
+    lastPage = clamped
+    showPage(clamped)
   }
-  const swipe = useSwipe(page, setPage, 2)
+  const swipe = useSwipe(page, setPage, pageCount)
 
   if (ipad) {
     return (
@@ -187,11 +179,18 @@ export function Home({
       </section>
     )
   }
+  const pageW = `${100 / pageCount}%`
   return (
     <section className="ios-home">
       <div className="ios-pages" {...swipe.handlers}>
-        <div className="ios-track" style={{ transform: `translateX(calc(${-page * 50}% + ${swipe.offset}px))` }}>
-          <div className="ios-page">
+        <div
+          className="ios-track"
+          style={{
+            width: `${pageCount * 100}%`,
+            transform: `translateX(calc(${-(page * 100) / pageCount}% + ${swipe.offset}px))`,
+          }}
+        >
+          <div className="ios-page" style={{ width: pageW }}>
             <div className="ios-widget-row">
               <ClockWidget days={words.days} />
               <WeatherOrTruckWidget units={units} noGame={words.noGame} />
@@ -202,7 +201,7 @@ export function Home({
             <ArrivalWidget />
             <Icons apps={PAGE_ONE} words={words} open={open} />
           </div>
-          <div className="ios-page">
+          <div className="ios-page" style={{ width: pageW }}>
             {/* The map following the truck, its route on it (owner 2026-11-02: "a tiny minimap, the route"); drawn
                 only while its page shows (or is swiped to): a map costs the GPU, which the game needs. On the
                 player's own phone, a card that opens Maps: the map drawn as the page was swiped held a phone for
@@ -224,6 +223,9 @@ export function Home({
             )}
             <Icons apps={PAGE_TWO} words={words} open={open} />
           </div>
+          <div className="ios-page" style={{ width: pageW }}>
+            <Icons apps={PAGE_THREE} words={words} open={open} />
+          </div>
         </div>
       </div>
       <div className="ios-dots" role="tablist">
@@ -243,14 +245,14 @@ export function Home({
           type="button"
           className="ios-page-arrow right"
           aria-label={words.pageNext}
-          disabled={page === 1}
+          disabled={page === pageCount - 1}
           onClick={() => setPage(page + 1)}
         >
           <svg viewBox="0 0 12 20" aria-hidden>
             <path d="M3 3l6 7-6 7" />
           </svg>
         </button>
-        {[0, 1].map((dot) => (
+        {[0, 1, 2].map((dot) => (
           <button
             key={dot}
             type="button"

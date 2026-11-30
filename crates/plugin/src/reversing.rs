@@ -130,9 +130,15 @@ pub struct Vehicles {
     pub front: [bool; MOST_WHEELS],
     pub truck_wheels: usize,
     pub trailer_wheels: usize,
-    /// Exact wheel hub positions (`wheel.position`, local x right, y up, z back) for truck and trailer (brake smoke).
+    /// Exact wheel hub positions (`wheel.position`, local x right, y up, z back) for truck and trailer (brake smoke / 3D dirt).
     pub truck_wheel_at: [[f32; 3]; MOST_WHEELS],
     pub trailer_wheel_at: [[f32; 3]; MOST_WHEELS],
+    pub truck_wheel_radius: [f32; MOST_WHEELS],
+    pub trailer_wheel_radius: [f32; MOST_WHEELS],
+    pub truck_wheel_rotation: [f32; MOST_WHEELS],
+    pub trailer_wheel_rotation: [f32; MOST_WHEELS],
+    pub truck_wheel_lift: [f32; MOST_WHEELS],
+    pub trailer_wheel_lift: [f32; MOST_WHEELS],
     pub deflection: [f32; MOST_WHEELS],
     pub trailer_deflection: [f32; MOST_WHEELS],
 }
@@ -147,6 +153,12 @@ pub static VEHICLES: Mutex<Vehicles> = Mutex::new(Vehicles {
     trailer_wheels: 0,
     truck_wheel_at: [[0.0; 3]; MOST_WHEELS],
     trailer_wheel_at: [[0.0; 3]; MOST_WHEELS],
+    truck_wheel_radius: [0.5; MOST_WHEELS],
+    trailer_wheel_radius: [0.5; MOST_WHEELS],
+    truck_wheel_rotation: [0.0; MOST_WHEELS],
+    trailer_wheel_rotation: [0.0; MOST_WHEELS],
+    truck_wheel_lift: [0.0; MOST_WHEELS],
+    trailer_wheel_lift: [0.0; MOST_WHEELS],
     deflection: [0.0; MOST_WHEELS],
     trailer_deflection: [0.0; MOST_WHEELS],
 });
@@ -195,6 +207,7 @@ pub fn truck_configured(configured: &Configured) {
         let wheel = configured.wheels[at];
         vehicles.front[at] = at < configured.count && (wheel.at[2] - front).abs() < (wheel.at[2] - rear).abs();
         vehicles.truck_wheel_at[at] = if at < configured.count { wheel.at } else { [0.0; 3] };
+        vehicles.truck_wheel_radius[at] = if at < configured.count && wheel.radius > 0.05 { wheel.radius } else { 0.50 };
     }
     crate::log!("reversing: truck laid out as {:?}", vehicles.truck);
 }
@@ -206,6 +219,8 @@ pub fn trailer_configured(configured: &Configured) {
     vehicles.trailer_wheels = configured.count;
     for at in 0..MOST_WHEELS {
         vehicles.trailer_wheel_at[at] = if at < configured.count { configured.wheels[at].at } else { [0.0; 3] };
+        vehicles.trailer_wheel_radius[at] =
+            if at < configured.count && configured.wheels[at].radius > 0.05 { configured.wheels[at].radius } else { 0.50 };
     }
     crate::log!("reversing: trailer laid out as {:?}", vehicles.trailer);
 }

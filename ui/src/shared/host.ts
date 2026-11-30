@@ -94,6 +94,12 @@ export interface Telemetry {
   /** How far the springs are pressed in (metres): the truck's front axle, its rear axles, the trailer's; -1 not known
    * (the phone's Suspensão app). Missing from an older plugin. */
   suspension?: [number, number, number]
+  /** Live light states for the Faróis (Headlights) app (`truck.light.*` SDK channels). */
+  parkingLights?: boolean
+  beaconLights?: boolean
+  hazardLights?: boolean
+  auxFrontLights?: number
+  auxRoofLights?: number
 }
 
 /** The time the cab's clock shows (minutes since day 0, 00:00): the game's, or in a Convoy session the
@@ -297,6 +303,18 @@ export interface ScreenFitValues {
 }
 
 export type HostMessage =
+  | {
+      type: 'dirt'
+      truckPct: number
+      trailerPct: number
+      atStation: boolean
+      washing: boolean
+      intensity: number
+      simulateStation: boolean
+      rainIntensity?: number
+      rainTest?: boolean
+      wetPct?: number
+    }
   | { type: 'telemetry'; data: Telemetry }
   | { type: 'truck'; data: TruckInfo }
   | { type: 'job'; data: JobInfo }
@@ -350,9 +368,10 @@ export type HostMessage =
       equalizerCustom?: boolean
       /** Who walks in the Modo Personagem (a place in `CHARACTER_PEOPLE`), for the phone's Personagem app. */
       characterPerson?: number
-      /** The Modo Personagem's switches (the app's settings): the cargo's papers and coupling by hand, refuelling
+      /** The Modo Personagem's switches (the app's settings): the cargo's papers, coupling by hand, refuelling
        * by hand, paying that fuel at the pump's attendant. */
       freightPapers?: boolean
+      manualCoupling?: boolean
       manualRefuel?: boolean
       payAttendant?: boolean
       /** Which of the game's virtual mirrors show (the phones' Settings). */
@@ -386,6 +405,24 @@ export type HostMessage =
       cursorSize?: CursorSize
       /** Where YouTube & music audio plays (`cabin` = cab speakers + muffled outside, `device` = phone/iPad). */
       audioOutput?: AudioOutput
+      /** Faróis (Headlights) app settings. */
+      headlights?: HeadlightSettings
+      /** Câmbio (Gear HUD) settings. */
+      gearHud?: GearHudSettings
+    }
+  /** Live gearbox & H-shifter range/splitter state published by the plugin. */
+  | {
+      type: 'gearbox'
+      shifter: ShifterKind
+      forwardGears: number
+      reverseGears: number
+      hasRange: boolean
+      rangeHigh: boolean
+      hasSplit: boolean
+      splitHigh: boolean
+      crawler: boolean
+      slot: number
+      rpmLimit: number
     }
   /** The player's own wallpapers and icon sets (shared/customize.ts), their files at `CABIN_FILES`. */
   | { type: 'customize'; wallpapers: CustomWallpaper[]; iconSets: IconSet[] }
@@ -573,6 +610,39 @@ export function toEqualizer(value: unknown): Equalizer {
   return { bass: band(told.bass), mid: band(told.mid), treble: band(told.treble) }
 }
 
+export type HeadlightColorPreset =
+  | 'original'
+  | 'fog2700k'
+  | 'halogen3200k'
+  | 'neutral4300k'
+  | 'led6000k'
+  | 'xenon8000k'
+  | 'ice10000k'
+  | 'purple'
+
+export type HighBeamColorPreset = 'sameAsLow' | HeadlightColorPreset
+
+export type DrlMode = 'off' | 'parking' | 'lowBeam'
+
+export interface HeadlightBeamConfig {
+  lowColor: HeadlightColorPreset
+  highColor: HighBeamColorPreset
+  intensity: number
+  range: number
+  angle: number
+  pitch: number
+  highIntensity: number
+  highRange: number
+  highAngle: number
+  highPitch: number
+}
+
+export interface HeadlightSettings {
+  autoLights: boolean
+  drl: DrlMode
+  beam: HeadlightBeamConfig
+}
+
 export type PageMessage =
   | { type: 'ready' }
   /** Adjust Screen from a phone (cabin/state/screenFit.ts), relayed by the host to the cab's page: a change, the fit
@@ -593,6 +663,33 @@ export type PageMessage =
   | { type: 'screenResolution'; resolution: ScreenResolution }
   /** Keep the in-cabin screen powered on even when the truck's electrics/engine are off. */
   | { type: 'keepScreenOn'; on: boolean }
+  /** Live 3D dirt & bodywork water-drops settings + wash command from the phone/iPad. */
+  | {
+      type: 'dirt'
+      intensity?: number
+      simulateStation?: boolean
+      wash?: boolean
+      rainIntensity?: number
+      rainTest?: boolean
+    }
+  /** Faróis (Headlights) app settings update. */
+  | {
+      type: 'headlights'
+      autoLights?: boolean
+      drl?: DrlMode
+      lowColor?: HeadlightColorPreset
+      highColor?: HighBeamColorPreset
+      intensity?: number
+      range?: number
+      angle?: number
+      pitch?: number
+      highIntensity?: number
+      highRange?: number
+      highAngle?: number
+      highPitch?: number
+    }
+  /** Faróis app: crisp 2x courtesy high-beam flash. */
+  | { type: 'headlightsFlash' }
   /** The players' tone, set in Settings › Equalizer: the player's curve, and whether it plays (Custom) or the
    * speakers as tuned (Recommended); kept with WestPlay's settings and played by every player. */
   | ({ type: 'equalizer'; custom: boolean } & Equalizer)
@@ -651,8 +748,10 @@ export type PageMessage =
   | { type: 'fuelPaid'; id: number; amount: number; detail: string }
   /** The fuel's bill put down without paying. */
   | { type: 'fuelPutDown'; id: number }
-  /** The cargo's papers and coupling the trailer by hand, on or off (the phone's Settings). */
+  /** The cargo's papers, on or off (the phone's Settings). */
   | { type: 'freightPapers'; on: boolean }
+  /** Manual trailer coupling on foot, on or off (the phone's Settings). */
+  | { type: 'manualCoupling'; on: boolean }
   /** Refuelling by hand at the truck's tank, on or off (the phone's Settings). */
   | { type: 'manualRefuel'; on: boolean }
   /** Paying the fuel filled by hand at the pump's attendant, on or off (a phone's Settings). */
@@ -716,6 +815,19 @@ export type PageMessage =
   | { type: 'phoneDevice'; device: 'phone' | 'ipad' }
   /** Switch media audio output live between truck cab speakers (`cabin`) and phone/iPad (`device`). */
   | { type: 'audioOutput'; which: AudioOutput }
+  /** Câmbio (Gear HUD) live settings update (position, size, scale, opacity, RPM bar, visibility). */
+  | {
+      type: 'gearHud'
+      enabled?: boolean
+      corner?: BrakeHudCorner
+      size?: BrakeHudSize
+      onFoot?: boolean
+      showRpm?: boolean
+      offsetX?: number
+      offsetY?: number
+      scalePct?: number
+      opacityPct?: number
+    }
 
 /** What the phone's TikTok app asks of TikTok's own site, run by the host under the phone's page
  * (`westplay_host::tiktok::Command`): `show` places it, in the phone's pixels, where the app cuts the page open. */
@@ -1383,7 +1495,7 @@ export type YouTubeCommand =
   | { action: 'channel'; id: number; channel: string; more?: string }
   | { action: 'subscribe'; id: number; channel: string; on: boolean }
   | { action: 'suggest'; id: number; query: string }
-  | { action: 'related'; id: number; video: string }
+  | { action: 'related'; id: number; video: string; music?: boolean }
   | { action: 'feed'; id: number; which: 'home' | 'subscriptions'; more?: string }
   | { action: 'signIn' }
   | { action: 'signOut' }
@@ -1473,6 +1585,8 @@ export interface YouTubeAnswer {
   /** Playlists a search found; the playlist a playlist's page is. */
   playlists?: YouTubePlaylist[]
   playlist?: YouTubePlaylist | null
+  /** True when `related` detected music and built a pure-music Mix queue. */
+  music?: boolean
   failed?: boolean
 }
 
@@ -1654,3 +1768,16 @@ export type BrakeFadeLevel = 'light' | 'realistic' | 'hard'
 /** Where the brakes' HUD sits, and how big. */
 export type BrakeHudCorner = 'bottomLeft' | 'bottomRight' | 'topLeft' | 'topRight'
 export type BrakeHudSize = 'small' | 'medium' | 'large'
+export type ShifterKind = 'arcade' | 'automatic' | 'sequential' | 'hshifter'
+
+export interface GearHudSettings {
+  enabled: boolean
+  corner: BrakeHudCorner
+  size: BrakeHudSize
+  onFoot: boolean
+  showRpm: boolean
+  offsetX: number
+  offsetY: number
+  scalePct: number
+  opacityPct: number
+}

@@ -388,7 +388,7 @@ const MAN_SETTLE: Settle = Settle { piece: frame(10.0), idle: frame(419.0) };
 const WOMAN_SETTLE: Settle = Settle { piece: frame(10.0), idle: frame(500.0) };
 
 /// WestPlay's own people, in the order the player chooses among them (`westplay_shared::CHARACTER_PEOPLE`).
-pub(super) const PEOPLE: [Profile; 6] = [
+pub(super) const PEOPLE: [Profile; 7] = [
     // The tattooed man (`wt_`, owner 2026-11-06, in place of the first man, `wp_`): the first man's walking,
     // running and standing (a man's), the woman's other animations (`reaproveitar_animacoes.py`).
     Profile {
@@ -477,6 +477,21 @@ pub(super) const PEOPLE: [Profile; 6] = [
         stop: Some(STOPPING),
         phone: Some(TEXTING),
         settle: Some(WOMAN_SETTLE),
+        crouch_walk: Some(CROUCH_WALKING),
+    },
+    // The MaxDevMod branded man (`wx_`, owner 2026-11-29): his own "3 Chain Fingers" rig at the man's height,
+    // with the tattooed man's animations (`reaproveitar_animacoes.py`): his timings.
+    Profile {
+        prefix: "wx",
+        eyes: 1.64,
+        walk: MAN_WALK,
+        run: Some(MAN_RUN),
+        jump: None,
+        jumprun: Some(LEAPING),
+        crouch: Some(SQUATTING),
+        stop: Some(STOPPING),
+        phone: Some(TEXTING),
+        settle: Some(MAN_SETTLE),
         crouch_walk: Some(CROUCH_WALKING),
     },
 ];

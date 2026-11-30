@@ -1207,7 +1207,7 @@
   const CAB = {
     speakers: (data) => cab?.speakers(data.speakers),
     head: (data) => cab?.head(data),
-    outside: (data) => cab?.outside(data.on, data.distance),
+    outside: (data) => cab?.outside(data.on, data.distance, data.windowOpen),
     equalizer: (data) => cab?.equalizer(data),
     spectrum: (data) => cab?.spectrum(data.on),
   }

@@ -7,7 +7,9 @@
 mod bank;
 mod brake_hud;
 mod brake_smoke;
+mod gear_hud;
 mod bridge;
+mod cab_windows;
 mod camera;
 mod character;
 mod commands;
@@ -21,6 +23,7 @@ mod frame;
 mod fuel_bubble;
 mod fuel_meter;
 mod handset;
+mod headlights;
 mod hints;
 mod hires;
 mod hooks;
@@ -50,6 +53,8 @@ mod scs;
 mod telemetry;
 mod truckersmp;
 mod typing;
+mod flashlight_mode;
+mod wash_mode;
 
 use std::ffi::{CStr, CString};
 
@@ -87,6 +92,7 @@ unsafe fn init(version: u32, params: *const TelemetryInitParamsV100) -> i32 {
         };
 
         log::init();
+        maybe_launch_app();
         let game_name = cstr(params.common.game_name);
         let game_id = cstr(params.common.game_id);
         let game_version = params.common.game_version;
@@ -102,6 +108,8 @@ unsafe fn init(version: u32, params: *const TelemetryInitParamsV100) -> i32 {
 
         telemetry::register(params);
         camera::locate();
+        headlights::install();
+        cab_windows::install();
         // WestPlay's screen mod, before the game mounts the profile's mods.
         mod_mount::mount(&game_id);
 
@@ -171,6 +179,8 @@ unsafe fn shutdown() {
     log!("hooks removed");
     // Rays being tested didn't close the game: their guard says so (ray.rs).
     crate::ray::shutdown();
+    crate::headlights::shutdown();
+    crate::cab_windows::shutdown();
     if let Some(bridge) = bridge::get() {
         // Tell the app the game is gone.
         bridge.plugin.pid.store(0, std::sync::atomic::Ordering::Release);
@@ -186,6 +196,43 @@ unsafe fn shutdown() {
     // The log's thread runs the plugin's code: stopped before the plugin can be unloaded.
     log::shutdown();
     log!("shutdown");
+}
+
+/// If the player enabled "Launch with the game" in MaxDevMod (`Documents\WestPlay\auto_launch.txt`), starts
+/// `westplay.exe --from-game` in the background when it is not already running. Never blocks `scs_telemetry_init`.
+fn maybe_launch_app() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static ATTEMPTED: AtomicBool = AtomicBool::new(false);
+    if ATTEMPTED.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let _ = std::thread::Builder::new().name("westplay-autolaunch".into()).spawn(|| {
+        use windows::Win32::Foundation::CloseHandle;
+        use windows::Win32::System::Threading::{OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE};
+
+        // Already running: `Local\WestPlay.Instance` is held by `westplay.exe` for its lifetime.
+        // SAFETY: static wide string; if the mutex exists, we immediately close our handle and skip launching.
+        if let Ok(handle) = unsafe {
+            OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, windows::core::w!(r"Local\WestPlay.Instance"))
+        } {
+            unsafe {
+                let _ = CloseHandle(handle);
+            }
+            return;
+        }
+        let marker = log::westplay_dir().join("auto_launch.txt");
+        let Ok(raw) = std::fs::read_to_string(&marker) else {
+            return;
+        };
+        let exe = std::path::PathBuf::from(raw.trim());
+        if exe.as_os_str().is_empty() || !exe.is_file() {
+            return;
+        }
+        match std::process::Command::new(&exe).arg("--from-game").spawn() {
+            Ok(_) => log!("auto-launch: started MaxDevMod ({})", exe.display()),
+            Err(e) => log!("auto-launch: failed to start {}: {e}", exe.display()),
+        }
+    });
 }
 
 /// A C string's text (empty for none).

@@ -28,7 +28,7 @@ pub struct Person {
 
 /// WestPlay's own people, in the order the player chooses among them (`westplay_shared::CHARACTER_PEOPLE`: each
 /// one's walking mover, `<prefix>_walk`).
-pub const PEOPLE: [Person; 6] = [
+pub const PEOPLE: [Person; 7] = [
     // The tattooed man (owner 2026-11-06, in place of the first man, `wp`).
     Person {
         dir: "model/westplay/tatuado",
@@ -89,6 +89,17 @@ pub const PEOPLE: [Person; 6] = [
         phone_body: "wo_phbody.pmd",
         nozzle_body: "wo_nzbody.pmd",
         prefix: "wo",
+    },
+    // The MaxDevMod branded man with orange shirt and black cap (owner 2026-11-29: his own "3 Chain Fingers" Mixamo
+    // rig, with the tattooed man's animations).
+    Person {
+        dir: "model/westplay/maxdevmod",
+        model: "wx_player.pmd",
+        body: "wx_body.pmd",
+        phone: "wx_phone.pmd",
+        phone_body: "wx_phbody.pmd",
+        nozzle_body: "wx_nzbody.pmd",
+        prefix: "wx",
     },
 ];
 
@@ -256,7 +267,7 @@ mod tests {
     fn each_persons_converted_files_and_a_mover_per_animation() {
         let dir = std::env::temp_dir().join("westplay_own_character_some");
         let _ = std::fs::remove_dir_all(&dir);
-        let [man, woman, _cowboy, _hat, _stout, _builder] = &PEOPLE;
+        let [man, woman, _cowboy, _hat, _stout, _builder, _maxdevmod] = &PEOPLE;
         for person in [man, woman] {
             std::fs::create_dir_all(dir.join(person.dir).join("anim")).unwrap();
             std::fs::write(dir.join(person.dir).join(person.model), b"pmd").unwrap();

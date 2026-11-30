@@ -126,6 +126,7 @@ export const words: CompanionWords = {
       gunslinger: 'Pistoleiro',
       stout: 'Gordiño',
       builder: 'Enxeñeira',
+      maxdevmod: 'MaxDevMod',
     },
     personNote: 'Aplícase a próxima vez que baixes.',
     restartNote: 'O xogo está aberto: reinício para que se aplique o cambio de personaxe.',

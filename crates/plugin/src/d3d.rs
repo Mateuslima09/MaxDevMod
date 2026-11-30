@@ -320,7 +320,7 @@ unsafe extern "system" fn ps_set_shader_resources_hook(
     unsafe {
         let original: PSSetShaderResourcesFn =
             std::mem::transmute(ORIG_PS_SET_SHADER_RESOURCES.load(Ordering::Acquire));
-        if crate::hires::in_blit() {
+        if crate::hires::in_blit() || crate::dirt_render::in_draw() {
             return original(this, start_slot, count, views);
         }
         guarded(|| screens::on_set_shader_resources(this, count, views));
@@ -347,7 +347,7 @@ unsafe extern "system" fn om_set_render_targets_hook(
     // the original function, called with the game's arguments as they came.
     unsafe {
         let original: OMSetRenderTargetsFn = std::mem::transmute(ORIG_OM_SET_RENDER_TARGETS.load(Ordering::Acquire));
-        if crate::hires::in_blit() {
+        if crate::hires::in_blit() || crate::dirt_render::in_draw() {
             return original(this, count, views, depth_stencil);
         }
         guarded(|| screens::on_set_render_targets(count, views));
@@ -382,7 +382,7 @@ unsafe extern "system" fn om_set_render_targets_and_uavs_hook(
     unsafe {
         let original: OMSetRenderTargetsAndUavsFn =
             std::mem::transmute(ORIG_OM_SET_RENDER_TARGETS_AND_UAVS.load(Ordering::Acquire));
-        if crate::hires::in_blit() {
+        if crate::hires::in_blit() || crate::dirt_render::in_draw() {
             return original(this, rtv_count, views, depth_stencil, uav_start, uav_count, uavs, uav_initial_counts);
         }
         // D3D11_KEEP_RENDER_TARGETS_AND_DEPTH_STENCIL leaves the current targets bound.
@@ -481,6 +481,7 @@ unsafe fn on_present(swapchain: *mut c_void) {
         crate::fuel_meter::on_present(swapchain);
         crate::fuel_bubble::on_present(swapchain);
         crate::brake_hud::on_present(swapchain);
+        crate::gear_hud::on_present(swapchain);
         crate::mirror_probe::on_present(swapchain, frame);
         crate::mirror::on_present(swapchain);
         crate::job_transition::on_present(swapchain);

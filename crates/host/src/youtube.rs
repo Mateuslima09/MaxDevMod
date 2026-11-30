@@ -85,6 +85,8 @@ pub enum Command {
         on: bool,
         #[serde(default)]
         distance: f32,
+        #[serde(rename = "windowOpen", default, skip_serializing_if = "is_zero_f32")]
+        window_open: f32,
     },
     /// The player's tone (the cab's Settings › Sound): bass, mid and treble, dB each. The host's own (settings).
     Equalizer {
@@ -147,10 +149,12 @@ pub enum Command {
         id: u32,
         query: String,
     },
-    /// A video's Up next.
+    /// A video's Up next (when `music` is true, stays locked onto YouTube's Music Mix radio queue).
     Related {
         id: u32,
         video: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        music: bool,
     },
     /// The signed-in player's Home or Subscriptions, or their next videos (`more`: the token the last
     /// answer gave).
@@ -210,7 +214,12 @@ impl Command {
             Command::Rate { rate } => rate.is_finite() && (0.25..=2.0).contains(rate),
             Command::AudioTrack { id } => is_audio_track_id(id),
             Command::Head { head } => head.is_sound(),
-            Command::Outside { distance, .. } => distance.is_finite() && (0.0..10_000.0).contains(distance),
+            Command::Outside { distance, window_open, .. } => {
+                distance.is_finite()
+                    && (0.0..10_000.0).contains(distance)
+                    && window_open.is_finite()
+                    && (0.0..=1.0).contains(window_open)
+            }
             Command::Equalizer { equalizer } => equalizer.clamped() == *equalizer,
             Command::Suggest { query, .. } => !query.trim().is_empty() && text(query),
             _ => true,
@@ -470,6 +479,9 @@ pub struct Answer {
     /// The playlist a playlist's page is (its first answer).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub playlist: Option<Playlist>,
+    /// True when `related` identified the video as music and built a pure-music Mix queue.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub music: Option<bool>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub failed: bool,
 }
@@ -679,9 +691,13 @@ impl Account {
     }
 }
 
+fn is_zero_f32(v: &f32) -> bool {
+    *v == 0.0
+}
+
 /// What the page was told last of the cab: the truck (whose speakers it has), the head, whether the camera is
-/// outside and how far, and the tone.
-type Told = (Option<Option<Vec<Speaker>>>, Option<Head>, Option<(bool, f32)>, Option<Equalizer>, Option<bool>);
+/// outside, how far, and how open the cab window is, plus the tone and spectrum flag.
+type Told = (Option<Option<Vec<Speaker>>>, Option<Head>, Option<(bool, f32, f32)>, Option<Equalizer>, Option<bool>);
 
 pub struct YouTube {
     view: OffscreenWebView,
@@ -829,6 +845,7 @@ impl YouTube {
         head: Head,
         outside: bool,
         distance: f32,
+        window_open: f32,
         equalizer: Equalizer,
         spectrum: bool,
     ) -> windows::core::Result<()> {
@@ -843,10 +860,11 @@ impl YouTube {
             cab.0 = Some(speakers.clone());
             self.pass(&Command::Speakers { speakers })?;
         }
-        let camera = (outside, if outside { (distance * 4.0).round() / 4.0 } else { 0.0 });
+        let w = if outside && window_open.is_finite() { (window_open.clamp(0.0, 1.0) * 50.0).round() / 50.0 } else { 0.0 };
+        let camera = (outside, if outside { (distance * 4.0).round() / 4.0 } else { 0.0 }, w);
         if cab.2 != Some(camera) {
             cab.2 = Some(camera);
-            self.pass(&Command::Outside { on: camera.0, distance: camera.1 })?;
+            self.pass(&Command::Outside { on: camera.0, distance: camera.1, window_open: camera.2 })?;
         }
         if cab.3 != Some(equalizer) {
             cab.3 = Some(equalizer);
@@ -1402,7 +1420,7 @@ mod tests {
         youtube.command(&Command::Language { code: "tr".into() }).unwrap();
         youtube.command(&Command::Search { id: 1, query: "ets2 scania".into(), more: None, filter: None }).unwrap();
         youtube.command(&Command::Suggest { id: 2, query: "ets2 sca".into() }).unwrap();
-        youtube.command(&Command::Related { id: 3, video: "kJQP7kiw5Fk".into() }).unwrap();
+        youtube.command(&Command::Related { id: 3, video: "kJQP7kiw5Fk".into(), music: false }).unwrap();
         youtube
             .command(&Command::Search {
                 id: 5,
@@ -1671,7 +1689,7 @@ mod tests {
         // The S's driver, as the game has it.
         let head = Head { x: -0.683, y: 1.41, z: 0.384, heading: 0.0, pitch: 0.0 };
         youtube
-            .cab(speakers::in_truck("vehicle.scania.s_2016"), head, false, 0.0, Equalizer::default(), false)
+            .cab(speakers::in_truck("vehicle.scania.s_2016"), head, false, 0.0, 0.0, Equalizer::default(), false)
             .unwrap();
         youtube.command(&Command::Volume { percent: 100 }).unwrap();
         youtube.command(&Command::Load { video: VIDEO.into(), start: Some(40.0) }).unwrap();
@@ -1714,6 +1732,7 @@ mod tests {
                 Head { x: 0.95, y: 0.8, z: -0.2, ..head },
                 false,
                 0.0,
+                0.0,
                 Equalizer::default(),
                 false,
             )
@@ -1726,6 +1745,7 @@ mod tests {
                 speakers::in_truck("vehicle.scania.s_2016"),
                 Head { x: -0.95, y: 0.8, z: -0.2, ..head },
                 false,
+                0.0,
                 0.0,
                 Equalizer::default(),
                 false,
@@ -1741,6 +1761,7 @@ mod tests {
                 Head { x: -0.95, y: 0.8, z: -0.2, ..head },
                 true,
                 0.0,
+                0.0,
                 Equalizer::default(),
                 false,
             )
@@ -1755,6 +1776,7 @@ mod tests {
                 Head { x: -0.95, y: 0.8, z: -0.2, ..head },
                 true,
                 20.0,
+                0.0,
                 Equalizer::default(),
                 false,
             )
@@ -1768,6 +1790,7 @@ mod tests {
                 Head { x: -0.95, y: 0.8, z: -0.2, ..head },
                 false,
                 0.0,
+                0.0,
                 Equalizer::default(),
                 false,
             )
@@ -1779,7 +1802,9 @@ mod tests {
         let quiet = listen(4).unwrap();
         assert!(quiet[0] + quiet[1] < (left[0] + left[1]) * 0.4, "at 10 %: {quiet:?} after {left:?}");
         // A truck whose speakers aren't known: the sound as it is (no speakers' meter).
-        youtube.cab(speakers::in_truck("vehicle.man.tgx_2020"), head, false, 0.0, Equalizer::default(), false).unwrap();
+        youtube
+            .cab(speakers::in_truck("vehicle.man.tgx_2020"), head, false, 0.0, 0.0, Equalizer::default(), false)
+            .unwrap();
         listen(1);
         assert_eq!(listen(3), None);
         youtube.close(&stage, None);

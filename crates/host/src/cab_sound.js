@@ -18,12 +18,12 @@ window.westplayCabSound = (media, say) => {
   const fall = (at, from) => NEAR / Math.max(NEAR, Math.hypot(at[0] - from.x, at[1] - from.y, at[2] - from.z))
   let speakers = null
   let head = null
-  // The camera outside the cab: the sound through its closed walls, only its bass, at once; quieter and
-  // duller the further away, and from 16 m it fades out, silent at 20 m (`distance`: from the driver's head,
-  // metres; 0: not known). Each row: distance (m), level (dB), and the lowpass (Hz, 250 × √(4 / distance));
-  // between rows both change smoothly with the distance (as heard: by its doublings).
+  // The camera outside the cab: with windows closed (`windowOpen = 0`), only muffled bass escapes through the cab's
+  // walls, quieter and duller the further away, silent at 20 m. As the player rolls the truck window(s) down
+  // (`windowOpen = 0..1`), mids/highs and volume open up smoothly just like real life, carrying naturally up to 32 m.
   let outside = false
   let distance = 0
+  let windowOpen = 0
   const MUFFLE = [
     [4, -6, 250],
     [5, -9, 224],
@@ -32,18 +32,39 @@ window.westplayCabSound = (media, say) => {
     [16, -24, 125],
   ]
   const SILENT = 20
+  const MUFFLE_OPEN = [
+    [2, -0.5, 11500],
+    [4, -2.5, 7800],
+    [5, -4.5, 6000],
+    [6, -6.5, 4800],
+    [8, -9.5, 3400],
+    [16, -17.0, 1800],
+  ]
+  const SILENT_OPEN = 32
   // Coming back in: how fast the sound rises to full (seconds: the time constant, about 95% in three of them):
   // 1 s, about 3 s in all (owner 2026-11-07: 0.5, 1.5 s, was still too quick).
   const COMING_IN = 1
-  const muffled = () => {
-    const last = MUFFLE.at(-1)
-    const d = Math.min(Math.max(MUFFLE[0][0], distance), last[0])
-    const after = Math.max(1, MUFFLE.findIndex(([at]) => at >= d))
-    const [from, to] = [MUFFLE[after - 1], MUFFLE[after]]
+  const sampleCurve = (table) => {
+    const last = table.at(-1)
+    const d = Math.min(Math.max(table[0][0], distance), last[0])
+    const after = Math.max(1, table.findIndex(([at]) => at >= d))
+    const [from, to] = [table[after - 1], table[after]]
     const t = Math.log2(d / from[0]) / Math.log2(to[0] / from[0])
-    const level = from[1] + (to[1] - from[1]) * t
-    const frequency = from[2] * (to[2] / from[2]) ** t
-    const fade = Math.min(1, Math.max(0, (SILENT - distance) / (SILENT - last[0])))
+    return {
+      level: from[1] + (to[1] - from[1]) * t,
+      frequency: from[2] * (to[2] / from[2]) ** t,
+    }
+  }
+  const muffled = () => {
+    const w = Math.min(1, Math.max(0, windowOpen || 0))
+    const closed = sampleCurve(MUFFLE)
+    const open = sampleCurve(MUFFLE_OPEN)
+    const level = closed.level + (open.level - closed.level) * w
+    // Log-frequency blend with gentle early-opening curve (cracking the glass already lets vocals/mids escape).
+    const frequency = closed.frequency * (open.frequency / closed.frequency) ** (w ** 0.75)
+    const silent = SILENT + (SILENT_OPEN - SILENT) * w
+    const lastDist = MUFFLE.at(-1)[0]
+    const fade = Math.min(1, Math.max(0, (silent - distance) / (silent - lastDist)))
     return { frequency, gain: 10 ** (level / 20) * fade }
   }
   const muffle = (cut) => {
@@ -320,10 +341,11 @@ window.westplayCabSound = (media, say) => {
         wire()
       } catch {}
     },
-    outside(on, far) {
+    outside(on, far, winOpen) {
       const cut = outside !== on
       outside = on
       distance = far ?? 0
+      windowOpen = Math.min(1, Math.max(0, Number(winOpen) || 0))
       try {
         wire()
         muffle(cut)

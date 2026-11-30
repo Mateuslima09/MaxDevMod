@@ -91,8 +91,11 @@ pub fn on_present(frame: u64) {
     }
     // Getting out (the walk key pressed with them on): off first, whatever the gear, a while.
     if REQUEST_OFF.swap(false, Ordering::Relaxed) {
-        OFF_UNTIL.store(frame + 600, Ordering::Relaxed);
-        PRESSES.store(0, Ordering::Relaxed);
+        let already_off = frame < OFF_UNTIL.load(Ordering::Relaxed);
+        OFF_UNTIL.store(frame + 360, Ordering::Relaxed);
+        if !already_off {
+            PRESSES.store(0, Ordering::Relaxed);
+        }
     }
     let getting_out = frame < OFF_UNTIL.load(Ordering::Relaxed) && !crate::character::walking();
     // Both on all the time in the cab while one is chosen to be seen (owner 2026-11-18: "by default both on, the right
@@ -101,17 +104,25 @@ pub fn on_present(frame: u64) {
     let choice = bridge.host.virtual_mirrors.load(Ordering::Acquire);
     let always = choice != westplay_shared::VIRTUAL_MIRRORS_NONE;
     let wanted = (reversing || always) && in_cab && !getting_out;
-    // Settled: the count changed since the press (a moment for it to hold), or a while gone by (F2 pressed again
-    // only then: waiting the whole while each press, getting out took seconds, owner 2026-11-14).
+    // Settled: the count changed since the press (a moment for it to hold), or a while gone by.
+    // While getting out of the truck, settle much faster (~0.5 s max, ~0.2 s on count change) so stepping out is snappy!
     let pressed = PRESSED_AT.load(Ordering::Relaxed);
     let counted = crate::hide_virtual::virtual_count().min(2);
     let since = frame.saturating_sub(pressed);
-    let settled = pressed == 0 || since >= SETTLE || (since >= 20 && counted != COUNT_AT_PRESS.load(Ordering::Relaxed));
+    let settle_max = if getting_out { 35 } else { SETTLE };
+    let settle_change = if getting_out { 10 } else { 20 };
+    let settled =
+        pressed == 0 || since >= settle_max || (since >= settle_change && counted != COUNT_AT_PRESS.load(Ordering::Relaxed));
     SETTLED.store(settled, Ordering::Relaxed);
-    if !settled || !in_cab {
+    if !settled {
         return;
     }
+    // Always keep COUNTED fresh (even in exterior cameras!), so leaving the cab with virtual mirrors on never
+    // leaves `COUNTED` frozen at 2 forever and deadlocks Modo Personagem step-out!
     COUNTED.store(counted, Ordering::Relaxed);
+    if !in_cab && !getting_out {
+        return;
+    }
     let target = if wanted { 2 } else { 0 };
     if LEAVING.swap(!wanted, Ordering::Relaxed) == wanted {
         // Turning them on, or off: its presses counted afresh.

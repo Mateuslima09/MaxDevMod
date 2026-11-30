@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Mateuslima09/MaxDevMod/releases/latest"><img alt="Baixar v2.5.2 para Windows" src="https://img.shields.io/badge/baixar-v2.5.2%20Windows-e53935?style=for-the-badge"></a>
+  <a href="https://github.com/Mateuslima09/MaxDevMod/releases/latest"><img alt="Baixar v2.5.3 para Windows" src="https://img.shields.io/badge/baixar-v2.5.3%20Windows-e53935?style=for-the-badge"></a>
   <img alt="Windows 10 e 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-1f232a?style=for-the-badge">
   <img alt="Euro Truck Simulator 2 1.62" src="https://img.shields.io/badge/ETS2-1.62-1f232a?style=for-the-badge">
   <img alt="American Truck Simulator 1.62" src="https://img.shields.io/badge/ATS-1.62-1f232a?style=for-the-badge">
@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <a href="#novidades-da-v251">Novidades</a> ·
+  <a href="#novidades-da-v253">Novidades</a> ·
   <a href="#central-multimídia-e-tela-flutuante">Central e Tela Flutuante</a> ·
   <a href="#o-celular-e-modo-ipad">Celular e iPad</a> ·
   <a href="#bolsa-de-fretes-garagem-e-nupay-ao-vivo">Empresa ao Vivo</a> ·
@@ -41,14 +41,13 @@ Instalado nos dois jogos, o MaxDevMod detecta e troca automaticamente para o jog
 
 ---
 
-## Novidades da v2.5.2
+## Novidades da v2.5.3
 
-- **Tutorial interativo de primeiro uso** no celular/iPad (7 etapas guiadas + configuração rápida inicial e botão para rever em *Ajustes*).
-- **Modo iPad (iPadOS)** além do modo iPhone, com widgets Liquid Glass, widget de música interativo e YouTube com controle de volume.
-- **Bolsa de Fretes, Minha Empresa (com Detalhes + fotos da frota) e Nupay** 100% sincronizados ao vivo com a economia do jogo, sem reiniciar.
-- **Detector ao vivo de telas de GPS no DirectX 11**, permitindo exibir o MaxDevMod mesmo em mods de caminhão trancados/criptografados (focando apenas na tela de GPS).
-- **Fumaça 3D nas rodas** para freios superaquecidos (cavalo mecânico, carreta, bitrem e rodotrem) + HUD de temperatura.
-- **Relatório de Diagnóstico automático (`.txt`)** em *Sobre → Diagnóstico* no app do PC para facilitar suporte e correção de erros.
+- **Sujeira 3D completa + Lavagem com WAP + Gotas de chuva na lataria**: renderização estável sem piscadas em movimento ou nos postos, lavagem interativa em 1ª pessoa com espuma e jato d'água, e controle direto pelo celular.
+- **HUD de Câmbio / Marchas**: exibe marcha atual, caixa baixa/alta, reduzida/normal, barra de RPM e modo do câmbio, com ajuste completo de canto, posição X/Y, tamanho, escala e opacidade no app **Câmbio**.
+- **Lanterna tática 3D PBR (`F`) e Faróis ao vivo**: feixe volumétrico PBR preservando a cor e o verniz da pintura sem lavar tons vermelhos, 3 modos de foco no botão direito do mouse e ajuste em tempo real de farol baixo/alto.
+- **Engate manual independente**: opção própria **Engate manual** (separada da **Nota fiscal**) que bloqueia teclado, volante/joystick, gamepad, mouse e comandos do celular dentro da cabine, exigindo descer para engatar/desengatar na quinta roda.
+- **Celular aprimorado (3ª tela + Personagem + YouTube / YT Music)**: nova 3ª página de apps, tela de **Personagem** redesenhada em grade simétrica, **YouTube** mantendo fila contínua de Mix musical ao tocar músicas e rolagem lateral no **YT Music** (arrastar com o mouse, setinhas `‹` / `›` e roda do mouse).
 
 ---
 
@@ -237,7 +236,7 @@ A música sai dos alto-falantes reais da cabine onde eles existem nos caminhões
 
 ## Instalação e Suporte
 
-1. Baixe o instalador na [última versão (v2.5.2)](https://github.com/Mateuslima09/MaxDevMod/releases/latest) e execute com o ETS2 e o ATS **fechados**.
+1. Baixe o instalador na [última versão (v2.5.3)](https://github.com/Mateuslima09/MaxDevMod/releases/latest) e execute com o ETS2 e o ATS **fechados**.
 2. O app abre e guia você automaticamente: encontra o jogo, instala o plugin (`westplay.dll`) e o mod de telas (`westplay.scs`) e monta seu mapa.
 3. Para instalar também no outro jogo, vá em **Configuração → Outros jogos → Instalar**.
 4. Abra o jogo em **DirectX 11** e entre no caminhão.

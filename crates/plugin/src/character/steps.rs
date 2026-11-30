@@ -107,6 +107,31 @@ pub(crate) fn brake_loop(on: bool, volume: f32) {
     if on { send(sound, LOOP, volume.clamp(0.0, 1.0)) } else { send(sound, STOP, 0.0) }
 }
 
+/// Seamless high-pressure WAP washer audio: pump motor + pressurized jet hiss (`jet_sound`) and a richer
+/// body-impact water splash layer (`hit_sound`) blended in whenever the jet hits the truck or trailer.
+pub(crate) fn wash_loop(spraying: bool, hitting: bool, volume: f32) {
+    let jet_sound = WALKS + RUNS + 4;
+    let hit_sound = WALKS + RUNS + 5;
+    let vol = volume.clamp(0.0, 1.0);
+    if spraying && vol > 0.005 {
+        send(jet_sound, LOOP, vol);
+        if hitting {
+            send(hit_sound, LOOP, vol * 0.85);
+        } else {
+            send(hit_sound, STOP, 0.0);
+        }
+    } else {
+        send(jet_sound, STOP, 0.0);
+        send(hit_sound, STOP, 0.0);
+    }
+}
+
+/// Crisp mechanical tactical switch click when toggling the handheld flashlight or cycling its focus mode.
+pub(crate) fn flashlight_click(power: bool) {
+    let sound = WALKS + RUNS + 6;
+    send(sound, 0, if power { 0.72 } else { 0.48 });
+}
+
 /// One of the brake fade's sounds now, at `volume` (0..1); how long it lasts.
 pub(crate) fn brake(which: BrakeSound, volume: f32) -> Duration {
     let (sound, bytes) = match which {
@@ -308,7 +333,112 @@ fn recorded() -> Vec<Vec<f32>> {
     sounds.extend(cut(DOOR_SHUT, DOOR_SHUT.len() / 2, DOOR_SHUT_VOLUME));
     sounds.extend(cut(BRAKE_SQUEAL, BRAKE_SQUEAL.len() / 2, 1.0));
     sounds.extend(cut(BRAKE_WARNING, BRAKE_WARNING.len() / 2, 1.0));
+    sounds.push(synth_wap_jet());
+    sounds.push(synth_wap_impact());
+    sounds.push(synth_flashlight_click());
     sounds
+}
+
+/// Synthesizes a crisp 38 ms mechanical tail-switch click (double micro-impulse + damped metallic resonance).
+fn synth_flashlight_click() -> Vec<f32> {
+    let n = (RATE as usize * 38) / 1000;
+    let mut out = vec![0.0f32; n];
+    let mut seed = 0x243f_6a88u32;
+    let mut lp = 0.0f32;
+    for (i, sample) in out.iter_mut().enumerate() {
+        let t = i as f32 / RATE as f32;
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        let noise = ((seed >> 8) as f32 / 8_388_608.0) - 1.0;
+        lp += (noise - lp) * 0.42;
+        let hp = noise - lp;
+        // Primary latch snap at t = 0..8 ms + secondary spring seat click at t = 11..22 ms.
+        let env1 = (-t * 420.0).exp();
+        let t2 = (t - 0.011).max(0.0);
+        let env2 = if t >= 0.011 { (-t2 * 340.0).exp() * 0.65 } else { 0.0 };
+        let body = (t * std::f32::consts::TAU * 2_450.0).sin() * env1 * 0.45
+            + (t2 * std::f32::consts::TAU * 3_750.0).sin() * env2 * 0.35;
+        let transient = hp * (env1 * 0.85 + env2 * 0.55);
+        *sample = ((body + transient) * 0.55).clamp(-1.0, 1.0);
+    }
+    out
+}
+
+/// Synthesizes a 2.0-second seamless loop of a high-pressure washer (electric pump hum + pressurized nozzle hiss).
+fn synth_wap_jet() -> Vec<f32> {
+    let n = (RATE as usize) * 2;
+    let fade = 2_400; // 100 ms crossfade tail for click-free seamless looping
+    let total = n + fade;
+    let mut raw = vec![0.0f32; total];
+    let mut seed = 0x517c_c1b7u32;
+    let mut lp_low = 0.0f32;
+    let mut lp_mid = 0.0f32;
+    let mut hp_prev = 0.0f32;
+    let mut hp_out = 0.0f32;
+    let dt = 1.0 / RATE as f32;
+    for (i, slot) in raw.iter_mut().enumerate() {
+        seed = xorshift(seed);
+        let white = (seed as f32 / u32::MAX as f32) * 2.0 - 1.0;
+        let t = i as f32 * dt;
+        // High-frequency pressurized nozzle hiss (2.5..8 kHz).
+        hp_out = 0.72 * (hp_out + white - hp_prev);
+        hp_prev = white;
+        // Mid-band turbulent water stream (500..2200 Hz).
+        lp_mid += (white - lp_mid) * 0.28;
+        lp_low += (lp_mid - lp_low) * 0.06;
+        let mid_band = lp_mid - lp_low;
+        // Subtle organic pressure pulsation (~11 Hz + ~3.5 Hz).
+        let flutter = 0.88 + 0.08 * (t * std::f32::consts::TAU * 11.0).sin()
+            + 0.04 * (t * std::f32::consts::TAU * 3.5).cos();
+        // Electric washer pump hum (120 Hz + 240 Hz + 360 Hz, low in mix so nozzle hiss dominates).
+        let motor = 0.065 * (t * std::f32::consts::TAU * 120.0).sin()
+            + 0.032 * (t * std::f32::consts::TAU * 240.0).sin()
+            + 0.015 * (t * std::f32::consts::TAU * 360.0).sin();
+        *slot = ((hp_out * 0.42 + mid_band * 0.55) * flutter + motor).clamp(-0.95, 0.95) * 0.42;
+    }
+    let mut out = raw[..n].to_vec();
+    for i in 0..fade {
+        let a = i as f32 / fade as f32;
+        out[i] = out[i] * a + raw[n + i] * (1.0 - a);
+    }
+    out
+}
+
+/// Synthesizes a 2.0-second seamless loop of pressurized water splashing forcefully onto truck metal/rubber.
+fn synth_wap_impact() -> Vec<f32> {
+    let n = (RATE as usize) * 2;
+    let fade = 2_400;
+    let total = n + fade;
+    let mut raw = vec![0.0f32; total];
+    let mut seed = 0x9e37_79b9u32;
+    let mut lp1 = 0.0f32;
+    let mut lp2 = 0.0f32;
+    let mut droplet_env = 0.0f32;
+    let dt = 1.0 / RATE as f32;
+    for (i, slot) in raw.iter_mut().enumerate() {
+        seed = xorshift(seed);
+        let w1 = (seed as f32 / u32::MAX as f32) * 2.0 - 1.0;
+        seed = xorshift(seed);
+        let r2 = seed as f32 / u32::MAX as f32;
+        // Occasional crisp water-droplet splash bursts.
+        if r2 > 0.9965 {
+            droplet_env = (droplet_env + 0.65).min(1.0);
+        }
+        droplet_env *= 0.992;
+        // Rich mid-low splash roar (300..1800 Hz).
+        lp1 += (w1 - lp1) * 0.34;
+        lp2 += (lp1 - lp2) * 0.045;
+        let splash = lp1 - lp2;
+        let t = i as f32 * dt;
+        let mod_amp = 0.85 + 0.15 * (t * std::f32::consts::TAU * 6.5).sin();
+        let body = splash * 0.68 * mod_amp + w1 * droplet_env * 0.22;
+        *slot = body.clamp(-0.95, 0.95) * 0.38;
+    }
+    let mut out = raw[..n].to_vec();
+    for i in 0..fade {
+        let a = i as f32 / fade as f32;
+        out[i] = out[i] * a + raw[n + i] * (1.0 - a);
+    }
+    out
 }
 
 fn cut(recorded: &[u8], step: usize, volume: f32) -> Vec<Vec<f32>> {

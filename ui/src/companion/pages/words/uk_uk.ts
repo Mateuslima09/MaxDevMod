@@ -126,6 +126,7 @@ export const words: CompanionWords = {
       gunslinger: 'Стрілець',
       stout: 'Товстун',
       builder: 'Інженерка',
+      maxdevmod: 'MaxDevMod',
     },
     personNote: 'Діятиме, коли ви вийдете наступного разу.',
     restartNote: 'Гра відкрита: перезапустіть її, щоб зміна персонажа набула чинності.',

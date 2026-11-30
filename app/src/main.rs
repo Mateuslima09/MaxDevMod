@@ -26,6 +26,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use setup::SetupStore;
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewWindow};
 use westplay_host::maps::SetUpGame;
 use westplay_host::settings::{Settings, SettingsFile, SharedSettings};
@@ -56,10 +58,62 @@ struct SettingsStore {
 /// (`companion_ready`), so it never shows blank while the page loads; after this long it shows anyway.
 const SHOW_ANYWAY: Duration = Duration::from_secs(8);
 
-/// The companion's page has drawn its first screen: the window shows.
+/// Whether this run was auto-started by the game plugin (`--from-game`), so the companion window opens minimized in
+/// the taskbar instead of stealing focus from ETS2/ATS.
+struct StartedFromGame(bool);
+
+/// Brings the main companion window to the front (unminimizing and showing it if hidden in the tray).
+fn show_main_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+/// Installs the Windows system tray icon ("MaxDevMod") with left-click to open and right-click Abrir/Sair menu.
+fn install_tray(app: &tauri::App) {
+    let Ok(open_item) = MenuItem::with_id(app, "open", "Abrir MaxDevMod", true, None::<&str>) else {
+        return;
+    };
+    let Ok(quit_item) = MenuItem::with_id(app, "quit", "Sair", true, None::<&str>) else {
+        return;
+    };
+    let Ok(menu) = Menu::with_items(app, &[&open_item, &quit_item]) else {
+        return;
+    };
+    let mut builder = TrayIconBuilder::with_id("maxdevmod-tray")
+        .tooltip("MaxDevMod")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "open" => show_main_window(app),
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_main_window(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon().cloned() {
+        builder = builder.icon(icon);
+    }
+    if let Err(e) = builder.build(app) {
+        westplay_host::log!("tray: failed to create system tray icon: {e}");
+    }
+}
+
+/// The companion's page has drawn its first screen: the window shows (unless auto-started from the game, in which
+/// case it stays quietly in the Windows system tray without stealing focus from ETS2/ATS).
 #[tauri::command]
-fn companion_ready(window: WebviewWindow) {
-    if !window.is_visible().unwrap_or(false) {
+fn companion_ready(window: WebviewWindow, from_game: State<StartedFromGame>) {
+    if !from_game.0 && !window.is_visible().unwrap_or(false) {
         westplay_host::startup::mark("app: window shown");
         let _ = window.show();
         let _ = window.set_focus();
@@ -189,11 +243,35 @@ fn update_settings(settings: Settings, store: State<SettingsStore>, app: AppHand
     westplay_setup::game_mod::set_resolution(settings.screen.resolution);
     westplay_setup::low_suspension::set_level(settings.suspension_low_front.level());
     westplay_setup::low_suspension::set_damping(settings.suspension_damping.level());
+    westplay_setup::headlights::set_config(settings.headlights.beam);
+    sync_auto_launch(settings.launch_with_game);
     if settings.character.enabled {
         developer_mode();
     }
     let _ = app.emit("settings-changed", &settings);
     Ok(settings)
+}
+
+/// Syncs `Documents\WestPlay\auto_launch.txt` with the player's `launch_with_game` setting so `westplay.dll` knows
+/// whether to launch `westplay.exe` automatically when ETS2 or ATS starts.
+fn sync_auto_launch(enabled: bool) {
+    let Some(docs) = westplay_setup::places::documents() else {
+        return;
+    };
+    let dir = docs.join("WestPlay");
+    let marker = dir.join("auto_launch.txt");
+    if enabled {
+        if let Ok(exe) = std::env::current_exe() {
+            let _ = std::fs::create_dir_all(&dir);
+            if let Err(e) = std::fs::write(&marker, exe.to_string_lossy().as_bytes()) {
+                westplay_host::log!("auto-launch: failed to write {}: {e}", marker.display());
+            }
+        }
+    } else if let Err(e) = std::fs::remove_file(&marker)
+        && e.kind() != std::io::ErrorKind::NotFound
+    {
+        westplay_host::log!("auto-launch: failed to remove {}: {e}", marker.display());
+    }
 }
 
 /// The game's developer mode on (the Modo Personagem's camera needs it), the games closed: logged when set.
@@ -206,6 +284,36 @@ fn developer_mode() {
 /// How often the Modo Personagem's settings are looked at: a change the player made in the game (its mouse speed,
 /// `-` and `=` while walking) kept, and the game's developer mode set once the game is closed.
 const CHARACTER_EVERY: Duration = Duration::from_secs(2);
+
+/// Watches the game process when `launch_with_game` is enabled: once ETS2 or ATS has been seen running
+/// (or this instance was started by the game via `--from-game`), closing the game cleanly exits MaxDevMod too.
+fn watch_game_exit(shared: Arc<SharedSettings>, from_game: bool, app: AppHandle) {
+    let _ = std::thread::Builder::new()
+        .name("westplay-game-exit".into())
+        .spawn(move || {
+            let mut saw_game = from_game;
+            let mut gone_streak = 0u32;
+            loop {
+                std::thread::sleep(Duration::from_secs(2));
+                if !shared.get().launch_with_game {
+                    gone_streak = 0;
+                    continue;
+                }
+                if westplay_setup::game::running() {
+                    saw_game = true;
+                    gone_streak = 0;
+                } else if saw_game {
+                    gone_streak += 1;
+                    // Confirm for ~4 s so a brief transition doesn't exit prematurely.
+                    if gone_streak >= 2 {
+                        westplay_host::log!("auto-launch: game closed with launch_with_game enabled; exiting MaxDevMod");
+                        app.exit(0);
+                        break;
+                    }
+                }
+            }
+        });
+}
 
 /// Keeps what the host changed in the settings (the mouse speed set in the game) in the settings file, telling
 /// the windows; and, with the Modo Personagem on, the game's developer mode on whenever the games are closed.
@@ -240,10 +348,13 @@ fn main() {
     if let Some(code) = westplay_setup::plugin::run_as_administrator_copy(&args) {
         std::process::exit(code);
     }
+    let from_game = args.iter().any(|a| a == "--from-game");
     // One WestPlay at a time: a second only says so (held until the app ends). Before the log starts: a second
     // making the log anew would empty the running one's.
     let Some(_instance) = westplay_host::Instance::claim() else {
-        westplay_host::tell_already_running();
+        if !from_game {
+            westplay_host::tell_already_running();
+        }
         return;
     };
     westplay_host::log::init();
@@ -253,6 +364,7 @@ fn main() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(update::Updates::default())
+        .manage(StartedFromGame(from_game))
         .manage(WestplayOpen(open_request.clone()))
         .manage(Accounts(accounts.clone()))
         .register_asynchronous_uri_scheme_protocol(maps::SCHEME, maps::serve)
@@ -299,8 +411,12 @@ fn main() {
         ])
         .setup(move |app| {
             westplay_host::startup::mark("app: window set up");
-            // A page that never says it's ready (it failed to load) still shows, rather than nothing at all.
-            if let Some(window) = app.get_webview_window("main") {
+            install_tray(app);
+            // A page that never says it's ready (it failed to load) still shows, rather than nothing at all
+            // (except when auto-started from the game, where it stays in the system tray).
+            if !from_game
+                && let Some(window) = app.get_webview_window("main")
+            {
                 std::thread::spawn(move || {
                     std::thread::sleep(SHOW_ANYWAY);
                     if !window.is_visible().unwrap_or(true) {
@@ -317,6 +433,8 @@ fn main() {
             westplay_setup::game_mod::set_resolution(loaded.screen.resolution);
             westplay_setup::low_suspension::set_level(loaded.suspension_low_front.level());
             westplay_setup::low_suspension::set_damping(loaded.suspension_damping.level());
+            westplay_setup::headlights::set_config(loaded.headlights.beam);
+            sync_auto_launch(loaded.launch_with_game);
             let shared = Arc::new(SharedSettings::new(loaded));
             // The packed people where the mod is made from, before it's made (a fresh PC: none there yet).
             let people = people::install();
@@ -340,6 +458,7 @@ fn main() {
             )?;
             app.manage(customize);
             keep_character_settings(SettingsFile::in_dir(&config_dir), shared.clone(), app.handle().clone());
+            watch_game_exit(shared.clone(), from_game, app.handle().clone());
             app.manage(SettingsStore { file, shared });
             app.manage(setup);
             app.manage(std::sync::Mutex::new(host));
@@ -435,6 +554,7 @@ fn start_host(
                         westplay_setup::game_mod::set_resolution(settings.screen.resolution);
                         westplay_setup::low_suspension::set_level(settings.suspension_low_front.level());
                         westplay_setup::low_suspension::set_damping(settings.suspension_damping.level());
+                        westplay_setup::headlights::set_config(settings.headlights.beam);
                         if let Err(error) = SettingsFile::in_dir(&settings_dir).save(settings) {
                             westplay_host::log!("[settings] couldn't save the cab's change: {error}");
                         }

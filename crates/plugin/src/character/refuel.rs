@@ -288,6 +288,9 @@ pub(super) struct Refuel {
     /// the log.
     notices_in: u32,
     game_says_fuel: bool,
+    game_says_wash: bool,
+    /// Latched truck position when a gas-station / garage / workshop notice was seen (stays active across the yard up to 25 m).
+    wash_site_pos: Option<[f64; 3]>,
     logged: Vec<String>,
     /// Whether the player stood by the tank last frame (for the log).
     was_by_tank: bool,
@@ -443,6 +446,35 @@ pub(super) fn takes_scancode(scancode: u32) -> bool {
 /// Whether the tank can be filled where the truck stands, as the last frame saw: on a pump's green icon (the
 /// app's word, or the game's own pump having filled it at the player's key), the tank not full.
 static CAN_FILL: AtomicBool = AtomicBool::new(false);
+static AT_WASH_NOTICE: AtomicBool = AtomicBool::new(false);
+
+/// Whether the game's own on-screen notices confirm the truck is standing at a fuel pump, garage, or workshop
+/// (works on encrypted mod maps where `places.json`/`pumps.json` cannot be exported).
+pub fn at_wash_notice() -> bool {
+    AT_WASH_NOTICE.load(Ordering::Acquire)
+}
+
+fn says_garage_or_service(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    [
+        "garage",
+        "garagem",
+        "oficina",
+        "service",
+        "repair",
+        "repar",
+        "manuten",
+        "taller",
+        "werkstatt",
+        "warsztat",
+        "servis",
+        "serwis",
+        "/material/ui/hud/service",
+        "/material/ui/hud/garage",
+    ]
+    .iter()
+    .any(|w| lower.contains(w))
+}
 
 /// Whether E at `player`'s place fills the tank now: beside it, at a pump. Only there; anywhere else that place
 /// is the trailer's (`freight` couples and uncouples there).
@@ -607,6 +639,8 @@ pub(super) unsafe fn frame(state: &mut State) {
         said: None,
         notices_in: 0,
         game_says_fuel: false,
+        game_says_wash: false,
+        wash_site_pos: None,
         logged: Vec::new(),
         was_by_tank: false,
         panel_reworded: false,
@@ -655,6 +689,7 @@ pub(super) unsafe fn frame(state: &mut State) {
     // (Heard even where the app says no pump: the game's own word is the surer one, owner 2026-11-11.)
     if !standing {
         refuel.game_says_fuel = false;
+        refuel.game_says_wash = false;
     } else if refuel.notices_in >= NOTICES_EVERY {
         refuel.notices_in = 0;
         // SAFETY: the code is the game's, read as it lies.
@@ -674,6 +709,11 @@ pub(super) unsafe fn frame(state: &mut State) {
         if says != refuel.game_says_fuel {
             log!("refuel: the game {} of fuel here", if says { "speaks" } else { "no longer speaks" });
             refuel.game_says_fuel = says;
+        }
+        let says_ws = texts.iter().any(|text| says_garage_or_service(text));
+        if says_ws != refuel.game_says_wash {
+            log!("refuel: the game {} of garage/service here", if says_ws { "speaks" } else { "no longer speaks" });
+            refuel.game_says_wash = says_ws;
         }
     }
     // The game's big panel at the pump ("press and hold Enter"), its words the plugin's while filling by hand is
@@ -700,8 +740,18 @@ pub(super) unsafe fn frame(state: &mut State) {
     // Offered at the tank at a pump, or where the game speaks of fuel (its key not kept from it on that alone).
     // (Full too: offered all the same, E then says so; owner 2026-11-11, the option missing at a pump with the
     // tank full looked broken.)
+    if refuel.wash_site_pos.is_some_and(|p| apart(p, truck.position) > 25.0) {
+        refuel.wash_site_pos = None;
+    }
+    if standing && (at_pump || refuel.game_says_fuel || refuel.game_says_wash) {
+        refuel.wash_site_pos = Some(truck.position);
+    }
     let offered = crate::commands::registered() && standing && (at_pump || refuel.game_says_fuel);
     CAN_FILL.store(offered, Ordering::Release);
+    AT_WASH_NOTICE.store(
+        standing && (at_pump || refuel.game_says_fuel || refuel.game_says_wash || refuel.wash_site_pos.is_some()),
+        Ordering::Release,
+    );
     keep(&refuel.keys.clone(), blocked || refuel.session.is_some());
     USE_KEPT.store(on_foot.is_some(), Ordering::Release);
     if activate_pressed && blocked && refuel.session.is_none() && on_foot.is_none() && to_say.is_none() {

@@ -126,6 +126,7 @@ export const words: CompanionWords = {
       gunslinger: 'ガンマン',
       stout: 'ぽっちゃり',
       builder: '現場監督',
+      maxdevmod: 'MaxDevMod',
     },
     personNote: '次に降りたときから反映されます。',
     restartNote: 'ゲームが起動中です。キャラクターの変更を反映するには、ゲームを再起動してください。',

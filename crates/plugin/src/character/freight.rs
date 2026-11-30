@@ -15,13 +15,18 @@
 //! ask again.
 
 use std::ffi::CStr;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::time::{Duration, Instant};
+use std::sync::{LazyLock, RwLock};
+use std::time::{Duration, Instant, SystemTime};
 
 use westplay_shared::{
     JobInfo, NOTE_DELIVERY, NOTE_LEFT, NOTE_LEGS_DOWN, NOTE_LEGS_UP, NOTE_LOCK_PULL, NOTE_LOCK_PUSH, NOTE_PICKUP,
 };
-use windows::Win32::UI::Input::KeyboardAndMouse::{MAPVK_VK_TO_VSC, MapVirtualKeyW, VIRTUAL_KEY};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    MAPVK_VK_TO_VSC, MAPVK_VSC_TO_VK, MapVirtualKeyW, VIRTUAL_KEY, VK_CONTROL, VK_LCONTROL, VK_LMENU, VK_LSHIFT,
+    VK_MENU, VK_RCONTROL, VK_RMENU, VK_RSHIFT, VK_SHIFT,
+};
 
 use super::{Placement, State, heading_of, notice, person, really_down, turn_toward};
 use crate::hints::Action;
@@ -359,106 +364,609 @@ fn clerk_spot(trailer: &Trailer, truck: &Truck, player: Option<[f64; 3]>) -> Spo
     Spot { at, off_to: from_vehicle(at, heading, [side * 5.0, -10.0]) }
 }
 
-/// The keys of the player's that the game couples (`attach`) and confirms (`activate`) with, as virtual keys: from
+/// A keyboard key bound in `controls.sii`, as both a Windows virtual key and a DirectInput scan code
+/// (extended keys carry the `0x80` bit, e.g. `0x9c` for numpad Enter, `0xd2` for Insert).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct KeySpec {
+    pub(super) vk: u32,
+    pub(super) scancode: u32,
+}
+
+/// A joystick/wheel/gamepad device entry parsed from `device joy[2-6] \`...\`` in `controls.sii`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct JoyDeviceTarget {
+    guid_instance: Option<String>,
+    guid_product: Option<String>,
+    xinput_index: Option<u32>,
+}
+
+/// Buttons and POV directions bound on one joystick slot (`joy` = 0 .. `joy6` = 5).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct JoyBind {
+    slot: u8,
+    /// Bit `b` set for DirectInput button index `b` (`0..64`, corresponding to `b1..b64` in `controls.sii`).
+    buttons_lo: u64,
+    /// Bit `b - 64` set for DirectInput button index `b` (`64..128`, corresponding to `b65..b128`).
+    buttons_hi: u64,
+    /// Per-POV (`pov1`..`pov4`) 4-bit direction mask: bit 0 = Up, 1 = Right, 2 = Down, 3 = Left.
+    povs: [u8; 4],
+}
+
+impl JoyBind {
+    fn is_empty(&self) -> bool {
+        self.buttons_lo == 0 && self.buttons_hi == 0 && self.povs.iter().all(|&p| p == 0)
+    }
+}
+
+/// The keys and buttons of the player's that the game couples (`attach`) and confirms (`activate`) with: from
 /// their profile's `controls.sii` (the one last played), T and Enter if it can't be read.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Keys {
-    attach: Vec<u32>,
+    attach: Vec<KeySpec>,
+    attach_mouse: u8,
+    attach_joy: Vec<JoyBind>,
+    joy_devices: [JoyDeviceTarget; 6],
+    activate_specs: Vec<KeySpec>,
     pub(super) activate: Vec<u32>,
 }
 
-/// The keyboard keys of a control (`mix <name> \`keyboard.t?0 | joy.b1?0\``) in a `controls.sii`.
-fn keys_of(controls: &str, name: &str) -> Vec<u32> {
+/// Parses `device joy \`...\`` through `device joy6 \`...\`` in `controls.sii`.
+fn parse_joy_devices(controls: &str) -> [JoyDeviceTarget; 6] {
+    let mut out: [JoyDeviceTarget; 6] = Default::default();
+    let names = ["joy", "joy2", "joy3", "joy4", "joy5", "joy6"];
+    for (slot, name) in names.iter().enumerate() {
+        let prefix = format!("device {name} `");
+        let Some(body) = controls
+            .lines()
+            .find_map(|line| line.split_once(prefix.as_str()).map(|(_, rest)| rest))
+            .and_then(|rest| rest.split('`').next())
+        else {
+            continue;
+        };
+        let body = body.trim();
+        if body.is_empty() {
+            continue;
+        }
+        if let Some(rest) = body.strip_prefix("di8.") {
+            let trimmed = rest.trim_matches('\'');
+            let mut parts = trimmed.split('|');
+            if let Some(inst) = parts.next() {
+                let norm = inst.trim().trim_matches(|c| c == '{' || c == '}').to_ascii_lowercase();
+                if !norm.is_empty() {
+                    out[slot].guid_instance = Some(norm);
+                }
+            }
+            if let Some(prod) = parts.next() {
+                let norm = prod.trim().trim_matches(|c| c == '{' || c == '}').to_ascii_lowercase();
+                if !norm.is_empty() {
+                    out[slot].guid_product = Some(norm);
+                }
+            }
+        } else if let Some(rest) = body.strip_prefix("xinput.xinput_gamepad_") {
+            if let Ok(n) = rest.trim().parse::<u32>()
+                && (1..=4).contains(&n)
+            {
+                out[slot].xinput_index = Some(n - 1);
+            }
+        }
+    }
+    out
+}
+
+/// Extracts the expression inside `mix <name> \`...\`` from `controls.sii`.
+fn mix_expr<'a>(controls: &'a str, name: &str) -> Option<&'a str> {
     let start = format!("mix {name} `");
-    let Some(mix) = controls.lines().find_map(|line| line.split_once(start.as_str()).map(|(_, rest)| rest)) else {
-        return Vec::new();
-    };
-    let mut keys: Vec<u32> = mix
+    controls
+        .lines()
+        .find_map(|line| line.split_once(start.as_str()).map(|(_, rest)| rest))
+        .and_then(|rest| rest.split('`').next())
+}
+
+/// The keyboard keys of a control (`mix <name> \`keyboard.t?0 | joy.b1?0\``) in a `controls.sii`.
+fn key_specs_of(mix: &str) -> Vec<KeySpec> {
+    let mut keys: Vec<KeySpec> = mix
         .split("keyboard.")
         .skip(1)
         .filter_map(|rest| {
             let key: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
-            virtual_key_of(&key)
+            key_spec_of(&key)
         })
         .collect();
-    keys.dedup();
-    keys
+    let mut unique = Vec::with_capacity(keys.len());
+    for spec in keys.drain(..) {
+        if !unique.contains(&spec) {
+            unique.push(spec);
+        }
+    }
+    unique
 }
 
-/// A key as the game names it, as a Windows virtual key (the ones a player couples or confirms with).
-fn virtual_key_of(name: &str) -> Option<u32> {
-    let bytes = name.as_bytes();
-    Some(match name {
-        "enter" => 0x0d,
-        "space" => 0x20,
-        "tab" => 0x09,
-        "back" | "backspace" => 0x08,
-        _ if bytes.len() == 1 && bytes[0].is_ascii_alphanumeric() => u32::from(bytes[0].to_ascii_uppercase()),
-        _ if bytes.len() >= 2 && bytes[0] == b'f' => {
-            let number: u32 = name[1..].parse().ok().filter(|n| (1..=12).contains(n))?;
-            0x70 + number - 1
+/// Mouse buttons (`mouse.button_left`, `mouse.button_right`, `mouse.button_middle`, `mouse.button_4..8`) as a bitmask.
+fn mouse_mask_of(mix: &str) -> u8 {
+    let mut mask = 0u8;
+    for rest in mix.split("mouse.").skip(1) {
+        let tok: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+        let bit = match tok.as_str() {
+            "button_left" | "left" => Some(0u8),
+            "button_right" | "right" => Some(1),
+            "button_middle" | "middle" => Some(2),
+            "button_4" | "button4" => Some(3),
+            "button_5" | "button5" => Some(4),
+            "button_6" | "button6" => Some(5),
+            "button_7" | "button7" => Some(6),
+            "button_8" | "button8" => Some(7),
+            _ => None,
+        };
+        if let Some(b) = bit {
+            mask |= 1u8 << b;
+        }
+    }
+    mask
+}
+
+/// Joystick/wheel/gamepad buttons (`joy.b25`, `joy2.b1`, `long_press(joy.pov1_left?0)`, etc.) in a `mix` expression.
+fn joy_binds_of(mix: &str) -> Vec<JoyBind> {
+    let mut slots: [JoyBind; 6] = std::array::from_fn(|i| JoyBind { slot: i as u8, ..Default::default() });
+    let bytes = mix.as_bytes();
+    let mut i = 0usize;
+    while i + 4 < bytes.len() {
+        let prev_ok = i == 0 || !(bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'_');
+        if prev_ok && bytes[i..].starts_with(b"joy") {
+            let (slot, after_dot) = if bytes.get(i + 3) == Some(&b'.') {
+                (Some(0usize), i + 4)
+            } else if let Some(&d) = bytes.get(i + 3)
+                && (b'2'..=b'6').contains(&d)
+                && bytes.get(i + 4) == Some(&b'.')
+            {
+                (Some((d - b'1') as usize), i + 5)
+            } else {
+                (None, i + 1)
+            };
+            if let Some(slot) = slot {
+                let tail = &mix[after_dot..];
+                let tok: &str = tail
+                    .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                    .next()
+                    .unwrap_or_default();
+                if let Some(num) = tok.strip_prefix('b')
+                    && let Ok(n) = num.parse::<u32>()
+                    && (1..=128).contains(&n)
+                {
+                    let idx = n - 1;
+                    if idx < 64 {
+                        slots[slot].buttons_lo |= 1u64 << idx;
+                    } else {
+                        slots[slot].buttons_hi |= 1u64 << (idx - 64);
+                    }
+                } else if let Some(rest) = tok.strip_prefix("pov")
+                    && let Some((p_str, dir_str)) = rest.split_once('_')
+                    && let Ok(p) = p_str.parse::<usize>()
+                    && (1..=4).contains(&p)
+                {
+                    let dir_bit = match dir_str {
+                        "up" => Some(1u8 << 0),
+                        "right" => Some(1u8 << 1),
+                        "down" => Some(1u8 << 2),
+                        "left" => Some(1u8 << 3),
+                        _ => None,
+                    };
+                    if let Some(bit) = dir_bit {
+                        slots[slot].povs[p - 1] |= bit;
+                    }
+                }
+                i = after_dot + tok.len();
+                continue;
+            }
+        }
+        i += 1;
+    }
+    slots.into_iter().filter(|b| !b.is_empty()).collect()
+}
+
+#[cfg(test)]
+fn keys_of(controls: &str, name: &str) -> Vec<u32> {
+    mix_expr(controls, name).map(|m| key_specs_of(m).into_iter().map(|k| k.vk).collect()).unwrap_or_default()
+}
+
+/// Resolves a layout-dependent punctuation key's virtual key from its DirectInput scan code, falling back to `us_vk`.
+fn layout_vk(scancode: u32, us_vk: u32) -> u32 {
+    // SAFETY: a plain query, no pointers.
+    match unsafe { MapVirtualKeyW(scancode & 0x7f, MAPVK_VSC_TO_VK) } {
+        0 => us_vk,
+        vk => vk,
+    }
+}
+
+/// A key as ETS2/ATS names it in `controls.sii`, as `(Windows virtual key, DirectInput scan code)`.
+fn key_spec_of(name: &str) -> Option<KeySpec> {
+    let (vk, sc) = match name {
+        // Letters (US QWERTY DIK scan codes; VK is ASCII uppercase).
+        "a" => (u32::from(b'A'), 0x1e),
+        "b" => (u32::from(b'B'), 0x30),
+        "c" => (u32::from(b'C'), 0x2e),
+        "d" => (u32::from(b'D'), 0x20),
+        "e" => (u32::from(b'E'), 0x12),
+        "f" => (u32::from(b'F'), 0x21),
+        "g" => (u32::from(b'G'), 0x22),
+        "h" => (u32::from(b'H'), 0x23),
+        "i" => (u32::from(b'I'), 0x17),
+        "j" => (u32::from(b'J'), 0x24),
+        "k" => (u32::from(b'K'), 0x25),
+        "l" => (u32::from(b'L'), 0x26),
+        "m" => (u32::from(b'M'), 0x32),
+        "n" => (u32::from(b'N'), 0x31),
+        "o" => (u32::from(b'O'), 0x18),
+        "p" => (u32::from(b'P'), 0x19),
+        "q" => (u32::from(b'Q'), 0x10),
+        "r" => (u32::from(b'R'), 0x13),
+        "s" => (u32::from(b'S'), 0x1f),
+        "t" => (u32::from(b'T'), 0x14),
+        "u" => (u32::from(b'U'), 0x16),
+        "v" => (u32::from(b'V'), 0x2f),
+        "w" => (u32::from(b'W'), 0x11),
+        "x" => (u32::from(b'X'), 0x2d),
+        "y" => (u32::from(b'Y'), 0x15),
+        "z" => (u32::from(b'Z'), 0x2c),
+        // Top-row digits
+        "1" => (u32::from(b'1'), 0x02),
+        "2" => (u32::from(b'2'), 0x03),
+        "3" => (u32::from(b'3'), 0x04),
+        "4" => (u32::from(b'4'), 0x05),
+        "5" => (u32::from(b'5'), 0x06),
+        "6" => (u32::from(b'6'), 0x07),
+        "7" => (u32::from(b'7'), 0x08),
+        "8" => (u32::from(b'8'), 0x09),
+        "9" => (u32::from(b'9'), 0x0a),
+        "0" => (u32::from(b'0'), 0x0b),
+        // Main control / whitespace
+        "enter" | "return" => (0x0d, 0x1c),
+        "space" => (0x20, 0x39),
+        "tab" => (0x09, 0x0f),
+        "back" | "backspace" => (0x08, 0x0e),
+        "esc" | "escape" => (0x1b, 0x01),
+        "capslock" | "caps" => (0x14, 0x3a),
+        // Modifiers
+        "lshift" => (0xa0, 0x2a),
+        "rshift" => (0xa1, 0x36),
+        "lctrl" => (0xa2, 0x1d),
+        "rctrl" => (0xa3, 0x9d),
+        "lalt" => (0xa4, 0x38),
+        "ralt" => (0xa5, 0xb8),
+        // Navigation & arrows (extended DIK scan codes carry 0x80)
+        "ins" | "insert" => (0x2d, 0xd2),
+        "del" | "delete" => (0x2e, 0xd3),
+        "home" => (0x24, 0xc7),
+        "end" => (0x23, 0xcf),
+        "pgup" | "prior" => (0x21, 0xc9),
+        "pgdn" | "pgdown" | "next" => (0x22, 0xd1),
+        "uarrow" | "up" => (0x26, 0xc8),
+        "darrow" | "down" => (0x28, 0xd0),
+        "larrow" | "left" => (0x25, 0xcb),
+        "rarrow" | "right" => (0x27, 0xcd),
+        // Numpad
+        "num0" => (0x60, 0x52),
+        "num1" => (0x61, 0x4f),
+        "num2" => (0x62, 0x50),
+        "num3" => (0x63, 0x51),
+        "num4" => (0x64, 0x4b),
+        "num5" => (0x65, 0x4c),
+        "num6" => (0x66, 0x4d),
+        "num7" => (0x67, 0x47),
+        "num8" => (0x68, 0x48),
+        "num9" => (0x69, 0x49),
+        "numenter" => (0x0d, 0x9c),
+        "numplus" => (0x6b, 0x4e),
+        "numminus" => (0x6d, 0x4a),
+        "nummultiply" => (0x6a, 0x37),
+        "numdivide" => (0x6f, 0xb5),
+        "numperiod" | "numdel" | "numdecimal" => (0x6e, 0x53),
+        "numlock" => (0x90, 0xc5),
+        // Punctuation (resolve layout VK from scan code for ABNT2 / non-US keyboards)
+        "minus" => (layout_vk(0x0c, 0xbd), 0x0c),
+        "equals" => (layout_vk(0x0d, 0xbb), 0x0d),
+        "lbracket" => (layout_vk(0x1a, 0xdb), 0x1a),
+        "rbracket" => (layout_vk(0x1b, 0xdd), 0x1b),
+        "semicolon" => (layout_vk(0x27, 0xba), 0x27),
+        "apostrophe" => (layout_vk(0x28, 0xde), 0x28),
+        "grave" => (layout_vk(0x29, 0xc0), 0x29),
+        "backslash" => (layout_vk(0x2b, 0xdc), 0x2b),
+        "comma" => (layout_vk(0x33, 0xbc), 0x33),
+        "period" => (layout_vk(0x34, 0xbe), 0x34),
+        "slash" => (layout_vk(0x35, 0xbf), 0x35),
+        "scrolllock" => (0x91, 0x46),
+        "pause" => (0x13, 0xc5),
+        "printscreen" | "sysrq" => (0x2c, 0xb7),
+        // Function keys F1..F24
+        "f1" => (0x70, 0x3b),
+        "f2" => (0x71, 0x3c),
+        "f3" => (0x72, 0x3d),
+        "f4" => (0x73, 0x3e),
+        "f5" => (0x74, 0x3f),
+        "f6" => (0x75, 0x40),
+        "f7" => (0x76, 0x41),
+        "f8" => (0x77, 0x42),
+        "f9" => (0x78, 0x43),
+        "f10" => (0x79, 0x44),
+        "f11" => (0x7a, 0x57),
+        "f12" => (0x7b, 0x58),
+        _ if name.starts_with('f') => {
+            let number: u32 = name[1..].parse().ok().filter(|n| (13..=24).contains(n))?;
+            (0x70 + number - 1, 0)
         }
         _ => return None,
+    };
+    Some(KeySpec { vk, scancode: sc })
+}
+
+/// Locates the most recently modified `controls.sii` across `profiles` and `steam_profiles`.
+fn latest_controls_file() -> Option<(PathBuf, SystemTime)> {
+    crate::log::game_documents().and_then(|documents| {
+        ["profiles", "steam_profiles"]
+            .iter()
+            .filter_map(|folder| std::fs::read_dir(documents.join(folder)).ok())
+            .flatten()
+            .filter_map(|profile| {
+                let file = profile.ok()?.path().join("controls.sii");
+                Some((file.clone(), std::fs::metadata(&file).ok()?.modified().ok()?))
+            })
+            .max_by_key(|(_, modified)| *modified)
     })
 }
 
 impl Keys {
-    pub(super) fn read() -> Self {
-        let controls = crate::log::game_documents().and_then(|documents| {
-            ["profiles", "steam_profiles"]
-                .iter()
-                .filter_map(|folder| std::fs::read_dir(documents.join(folder)).ok())
-                .flatten()
-                .filter_map(|profile| {
-                    let file = profile.ok()?.path().join("controls.sii");
-                    Some((std::fs::metadata(&file).ok()?.modified().ok()?, file))
-                })
-                .max_by_key(|(modified, _)| *modified)
-                .and_then(|(_, file)| std::fs::read_to_string(file).ok())
-        });
-        let of = |name: &str, default: u32| {
-            let keys = controls.as_deref().map(|controls| keys_of(controls, name)).unwrap_or_default();
-            if keys.is_empty() { vec![default] } else { keys }
+    fn from_controls(controls: Option<&str>) -> Self {
+        let joy_devices = controls.map(parse_joy_devices).unwrap_or_default();
+        let default_attach = KeySpec { vk: u32::from(b'T'), scancode: 0x14 };
+        let default_activate = KeySpec { vk: 0x0d, scancode: 0x1c };
+
+        let (attach, attach_mouse, attach_joy) = match controls.and_then(|c| mix_expr(c, "attach")) {
+            Some(mix) => {
+                let keys = key_specs_of(mix);
+                let mouse = mouse_mask_of(mix);
+                let joy = joy_binds_of(mix);
+                if keys.is_empty() && mouse == 0 && joy.is_empty() {
+                    (vec![default_attach], 0, Vec::new())
+                } else {
+                    (keys, mouse, joy)
+                }
+            }
+            None => (vec![default_attach], 0, Vec::new()),
         };
-        let keys = Self { attach: of("attach", u32::from(b'T')), activate: of("activate", 0x0d) };
-        log!("freight: the player's keys: attach {:x?}, activate {:x?}", keys.attach, keys.activate);
-        keys
+        let activate_specs = match controls.and_then(|c| mix_expr(c, "activate")) {
+            Some(mix) => {
+                let keys = key_specs_of(mix);
+                if keys.is_empty() { vec![default_activate] } else { keys }
+            }
+            None => vec![default_activate],
+        };
+        let activate = activate_specs.iter().map(|k| k.vk).collect();
+        Self { attach, attach_mouse, attach_joy, joy_devices, activate_specs, activate }
+    }
+
+    pub(super) fn read() -> Self {
+        Self::read_with_meta().0
+    }
+
+    fn read_with_meta() -> (Self, Option<(PathBuf, SystemTime)>) {
+        let meta = latest_controls_file();
+        let text = meta.as_ref().and_then(|(file, _)| std::fs::read_to_string(file).ok());
+        let keys = Self::from_controls(text.as_deref());
+        log!(
+            "freight: the player's keys: attach {:x?} (mouse {:#x}, joy {:?}), activate {:x?}",
+            keys.attach.iter().map(|k| k.vk).collect::<Vec<_>>(),
+            keys.attach_mouse,
+            keys.attach_joy
+                .iter()
+                .map(|j| format!("joy{}(lo={:#x},hi={:#x},pov={:?})", j.slot + 1, j.buttons_lo, j.buttons_hi, j.povs))
+                .collect::<Vec<_>>(),
+            keys.activate
+        );
+        (keys, meta)
     }
 }
 
-/// The keys kept from the game now (read by the keyboard hooks, any thread): up to two each of the player's
-/// `attach` and `activate` keys (0: none), and E while on foot.
-static KEPT: [AtomicU32; 4] = [AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0)];
+/// The keys kept from the game now (read by the keyboard hooks, any thread): up to four each of the player's
+/// `attach` (`0..4`) and `activate` (`4..8`) keys (0: none), plus E while on foot.
+static KEPT_VK: [AtomicU32; 8] = [const { AtomicU32::new(0) }; 8];
+static KEPT_SC: [AtomicU32; 8] = [const { AtomicU32::new(0) }; 8];
 static USE_KEPT: AtomicBool = AtomicBool::new(false);
+/// True whenever cab `attach` is currently blocked (manual coupling ON or pickup/delivery papers pending).
+static ATTACH_BLOCKED: AtomicBool = AtomicBool::new(false);
+/// Bitmask of mouse buttons (0..8) currently blocked for `attach`.
+static ATTACH_MOUSE_MASK: AtomicU32 = AtomicU32::new(0);
+/// Fast atomic guards for DirectInput joystick and XInput gamepad `attach` blocking.
+static ATTACH_JOY_BLOCKED: AtomicBool = AtomicBool::new(false);
+static ATTACH_XINPUT_BLOCKED: AtomicBool = AtomicBool::new(false);
+/// Set by `input.rs` / `commands.rs` while any blocked joy/xinput/mouse/phone `attach` input is held or pulsed.
+static EXT_ATTACH_DOWN: AtomicBool = AtomicBool::new(false);
+static EXT_ATTACH_PULSE: AtomicBool = AtomicBool::new(false);
 
-fn keep(slots: std::ops::Range<usize>, keys: &[u32], kept: bool) {
+#[derive(Clone, Default, PartialEq, Eq)]
+struct BlockedJoyState {
+    targets: [JoyDeviceTarget; 6],
+    binds: Vec<JoyBind>,
+}
+
+static BLOCKED_JOY: LazyLock<RwLock<BlockedJoyState>> = LazyLock::new(|| RwLock::new(BlockedJoyState::default()));
+
+fn keep_specs(slots: std::ops::Range<usize>, keys: &[KeySpec], kept: bool) {
     for (i, slot) in slots.enumerate() {
-        KEPT[slot].store(if kept { keys.get(i).copied().unwrap_or(0) } else { 0 }, Ordering::Release);
+        let (vk, sc) = if kept { keys.get(i).map_or((0, 0), |k| (k.vk, k.scancode)) } else { (0, 0) };
+        KEPT_VK[slot].store(vk, Ordering::Release);
+        KEPT_SC[slot].store(sc, Ordering::Release);
     }
+}
+
+fn keep_attach(keys: &Keys, kept: bool) {
+    keep_specs(0..4, &keys.attach, kept);
+    ATTACH_BLOCKED.store(kept, Ordering::Release);
+    ATTACH_MOUSE_MASK.store(if kept { u32::from(keys.attach_mouse) } else { 0 }, Ordering::Release);
+    let has_joy = kept && !keys.attach_joy.is_empty();
+    let has_xinput = has_joy
+        && keys.attach_joy.iter().any(|b| keys.joy_devices.get(b.slot as usize).and_then(|d| d.xinput_index).is_some());
+    if has_joy {
+        let needs_update = {
+            let guard = BLOCKED_JOY.read().unwrap_or_else(|e| e.into_inner());
+            guard.binds != keys.attach_joy || guard.targets != keys.joy_devices
+        };
+        if needs_update {
+            let mut guard = BLOCKED_JOY.write().unwrap_or_else(|e| e.into_inner());
+            guard.targets = keys.joy_devices.clone();
+            guard.binds = keys.attach_joy.clone();
+        }
+    }
+    ATTACH_JOY_BLOCKED.store(has_joy, Ordering::Release);
+    ATTACH_XINPUT_BLOCKED.store(has_xinput, Ordering::Release);
 }
 
 fn keep_none() {
-    keep(0..4, &[], false);
+    keep_specs(0..8, &[], false);
     USE_KEPT.store(false, Ordering::Release);
+    ATTACH_BLOCKED.store(false, Ordering::Release);
+    ATTACH_MOUSE_MASK.store(0, Ordering::Release);
+    ATTACH_JOY_BLOCKED.store(false, Ordering::Release);
+    ATTACH_XINPUT_BLOCKED.store(false, Ordering::Release);
+    EXT_ATTACH_DOWN.store(false, Ordering::Release);
+    EXT_ATTACH_PULSE.store(false, Ordering::Release);
 }
 
-/// Whether the game is kept from `key` (a virtual key) by the cargo's papers.
+/// Whether `attach` is currently blocked from inside the cab (used by `commands.rs` for the phone's attach button).
+pub(crate) fn blocks_attach() -> bool {
+    ATTACH_BLOCKED.load(Ordering::Acquire)
+}
+
+/// Whether DirectInput mouse button `button_idx` (`0..8`) is blocked as an `attach` binding.
+pub(crate) fn takes_mouse_button(button_idx: usize) -> bool {
+    button_idx < 8 && (ATTACH_MOUSE_MASK.load(Ordering::Acquire) & (1u32 << button_idx)) != 0
+}
+
+/// Called by `input.rs` or `commands.rs` while a blocked non-keyboard `attach` input (wheel, gamepad, mouse, phone)
+/// is held down, so `freight::frame` triggers the "Desça do caminhão..." notice on press.
+pub(crate) fn note_blocked_attach_held() {
+    EXT_ATTACH_DOWN.store(true, Ordering::Release);
+}
+
+/// Called by `input.rs` on a buffered press event (`GetDeviceData`) of a blocked non-keyboard `attach` input.
+pub(crate) fn note_blocked_attach_pulse() {
+    EXT_ATTACH_PULSE.store(true, Ordering::Release);
+}
+
+/// Returns the blocked DirectInput button bitmasks `[buttons_0..64, buttons_64..128]` and POV masks `[pov1..pov4]`
+/// for a DirectInput joystick/wheel identified by its lowercase instance & product GUIDs.
+pub(crate) fn joy_attach_block_for(instance_guid: &str, product_guid: &str) -> Option<([u64; 2], [u8; 4])> {
+    if !ATTACH_JOY_BLOCKED.load(Ordering::Acquire) {
+        return None;
+    }
+    let guard = BLOCKED_JOY.read().unwrap_or_else(|e| e.into_inner());
+    let mut buttons = [0u64; 2];
+    let mut povs = [0u8; 4];
+    for bind in &guard.binds {
+        let target = &guard.targets[bind.slot as usize];
+        // Skip slots explicitly assigned to XInput (not DirectInput).
+        if target.xinput_index.is_some() {
+            continue;
+        }
+        let matches = match (&target.guid_instance, &target.guid_product) {
+            (Some(inst), _) if inst.eq_ignore_ascii_case(instance_guid) => true,
+            (_, Some(prod)) if prod.eq_ignore_ascii_case(product_guid) => true,
+            (None, None) => true,
+            _ => false,
+        };
+        if matches {
+            buttons[0] |= bind.buttons_lo;
+            buttons[1] |= bind.buttons_hi;
+            for (dst, &src) in povs.iter_mut().zip(&bind.povs) {
+                *dst |= src;
+            }
+        }
+    }
+    if buttons == [0, 0] && povs == [0; 4] { None } else { Some((buttons, povs)) }
+}
+
+/// Returns the `XINPUT_GAMEPAD_*` button bitmask to suppress for XInput controller `user_index` (`0..4`).
+pub(crate) fn xinput_attach_block_for(user_index: u32) -> u16 {
+    if !ATTACH_XINPUT_BLOCKED.load(Ordering::Acquire) {
+        return 0;
+    }
+    let guard = BLOCKED_JOY.read().unwrap_or_else(|e| e.into_inner());
+    let mut mask = 0u16;
+    for bind in &guard.binds {
+        let target = &guard.targets[bind.slot as usize];
+        if target.xinput_index != Some(user_index) {
+            continue;
+        }
+        // ETS2 XInput mapping: pov1 = D-pad, b1..b10 = A, B, X, Y, LB, RB, Back, Start, LS, RS.
+        let p = bind.povs[0];
+        if p & (1 << 0) != 0 { mask |= 0x0001; } // DPAD_UP
+        if p & (1 << 2) != 0 { mask |= 0x0002; } // DPAD_DOWN
+        if p & (1 << 3) != 0 { mask |= 0x0004; } // DPAD_LEFT
+        if p & (1 << 1) != 0 { mask |= 0x0008; } // DPAD_RIGHT
+        const XINPUT_BTNS: [(u32, u16); 10] = [
+            (0, 0x1000), // b1 = A
+            (1, 0x2000), // b2 = B
+            (2, 0x4000), // b3 = X
+            (3, 0x8000), // b4 = Y
+            (4, 0x0100), // b5 = LEFT_SHOULDER
+            (5, 0x0200), // b6 = RIGHT_SHOULDER
+            (6, 0x0020), // b7 = BACK
+            (7, 0x0010), // b8 = START
+            (8, 0x0040), // b9 = LEFT_THUMB
+            (9, 0x0080), // b10 = RIGHT_THUMB
+        ];
+        for (bit_idx, xmask) in XINPUT_BTNS {
+            if bind.buttons_lo & (1u64 << bit_idx) != 0 {
+                mask |= xmask;
+            }
+        }
+    }
+    mask
+}
+
+/// Whether `kept` matches `query` (including generic Shift/Ctrl/Alt matching either left or right side).
+fn vk_matches(kept: u32, query: u32) -> bool {
+    if kept == 0 {
+        return false;
+    }
+    if kept == query {
+        return true;
+    }
+    match query {
+        q if q == u32::from(VK_SHIFT.0) => kept == u32::from(VK_LSHIFT.0) || kept == u32::from(VK_RSHIFT.0),
+        q if q == u32::from(VK_CONTROL.0) => kept == u32::from(VK_LCONTROL.0) || kept == u32::from(VK_RCONTROL.0),
+        q if q == u32::from(VK_MENU.0) => kept == u32::from(VK_LMENU.0) || kept == u32::from(VK_RMENU.0),
+        _ => false,
+    }
+}
+
+/// Whether the game is kept from `key` (a virtual key) by manual coupling or the cargo's papers.
 pub(super) fn takes(key: u32) -> bool {
     key != 0
-        && (KEPT.iter().any(|kept| kept.load(Ordering::Acquire) == key)
+        && (KEPT_VK.iter().any(|kept| vk_matches(kept.load(Ordering::Acquire), key))
             || (USE_KEPT.load(Ordering::Acquire) && key == u32::from(super::virtual_key(USE_KEY))))
 }
 
-/// The same for DirectInput's keyboard (a scan code).
+/// The same for DirectInput's keyboard (a scan code, with `0x80` bit for extended keys).
 pub(super) fn takes_scancode(scancode: u32) -> bool {
     if scancode == 0 {
         return false;
     }
-    (USE_KEPT.load(Ordering::Acquire) && scancode == USE_KEY.1)
-        || KEPT.iter().any(|kept| {
-            let key = kept.load(Ordering::Acquire);
+    if USE_KEPT.load(Ordering::Acquire) && scancode == USE_KEY.1 {
+        return true;
+    }
+    for i in 0..KEPT_VK.len() {
+        let sc = KEPT_SC[i].load(Ordering::Acquire);
+        if sc != 0 && sc == scancode {
+            return true;
+        }
+        let vk = KEPT_VK[i].load(Ordering::Acquire);
+        if vk != 0 && sc == 0 {
             // SAFETY: a plain query, no pointers.
-            key != 0 && unsafe { MapVirtualKeyW(key, MAPVK_VK_TO_VSC) } == scancode
-        })
+            if unsafe { MapVirtualKeyW(vk, MAPVK_VK_TO_VSC) } == scancode {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// Asks the app to show a step by hand (`NOTE_LOCK_PULL`…), its answer not yet given.
@@ -603,6 +1111,10 @@ pub(super) struct Freight {
     reworded: bool,
     papers: Papers,
     keys: Keys,
+    /// Last seen `(path, modified)` of `controls.sii`, to hot-reload rebinds after pausing or every 5s.
+    controls_meta: Option<(PathBuf, SystemTime)>,
+    controls_checked: Instant,
+    was_paused: bool,
     clerk: Option<Clerk>,
     /// No clerk can be shown in this game (its people not found): the papers are waived, said once.
     no_clerk: bool,
@@ -649,6 +1161,7 @@ pub(super) struct Freight {
     offer: Option<Action>,
     was_use: AtomicBool,
     was_attach: AtomicBool,
+    was_ext_attach: AtomicBool,
     was_activate: AtomicBool,
     said: Option<(Say, Instant)>,
     last: Instant,
@@ -657,11 +1170,15 @@ pub(super) struct Freight {
 impl Freight {
     fn new() -> Self {
         let papers = std::fs::read_to_string(papers_file()).ok().and_then(|text| Papers::from_text(&text));
+        let (keys, controls_meta) = Keys::read_with_meta();
         Self {
             notices_in: 0,
             reworded: false,
             papers: papers.unwrap_or_default(),
-            keys: Keys::read(),
+            keys,
+            controls_meta,
+            controls_checked: Instant::now(),
+            was_paused: false,
             clerk: None,
             no_clerk: false,
             coupled: String::new(),
@@ -686,9 +1203,25 @@ impl Freight {
             offer: None,
             was_use: AtomicBool::new(false),
             was_attach: AtomicBool::new(false),
+            was_ext_attach: AtomicBool::new(false),
             was_activate: AtomicBool::new(false),
             said: None,
             last: Instant::now(),
+        }
+    }
+
+    /// Re-reads `controls.sii` when the player returns from the pause menu (e.g. after rebinding keys/buttons)
+    /// or every 5 seconds if the file's modification timestamp changed.
+    fn refresh_controls_if_changed(&mut self, force_check: bool) {
+        if !force_check && self.controls_checked.elapsed() < Duration::from_secs(5) {
+            return;
+        }
+        self.controls_checked = Instant::now();
+        let latest = latest_controls_file();
+        if latest != self.controls_meta {
+            let (keys, meta) = Keys::read_with_meta();
+            self.keys = keys;
+            self.controls_meta = meta;
         }
     }
 }
@@ -717,9 +1250,20 @@ pub(super) fn bubble_target(freight: Option<&Freight>, player: [f64; 3]) -> Opti
     Some((clerk.at, is_delivery, freight.cargo_label.clone(), f64::from(dist) < CLERK_REACH, dist))
 }
 
-fn on() -> bool {
+fn papers_on() -> bool {
     super::enabled()
         && crate::bridge::get().is_some_and(|bridge| bridge.host.freight_papers.load(Ordering::Acquire) == 1)
+        && !crate::truckersmp::loaded()
+}
+
+fn coupling_on() -> bool {
+    super::enabled()
+        && crate::bridge::get().is_some_and(|bridge| match bridge.host.manual_coupling.load(Ordering::Acquire) {
+            1 => true,
+            2 => false,
+            // Older host that didn't populate `manual_coupling`: follow `freight_papers`.
+            _ => bridge.host.freight_papers.load(Ordering::Acquire) == 1,
+        })
         && !crate::truckersmp::loaded()
 }
 
@@ -777,7 +1321,9 @@ pub(super) fn shutdown(state: &mut State) {
 /// # Safety
 /// On the game's main thread, at the end of a frame.
 pub(super) unsafe fn frame(state: &mut State) {
-    if !on() {
+    let want_papers = papers_on();
+    let want_coupling = coupling_on();
+    if !want_papers && !want_coupling {
         notice::set_attach_words(None, None, None, None);
         if state.freight.is_some() {
             rest(state);
@@ -789,23 +1335,28 @@ pub(super) unsafe fn frame(state: &mut State) {
     // a game loaded at the unloading place showed its own words, made before they were given).
     let language = notice::language();
     notice::set_attach_words(
-        Some(attach_words(language)),
-        Some(unload_words(language)),
-        Some(load_words(language)),
-        Some(unload_cargo_words(language)),
+        want_coupling.then(|| attach_words(language)),
+        want_coupling.then(|| unload_words(language)),
+        want_papers.then(|| load_words(language)),
+        want_papers.then(|| unload_cargo_words(language)),
     );
     // SAFETY: the code is the game's, read as it lies.
     state.game.get_or_insert_with(|| unsafe { super::locate() });
     let truck = crate::telemetry::truck();
     if truck.multiplayer || crate::telemetry::paused() {
         // The game's menu: nothing kept from it, the paper put down.
-        if state.freight.as_ref().is_some_and(|freight| freight.paper.is_some() || freight.coupling.is_some()) {
-            rest(state);
+        if let Some(freight) = state.freight.as_mut() {
+            freight.was_paused = true;
+            if freight.paper.is_some() || freight.coupling.is_some() {
+                rest(state);
+            }
         }
         keep_none();
         return;
     }
     let freight = state.freight.get_or_insert_with(Freight::new);
+    let resumed = std::mem::replace(&mut freight.was_paused, false);
+    freight.refresh_controls_if_changed(resumed);
     let dt = freight.last.elapsed().as_secs_f32().clamp(0.0, 0.1);
     freight.last = Instant::now();
     let trailer = crate::telemetry::trailer();
@@ -862,7 +1413,7 @@ pub(super) unsafe fn frame(state: &mut State) {
             let _ = std::fs::write(papers_file(), papers.to_text());
         }
     }
-    let mut need = freight.papers.need(&facts);
+    let mut need = if want_papers { freight.papers.need(&facts) } else { Need::None };
     // Where the player is: on foot, their eyes; else the truck.
     let on_foot = state.walking.as_ref().filter(|walking| walking.climb.is_none() && walking.descend.is_none());
     // SAFETY: the walking camera is held (one reference); read guarded.
@@ -895,21 +1446,23 @@ pub(super) unsafe fn frame(state: &mut State) {
         state.game.get_or_insert_with(|| unsafe { super::locate() });
         if let Some(notices) = state.game.as_ref().and_then(|game| game.as_ref()).and_then(|game| game.notices.as_ref())
         {
-            // SAFETY: on the game's main thread (`frame`'s contract).
-            let reworded = unsafe {
-                notices.reword(
-                    |text| text.starts_with("@@attach_load@@"),
-                    attach_words(notice::language()).to_str().unwrap_or_default(),
-                )
-            };
-            if reworded > 0 && !freight.reworded {
-                log!("freight: the game's advice to couple with T reworded ({reworded})");
-                freight.reworded = true;
+            if want_coupling {
+                // SAFETY: on the game's main thread (`frame`'s contract).
+                let reworded = unsafe {
+                    notices.reword(
+                        |text| text.starts_with("@@attach_load@@"),
+                        attach_words(notice::language()).to_str().unwrap_or_default(),
+                    )
+                };
+                if reworded > 0 && !freight.reworded {
+                    log!("freight: the game's advice to couple with T reworded ({reworded})");
+                    freight.reworded = true;
+                }
             }
             // The papers collected, the trailer not loaded where it stood: loaded as soon as the game says it can
             // load it there (the trailer in its loading place: owner 2026-11-12, "once I collect the papers").
             // SAFETY: on the game's main thread (`frame`'s contract).
-            let texts = if facts.job.is_some() { unsafe { notices.texts() } } else { Vec::new() };
+            let texts = if want_papers && facts.job.is_some() { unsafe { notices.texts() } } else { Vec::new() };
             // The unloading place, as the game says it: there the recipient signs, then it unloads by itself.
             let ours_unload = unload_cargo_words(notice::language()).to_str().unwrap_or_default();
             let unload_here = texts.iter().find(|text| unload_prompt(text) || text.trim_end() == ours_unload);
@@ -969,7 +1522,8 @@ pub(super) unsafe fn frame(state: &mut State) {
         && !trailer.connected
         && freight.coupled != papers.key;
     let stands = freight.clerk.as_ref().is_some_and(|clerk| clerk.leaving.is_none());
-    let wanted = trailer.placed
+    let wanted = want_papers
+        && trailer.placed
         && match need {
             Need::None => waits_to_see_it_coupled && apart(truck.position, trailer.position) < CLERK_SEEN,
             Need::Pickup => apart(truck.position, trailer.position) < CLERK_SEEN,
@@ -1119,24 +1673,34 @@ pub(super) unsafe fn frame(state: &mut State) {
         unsafe { person::hide_other(people, clerk.person) };
     }
 
-    // The keys kept from the game: coupling is by hand (the attach key does nothing while no trailer is coupled),
-    // loading and delivering wait for their paper at the end of the route; E is the plugin's on foot.
-    let blocks_activate = matches!(need, Need::Load | Need::Delivery) && facts.at_end;
+    // The keys kept from the game: manual coupling blocks `attach` from the cab (keyboard, wheel/gamepad, mouse,
+    // and phone commands), loading and delivering wait for their paper at the end of the route; E is the plugin's on foot.
+    let blocks_activate = want_papers && matches!(need, Need::Load | Need::Delivery) && facts.at_end;
     // (Only while the game takes the plugin's own `attach`: without its device, the key stays the player's.)
-    let by_hand = crate::commands::registered();
-    keep(0..2, &freight.keys.attach.clone(), by_hand);
-    keep(2..4, &freight.keys.activate.clone(), blocks_activate);
+    let by_hand = want_coupling && crate::commands::registered();
+    let blocks_attach = by_hand
+        || (want_papers && (need == Need::Pickup || (need == Need::Delivery && facts.at_end && trailer.connected)));
+    keep_attach(&freight.keys, blocks_attach);
+    keep_specs(4..8, &freight.keys.activate_specs, blocks_activate);
     USE_KEPT.store(on_foot.is_some(), Ordering::Release);
     let shown = crate::d3d::game_shown();
-    let down = |keys: &[u32]| shown && keys.iter().any(|&key| really_down(VIRTUAL_KEY(key as u16)));
-    let attach_pressed = crate::input::newly_down(&freight.was_attach, down(&freight.keys.attach));
-    let activate_pressed = crate::input::newly_down(&freight.was_activate, down(&freight.keys.activate));
+    let down_specs = |keys: &[KeySpec]| shown && keys.iter().any(|k| really_down(VIRTUAL_KEY(k.vk as u16)));
+    let kb_attach = crate::input::newly_down(&freight.was_attach, down_specs(&freight.keys.attach));
+    let ext_down = shown && EXT_ATTACH_DOWN.swap(false, Ordering::AcqRel);
+    let ext_edge = crate::input::newly_down(&freight.was_ext_attach, ext_down);
+    let ext_pulse = EXT_ATTACH_PULSE.swap(false, Ordering::AcqRel) && shown;
+    let attach_pressed = kb_attach || ext_edge || ext_pulse;
+    let activate_pressed = crate::input::newly_down(&freight.was_activate, down_specs(&freight.keys.activate_specs));
     let use_down = shown && really_down(VIRTUAL_KEY(super::virtual_key(USE_KEY)));
     let use_pressed = crate::input::newly_down(&freight.was_use, use_down) && on_foot.is_some();
     let mut to_say = None;
-    if attach_pressed && by_hand && freight.coupling.is_none() {
+    if attach_pressed && blocks_attach && freight.coupling.is_none() {
         to_say = Some(if trailer.connected {
-            Say::UncoupleOnFoot
+            if !by_hand && need == Need::Delivery && facts.at_end {
+                Say::SignatureToDeliver
+            } else {
+                Say::UncoupleOnFoot
+            }
         } else if need == Need::Pickup {
             Say::NoteToCouple
         } else {
@@ -1320,7 +1884,9 @@ pub(super) unsafe fn frame(state: &mut State) {
                     log!("freight: coupling by hand");
                 }
             }
-        } else if let Some(bridge) = by_steps.filter(|_| by_legs(player)) {
+        } else if by_hand
+            && let Some(bridge) = by_steps.filter(|_| by_legs(player))
+        {
             // The trailer's legs, cranked: down or up while coupled; up once the lock is pushed (it couples then).
             let raise = if trailer.connected { !freight.legs_up } else { freight.locked };
             freight.offer = if raise { Some(Action::RaiseLegs) } else if trailer.connected { Some(Action::LowerLegs) } else { None };
@@ -1542,11 +2108,68 @@ mod tests {
     fn reads_the_players_keys_from_their_controls() {
         let controls = "config_lines[351]: \"mix attach `keyboard.t?0 || long_press(joy.pov1_left?0) | semantical.attach?0`\"\n\
                         config_lines[344]: \"mix activate `keyboard.enter?0 | joy.b1?0 | semantical.activate?0`\"\n\
-                        config_lines[9]: \"mix other `keyboard.f7?0 | keyboard.lshift?0`\"";
+                        config_lines[9]: \"mix other `keyboard.f7?0 | keyboard.lshift?0 | keyboard.num0?0 | keyboard.numenter?0`\"";
         assert_eq!(keys_of(controls, "attach"), [u32::from(b'T')]);
         assert_eq!(keys_of(controls, "activate"), [0x0d]);
-        assert_eq!(keys_of(controls, "other"), [0x76]);
+        assert_eq!(keys_of(controls, "other"), [0x76, 0xa0, 0x60, 0x0d]);
         assert_eq!(keys_of(controls, "missing"), Vec::<u32>::new());
+    }
+
+    #[test]
+    fn parses_wheel_gamepad_and_mouse_attach_bindings() {
+        // Real Logitech G29 DirectInput profile binding `keyboard.t` + `joy.b25`
+        let wheel_controls = r#"
+config_lines[2]: "device joy `di8.'{A4BB4870-EBF8-11F1-8001-444553540000}|{C24F046D-0000-0000-0000-504944564944}'`"
+config_lines[351]: "mix attach `keyboard.t?0 | joy.b25?0 | mouse.button_4?0 | semantical.attach?0`"
+"#;
+        let keys = Keys::from_controls(Some(wheel_controls));
+        assert_eq!(keys.attach, vec![KeySpec { vk: u32::from(b'T'), scancode: 0x14 }]);
+        assert_eq!(keys.attach_mouse, 1 << 3);
+        assert_eq!(keys.attach_joy.len(), 1);
+        assert_eq!(keys.attach_joy[0].slot, 0);
+        assert_eq!(keys.attach_joy[0].buttons_lo, 1u64 << 24); // b25 -> 0-based index 24
+        assert_eq!(
+            keys.joy_devices[0].guid_instance.as_deref(),
+            Some("a4bb4870-ebf8-11f1-8001-444553540000")
+        );
+        assert_eq!(
+            keys.joy_devices[0].guid_product.as_deref(),
+            Some("c24f046d-0000-0000-0000-504944564944")
+        );
+
+        // Verify DirectInput lookup matches by GUID and blocks button 24 (`joy.b25`)
+        keep_attach(&keys, true);
+        let blocked = joy_attach_block_for(
+            "a4bb4870-ebf8-11f1-8001-444553540000",
+            "c24f046d-0000-0000-0000-504944564944",
+        );
+        assert_eq!(blocked, Some(([1u64 << 24, 0], [0; 4])));
+        assert!(takes_mouse_button(3));
+        assert!(!takes_mouse_button(0));
+        assert!(blocks_attach());
+        keep_none();
+        assert!(!blocks_attach());
+        assert_eq!(
+            joy_attach_block_for(
+                "a4bb4870-ebf8-11f1-8001-444553540000",
+                "c24f046d-0000-0000-0000-504944564944",
+            ),
+            None
+        );
+
+        // Real XInput gamepad profile binding `long_press(joy.pov1_left?0)`
+        let pad_controls = r#"
+config_lines[2]: "device joy `xinput.xinput_gamepad_1`"
+config_lines[351]: "mix attach `keyboard.numenter?0 || long_press(joy.pov1_left?0) | semantical.attach?0`"
+"#;
+        let pad_keys = Keys::from_controls(Some(pad_controls));
+        assert_eq!(pad_keys.attach, vec![KeySpec { vk: 0x0d, scancode: 0x9c }]);
+        assert_eq!(pad_keys.joy_devices[0].xinput_index, Some(0));
+        keep_attach(&pad_keys, true);
+        assert!(takes_scancode(0x9c));
+        assert_eq!(xinput_attach_block_for(0), 0x0004); // XINPUT_GAMEPAD_DPAD_LEFT
+        assert_eq!(xinput_attach_block_for(1), 0);
+        keep_none();
     }
 
     fn truck_at(position: [f64; 3], heading: f32) -> Truck {

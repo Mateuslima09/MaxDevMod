@@ -1018,7 +1018,7 @@ fn icon_sdf(u: f32, v: f32, w: f32, action: Action) -> f32 {
                 .min(line(0.16, 0.41, 0.84, 0.41))
                 .min(line(0.26, 0.60, 0.44, 0.60))
         }
-        Action::Flashlight | Action::FlashlightOff => {
+        Action::Flashlight | Action::FlashlightOff | Action::FlashlightMode => {
             // Flashlight body + light rays
             let body = box_outline(0.18, 0.38, 0.58, 0.62, 0.05);
             let rays = line(0.68, 0.32, 0.84, 0.22)
@@ -1047,6 +1047,23 @@ fn icon_sdf(u: f32, v: f32, w: f32, action: Action) -> f32 {
         Action::HideBar => {
             // Eye with subtle slash
             ring(0.50, 0.50, 0.22).min(disc(0.50, 0.50, 0.07)).min(line(0.22, 0.78, 0.78, 0.22))
+        }
+        Action::WashWap | Action::StopWashWap | Action::SprayWap | Action::SwitchToWater => {
+            // Pressure-washer wand + fan spray rays
+            let wand = line(0.18, 0.76, 0.54, 0.44).min(line(0.18, 0.76, 0.26, 0.86));
+            let rays = line(0.60, 0.38, 0.84, 0.20)
+                .min(line(0.62, 0.44, 0.86, 0.44))
+                .min(line(0.60, 0.50, 0.84, 0.66));
+            let base = wand.min(rays);
+            if action == Action::StopWashWap {
+                base.min(line(0.20, 0.82, 0.80, 0.18))
+            } else {
+                base
+            }
+        }
+        Action::SpraySoap | Action::SwitchToSoap => {
+            // Cluster of 3 soap foam bubbles!
+            ring(0.36, 0.62, 0.21).min(ring(0.64, 0.42, 0.17)).min(ring(0.42, 0.26, 0.11))
         }
     }
 }

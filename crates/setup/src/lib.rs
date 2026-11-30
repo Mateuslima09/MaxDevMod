@@ -21,6 +21,7 @@ pub mod record;
 pub mod screen_mesh;
 pub mod suspension;
 pub mod low_suspension;
+pub mod headlights;
 pub mod tablet;
 pub mod truckersmp;
 pub mod trucks;

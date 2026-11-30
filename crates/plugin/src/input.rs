@@ -18,19 +18,19 @@
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use westplay_shared::{DEFAULT_INTERACTION_KEY, PointerBlock};
 use windows::Win32::Devices::HumanInterfaceDevice::{
-    DI8DEVTYPE_KEYBOARD, DI8DEVTYPE_MOUSE, DIDEVCAPS, DIDEVICEOBJECTDATA, DIDEVICEOBJECTINSTANCEA,
-    DIDEVICEOBJECTINSTANCEW, DIGDD_PEEK, DIPH_BYOFFSET, DIRECTINPUT_VERSION, DirectInput8Create, GUID_Button,
-    GUID_SysMouse, GUID_XAxis, GUID_YAxis, GUID_ZAxis, IDirectInput8A, IDirectInput8W, IDirectInputDevice8A,
-    IDirectInputDevice8W,
+    DI8DEVTYPE_KEYBOARD, DI8DEVTYPE_MOUSE, DIDEVCAPS, DIDEVICEINSTANCEA, DIDEVICEINSTANCEW, DIDEVICEOBJECTDATA,
+    DIDEVICEOBJECTINSTANCEA, DIDEVICEOBJECTINSTANCEW, DIGDD_PEEK, DIPH_BYOFFSET, DIRECTINPUT_VERSION,
+    DirectInput8Create, GUID_Button, GUID_POV, GUID_SysMouse, GUID_XAxis, GUID_YAxis, GUID_ZAxis, IDirectInput8A,
+    IDirectInput8W, IDirectInputDevice8A, IDirectInputDevice8W,
 };
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW};
 use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
-use windows::core::{GUID, HRESULT, Interface};
+use windows::core::{GUID, HRESULT, Interface, s, w};
 
 use crate::hooks::{guarded, hook, vtable_entry};
 use crate::{bridge, log, typing};
@@ -47,6 +47,11 @@ const MAX_MOUSE_FORMAT_SIZE: u32 = 512;
 const MOUSE_BUTTONS: usize = 3;
 /// `DIDFT_PSHBUTTON | DIDFT_TGLBUTTON`: the object is a button.
 const DIDFT_BUTTON: u32 = 0x0c;
+/// `DIDFT_POV`: the object is a point-of-view hat (D-pad / hat switch).
+const DIDFT_POV: u32 = 0x10;
+/// Maximum buttons and POVs tracked on a DirectInput joystick/wheel (`DIJOYSTATE2` has 128 buttons, 4 POVs).
+const MAX_JOY_BUTTONS: usize = 128;
+const MAX_JOY_POVS: usize = 4;
 
 /// An object of a data format: its offset, type (`GUID_XAxis`, `GUID_Button`, ...) and `dwType`.
 type FormatObject = (u32, GUID, u32);
@@ -54,18 +59,145 @@ const KEYBOARD_STATE_SIZE: u32 = 256;
 
 type GetDeviceStateFn = unsafe extern "system" fn(*mut c_void, u32, *mut c_void) -> HRESULT;
 type GetDeviceDataFn = unsafe extern "system" fn(*mut c_void, u32, *mut DIDEVICEOBJECTDATA, *mut u32, u32) -> HRESULT;
+type XInputGetStateFn = unsafe extern "system" fn(u32, *mut XInputState) -> u32;
+
+#[repr(C)]
+struct XInputGamepad {
+    w_buttons: u16,
+    b_left_trigger: u8,
+    b_right_trigger: u8,
+    s_thumb_lx: i16,
+    s_thumb_ly: i16,
+    s_thumb_rx: i16,
+    s_thumb_ry: i16,
+}
+
+#[repr(C)]
+struct XInputState {
+    dw_packet_number: u32,
+    gamepad: XInputGamepad,
+}
 
 // The ANSI and Unicode device interfaces may or may not share these functions; each gets its own hook if not.
 static ORIG_GET_DEVICE_STATE_W: AtomicUsize = AtomicUsize::new(0);
 static ORIG_GET_DEVICE_STATE_A: AtomicUsize = AtomicUsize::new(0);
 static ORIG_GET_DEVICE_DATA_W: AtomicUsize = AtomicUsize::new(0);
 static ORIG_GET_DEVICE_DATA_A: AtomicUsize = AtomicUsize::new(0);
+static ORIG_XINPUT_GET_STATE: AtomicUsize = AtomicUsize::new(0);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 enum DeviceKind {
     Mouse(MouseLayout),
     Keyboard,
+    Joy(Arc<JoyLayout>),
     Other,
+}
+
+/// Where a joystick/wheel's buttons and POV hats sit in the game's DirectInput data format.
+#[derive(Clone, Debug)]
+struct JoyLayout {
+    instance_guid: String,
+    product_guid: String,
+    buttons: [Option<u32>; MAX_JOY_BUTTONS],
+    povs: [Option<u32>; MAX_JOY_POVS],
+}
+
+fn format_guid(g: &GUID) -> String {
+    format!(
+        "{:08x}-{:04x}-{:04x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+        g.data1,
+        g.data2,
+        g.data3,
+        g.data4[0],
+        g.data4[1],
+        g.data4[2],
+        g.data4[3],
+        g.data4[4],
+        g.data4[5],
+        g.data4[6],
+        g.data4[7],
+    )
+}
+
+/// DirectInput POV value (hundredths of a degree, `0..36000`; centered = `0xFFFF` / `0xFFFFFFFF`) vs 4-bit direction mask
+/// (bit 0 = Up, 1 = Right, 2 = Down, 3 = Left).
+fn pov_matches_mask(val: u32, mask: u8) -> bool {
+    if mask == 0 || (val & 0xffff) == 0xffff || val >= 36_000 {
+        return false;
+    }
+    let up = val <= 4_500 || val >= 31_500;
+    let right = (4_500..=13_500).contains(&val);
+    let down = (13_500..=22_500).contains(&val);
+    let left = (22_500..=31_500).contains(&val);
+    (up && mask & (1 << 0) != 0)
+        || (right && mask & (1 << 1) != 0)
+        || (down && mask & (1 << 2) != 0)
+        || (left && mask & (1 << 3) != 0)
+}
+
+impl JoyLayout {
+    unsafe fn probe(device: *mut c_void) -> Self {
+        // SAFETY: `device` is a live DirectInput device.
+        unsafe {
+            let (instance_guid, product_guid) = device_guids(device);
+            let objects: Vec<FormatObject> = (0..MAX_MOUSE_FORMAT_SIZE)
+                .filter_map(|offset| object_at(device, offset).map(|(kind, object_type)| (offset, kind, object_type)))
+                .collect();
+            Self::from_objects(instance_guid, product_guid, &objects)
+        }
+    }
+
+    fn from_objects(instance_guid: String, product_guid: String, objects: &[FormatObject]) -> Self {
+        let mut buttons_vec = Vec::new();
+        let mut povs_vec = Vec::new();
+        for &(offset, kind, object_type) in objects {
+            if kind == GUID_Button || object_type & DIDFT_BUTTON != 0 {
+                buttons_vec.push(((object_type >> 8) & 0xffff, offset));
+            } else if kind == GUID_POV || object_type & DIDFT_POV != 0 {
+                povs_vec.push(((object_type >> 8) & 0xffff, offset));
+            }
+        }
+        buttons_vec.sort_unstable();
+        povs_vec.sort_unstable();
+        let mut buttons = [None; MAX_JOY_BUTTONS];
+        for (slot, (_, offset)) in buttons.iter_mut().zip(buttons_vec) {
+            *slot = Some(offset);
+        }
+        let mut povs = [None; MAX_JOY_POVS];
+        for (slot, (_, offset)) in povs.iter_mut().zip(povs_vec) {
+            *slot = Some(offset);
+        }
+        Self { instance_guid, product_guid, buttons, povs }
+    }
+
+    fn button_index_at(&self, offset: u32) -> Option<usize> {
+        self.buttons.iter().position(|&o| o == Some(offset))
+    }
+
+    fn pov_index_at(&self, offset: u32) -> Option<usize> {
+        self.povs.iter().position(|&o| o == Some(offset))
+    }
+}
+
+unsafe fn device_guids(device: *mut c_void) -> (String, String) {
+    // SAFETY: `device` is a live DirectInput device; structs have `dwSize` initialized.
+    unsafe {
+        if let Some(unicode) = IDirectInputDevice8W::from_raw_borrowed(&device) {
+            let mut info: DIDEVICEINSTANCEW = std::mem::zeroed();
+            info.dwSize = size_of::<DIDEVICEINSTANCEW>() as u32;
+            if unicode.GetDeviceInfo(&mut info).is_ok() {
+                return (format_guid(&info.guidInstance), format_guid(&info.guidProduct));
+            }
+        }
+        if let Some(ansi) = IDirectInputDevice8A::from_raw_borrowed(&device) {
+            let mut info: DIDEVICEINSTANCEA = std::mem::zeroed();
+            info.dwSize = size_of::<DIDEVICEINSTANCEA>() as u32;
+            if ansi.GetDeviceInfo(&mut info).is_ok() {
+                return (format_guid(&info.guidInstance), format_guid(&info.guidProduct));
+            }
+        }
+        (String::new(), String::new())
+    }
 }
 
 /// Where a mouse's objects sit in the data format the game set for it: offsets into its device state, which
@@ -77,6 +209,7 @@ struct MouseLayout {
     y: Option<u32>,
     wheel: Option<u32>,
     buttons: [Option<u32>; MOUSE_BUTTONS],
+    extra_buttons: [Option<u32>; 5],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -143,8 +276,12 @@ impl MouseLayout {
             }
         }
         buttons.sort_unstable();
-        for (slot, (_, offset)) in layout.buttons.iter_mut().zip(buttons) {
-            *slot = Some(offset);
+        for (idx, (_, offset)) in buttons.into_iter().enumerate() {
+            if idx < MOUSE_BUTTONS {
+                layout.buttons[idx] = Some(offset);
+            } else if idx < MOUSE_BUTTONS + layout.extra_buttons.len() {
+                layout.extra_buttons[idx - MOUSE_BUTTONS] = Some(offset);
+            }
         }
         layout
     }
@@ -250,7 +387,47 @@ pub unsafe fn install() -> Result<(), String> {
                 "IDirectInputDevice8A::GetDeviceData",
             )?;
         }
+        install_xinput_hook();
         Ok(())
+    }
+}
+
+/// Optional XInput hook (`XInputGetState`) to block gamepad `attach` bindings when Manual Coupling is on.
+unsafe fn install_xinput_hook() {
+    // SAFETY: standard Windows system DLL lookup and detour install.
+    unsafe {
+        let dlls = [w!("xinput1_4.dll"), w!("xinput1_3.dll"), w!("xinput9_1_0.dll")];
+        let module = dlls
+            .iter()
+            .find_map(|&name| GetModuleHandleW(name).ok())
+            .or_else(|| LoadLibraryW(w!("xinput1_4.dll")).ok());
+        let Some(module) = module else { return };
+        let Some(target) = GetProcAddress(module, s!("XInputGetState")) else { return };
+        if let Err(err) = hook(target as usize, xinput_get_state as *mut c_void, &ORIG_XINPUT_GET_STATE, "XInputGetState")
+        {
+            log!("xinput: hook skipped ({err})");
+        }
+    }
+}
+
+unsafe extern "system" fn xinput_get_state(user_index: u32, state: *mut XInputState) -> u32 {
+    // SAFETY: trampoline stored before hooks were enabled; `state` is the caller's out-pointer.
+    unsafe {
+        let original: XInputGetStateFn = std::mem::transmute(ORIG_XINPUT_GET_STATE.load(Ordering::Acquire));
+        let res = original(user_index, state);
+        if res == 0 && !state.is_null() {
+            guarded(|| {
+                let mask = crate::character::freight::xinput_attach_block_for(user_index);
+                if mask != 0 {
+                    let s = &mut *state;
+                    if s.gamepad.w_buttons & mask != 0 {
+                        crate::character::freight::note_blocked_attach_held();
+                        s.gamepad.w_buttons &= !mask;
+                    }
+                }
+            });
+        }
+        res
     }
 }
 
@@ -344,21 +521,65 @@ unsafe fn on_device_state(device: *mut c_void, size: u32, state: *mut u8) {
     unsafe {
         let kind = device_kind(device);
         // While the player types into WestPlay, the keyboard's keys are its (but the game's own).
-        if kind == DeviceKind::Keyboard && size == KEYBOARD_STATE_SIZE && typing::typing() {
+        if matches!(kind, DeviceKind::Keyboard) && size == KEYBOARD_STATE_SIZE && typing::typing() {
             for scancode in (0..KEYBOARD_STATE_SIZE).filter(|&code| !typing::stays_the_games_scancode(code)) {
                 *state.add(scancode as usize) = 0;
             }
         }
         // While walking (`character`), its keys are kept from the game.
-        if kind == DeviceKind::Keyboard && size == KEYBOARD_STATE_SIZE {
+        if matches!(kind, DeviceKind::Keyboard) && size == KEYBOARD_STATE_SIZE {
             for scancode in (0..KEYBOARD_STATE_SIZE).filter(|&code| crate::character::takes_scancode(code)) {
                 *state.add(scancode as usize) = 0;
             }
+        }
+        // DirectInput joystick/wheel: block any button or POV bound to `attach` while manual coupling is active.
+        if let DeviceKind::Joy(ref layout) = kind {
+            if let Some((btn_masks, pov_masks)) =
+                crate::character::freight::joy_attach_block_for(&layout.instance_guid, &layout.product_guid)
+            {
+                for (btn_idx, offset) in layout.buttons.iter().enumerate() {
+                    let word = btn_masks[btn_idx / 64];
+                    if word & (1u64 << (btn_idx % 64)) != 0
+                        && let Some(off) = *offset
+                        && off < size
+                        && *state.add(off as usize) & 0x80 != 0
+                    {
+                        crate::character::freight::note_blocked_attach_held();
+                        *state.add(off as usize) = 0;
+                    }
+                }
+                for (pov_idx, offset) in layout.povs.iter().enumerate() {
+                    let mask = pov_masks[pov_idx];
+                    if mask != 0
+                        && let Some(off) = *offset
+                        && off + 4 <= size
+                    {
+                        let at = state.add(off as usize) as *mut u32;
+                        let val = at.read_unaligned();
+                        if pov_matches_mask(val, mask) {
+                            crate::character::freight::note_blocked_attach_held();
+                            at.write_unaligned(u32::MAX);
+                        }
+                    }
+                }
+            }
+            return;
         }
         // While walking (`character`), the mouse turns the plugin's view, none of it the game's.
         if let DeviceKind::Mouse(layout) = kind
             && !interaction_active()
         {
+            // Also block any mouse button bound to `attach` while manual coupling is active.
+            for (idx, offset) in layout.buttons.iter().chain(&layout.extra_buttons).enumerate() {
+                if crate::character::freight::takes_mouse_button(idx)
+                    && let Some(off) = *offset
+                    && off < size
+                    && *state.add(off as usize) & 0x80 != 0
+                {
+                    crate::character::freight::note_blocked_attach_held();
+                    *state.add(off as usize) = 0;
+                }
+            }
             if crate::character::takes_mouse() {
                 for (index, offset) in [layout.x, layout.y].into_iter().enumerate() {
                     if let Some(offset) = offset
@@ -367,6 +588,19 @@ unsafe fn on_device_state(device: *mut c_void, size: u32, state: *mut u8) {
                         let at = state.add(offset as usize) as *mut i32;
                         crate::character::look(index, at.read_unaligned());
                         at.write_unaligned(0);
+                    }
+                }
+                if crate::wash_mode::is_active() {
+                    for offset in [layout.buttons[0], layout.buttons[1]].into_iter().flatten() {
+                        if offset < size {
+                            *state.add(offset as usize) = 0;
+                        }
+                    }
+                } else if crate::flashlight_mode::is_active() {
+                    if let Some(offset) = layout.buttons[1]
+                        && offset < size
+                    {
+                        *state.add(offset as usize) = 0;
                     }
                 }
             } else {
@@ -437,7 +671,41 @@ unsafe fn on_device_data(
     // (out of `capacity` slots the caller allocated; size checked to hold an event's head).
     unsafe {
         let kind = device_kind(device);
-        if kind == DeviceKind::Other {
+        if matches!(kind, DeviceKind::Other) {
+            return;
+        }
+        if let DeviceKind::Joy(ref layout) = kind {
+            if data.is_null() || (object_size as usize) < EVENT_HEAD {
+                return;
+            }
+            let Some((btn_masks, pov_masks)) =
+                crate::character::freight::joy_attach_block_for(&layout.instance_guid, &layout.product_guid)
+            else {
+                return;
+            };
+            let peek = flags & DIGDD_PEEK != 0;
+            let events = std::slice::from_raw_parts_mut(data as *mut u8, *count as usize * object_size as usize);
+            let kept = retain_events(events, object_size as usize, |offset, value| {
+                if let Some(btn_idx) = layout.button_index_at(offset)
+                    && btn_masks[btn_idx / 64] & (1u64 << (btn_idx % 64)) != 0
+                {
+                    if value & 0x80 != 0 && !peek {
+                        crate::character::freight::note_blocked_attach_pulse();
+                    }
+                    return false;
+                }
+                if let Some(pov_idx) = layout.pov_index_at(offset)
+                    && pov_masks[pov_idx] != 0
+                    && pov_matches_mask(value, pov_masks[pov_idx])
+                {
+                    if !peek {
+                        crate::character::freight::note_blocked_attach_pulse();
+                    }
+                    return false;
+                }
+                true
+            });
+            *count = kept as u32;
             return;
         }
         if matches!(kind, DeviceKind::Mouse(_)) && flags & DIGDD_PEEK == 0 {
@@ -484,7 +752,7 @@ unsafe fn on_device_data(
                     (!typing || typing::stays_the_games_scancode(offset)) && !crate::character::takes_scancode(offset)
                 })
             }
-            DeviceKind::Other => return,
+            DeviceKind::Joy(_) | DeviceKind::Other => return,
         };
         // While walking (`character`), the mouse turns the plugin's view, none of it the game's (a peek counted
         // only at the real read).
@@ -492,18 +760,50 @@ unsafe fn on_device_data(
             && !interacting
         {
             let size = object_size as usize;
+            // Suppress any buffered mouse button press bound to `attach` while manual coupling is active.
+            for at in (0..kept).map(|index| index * size) {
+                let word = |from: usize| u32::from_le_bytes(events[from..from + 4].try_into().unwrap());
+                let ofs = word(at);
+                let btn_idx = layout
+                    .buttons
+                    .iter()
+                    .chain(&layout.extra_buttons)
+                    .position(|&o| o == Some(ofs));
+                if let Some(idx) = btn_idx
+                    && crate::character::freight::takes_mouse_button(idx)
+                {
+                    if word(at + 4) & 0x80 != 0 && !peek {
+                        crate::character::freight::note_blocked_attach_pulse();
+                    }
+                    events[at + 4..at + 8].copy_from_slice(&0u32.to_le_bytes());
+                }
+            }
             if crate::character::takes_mouse() {
+                let wap = crate::wash_mode::is_active();
+                let flashlight = crate::flashlight_mode::is_active();
                 for at in (0..kept).map(|index| index * size) {
                     let word = |from: usize| u32::from_le_bytes(events[from..from + 4].try_into().unwrap());
-                    let axis = match layout.object(word(at)) {
-                        Some(MouseObject::X) => 0,
-                        Some(MouseObject::Y) => 1,
-                        _ => continue,
-                    };
-                    if !peek {
-                        crate::character::look(axis, word(at + 4) as i32);
+                    match layout.object(word(at)) {
+                        Some(MouseObject::X) => {
+                            if !peek {
+                                crate::character::look(0, word(at + 4) as i32);
+                            }
+                            events[at + 4..at + 8].copy_from_slice(&0i32.to_le_bytes());
+                        }
+                        Some(MouseObject::Y) => {
+                            if !peek {
+                                crate::character::look(1, word(at + 4) as i32);
+                            }
+                            events[at + 4..at + 8].copy_from_slice(&0i32.to_le_bytes());
+                        }
+                        Some(MouseObject::Button(0 | 1)) if wap => {
+                            events[at + 4..at + 8].copy_from_slice(&0u32.to_le_bytes());
+                        }
+                        Some(MouseObject::Button(1)) if flashlight => {
+                            events[at + 4..at + 8].copy_from_slice(&0u32.to_le_bytes());
+                        }
+                        _ => {}
                     }
-                    events[at + 4..at + 8].copy_from_slice(&0i32.to_le_bytes());
                 }
             } else if !peek {
                 // Check if the player moved the mouse intentionally during Camera 1 settle; if not, inject the
@@ -831,7 +1131,7 @@ unsafe fn device_kind(device: *mut c_void) -> DeviceKind {
     unsafe {
         let mut kinds = DEVICE_KINDS.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(kind) = kinds.get(&(device as usize)) {
-            return *kind;
+            return kind.clone();
         }
         // GetCapabilities has the same slot and signature on the ANSI and Unicode interfaces.
         let mut caps = DIDEVCAPS { dwSize: size_of::<DIDEVCAPS>() as u32, ..Default::default() };
@@ -839,17 +1139,30 @@ unsafe fn device_kind(device: *mut c_void) -> DeviceKind {
             Some(Ok(())) => match caps.dwDevType & 0xff {
                 DI8DEVTYPE_MOUSE => DeviceKind::Mouse(MouseLayout::probe(device)),
                 DI8DEVTYPE_KEYBOARD => DeviceKind::Keyboard,
+                _ if caps.dwButtons > 0 || caps.dwPOVs > 0 => DeviceKind::Joy(Arc::new(JoyLayout::probe(device))),
                 _ => DeviceKind::Other,
             },
             _ => DeviceKind::Other,
         };
-        log!(
-            "dinput device {device:p}: {kind:?} (type {:#x}, {} axes, {} buttons)",
-            caps.dwDevType,
-            caps.dwAxes,
-            caps.dwButtons
-        );
-        kinds.insert(device as usize, kind);
+        match &kind {
+            DeviceKind::Joy(joy) => log!(
+                "dinput device {device:p}: Joy(inst={}, prod={}, {} buttons, {} povs) (type {:#x}, {} axes, {} buttons)",
+                joy.instance_guid,
+                joy.product_guid,
+                joy.buttons.iter().filter(|b| b.is_some()).count(),
+                joy.povs.iter().filter(|p| p.is_some()).count(),
+                caps.dwDevType,
+                caps.dwAxes,
+                caps.dwButtons
+            ),
+            _ => log!(
+                "dinput device {device:p}: {kind:?} (type {:#x}, {} axes, {} buttons)",
+                caps.dwDevType,
+                caps.dwAxes,
+                caps.dwButtons
+            ),
+        }
+        kinds.insert(device as usize, kind.clone());
         kind
     }
 }
@@ -968,7 +1281,13 @@ mod tests {
     #[test]
     fn finds_objects_wherever_the_data_format_puts_them() {
         // A format with the buttons first and the axes after them, unlike DirectInput's own.
-        let layout = MouseLayout { x: Some(8), y: Some(12), wheel: Some(16), buttons: [Some(0), Some(1), None] };
+        let layout = MouseLayout {
+            x: Some(8),
+            y: Some(12),
+            wheel: Some(16),
+            buttons: [Some(0), Some(1), None],
+            extra_buttons: [None; 5],
+        };
         assert_eq!(layout.object(8), Some(MouseObject::X));
         assert_eq!(layout.object(16), Some(MouseObject::Wheel));
         assert_eq!(layout.object(1), Some(MouseObject::Button(1)));

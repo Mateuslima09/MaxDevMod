@@ -417,6 +417,8 @@ enum Cab {
     Outside {
         on: bool,
         distance: f32,
+        #[serde(rename = "windowOpen", default, skip_serializing_if = "is_zero_f32")]
+        window_open: f32,
     },
     /// The player's tone (the cab's Settings › Sound): bass, mid and treble, dB each.
     Equalizer {
@@ -431,11 +433,15 @@ enum Cab {
 
 /// What the page was told last of the cab (sent again to a page that loaded anew): the truck's speakers (none:
 /// its sound as it is), and the speakers, head, camera and tone messages.
+fn is_zero_f32(v: &f32) -> bool {
+    *v == 0.0
+}
+
 #[derive(Debug, Default)]
 struct Told {
     speakers: Option<Option<Vec<Speaker>>>,
     head: Option<Head>,
-    camera: Option<(bool, f32)>,
+    camera: Option<(bool, f32, f32)>,
     equalizer: Option<Equalizer>,
     spectrum: Option<bool>,
     messages: [Option<String>; 5],
@@ -515,6 +521,7 @@ impl Spotify {
         head: Head,
         outside: bool,
         distance: f32,
+        window_open: f32,
         equalizer: Equalizer,
         spectrum: bool,
     ) -> windows::core::Result<()> {
@@ -533,10 +540,16 @@ impl Spotify {
             told.messages[0] = Some(message.clone());
             self.view.post_json(&message)?;
         }
-        let camera = (outside, if outside { (distance * 4.0).round() / 4.0 } else { 0.0 });
+        let w = if outside && window_open.is_finite() { (window_open.clamp(0.0, 1.0) * 50.0).round() / 50.0 } else { 0.0 };
+        let camera = (outside, if outside { (distance * 4.0).round() / 4.0 } else { 0.0 }, w);
         if told.camera != Some(camera) && camera.1.is_finite() {
             told.camera = Some(camera);
-            let message = serde_json::to_string(&Cab::Outside { on: camera.0, distance: camera.1 }).unwrap_or_default();
+            let message = serde_json::to_string(&Cab::Outside {
+                on: camera.0,
+                distance: camera.1,
+                window_open: camera.2,
+            })
+            .unwrap_or_default();
             told.messages[2] = Some(message.clone());
             self.view.post_json(&message)?;
         }
@@ -967,7 +980,7 @@ mod tests {
         };
         pump(8.0, &mut playing);
         let head = Head { x: -0.47, y: 1.33, z: 0.32, heading: 0.0, pitch: 0.0 };
-        spotify.cab(speakers::in_truck("scania.s_2016"), head, false, 0.0, Equalizer::default(), false).unwrap();
+        spotify.cab(speakers::in_truck("scania.s_2016"), head, false, 0.0, 0.0, Equalizer::default(), false).unwrap();
         // An album, from a search's first song.
         let query = std::env::var("WESTPLAY_SPOTIFY_QUERY").unwrap_or_else(|_| "tarkan".into());
         spotify.command(&Command::Ask { id: 1, question: Question::Search { query } }).unwrap();
@@ -1076,7 +1089,7 @@ mod tests {
         };
         pump_until(8.0, &|| false);
         let head = Head { x: -0.47, y: 1.33, z: 0.32, heading: 0.0, pitch: 0.0 };
-        spotify.cab(speakers::in_truck("scania.s_2016"), head, false, 0.0, Equalizer::default(), false).unwrap();
+        spotify.cab(speakers::in_truck("scania.s_2016"), head, false, 0.0, 0.0, Equalizer::default(), false).unwrap();
         let query = std::env::var("WESTPLAY_SPOTIFY_QUERY").unwrap_or_else(|_| "tarkan".into());
         spotify.command(&Command::Ask { id: 1, question: Question::Search { query } }).unwrap();
         let mut song = None;
