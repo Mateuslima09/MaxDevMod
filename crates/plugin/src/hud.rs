@@ -35,7 +35,7 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 use windows::core::{Interface, PCSTR, s, w};
 
-use crate::hints::{Action, Hint};
+use crate::hints::types::{Action, Hint};
 
 /// Animation timings specified in the MAXDEV MOD HUD design document (§5).
 const ENTER_DURATION: Duration = Duration::from_millis(200);
