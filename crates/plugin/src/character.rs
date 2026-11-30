@@ -47,15 +47,17 @@ use westplay_shared::{CHARACTER_PEOPLE, CHARACTER_SENSITIVITY};
 use crate::log;
 use crate::navigation::Image;
 
-mod climb;
-mod driver;
+pub(crate) mod animation;
+pub(crate) mod behavior;
+pub(crate) mod climb;
+pub(crate) mod driver;
 pub(crate) mod freight;
 mod meter;
 mod notice;
-mod person;
+pub(crate) mod person;
 mod probe;
-mod refuel;
-mod steps;
+pub(crate) mod refuel;
+pub(crate) mod steps;
 
 pub(crate) use refuel::at_wash_notice;
 pub(crate) use steps::{BrakeSound, brake as brake_sound, brake_loop, flashlight_click, wash_loop};
