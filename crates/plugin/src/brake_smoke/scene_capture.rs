@@ -1,0 +1,1411 @@
+//! Shared D3D11 3D scene-capture infrastructure: G-buffer depth/RT snapshots, camera projection voting,
+//! and per-vehicle GPU model-view matrix locking used by brake smoke, exterior dirt, WAP wash, and PBR flashlight.
+
+use std::collections::HashMap;
+use std::ffi::c_void;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::{LazyLock, Mutex};
+use std::time::Instant;
+
+use windows::Win32::Graphics::Direct3D::D3D11_SRV_DIMENSION_TEXTURE2D;
+use windows::Win32::Graphics::Direct3D11::{
+    D3D11_BIND_SHADER_RESOURCE, D3D11_CPU_ACCESS_READ, D3D11_DEVICE_CONTEXT_IMMEDIATE, D3D11_MAP_READ,
+    D3D11_MAP_WRITE_NO_OVERWRITE, D3D11_MAPPED_SUBRESOURCE, D3D11_SHADER_RESOURCE_VIEW_DESC,
+    D3D11_SHADER_RESOURCE_VIEW_DESC_0, D3D11_TEX2D_SRV, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT,
+    D3D11_USAGE_STAGING, D3D11_VIEWPORT, ID3D11Buffer, ID3D11DepthStencilView, ID3D11Device, ID3D11DeviceContext,
+    ID3D11RenderTargetView, ID3D11ShaderResourceView, ID3D11Texture2D,
+};
+use windows::Win32::Graphics::Dxgi::Common::{
+    DXGI_FORMAT, DXGI_FORMAT_B8G8R8A8_TYPELESS, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_B8G8R8A8_UNORM_SRGB,
+    DXGI_FORMAT_D16_UNORM, DXGI_FORMAT_D24_UNORM_S8_UINT, DXGI_FORMAT_D32_FLOAT, DXGI_FORMAT_D32_FLOAT_S8X24_UINT,
+    DXGI_FORMAT_R8G8B8A8_TYPELESS, DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,
+    DXGI_FORMAT_R16_TYPELESS, DXGI_FORMAT_R16_UNORM, DXGI_FORMAT_R16G16B16A16_FLOAT,
+    DXGI_FORMAT_R16G16B16A16_TYPELESS, DXGI_FORMAT_R16G16B16A16_UINT, DXGI_FORMAT_R24_UNORM_X8_TYPELESS,
+    DXGI_FORMAT_R24G8_TYPELESS, DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS, DXGI_FORMAT_R32_TYPELESS,
+    DXGI_FORMAT_R32G8X24_TYPELESS, DXGI_SAMPLE_DESC,
+};
+use windows::core::Interface;
+
+use crate::log;
+
+use super::math::{M3, M4, VehiclePose, extract_view_and_proj, mul3, rot_close, rot_key, rows, tilted_axes};
+use super::renderer::IN_DRAW;
+use super::sim::SIM;
+
+/// Maximum G-buffer constant-buffer blocks inspected per frame for the main view while smoke/dirt is active.
+const MAX_READS: u32 = 48000;
+/// Maximum constants in an object transform block in ETS2/ATS (`b0`).
+/// Standard meshes use <=24 constants, while painted cab/bumper/trailer meshes (`eut2.truckpaint`)
+/// carry extra paintjob/metallic parameters in the same `b0` block (>24 constants).
+const MAX_BLOCK_CONSTANTS: u32 = 128;
+/// Minimum G-buffer render targets identifying the main 3D scene pass.
+const GBUFFER_TARGETS: u32 = 3;
+/// Minimum votes required for a standalone camera candidate.
+const MIN_VIEW_VOTES: u32 = 3;
+
+/// Whether smoke is enabled and either emitting or still has live puffs (0% work when false).
+pub(super) static ACTIVE: AtomicBool = AtomicBool::new(false);
+/// Re-entrancy guard lives in `renderer::IN_DRAW` (imported above).
+/// Whether the main 3D G-buffer pass is currently bound on the immediate context.
+static IN_MAIN_GBUFFER: AtomicBool = AtomicBool::new(false);
+/// Constant-buffer blocks read this frame for the main view.
+pub(super) static READS: AtomicU32 = AtomicU32::new(0);
+/// Valid world 3D blocks seen in the current G-buffer pass (to distinguish real 3D passes from clears).
+static PASS_WORLD_BLOCKS: AtomicU32 = AtomicU32::new(0);
+/// Presents counted.
+pub(super) static PRESENTS: AtomicU64 = AtomicU64::new(0);
+
+/// Depth-stencil view currently bound by the game's main G-buffer pass (and one queued to copy right after unbind).
+pub(super) struct ActiveDsv(pub(super) Option<ID3D11DepthStencilView>);
+// SAFETY: accessed only on the game's render thread (OMSetRenderTargets / Present).
+unsafe impl Send for ActiveDsv {}
+pub(super) static ACTIVE_GBUFFER_DSV: Mutex<ActiveDsv> = Mutex::new(ActiveDsv(None));
+pub(super) static PENDING_DEPTH_COPY: Mutex<ActiveDsv> = Mutex::new(ActiveDsv(None));
+/// G-buffer RTVs (`RT0` normals, `RT1` specular/shininess, `RT2` diffuse albedo) snapshotted while flashlight is active.
+struct ActiveGbufRts([Option<ID3D11RenderTargetView>; 3]);
+// SAFETY: accessed only on the game's render thread (OMSetRenderTargets / Present).
+unsafe impl Send for ActiveGbufRts {}
+static ACTIVE_GBUFFER_RTS: Mutex<ActiveGbufRts> = Mutex::new(ActiveGbufRts([None, None, None]));
+static PENDING_GBUFFER_RTS: Mutex<ActiveGbufRts> = Mutex::new(ActiveGbufRts([None, None, None]));
+struct ProbeRtvs([Option<ID3D11RenderTargetView>; 4]);
+// SAFETY: accessed only on the game's render thread.
+unsafe impl Send for ProbeRtvs {}
+static ACTIVE_GBUFFER_PROBE: Mutex<ProbeRtvs> = Mutex::new(ProbeRtvs([None, None, None, None]));
+static PENDING_ALBEDO_PROBE: Mutex<ProbeRtvs> = Mutex::new(ProbeRtvs([None, None, None, None]));
+/// Locked G-buffer render-target index (`0..3`) holding diffuse albedo (`usize::MAX` until auto-detected once).
+static ALBEDO_SLOT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(usize::MAX);
+static ALBEDO_LOGGED: AtomicBool = AtomicBool::new(false);
+
+pub(super) struct SavedAlbedo {
+    device: ID3D11Device,
+    pub(super) width: u32,
+    pub(super) height: u32,
+    src_format: u32,
+    pub(super) is_linear: bool,
+    texture: ID3D11Texture2D,
+    pub(super) srv: ID3D11ShaderResourceView,
+    pub(super) captured_present: u64,
+}
+// SAFETY: accessed only on the game's render thread (OMSetRenderTargets / Present).
+unsafe impl Send for SavedAlbedo {}
+pub(super) static SAVED_ALBEDO: Mutex<Option<SavedAlbedo>> = Mutex::new(None);
+pub(super) static SAVED_GBUF_NORMAL: Mutex<Option<SavedAlbedo>> = Mutex::new(None);
+pub(super) static SAVED_GBUF_SPEC: Mutex<Option<SavedAlbedo>> = Mutex::new(None);
+/// Raw pointer of this frame's main 3D G-buffer DSV so subsequent opaque passes sharing the exact same
+/// depth buffer (such as `eut2.truckpaint` painted cab/bumper/trailer body passes with 1-2 RTVs) are also tagged.
+pub(super) static MAIN_GBUFFER_DSV_RAW: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// GPU-copied SRV snapshot of the main 3D G-buffer's depth texture, sampled in the pixel shader for soft volumetric
+/// depth occlusion at any ETS2 resolution scaling (never bound as a backbuffer DSV).
+pub(super) struct SavedDepth {
+    device: ID3D11Device,
+    pub(super) width: u32,
+    pub(super) height: u32,
+    pub(super) src_format: u32,
+    pub(super) min_depth: f32,
+    pub(super) max_depth: f32,
+    texture: ID3D11Texture2D,
+    pub(super) srv: ID3D11ShaderResourceView,
+    pub(super) captured_present: u64,
+    pub(super) copies_this_frame: u32,
+}
+// SAFETY: accessed only on the game's render thread (OMSetRenderTargets / Present).
+unsafe impl Send for SavedDepth {}
+pub(super) static SAVED_DEPTH: Mutex<Option<SavedDepth>> = Mutex::new(None);
+/// Viewport `(MinDepth, MaxDepth)` read during the active G-buffer pass (ETS2 uses `[0.01, 0.90]` for the 3D world;
+/// `None` until a real 3D viewport with `MaxDepth - MinDepth >= 0.25` is seen so skybox `[0.00, 0.01]` passes never
+/// overwrite `SAVED_DEPTH`).
+static PASS_VIEWPORT_DEPTH: Mutex<Option<(f32, f32)>> = Mutex::new(None);
+static PENDING_VIEWPORT_DEPTH: Mutex<(f32, f32)> = Mutex::new((0.0, 1.0));
+
+/// Known vehicle transpose orientations (`R_vehicle^T`, rows = `[right, up, back]` in world space) for the truck
+/// and all coupled trailers, used to verify `R_view` against vehicle submeshes in the G-buffer.
+static VEHICLE_AXES: LazyLock<Mutex<Vec<M3>>> = LazyLock::new(|| Mutex::new(Vec::new()));
+
+/// Per-frame votes for the main 3D world view.
+pub(super) static WORLD_VOTES: LazyLock<Mutex<HashMap<[i32; 6], (u32, M3, M4)>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+pub(super) static VEHICLE_VOTES: LazyLock<Mutex<HashMap<[i32; 6], (u32, M3, M4)>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+/// Live current-frame `R_view` leader updated as `WORLD_VOTES` accumulate during this G-buffer pass (eliminates
+/// 1-frame camera lag / flickering during fast camera rotation when tagging per-piece dirt draws).
+pub(super) static FRAME_VIEW_ROT: Mutex<Option<(u32, M3)>> = Mutex::new(None);
+/// Live current-frame GPU-implied camera position `(is_tractor, votes, cost, cam_imp)` updated whenever a stronger
+/// verified chassis-origin cluster arrives (so a stray 1-vote sub-pivot can NEVER hijack the frame's camera lock!).
+pub(super) static FRAME_CAM_IMP: Mutex<Option<(bool, u32, f64, [f64; 3])>> = Mutex::new(None);
+/// Latest signed truck speed (m/s, f32 bits: positive = forward, negative = reverse) for phase-lag prediction.
+pub(super) static SPEED_MPS: AtomicU32 = AtomicU32::new(0);
+/// Exponentially smoothed SDK-vs-GPU longitudinal phase offset in seconds (f32 bits, clamped to `[-0.08, 0.08]`),
+/// so even Draw #0 of a moving frame predicts the exact GPU vehicle origin within ~5 cm before any chassis draw runs!
+pub(super) static LAST_PHASE_DT: AtomicU32 = AtomicU32::new(0);
+/// Ensures `POSES_SNAPSHOT` and `CAM_AT_GBUFFER` are frozen once per frame at main G-buffer start (zero mid-pass tear).
+pub(super) static GBUFFER_POSES_REFRESHED: AtomicBool = AtomicBool::new(false);
+pub(super) static GBUFFER_CAM_FROZEN: AtomicBool = AtomicBool::new(false);
+/// Camera position snapshotted once at the start of the main G-buffer pass (in phase with that frame's GPU draws).
+pub(super) static CAM_AT_GBUFFER: Mutex<Option<[f64; 3]>> = Mutex::new(None);
+/// Per-unit (`0` = truck, `1` = trailer 0, `2..=4` = extra trailers) GPU `MV` votes from this frame's `b0` blocks,
+/// keyed by quantized translation so dirt/foam & smoke lock ONLY to the high-vote true chassis origin — never jumping
+/// to offset cab, bumper, or dump-body sub-pivots when driving at speed or panning the camera!
+#[derive(Clone, Copy)]
+pub(super) struct UnitMvEntry {
+    pub(super) votes: u32,
+    pub(super) mv: M4,
+    pub(super) view_rot: M3,
+    pub(super) proj: M4,
+    pub(super) cam_imp: [f64; 3],
+    pub(super) lat_vert_sq: f64,
+    pub(super) ez_raw: f64,
+    pub(super) ez_pred: f64,
+    pub(super) rank_sq: f64,
+}
+
+pub(super) fn unit_mv_cost(e: &UnitMvEntry, speed_abs: f32) -> f64 {
+    let z_w = if speed_abs < 1.0 { 1.0 } else { 0.20 };
+    e.lat_vert_sq + z_w * e.ez_pred * e.ez_pred + 0.15 / f64::from(e.votes.max(1)).sqrt()
+}
+
+pub(super) static UNIT_MV_VOTES: LazyLock<Mutex<[HashMap<[i32; 3], UnitMvEntry>; 5]>> =
+    LazyLock::new(|| Mutex::new(std::array::from_fn(|_| HashMap::new())));
+/// Last resolved main camera `(R_view, P, present_index)` for temporal continuity (prevents 1-frame flicker).
+pub(super) static LAST_CAMERA: Mutex<Option<(M3, M4, u64)>> = Mutex::new(None);
+
+/// Snapshot of live vehicle poses, tight local boxes, and exact SDK wheel hub positions updated each frame.
+pub(super) static POSES_SNAPSHOT: LazyLock<Mutex<[Option<VehiclePose>; 5]>> = LazyLock::new(|| Mutex::new([None; 5]));
+pub(super) static BOXES_SNAPSHOT: LazyLock<Mutex<[Option<([f32; 3], [f32; 3])>; 5]>> = LazyLock::new(|| Mutex::new([None; 5]));
+pub(super) static WHEELS_SNAPSHOT: LazyLock<Mutex<[Vec<[f32; 3]>; 5]>> =
+    LazyLock::new(|| Mutex::new(std::array::from_fn(|_| Vec::new())));
+
+/// Diagnostic counters `(window_start, cam_hits, cam_misses, min_tags, max_tags, min_locked)` logged every 3 s.
+pub(super) static DIAG_START: LazyLock<Mutex<(Instant, u32, u32, u32, u32, usize)>> =
+    LazyLock::new(|| Mutex::new((Instant::now(), 0, 0, u32::MAX, 0, usize::MAX)));
+
+
+// ---------------------------------------------------------------------------------------------------------------
+// Camera & G-buffer depth capture hooks (pure read/CopyResource only — zero D3D pipeline state mutation mid-frame).
+
+/// Maps a D3D11 depth-stencil texture format to `(typeless_copy_format, float_srv_format)` in the same typeless group
+/// so `CopyResource` + pixel-shader `Texture2D<float>` sampling works without binding a DSV to the swapchain.
+pub(super) fn depth_srv_formats(src: DXGI_FORMAT) -> Option<(DXGI_FORMAT, DXGI_FORMAT)> {
+    match src {
+        DXGI_FORMAT_D32_FLOAT_S8X24_UINT | DXGI_FORMAT_R32G8X24_TYPELESS => {
+            Some((DXGI_FORMAT_R32G8X24_TYPELESS, DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS))
+        }
+        DXGI_FORMAT_D24_UNORM_S8_UINT | DXGI_FORMAT_R24G8_TYPELESS => {
+            Some((DXGI_FORMAT_R24G8_TYPELESS, DXGI_FORMAT_R24_UNORM_X8_TYPELESS))
+        }
+        DXGI_FORMAT_D32_FLOAT | DXGI_FORMAT_R32_TYPELESS => Some((DXGI_FORMAT_R32_TYPELESS, DXGI_FORMAT_R32_FLOAT)),
+        DXGI_FORMAT_D16_UNORM | DXGI_FORMAT_R16_TYPELESS => Some((DXGI_FORMAT_R16_TYPELESS, DXGI_FORMAT_R16_UNORM)),
+        _ => None,
+    }
+}
+
+/// Snapshots the just-finished G-buffer depth texture into a typeless SRV texture via pure GPU `CopyResource`
+/// (called immediately after `OMSetRenderTargets` unbinds the G-buffer; never mutates D3D pipeline state).
+///
+/// # Safety
+/// Live immediate `context` and `dsv` on the game's render thread.
+unsafe fn snapshot_gbuffer_depth(
+    context: &ID3D11DeviceContext,
+    dsv: &ID3D11DepthStencilView,
+    vp_depth: (f32, f32),
+) {
+    // SAFETY: live D3D11 context, DSV, and device on the render thread.
+    unsafe {
+        let Ok(src_tex) = dsv.GetResource().and_then(|r| r.cast::<ID3D11Texture2D>()) else { return };
+        let mut src_desc = D3D11_TEXTURE2D_DESC::default();
+        src_tex.GetDesc(&mut src_desc);
+        if src_desc.Width < 640
+            || src_desc.Width <= src_desc.Height
+            || src_desc.ArraySize != 1
+            || src_desc.SampleDesc.Count != 1
+        {
+            return;
+        }
+        let Some((tex_fmt, srv_fmt)) = depth_srv_formats(src_desc.Format) else { return };
+        let Ok(device) = context.GetDevice() else { return };
+        let mut saved = SAVED_DEPTH.lock().unwrap_or_else(|e| e.into_inner());
+        let needs_new = !matches!(
+            &*saved,
+            Some(s)
+                if s.device == device
+                    && s.width == src_desc.Width
+                    && s.height == src_desc.Height
+                    && s.src_format == src_desc.Format.0 as u32
+        );
+        if needs_new {
+            let mut dst_desc = src_desc;
+            dst_desc.Format = tex_fmt;
+            dst_desc.Usage = D3D11_USAGE_DEFAULT;
+            dst_desc.BindFlags = D3D11_BIND_SHADER_RESOURCE.0 as u32;
+            dst_desc.CPUAccessFlags = 0;
+            dst_desc.MiscFlags = 0;
+            let mut copy_tex = None;
+            if device.CreateTexture2D(&dst_desc, None, Some(&mut copy_tex)).is_err() {
+                return;
+            }
+            let Some(copy_tex) = copy_tex else { return };
+            let srv_desc = D3D11_SHADER_RESOURCE_VIEW_DESC {
+                Format: srv_fmt,
+                ViewDimension: D3D11_SRV_DIMENSION_TEXTURE2D,
+                Anonymous: D3D11_SHADER_RESOURCE_VIEW_DESC_0 {
+                    Texture2D: D3D11_TEX2D_SRV { MostDetailedMip: 0, MipLevels: 1 },
+                },
+            };
+            let mut copy_srv = None;
+            if device.CreateShaderResourceView(&copy_tex, Some(&srv_desc), Some(&mut copy_srv)).is_err() {
+                return;
+            }
+            let Some(copy_srv) = copy_srv else { return };
+            *saved = Some(SavedDepth {
+                device,
+                width: src_desc.Width,
+                height: src_desc.Height,
+                src_format: src_desc.Format.0 as u32,
+                min_depth: vp_depth.0,
+                max_depth: vp_depth.1,
+                texture: copy_tex,
+                srv: copy_srv,
+                captured_present: 0,
+                copies_this_frame: 0,
+            });
+        }
+        if let Some(s) = saved.as_mut() {
+            context.CopyResource(&s.texture, &src_tex);
+            s.min_depth = vp_depth.0;
+            s.max_depth = vp_depth.1;
+            let target_present = PRESENTS.load(Ordering::Relaxed) + 1;
+            if s.captured_present != target_present {
+                s.captured_present = target_present;
+                s.copies_this_frame = 1;
+            } else {
+                s.copies_this_frame += 1;
+            }
+        }
+    }
+}
+
+fn albedo_srv_formats(src: DXGI_FORMAT) -> Option<(DXGI_FORMAT, DXGI_FORMAT, bool)> {
+    match src {
+        DXGI_FORMAT_R16G16B16A16_FLOAT | DXGI_FORMAT_R16G16B16A16_TYPELESS => {
+            Some((DXGI_FORMAT_R16G16B16A16_TYPELESS, DXGI_FORMAT_R16G16B16A16_FLOAT, true))
+        }
+        DXGI_FORMAT_R8G8B8A8_UNORM | DXGI_FORMAT_R8G8B8A8_UNORM_SRGB | DXGI_FORMAT_R8G8B8A8_TYPELESS => {
+            Some((DXGI_FORMAT_R8G8B8A8_TYPELESS, DXGI_FORMAT_R8G8B8A8_UNORM, false))
+        }
+        DXGI_FORMAT_B8G8R8A8_UNORM | DXGI_FORMAT_B8G8R8A8_UNORM_SRGB | DXGI_FORMAT_B8G8R8A8_TYPELESS => {
+            Some((DXGI_FORMAT_B8G8R8A8_TYPELESS, DXGI_FORMAT_B8G8R8A8_UNORM, false))
+        }
+        _ => None,
+    }
+}
+
+fn f16_to_f32(h: u16) -> f32 {
+    let sign = ((h >> 15) as u32) << 31;
+    let exp = ((h >> 10) & 0x1F) as i32;
+    let mant = (h & 0x03FF) as u32;
+    let bits = if exp == 0 {
+        if mant == 0 {
+            sign
+        } else {
+            let mut m = mant;
+            let mut e = -14i32;
+            while (m & 0x0400) == 0 {
+                m <<= 1;
+                e -= 1;
+            }
+            sign | (((e + 127) as u32) << 23) | ((m & 0x03FF) << 13)
+        }
+    } else if exp == 31 {
+        sign | (0xFF << 23) | (mant << 13)
+    } else {
+        sign | (((exp - 15 + 127) as u32) << 23) | (mant << 13)
+    };
+    f32::from_bits(bits)
+}
+
+/// One-time tiny center-screen probe across G-buffer RTs (`RT0..RT3`):
+/// In Prism3D DX11 (`ETS2/ATS 1.50+`), `RT0` = World Normals (`RGBA16F`), `RT1` = Specular/Gloss (`RGBA16F`),
+/// `RT2` = Linear HDR Pre-Tonemap Scene (`RGBA16F` — retains full 10-bit float color ratios even at 0.004 midnight!),
+/// and `RT3` = Packed `RGBA16_UINT`. Picks `RT2` (HDR color) instead of grayscale `RT1` specular, and logs `RT2`/`RT3`!
+///
+/// # Safety
+/// Live immediate `context` and G-buffer `rtvs` right after G-buffer unbind on the render thread.
+unsafe fn probe_gbuffer_albedo_slot(context: &ID3D11DeviceContext, rtvs: &[Option<ID3D11RenderTargetView>; 4]) {
+    use windows::Win32::Graphics::Direct3D11::D3D11_BOX;
+    // SAFETY: live D3D11 device & immediate context on the render thread.
+    unsafe {
+        let Ok(device) = context.GetDevice() else { return };
+        let mut summary = String::new();
+        let mut float_slots = Vec::new();
+        for (idx, rtv_opt) in rtvs.iter().enumerate() {
+            let Some(rtv) = rtv_opt else { continue };
+            let Ok(tex) = rtv.GetResource().and_then(|r| r.cast::<ID3D11Texture2D>()) else { continue };
+            let mut desc = D3D11_TEXTURE2D_DESC::default();
+            tex.GetDesc(&mut desc);
+            if desc.Width < 640 || desc.Height < 360 || desc.SampleDesc.Count != 1 {
+                continue;
+            }
+            if desc.Format == DXGI_FORMAT_R16G16B16A16_UINT {
+                let mut stg = None;
+                if device
+                    .CreateTexture2D(
+                        &D3D11_TEXTURE2D_DESC {
+                            Width: 4,
+                            Height: 1,
+                            MipLevels: 1,
+                            ArraySize: 1,
+                            Format: DXGI_FORMAT_R16G16B16A16_UINT,
+                            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                            Usage: D3D11_USAGE_STAGING,
+                            BindFlags: 0,
+                            CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
+                            ..Default::default()
+                        },
+                        None,
+                        Some(&mut stg),
+                    )
+                    .is_ok()
+                    && let Some(stg) = stg
+                {
+                    let pts = [
+                        (desc.Width / 2, desc.Height / 2),
+                        (desc.Width / 3, desc.Height / 2),
+                        (desc.Width * 2 / 3, desc.Height / 2),
+                        (desc.Width / 2, desc.Height * 3 / 4),
+                    ];
+                    for (k, (px, py)) in pts.iter().enumerate() {
+                        let b = D3D11_BOX { left: *px, top: *py, front: 0, right: *px + 1, bottom: *py + 1, back: 1 };
+                        context.CopySubresourceRegion(&stg, 0, k as u32, 0, 0, &tex, 0, Some(&b));
+                    }
+                    let mut rm = D3D11_MAPPED_SUBRESOURCE::default();
+                    if context.Map(&stg, 0, D3D11_MAP_READ, 0, Some(&mut rm)).is_ok() {
+                        let p = rm.pData as *const u16;
+                        use std::fmt::Write;
+                        let _ = write!(summary, "RT{idx}(UINT): ");
+                        for k in 0..4 {
+                            let (a, b, c, d) = (*p.add(k * 4), *p.add(k * 4 + 1), *p.add(k * 4 + 2), *p.add(k * 4 + 3));
+                            let _ = write!(summary, "[{a:04x},{b:04x},{c:04x},{d:04x}] ");
+                        }
+                        context.Unmap(&stg, 0);
+                    }
+                }
+                continue;
+            }
+            if desc.Format != DXGI_FORMAT_R16G16B16A16_FLOAT {
+                continue;
+            }
+            float_slots.push(idx);
+            let mut stg = None;
+            if device
+                .CreateTexture2D(
+                    &D3D11_TEXTURE2D_DESC {
+                        Width: 4,
+                        Height: 1,
+                        MipLevels: 1,
+                        ArraySize: 1,
+                        Format: DXGI_FORMAT_R16G16B16A16_FLOAT,
+                        SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                        Usage: D3D11_USAGE_STAGING,
+                        BindFlags: 0,
+                        CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
+                        ..Default::default()
+                    },
+                    None,
+                    Some(&mut stg),
+                )
+                .is_ok()
+                && let Some(stg) = stg
+            {
+                let pts = [
+                    (desc.Width / 2, desc.Height / 2),
+                    (desc.Width / 3, desc.Height / 2),
+                    (desc.Width * 2 / 3, desc.Height / 2),
+                    (desc.Width / 2, desc.Height * 3 / 4),
+                ];
+                for (k, (px, py)) in pts.iter().enumerate() {
+                    let b = D3D11_BOX { left: *px, top: *py, front: 0, right: *px + 1, bottom: *py + 1, back: 1 };
+                    context.CopySubresourceRegion(&stg, 0, k as u32, 0, 0, &tex, 0, Some(&b));
+                }
+                let mut rm = D3D11_MAPPED_SUBRESOURCE::default();
+                if context.Map(&stg, 0, D3D11_MAP_READ, 0, Some(&mut rm)).is_ok() {
+                    let p = rm.pData as *const u16;
+                    use std::fmt::Write;
+                    let _ = write!(summary, "RT{idx}(F16): ");
+                    for k in 0..4 {
+                        let r = f16_to_f32(*p.add(k * 4));
+                        let g = f16_to_f32(*p.add(k * 4 + 1));
+                        let b = f16_to_f32(*p.add(k * 4 + 2));
+                        let a = f16_to_f32(*p.add(k * 4 + 3));
+                        let _ = write!(summary, "({r:.4},{g:.4},{b:.4},{a:.2}) ");
+                    }
+                    context.Unmap(&stg, 0);
+                }
+            }
+        }
+        // In ETS2/ATS 1.50+ (RT0=Normals, RT1=Specular+Shininess, RT2=Linear Diffuse Albedo), lock onto RT2!
+        let chosen = if float_slots.contains(&2) { 2 } else { *float_slots.last().unwrap_or(&0) };
+        ALBEDO_SLOT.store(chosen, Ordering::Release);
+        log!("flashlight: G-buffer HDR color probe -> picked RT{chosen} | {summary}");
+        if let Some(rtv) = &rtvs[chosen] {
+            snapshot_gbuffer_rt(context, rtv, &SAVED_ALBEDO);
+        }
+        if chosen == 2 {
+            if let Some(rtv) = &rtvs[0] {
+                snapshot_gbuffer_rt(context, rtv, &SAVED_GBUF_NORMAL);
+            }
+            if let Some(rtv) = &rtvs[1] {
+                snapshot_gbuffer_rt(context, rtv, &SAVED_GBUF_SPEC);
+            }
+        }
+    }
+}
+
+/// Snapshots a main G-buffer render target (`RT0` normals, `RT1` specular/shininess, or `RT2` diffuse albedo) via
+/// pure GPU `CopyResource` while the flashlight is active, giving full PBR material & clearcoat lighting at night.
+///
+/// # Safety
+/// Live immediate `context` and `rtv` on the game's render thread.
+unsafe fn snapshot_gbuffer_rt(
+    context: &ID3D11DeviceContext,
+    rtv: &ID3D11RenderTargetView,
+    slot: &Mutex<Option<SavedAlbedo>>,
+) {
+    // SAFETY: live D3D11 context, RTV, and device on the render thread.
+    unsafe {
+        let Ok(src_tex) = rtv.GetResource().and_then(|r| r.cast::<ID3D11Texture2D>()) else { return };
+        let mut src_desc = D3D11_TEXTURE2D_DESC::default();
+        src_tex.GetDesc(&mut src_desc);
+        if src_desc.Width < 640
+            || src_desc.Width <= src_desc.Height
+            || src_desc.ArraySize != 1
+            || src_desc.SampleDesc.Count != 1
+        {
+            return;
+        }
+        let Some((tex_fmt, srv_fmt, is_linear)) = albedo_srv_formats(src_desc.Format) else { return };
+        let Ok(device) = context.GetDevice() else { return };
+        let mut saved = slot.lock().unwrap_or_else(|e| e.into_inner());
+        let needs_new = !matches!(
+            &*saved,
+            Some(s)
+                if s.device == device
+                    && s.width == src_desc.Width
+                    && s.height == src_desc.Height
+                    && s.src_format == src_desc.Format.0 as u32
+        );
+        if needs_new {
+            let mut dst_desc = src_desc;
+            dst_desc.Format = tex_fmt;
+            dst_desc.Usage = D3D11_USAGE_DEFAULT;
+            dst_desc.BindFlags = D3D11_BIND_SHADER_RESOURCE.0 as u32;
+            dst_desc.CPUAccessFlags = 0;
+            dst_desc.MiscFlags = 0;
+            let mut copy_tex = None;
+            if device.CreateTexture2D(&dst_desc, None, Some(&mut copy_tex)).is_err() {
+                return;
+            }
+            let Some(copy_tex) = copy_tex else { return };
+            let srv_desc = D3D11_SHADER_RESOURCE_VIEW_DESC {
+                Format: srv_fmt,
+                ViewDimension: D3D11_SRV_DIMENSION_TEXTURE2D,
+                Anonymous: D3D11_SHADER_RESOURCE_VIEW_DESC_0 {
+                    Texture2D: D3D11_TEX2D_SRV { MostDetailedMip: 0, MipLevels: 1 },
+                },
+            };
+            let mut copy_srv = None;
+            if device.CreateShaderResourceView(&copy_tex, Some(&srv_desc), Some(&mut copy_srv)).is_err() {
+                return;
+            }
+            let Some(copy_srv) = copy_srv else { return };
+            *saved = Some(SavedAlbedo {
+                device,
+                width: src_desc.Width,
+                height: src_desc.Height,
+                src_format: src_desc.Format.0 as u32,
+                is_linear,
+                texture: copy_tex,
+                srv: copy_srv,
+                captured_present: 0,
+            });
+        }
+        if let Some(s) = saved.as_mut() {
+            context.CopyResource(&s.texture, &src_tex);
+            s.captured_present = PRESENTS.load(Ordering::Relaxed) + 1;
+        }
+    }
+}
+
+/// `OMSetRenderTargets*` (before original): tracks the main 3D G-buffer pass and queues its depth texture for copy.
+///
+/// # Safety
+/// The game's live context and arguments: `count` views, each live or null; `depth` live or null.
+pub unsafe fn on_set_render_targets(context: *mut c_void, count: u32, views: *const *mut c_void, depth: *mut c_void) {
+    if IN_DRAW.load(Ordering::Relaxed) || crate::dirt_render::in_draw() {
+        return;
+    }
+    crate::dirt_render::set_current_piece(None);
+    let was_gbuffer = IN_MAIN_GBUFFER.swap(false, Ordering::Relaxed);
+    let pass_blocks = PASS_WORLD_BLOCKS.swap(0, Ordering::Relaxed);
+    let prev_dsv = if was_gbuffer { ACTIVE_GBUFFER_DSV.lock().unwrap_or_else(|e| e.into_inner()).0.take() } else { None };
+    let prev_rts = if was_gbuffer {
+        std::mem::replace(&mut ACTIVE_GBUFFER_RTS.lock().unwrap_or_else(|e| e.into_inner()).0, [None, None, None])
+    } else {
+        [None, None, None]
+    };
+    let prev_probe = if was_gbuffer {
+        std::mem::replace(&mut ACTIVE_GBUFFER_PROBE.lock().unwrap_or_else(|e| e.into_inner()).0, [None, None, None, None])
+    } else {
+        [None, None, None, None]
+    };
+    let pass_vp = *PASS_VIEWPORT_DEPTH.lock().unwrap_or_else(|e| e.into_inner());
+
+    if !ACTIVE.load(Ordering::Relaxed) {
+        return;
+    }
+
+    // SAFETY: live immediate context on the game's render thread.
+    unsafe {
+        let Some(context) = ID3D11DeviceContext::from_raw_borrowed(&context) else { return };
+        if context.GetType() != D3D11_DEVICE_CONTEXT_IMMEDIATE {
+            return;
+        }
+        if was_gbuffer
+            && pass_blocks >= 3
+            && let Some(vp) = pass_vp
+            && let Some(prev) = prev_dsv
+        {
+            *PENDING_VIEWPORT_DEPTH.lock().unwrap_or_else(|e| e.into_inner()) = vp;
+            PENDING_DEPTH_COPY.lock().unwrap_or_else(|e| e.into_inner()).0 = Some(prev);
+            if prev_rts.iter().any(Option::is_some) {
+                PENDING_GBUFFER_RTS.lock().unwrap_or_else(|e| e.into_inner()).0 = prev_rts;
+            }
+            if prev_probe.iter().any(Option::is_some) {
+                PENDING_ALBEDO_PROBE.lock().unwrap_or_else(|e| e.into_inner()).0 = prev_probe;
+            }
+        }
+        if views.is_null() || count == 0 || count > 8 || depth.is_null() {
+            return;
+        }
+        let depth_res_raw = ID3D11DepthStencilView::from_raw_borrowed(&depth)
+            .and_then(|d| d.GetResource().ok())
+            .map_or(depth as usize, |r| r.as_raw() as usize);
+        let same_main_dsv = MAIN_GBUFFER_DSV_RAW.load(Ordering::Relaxed) == depth_res_raw && depth_res_raw != 0;
+        if count < GBUFFER_TARGETS && !same_main_dsv {
+            return;
+        }
+        let Some(view) = ID3D11RenderTargetView::from_raw_borrowed(&*views) else { return };
+        let Ok(texture) = view.GetResource().and_then(|r| r.cast::<ID3D11Texture2D>()) else { return };
+        let mut desc = D3D11_TEXTURE2D_DESC::default();
+        texture.GetDesc(&mut desc);
+        if desc.Width >= 640 && desc.Width > desc.Height && desc.ArraySize == 1 {
+            IN_MAIN_GBUFFER.store(true, Ordering::Relaxed);
+            *PASS_VIEWPORT_DEPTH.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            if count >= GBUFFER_TARGETS {
+                MAIN_GBUFFER_DSV_RAW.store(depth_res_raw, Ordering::Relaxed);
+                // Refresh live SDK poses ONCE right before this frame's G-buffer draws run so moving vehicles
+                // don't suffer a stale 1-frame lag from the previous `Present`.
+                if !GBUFFER_POSES_REFRESHED.swap(true, Ordering::AcqRel) {
+                    refresh_live_poses_for_gbuffer();
+                }
+                if !GBUFFER_CAM_FROZEN.load(Ordering::Acquire)
+                    && let Some(c) = crate::camera::position()
+                {
+                    *CAM_AT_GBUFFER.lock().unwrap_or_else(|e| e.into_inner()) =
+                        Some([f64::from(c[0]), f64::from(c[1]), f64::from(c[2])]);
+                }
+                // Capture the G-buffer's normal/specular/albedo RTs only while the flashlight is active (zero cost otherwise).
+                if crate::flashlight_mode::is_active() {
+                    let locked_slot = ALBEDO_SLOT.load(Ordering::Acquire);
+                    if locked_slot < (count as usize).min(4) {
+                        let grab = |idx: usize| -> Option<ID3D11RenderTargetView> {
+                            if idx >= (count as usize).min(4) {
+                                return None;
+                            }
+                            let raw_rt = *views.add(idx);
+                            if raw_rt.is_null() {
+                                return None;
+                            }
+                            ID3D11RenderTargetView::from_raw_borrowed(&raw_rt).map(|r| r.clone())
+                        };
+                        let rts = if locked_slot == 2 {
+                            [grab(0), grab(1), grab(2)]
+                        } else {
+                            [None, None, grab(locked_slot)]
+                        };
+                        ACTIVE_GBUFFER_RTS.lock().unwrap_or_else(|e| e.into_inner()).0 = rts;
+                    } else {
+                        let mut srgb_pick: Option<usize> = None;
+                        let mut probe_rts: [Option<ID3D11RenderTargetView>; 4] = [None, None, None, None];
+                        let log_rts = !ALBEDO_LOGGED.swap(true, Ordering::Relaxed);
+                        let mut log_summary = String::new();
+                        for i in 0..(count as usize).min(4) {
+                            let raw_rt = *views.add(i);
+                            if raw_rt.is_null() {
+                                continue;
+                            }
+                            let Some(rtv) = ID3D11RenderTargetView::from_raw_borrowed(&raw_rt) else { continue };
+                            let Ok(rt_tex) = rtv.GetResource().and_then(|r| r.cast::<ID3D11Texture2D>()) else { continue };
+                            let mut rdesc = D3D11_TEXTURE2D_DESC::default();
+                            rt_tex.GetDesc(&mut rdesc);
+                            let mut vdesc = windows::Win32::Graphics::Direct3D11::D3D11_RENDER_TARGET_VIEW_DESC::default();
+                            rtv.GetDesc(&mut vdesc);
+                            if log_rts {
+                                use std::fmt::Write;
+                                let _ = write!(
+                                    log_summary,
+                                    "RT{i}={}x{} tex={:?} rtv={:?}; ",
+                                    rdesc.Width, rdesc.Height, rdesc.Format, vdesc.Format
+                                );
+                            }
+                            if rdesc.Width == desc.Width && rdesc.Height == desc.Height {
+                                let is_srgb = matches!(
+                                    vdesc.Format,
+                                    DXGI_FORMAT_R8G8B8A8_UNORM_SRGB | DXGI_FORMAT_B8G8R8A8_UNORM_SRGB
+                                ) || matches!(
+                                    rdesc.Format,
+                                    DXGI_FORMAT_R8G8B8A8_UNORM_SRGB | DXGI_FORMAT_B8G8R8A8_UNORM_SRGB
+                                );
+                                if is_srgb && srgb_pick.is_none() {
+                                    srgb_pick = Some(i);
+                                }
+                                if albedo_srv_formats(rdesc.Format).is_some()
+                                    || rdesc.Format == DXGI_FORMAT_R16G16B16A16_UINT
+                                {
+                                    probe_rts[i] = Some(rtv.clone());
+                                }
+                            }
+                        }
+                        if log_rts {
+                            log!("flashlight: G-buffer targets ({count}): {log_summary}");
+                        }
+                        if let Some(slot) = srgb_pick {
+                            ALBEDO_SLOT.store(slot, Ordering::Release);
+                            ACTIVE_GBUFFER_RTS.lock().unwrap_or_else(|e| e.into_inner()).0 =
+                                [None, None, probe_rts[slot].clone()];
+                        } else if probe_rts.iter().any(Option::is_some) {
+                            ACTIVE_GBUFFER_PROBE.lock().unwrap_or_else(|e| e.into_inner()).0 = probe_rts;
+                        }
+                    }
+                }
+            }
+            if let Some(dsv) = ID3D11DepthStencilView::from_raw_borrowed(&depth) {
+                ACTIVE_GBUFFER_DSV.lock().unwrap_or_else(|e| e.into_inner()).0 = Some(dsv.clone());
+            }
+            crate::dirt_render::begin_gbuffer_pass(context, desc.Width, desc.Height);
+        }
+    }
+}
+
+/// `OMSetRenderTargets*` (immediately after original): executes any queued G-buffer depth copy now that the G-buffer
+/// render targets have been unbound. Pure `CopyResource` only — zero D3D pipeline state mutation.
+///
+/// # Safety
+/// The game's live context on the render thread.
+pub unsafe fn after_set_render_targets(context: *mut c_void) {
+    if IN_DRAW.load(Ordering::Relaxed) || crate::dirt_render::in_draw() {
+        return;
+    }
+    let prev_depth = PENDING_DEPTH_COPY.lock().unwrap_or_else(|e| e.into_inner()).0.take();
+    let prev_rts =
+        std::mem::replace(&mut PENDING_GBUFFER_RTS.lock().unwrap_or_else(|e| e.into_inner()).0, [None, None, None]);
+    let prev_probe =
+        std::mem::replace(&mut PENDING_ALBEDO_PROBE.lock().unwrap_or_else(|e| e.into_inner()).0, [None, None, None, None]);
+    let has_rts = prev_rts.iter().any(Option::is_some);
+    let has_probe = prev_probe.iter().any(Option::is_some);
+    if prev_depth.is_none() && !has_rts && !has_probe {
+        return;
+    }
+    let vp_depth = *PENDING_VIEWPORT_DEPTH.lock().unwrap_or_else(|e| e.into_inner());
+    // SAFETY: live immediate context on the game's render thread.
+    unsafe {
+        let Some(context) = ID3D11DeviceContext::from_raw_borrowed(&context) else { return };
+        if context.GetType() != D3D11_DEVICE_CONTEXT_IMMEDIATE {
+            return;
+        }
+        if let Some(prev) = prev_depth {
+            snapshot_gbuffer_depth(context, &prev, vp_depth);
+        }
+        if has_probe && ALBEDO_SLOT.load(Ordering::Acquire) == usize::MAX {
+            probe_gbuffer_albedo_slot(context, &prev_probe);
+        } else if has_rts {
+            if let Some(rtv) = &prev_rts[0] {
+                snapshot_gbuffer_rt(context, rtv, &SAVED_GBUF_NORMAL);
+            }
+            if let Some(rtv) = &prev_rts[1] {
+                snapshot_gbuffer_rt(context, rtv, &SAVED_GBUF_SPEC);
+            }
+            if let Some(rtv) = &prev_rts[2] {
+                snapshot_gbuffer_rt(context, rtv, &SAVED_ALBEDO);
+            }
+        }
+    }
+}
+
+/// `VSSetConstantBuffers1`: votes for the main camera `(R_view, P)` and locks each vehicle unit's GPU `MV`.
+///
+/// # Safety
+/// The game's live context and arguments: `count` buffers, and as many firsts and counts if not null.
+pub unsafe fn on_vs_constant_buffers1(
+    context: *mut c_void,
+    start: u32,
+    count: u32,
+    buffers: *const *mut c_void,
+    firsts: *const u32,
+    counts: *const u32,
+) {
+    if !ACTIVE.load(Ordering::Relaxed) || !IN_MAIN_GBUFFER.load(Ordering::Relaxed) {
+        return;
+    }
+    if start != 0 || count == 0 || buffers.is_null() {
+        return;
+    }
+    // SAFETY: the game's first buffer and its range (the caller's contract).
+    let (raw, first, constants) = unsafe {
+        (*buffers, if firsts.is_null() { 0 } else { *firsts }, if counts.is_null() { 0 } else { *counts })
+    };
+    if raw.is_null() || (constants > 0 && constants < 8) {
+        crate::dirt_render::set_current_piece(None);
+        return;
+    }
+    if READS.fetch_add(1, Ordering::Relaxed) >= MAX_READS {
+        crate::dirt_render::set_current_piece(None);
+        return;
+    }
+    // SAFETY: live context and buffer, bound range >= 8 constants (32 floats).
+    let numbers = unsafe {
+        let Some(context) = ID3D11DeviceContext::from_raw_borrowed(&context) else { return };
+        if context.GetType() != D3D11_DEVICE_CONTEXT_IMMEDIATE {
+            return;
+        }
+        let Some(buffer) = ID3D11Buffer::from_raw_borrowed(&raw) else { return };
+        let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+        if context.Map(buffer, 0, D3D11_MAP_WRITE_NO_OVERWRITE, 0, Some(&mut mapped)).is_err() {
+            crate::dirt_render::set_current_piece(None);
+            return;
+        }
+        let mut numbers = [0f32; 32];
+        std::ptr::copy_nonoverlapping((mapped.pData as *const f32).add(first as usize * 4), numbers.as_mut_ptr(), 32);
+        context.Unmap(buffer, 0);
+        numbers
+    };
+    let Some((rot, proj, is_unit_scale)) = extract_view_and_proj(&numbers) else {
+        crate::dirt_render::set_current_piece(None);
+        return;
+    };
+    let block_idx = PASS_WORLD_BLOCKS.fetch_add(1, Ordering::Relaxed);
+    if block_idx == 1 {
+        // Read the exact viewport `(MinDepth, MaxDepth)` used by the game's 3D G-buffer draws (ETS2 uses `[0.01, 0.90]`).
+        // Reject narrow skybox/far-clip viewports (`[0.00, 0.01]`, span < 0.25) so they never corrupt `SAVED_DEPTH`.
+        // SAFETY: live immediate context on the render thread; pure read-only query.
+        unsafe {
+            if let Some(ctx) = ID3D11DeviceContext::from_raw_borrowed(&context) {
+                let mut n = 1u32;
+                let mut vp = D3D11_VIEWPORT::default();
+                ctx.RSGetViewports(&mut n, Some(&mut vp));
+                if n >= 1 && (vp.MaxDepth - vp.MinDepth) >= 0.25 {
+                    *PASS_VIEWPORT_DEPTH.lock().unwrap_or_else(|e| e.into_inner()) = Some((vp.MinDepth, vp.MaxDepth));
+                }
+            }
+        }
+    }
+    let mv = rows(&numbers, 0);
+
+    if is_unit_scale && rot[1][1] >= -0.1 {
+        let key = rot_key(&rot, 200.0);
+        let votes = {
+            let mut wv = WORLD_VOTES.lock().unwrap_or_else(|e| e.into_inner());
+            let entry = wv.entry(key).or_insert((0, rot, proj));
+            entry.0 += 1;
+            entry.0
+        };
+        // Only promote a world candidate into `FRAME_VIEW_ROT` when it has zero camera roll, real consensus,
+        // and agrees with the recent camera — allowing faster mouse turns (~25°) once >= 6 world draws agree.
+        if votes >= 4 && rot[0][1].abs() < 0.25 {
+            let tol = if votes >= 6 { 0.45 } else { 0.18 };
+            let close_to_last = LAST_CAMERA
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .is_none_or(|(last_r, _, _)| rot_close(&rot, &last_r, tol));
+            if close_to_last {
+                let prio = votes.min(200);
+                let mut fvr = FRAME_VIEW_ROT.lock().unwrap_or_else(|e| e.into_inner());
+                if fvr.is_none_or(|(best, _)| prio >= best) {
+                    *fvr = Some((prio, rot));
+                }
+            }
+        }
+    }
+
+    let axes_list = if is_unit_scale {
+        VEHICLE_AXES.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    } else {
+        Vec::new()
+    };
+    if !axes_list.is_empty() {
+        let mut seen = Vec::with_capacity(axes_list.len());
+        let mut v_votes = VEHICLE_VOTES.lock().unwrap_or_else(|e| e.into_inner());
+        for axes in axes_list {
+            let cand = mul3(&rot, &axes);
+            if cand[1][1] < -0.1 {
+                continue;
+            }
+            let ckey = rot_key(&cand, 100.0);
+            if !seen.contains(&ckey) {
+                seen.push(ckey);
+                v_votes.entry(ckey).or_insert((0, cand, proj)).0 += 1;
+            }
+        }
+    }
+
+    // Freeze ONE consistent main-view camera position for the entire G-buffer pass on `block_idx == 1` of the first
+    // main G-buffer pass (after preceding cab mirror passes have finished), instead of re-reading `camera::position()`
+    // on every draw — prevents mid-pass camera tearing when the game thread advances while draws are still running!
+    let cam_live = if block_idx == 1 && !GBUFFER_CAM_FROZEN.swap(true, Ordering::AcqRel) {
+        let fresh = crate::camera::position().map(|c| [f64::from(c[0]), f64::from(c[1]), f64::from(c[2])]);
+        if let Some(c) = fresh {
+            *CAM_AT_GBUFFER.lock().unwrap_or_else(|e| e.into_inner()) = Some(c);
+            Some(c)
+        } else {
+            *CAM_AT_GBUFFER.lock().unwrap_or_else(|e| e.into_inner())
+        }
+    } else {
+        (*CAM_AT_GBUFFER.lock().unwrap_or_else(|e| e.into_inner()))
+            .or_else(|| crate::camera::position().map(|c| [f64::from(c[0]), f64::from(c[1]), f64::from(c[2])]))
+    };
+
+    // Match this block directly against each vehicle unit's origin (`MV_trans ≈ R_view * (origin - cam)`)
+    // so wheel smoke & dirt lock pixel-perfectly to the GPU's exact `MV` matrix for this frame with zero wobble.
+    let mut matched_piece: Option<crate::dirt_render::ActivePiece> = None;
+    if let Some(cam_approx) = cam_live {
+        let poses = *POSES_SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner());
+        let boxes_snap = *BOXES_SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner());
+        let wheels_snap = WHEELS_SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let speed_signed = f32::from_bits(SPEED_MPS.load(Ordering::Relaxed));
+        let speed_mps = speed_signed.abs();
+        let phase_dt = f32::from_bits(LAST_PHASE_DT.load(Ordering::Relaxed));
+        let ez_expected = f64::from(speed_signed * phase_dt);
+        // Tight lateral/vertical gates reject offset cab (+1.2 m), wheel-hub (±1.0 m), and fuel-tank (±0.9 m)
+        // sub-pivots even at highway speed, while longitudinal error is centered on the phase-predicted position!
+        let ex_tol = 0.42 + f64::from((speed_mps * 0.015).min(0.32));
+        let ey_tol = 0.50;
+        let z_tol = 0.55 + f64::from((speed_mps * 0.10).min(3.0));
+        let z_weight = if speed_mps < 1.0 { 1.0 } else { 0.20 };
+        let t = [mv[0][3], mv[1][3], mv[2][3]];
+        let mut mv_votes = UNIT_MV_VOTES.lock().unwrap_or_else(|e| e.into_inner());
+        if is_unit_scale {
+            for (u, pose) in poses.iter().enumerate() {
+                let Some(pose) = pose else { continue };
+                let cand = mul3(&rot, &pose.axes);
+                if cand[1][1] < -0.1 {
+                    continue;
+                }
+                let off = [
+                    cand[0][0] * t[0] + cand[1][0] * t[1] + cand[2][0] * t[2],
+                    cand[0][1] * t[0] + cand[1][1] * t[1] + cand[2][1] * t[2],
+                    cand[0][2] * t[0] + cand[1][2] * t[1] + cand[2][2] * t[2],
+                ];
+                let cam_imp = [
+                    pose.origin[0] - f64::from(off[0]),
+                    pose.origin[1] - f64::from(off[1]),
+                    pose.origin[2] - f64::from(off[2]),
+                ];
+                let dx = cam_imp[0] - cam_approx[0];
+                let dy = cam_imp[1] - cam_approx[1];
+                let dz = cam_imp[2] - cam_approx[2];
+                let ex = dx * f64::from(pose.axes[0][0])
+                    + dy * f64::from(pose.axes[0][1])
+                    + dz * f64::from(pose.axes[0][2]);
+                let ey = dx * f64::from(pose.axes[1][0])
+                    + dy * f64::from(pose.axes[1][1])
+                    + dz * f64::from(pose.axes[1][2]);
+                let ez_raw = dx * f64::from(pose.axes[2][0])
+                    + dy * f64::from(pose.axes[2][1])
+                    + dz * f64::from(pose.axes[2][2]);
+                let ez_pred = ez_raw - ez_expected;
+                let lat_vert_sq = ex * ex + ey * ey;
+                let rank_sq = lat_vert_sq + z_weight * ez_pred * ez_pred;
+                if ex.abs() < ex_tol
+                    && ey.abs() < ey_tol
+                    && (ez_pred.abs() < 0.95 || ez_raw.abs() < z_tol)
+                    && cand[0][1].abs() < 0.25
+                {
+                    let tkey = [
+                        (t[0] * 25.0).round() as i32,
+                        (t[1] * 25.0).round() as i32,
+                        (t[2] * 25.0).round() as i32,
+                    ];
+                    let entry = mv_votes[u].entry(tkey).or_insert(UnitMvEntry {
+                        votes: 0,
+                        mv,
+                        view_rot: cand,
+                        proj,
+                        cam_imp,
+                        lat_vert_sq,
+                        ez_raw,
+                        ez_pred,
+                        rank_sq,
+                    });
+                    entry.votes += 1;
+                    if rank_sq < entry.rank_sq {
+                        entry.mv = mv;
+                        entry.view_rot = cand;
+                        entry.proj = proj;
+                        entry.cam_imp = cam_imp;
+                        entry.lat_vert_sq = lat_vert_sq;
+                        entry.ez_raw = ez_raw;
+                        entry.ez_pred = ez_pred;
+                        entry.rank_sq = rank_sq;
+                    }
+                    let entry_votes = entry.votes;
+                    let entry_cost = unit_mv_cost(entry, speed_mps);
+                    let entry_cam = entry.cam_imp;
+                    // Lock THIS frame's exact `R_view` and GPU-implied camera position from the highest-confidence
+                    // chassis-origin cluster: NEVER let a stray 1-vote front-bumper or fifth-wheel sub-pivot freeze
+                    // `FRAME_CAM_IMP` for the rest of the frame!
+                    if cand[1][1] > 0.05 {
+                        let close_to_last = LAST_CAMERA
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .is_none_or(|(last_r, _, _)| {
+                                (0..3)
+                                    .map(|r| cand[r][0] * last_r[r][0] + cand[r][1] * last_r[r][1] + cand[r][2] * last_r[r][2])
+                                    .fold(1.0f32, f32::min)
+                                    > 0.40
+                            });
+                        let tight_origin = ex.abs() < 0.35 && ey.abs() < 0.35 && ez_pred.abs() < 0.90;
+                        if close_to_last || (tight_origin && entry_votes >= 2) {
+                            let fvr_prio = 10_000 + entry_votes.min(500);
+                            let mut fvr = FRAME_VIEW_ROT.lock().unwrap_or_else(|e| e.into_inner());
+                            if fvr.is_none_or(|(best, _)| fvr_prio >= best) {
+                                *fvr = Some((fvr_prio, cand));
+                            }
+                            if tight_origin || entry_votes >= 3 {
+                                let is_tractor = u == 0;
+                                let mut fci = FRAME_CAM_IMP.lock().unwrap_or_else(|e| e.into_inner());
+                                let better = match *fci {
+                                    None => true,
+                                    Some((prev_tr, prev_v, prev_cost, _)) => {
+                                        // Prefer tractor over trailer once verified, and always prefer lower vote-weighted cost.
+                                        if is_tractor != prev_tr {
+                                            is_tractor && (entry_votes >= 2 || prev_v < 2)
+                                        } else {
+                                            entry_cost < prev_cost || (entry_votes > prev_v && entry_cost <= prev_cost + 0.05)
+                                        }
+                                    }
+                                };
+                                if better {
+                                    *fci = Some((is_tractor, entry_votes, entry_cost, entry_cam));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        drop(mv_votes);
+
+        // True per-piece dirt tagging: match ONLY actual truck & trailer pieces by BOTH orientation AND tight local
+        // pivot (never curbs, roads, fences, AI traffic, or the walking character), using THIS frame's live `R_view`
+        // and phase-predicted / GPU-locked camera position so dirt stays 100% locked with zero flickering at any speed!
+        let live_view = FRAME_VIEW_ROT
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .map(|(_, r)| r)
+            .or_else(|| LAST_CAMERA.lock().unwrap_or_else(|e| e.into_inner()).map(|(r, _, _)| r));
+        let frame_cam = FRAME_CAM_IMP.lock().unwrap_or_else(|e| e.into_inner()).map(|(_, _, _, c)| c);
+        // Before `FRAME_CAM_IMP` locks on Draw #0..k, shift `cam_approx` by the learned phase offset along tractor's
+        // back axis (`cam_pred = cam_approx + back * speed * phase_dt`), eliminating 1-frame longitudinal drift!
+        let cam_pred = poses[0].map_or(cam_approx, |p| {
+            [
+                cam_approx[0] + f64::from(p.axes[2][0]) * ez_expected,
+                cam_approx[1] + f64::from(p.axes[2][1]) * ez_expected,
+                cam_approx[2] + f64::from(p.axes[2][2]) * ez_expected,
+            ]
+        });
+        let cam_tag = frame_cam.unwrap_or(cam_pred);
+        let z_pad = if frame_cam.is_some() { 0.30 } else { 0.55 + (speed_mps * 0.05).min(1.5) };
+        if crate::dirt::has_visible_surface_fx()
+            && let Some(view_rot) = live_view
+        {
+            let world_off = [
+                view_rot[0][0] * t[0] + view_rot[1][0] * t[1] + view_rot[2][0] * t[2],
+                view_rot[0][1] * t[0] + view_rot[1][1] * t[1] + view_rot[2][1] * t[2],
+                view_rot[0][2] * t[0] + view_rot[1][2] * t[1] + view_rot[2][2] * t[2],
+            ];
+            let piece_world = [
+                cam_tag[0] + f64::from(world_off[0]),
+                cam_tag[1] + f64::from(world_off[1]),
+                cam_tag[2] + f64::from(world_off[2]),
+            ];
+            // Only exclude the 3rd-person walking character model (never exclude a verified wheel hub or chassis origin,
+            // so standing right next to a tire in 3rd-person Modo Personagem never makes its dirt disappear!).
+            let walker_pos = if crate::character::body_visible() {
+                crate::character::world_position()
+            } else {
+                None
+            };
+            let walker_dist = walker_pos.map(|cpos| (piece_world[0] - cpos[0]).hypot(piece_world[2] - cpos[2]));
+            {
+                let dirt_units = crate::dirt::all_units();
+                // Piece's local X-axis in world space (used to identify spinning/steered wheel hubs).
+                let rot_col0 = [rot[0][0], rot[1][0], rot[2][0]];
+                let wheel_axis_w = [
+                    view_rot[0][0] * rot_col0[0] + view_rot[1][0] * rot_col0[1] + view_rot[2][0] * rot_col0[2],
+                    view_rot[0][1] * rot_col0[0] + view_rot[1][1] * rot_col0[1] + view_rot[2][1] * rot_col0[2],
+                    view_rot[0][2] * rot_col0[0] + view_rot[1][2] * rot_col0[1] + view_rot[2][2] * rot_col0[2],
+                ];
+                // Pick the BEST matching unit `u` (closest origin distance to `piece_world`, weighted by alignment)
+                // instead of breaking on `u == 0`: a trailer's origin sits right at the tractor's fifth-wheel kingpin
+                // (`hook_z ≈ +2.0 m`, inside the tractor's box!), so `break` on `u == 0` made the tractor steal the
+                // trailer's chassis & body and clip them at the tractor's rear bumper!
+                let rain_on = crate::dirt::has_visible_rain_drops();
+                let mut best_match: Option<(u8, f32, bool)> = None;
+                for (u, pose) in poses.iter().enumerate() {
+                    let Some(pose) = pose else { continue };
+                    let Some((bmin, bmax)) = boxes_snap[u] else { continue };
+                    if !rain_on && dirt_units[u].total() <= 0.015 && !crate::dirt::unit_has_foam(u) {
+                        continue;
+                    }
+                    let ground_y = bmin[1] - 0.35;
+                    let z_min = bmin[2] - 1.20 - z_pad;
+                    let z_max = if u == 0 { bmax[2] + 0.80 + z_pad } else { bmax[2] + 1.20 + z_pad };
+                    // Identical hub-matching helper for BOTH Case A and Case B so a spinning wheel passing through
+                    // 0° rotation NEVER flips between `is_wheel = true` and `is_wheel = false` while driving!
+                    let hub_z_tol = 0.85 + z_pad * 0.5;
+                    let find_hub_dist = |loc: [f32; 3]| -> f32 {
+                        wheels_snap[u]
+                            .iter()
+                            .filter(|w| {
+                                (loc[0] - w[0]).abs() < 0.95
+                                    && (loc[1] - w[1]).abs() < 0.70
+                                    && (loc[2] - w[2]).abs() < hub_z_tol
+                            })
+                            .map(|w| {
+                                ((loc[0] - w[0]).powi(2) + (loc[1] - w[1]).powi(2) + (loc[2] - w[2]).powi(2)).sqrt()
+                            })
+                            .fold(f32::INFINITY, f32::min)
+                    };
+
+                    // Case A: Chassis / cab / painted body / bumper / tank / fender / trailer body.
+                    // `cand = rot * pose.axes` equals THIS frame's exact `view_rot` (zero camera roll; generous margin
+                    // covers cab air-suspension roll and fast 1-frame mouse whips while rejecting tilted world props).
+                    let cand = mul3(&rot, &pose.axes);
+                    let align = (0..3)
+                        .map(|r| cand[r][0] * view_rot[r][0] + cand[r][1] * view_rot[r][1] + cand[r][2] * view_rot[r][2])
+                        .fold(1.0f32, f32::min);
+                    let body_score = if align > 0.42 && cand[0][1].abs() < 0.38 && cand[1][1] > 0.02 {
+                        // Compute local pivot with `cand` itself (zero camera-lag error even on draw #0!).
+                        let off_c = [
+                            cand[0][0] * t[0] + cand[1][0] * t[1] + cand[2][0] * t[2],
+                            cand[0][1] * t[0] + cand[1][1] * t[1] + cand[2][1] * t[2],
+                            cand[0][2] * t[0] + cand[1][2] * t[1] + cand[2][2] * t[2],
+                        ];
+                        let pw_c = [
+                            cam_tag[0] + f64::from(off_c[0]),
+                            cam_tag[1] + f64::from(off_c[1]),
+                            cam_tag[2] + f64::from(off_c[2]),
+                        ];
+                        let loc_c = pose.world_to_local(pw_c);
+                        if loc_c[0].abs() <= bmax[0] + 0.90
+                            && loc_c[1] >= ground_y - 0.30
+                            && loc_c[1] <= bmax[1] + 0.95
+                            && loc_c[2] >= z_min
+                            && loc_c[2] <= z_max
+                        {
+                            let dist = (loc_c[0].powi(2) + loc_c[1].powi(2) + loc_c[2].powi(2)).sqrt();
+                            let hub_dist = find_hub_dist(loc_c);
+                            let base_score = dist + (1.0 - align).max(0.0) * 8.0;
+                            let wdist_c = walker_pos
+                                .map(|cpos| (pw_c[0] - cpos[0]).hypot(pw_c[2] - cpos[2]))
+                                .unwrap_or(f64::INFINITY);
+                            let near_character =
+                                wdist_c < 0.95 || walker_dist.is_some_and(|d| d < 0.95);
+                            if hub_dist.is_finite() && hub_dist < 0.65 {
+                                Some((hub_dist * 0.05, true))
+                            } else if near_character && dist > 0.35 {
+                                None
+                            } else if hub_dist.is_finite() {
+                                Some((hub_dist * 0.05, true))
+                            } else {
+                                Some((base_score, false))
+                            }
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    };
+
+                    // Case B: Spinning / steerable wheel hub (axle horizontal & aligned with truck right,
+                    // pivot at wheel track |x| >= 0.40m and hub height -0.25..1.55m above ground).
+                    let wheel_score = if body_score.is_none() {
+                        let right = pose.axes[0];
+                        let axle_dot = (wheel_axis_w[0] * right[0] + wheel_axis_w[1] * right[1] + wheel_axis_w[2] * right[2]).abs();
+                        if wheel_axis_w[1].abs() < 0.48 && axle_dot > 0.15 {
+                            let loc = pose.world_to_local(piece_world);
+                            if loc[0].abs() >= 0.40
+                                && loc[0].abs() <= bmax[0] + 1.20
+                                && loc[1] >= ground_y - 0.25
+                                && loc[1] <= ground_y + 1.55
+                                && loc[2] >= z_min
+                                && loc[2] <= z_max
+                            {
+                                let dist = (loc[0].powi(2) + loc[1].powi(2) + loc[2].powi(2)).sqrt();
+                                let hub_dist = find_hub_dist(loc);
+                                if hub_dist.is_finite() && hub_dist < 0.65 {
+                                    Some((hub_dist * 0.05, true))
+                                } else if walker_dist.is_some_and(|d| d < 0.95) {
+                                    None
+                                } else if hub_dist.is_finite() {
+                                    Some((hub_dist * 0.05, true))
+                                } else {
+                                    // Penalize matching a wheel to a unit whose own SDK hubs are nowhere nearby
+                                    // (prevents Trailer 1's overlapping front nose from stealing Trailer 0's rear wheels!).
+                                    let penalty = if wheels_snap[u].is_empty() { 0.0 } else { 12.0 };
+                                    let base_score = dist + (1.0 - axle_dot).max(0.0) * 4.0 + penalty;
+                                    Some((base_score, true))
+                                }
+                            } else {
+                                None
+                            }
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    };
+
+                    if let Some((score, is_wheel)) = body_score.or(wheel_score)
+                        && best_match.is_none_or(|(_, best, _)| score < best)
+                    {
+                        best_match = Some((u as u8, score, is_wheel));
+                        // Any matched Case A body draw (even an offset cab or trailer dump body!) still has
+                        // `cand = rot * pose.axes == R_view` for THIS exact frame with zero camera lag — lock
+                        // `FRAME_VIEW_ROT` immediately so wheels & later draws never see 1-frame-stale `LAST_CAMERA`!
+                        if body_score.is_some() && cand[0][1].abs() < 0.25 && cand[1][1] > 0.05 {
+                            let mut fvr = FRAME_VIEW_ROT.lock().unwrap_or_else(|e| e.into_inner());
+                            if fvr.is_none_or(|(best, _)| best < 9_000) {
+                                *fvr = Some((9_000, cand));
+                            }
+                        }
+                    }
+                }
+                if let Some((unit_idx, _, is_wheel)) = best_match
+                    && let (Some(inv_piece_mv), Some(inv_proj)) =
+                        (crate::dirt_render::invert_m4(&mv), crate::dirt_render::invert_m4(&proj))
+                {
+                    matched_piece = Some(crate::dirt_render::ActivePiece {
+                        unit_idx,
+                        is_wheel,
+                        inv_piece_mv,
+                        inv_proj,
+                    });
+                }
+            }
+        }
+    }
+    crate::dirt_render::set_current_piece(matched_piece);
+}
+
+pub(super) struct CameraPick {
+    pub(super) rot: M3,
+    pub(super) proj: M4,
+    pub(super) source: &'static str,
+}
+
+pub(super) fn take_camera(presents: u64) -> Option<CameraPick> {
+    let mut w_votes = WORLD_VOTES.lock().unwrap_or_else(|e| e.into_inner());
+    let mut v_votes = VEHICLE_VOTES.lock().unwrap_or_else(|e| e.into_inner());
+    READS.store(0, Ordering::Relaxed);
+
+    let last = *LAST_CAMERA.lock().unwrap_or_else(|e| e.into_inner());
+    let recent_rot = last.filter(|(_, _, at)| presents.saturating_sub(*at) <= 6).map(|(r, _, _)| r);
+    let continuous = |rot: &M3| recent_rot.is_some_and(|prev| rot_close(rot, &prev, 0.30));
+
+    // Priority #0 (`unit_lock`): verified 3D position + orientation match from `UNIT_MV_VOTES` (the player's actual
+    // truck/trailer chassis origin!). A rotated city gas-station prefab with 300+ meshes can NEVER match BOTH the
+    // truck's 3D world position and orientation, so `unit_lock` makes camera resolution 100% immune to prefab hijacking!
+    let by_unit_lock = {
+        let speed_abs = f32::from_bits(SPEED_MPS.load(Ordering::Relaxed)).abs();
+        let all = UNIT_MV_VOTES.lock().unwrap_or_else(|e| e.into_inner());
+        let mut clusters: HashMap<[i32; 6], (u32, f64, M3, M4)> = HashMap::new();
+        for map in all.iter() {
+            for e in map.values() {
+                if e.view_rot[0][1].abs() >= 0.25 || e.view_rot[1][1] <= 0.05 {
+                    continue;
+                }
+                let k = rot_key(&e.view_rot, 50.0);
+                let cost = unit_mv_cost(e, speed_abs);
+                let c = clusters.entry(k).or_insert((0, f64::INFINITY, e.view_rot, e.proj));
+                c.0 += e.votes;
+                if cost < c.1 {
+                    c.1 = cost;
+                    c.2 = e.view_rot;
+                    c.3 = e.proj;
+                }
+            }
+        }
+        clusters
+            .into_values()
+            .filter(|&(votes, cost, _, _)| votes >= 2 || (votes >= 1 && cost < 0.28))
+            .max_by(|a, b| a.0.cmp(&b.0).then_with(|| b.1.total_cmp(&a.1)))
+            .map(|(_, _, rot, proj)| (rot, proj, "unit_lock"))
+    };
+
+    let w_list: Vec<(u32, M3, M4)> = w_votes.values().copied().collect();
+
+    let agreed = w_list
+        .iter()
+        .filter(|(wc, wrot, _)| *wc >= 2 && wrot[0][1].abs() < 0.25)
+        .filter_map(|&(wc, wrot, wproj)| {
+            let vc: u32 = v_votes
+                .values()
+                .filter(|(_, vrot, _)| rot_close(&wrot, vrot, 0.10))
+                .map(|(c, _, _)| *c)
+                .sum();
+            (vc >= 2).then_some((continuous(&wrot), wc + vc, wrot, wproj))
+        })
+        .max_by_key(|(cont, score, _, _)| (*cont, *score))
+        .map(|(_, _, rot, proj)| (rot, proj, "agreed"));
+
+    let by_vehicle_cont = v_votes
+        .values()
+        .filter(|(c, rot, _)| *c >= 2 && rot[0][1].abs() < 0.25 && continuous(rot))
+        .max_by_key(|(c, _, _)| *c)
+        .map(|&(_, rot, proj)| (rot, proj, "vehicle_cont"));
+
+    let by_world_cont = w_list
+        .iter()
+        .filter(|(c, rot, _)| *c >= MIN_VIEW_VOTES && rot[0][1].abs() < 0.25 && continuous(rot))
+        .max_by_key(|(c, _, _)| *c)
+        .map(|&(_, rot, proj)| (rot, proj, "world"));
+
+    let by_world_any = w_list
+        .iter()
+        .filter(|(c, rot, _)| *c >= MIN_VIEW_VOTES && rot[0][1].abs() < 0.25)
+        .max_by_key(|(c, _, _)| *c)
+        .map(|&(_, rot, proj)| (rot, proj, "world_any"));
+
+    let by_vehicle_any = v_votes
+        .values()
+        .filter(|(c, rot, _)| *c >= MIN_VIEW_VOTES && rot[0][1].abs() < 0.25)
+        .max_by_key(|(c, _, _)| *c)
+        .map(|&(_, rot, proj)| (rot, proj, "vehicle"));
+
+    let chosen = by_unit_lock
+        .or(agreed)
+        .or(by_vehicle_cont)
+        .or(by_world_cont)
+        .or(by_vehicle_any)
+        .or(by_world_any);
+
+    w_votes.clear();
+    v_votes.clear();
+
+    if let Some((rot, proj, source)) = chosen {
+        *LAST_CAMERA.lock().unwrap_or_else(|e| e.into_inner()) = Some((rot, proj, presents));
+        return Some(CameraPick { rot, proj, source });
+    }
+    last.filter(|(_, _, at)| presents.saturating_sub(*at) <= 3).map(|(rot, proj, _)| CameraPick {
+        rot,
+        proj,
+        source: "held",
+    })
+}
+
+pub(super) fn take_unit_mvs(rot: &M3, speed_abs: f32) -> ([Option<M4>; 5], Option<[f64; 3]>, Option<(f64, u32)>) {
+    let mut all = UNIT_MV_VOTES.lock().unwrap_or_else(|e| e.into_inner());
+    let mut out = [None; 5];
+    let mut best_cam: Option<(f64, [f64; 3])> = None;
+    let mut truck_phase: Option<(f64, u32)> = None;
+    for (u, map) in all.iter_mut().enumerate() {
+        // Pick the highest-confidence chassis-origin cluster using vote-weighted cost (`unit_mv_cost`) so a stray
+        // 1-vote front-bumper or fifth-wheel sub-pivot can NEVER beat the 30-vote true chassis origin while moving!
+        let winner = map
+            .values()
+            .filter(|e| e.votes >= 1 && rot_close(&e.view_rot, rot, 0.22))
+            .min_by(|a, b| unit_mv_cost(a, speed_abs).total_cmp(&unit_mv_cost(b, speed_abs)).then_with(|| b.votes.cmp(&a.votes)))
+            .copied();
+        map.clear();
+        if let Some(e) = winner {
+            out[u] = Some(e.mv);
+            let cost = unit_mv_cost(&e, speed_abs);
+            if best_cam.is_none_or(|(bc, _)| cost < bc) {
+                best_cam = Some((cost, e.cam_imp));
+            }
+            if u == 0 {
+                truck_phase = Some((e.ez_raw, e.votes));
+            }
+        }
+    }
+    (out, best_cam.map(|(_, c)| c), truck_phase)
+}
+
+pub(super) fn clear_unit_mvs() {
+    let mut all = UNIT_MV_VOTES.lock().unwrap_or_else(|e| e.into_inner());
+    for map in all.iter_mut() {
+        map.clear();
+    }
+}
+
+
+pub(super) fn deactivate() {
+    ACTIVE.store(false, Ordering::Relaxed);
+    GBUFFER_POSES_REFRESHED.store(false, Ordering::Release);
+    GBUFFER_CAM_FROZEN.store(false, Ordering::Release);
+    LAST_PHASE_DT.store(0, Ordering::Relaxed);
+    SIM.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    WORLD_VOTES.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    VEHICLE_VOTES.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    clear_unit_mvs();
+    *CAM_AT_GBUFFER.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    *SAVED_DEPTH.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    PENDING_DEPTH_COPY.lock().unwrap_or_else(|e| e.into_inner()).0 = None;
+    READS.store(0, Ordering::Relaxed);
+}
+
+/// Refreshes live SDK vehicle poses, axes, and signed speed once at the start of the main 3D G-buffer pass
+/// so moving trucks and coupled trailers don't suffer 1-frame stale-pose lag during per-piece dirt tagging.
+fn refresh_live_poses_for_gbuffer() {
+    let truck = crate::telemetry::truck();
+    let trailer = crate::telemetry::trailer();
+    let extras = crate::telemetry::extra_trailers();
+    let mut poses: [Option<VehiclePose>; 5] = [None; 5];
+    if truck.position != [0.0; 3] {
+        poses[0] = Some(VehiclePose::new(truck.position, truck.heading, truck.pitch, truck.roll));
+    }
+    if trailer.connected && trailer.placed && trailer.position != [0.0; 3] {
+        poses[1] = Some(VehiclePose::new(trailer.position, trailer.heading, trailer.pitch, trailer.roll));
+    }
+    for (idx, extra) in extras.iter().enumerate().take(3) {
+        if extra.connected && extra.placed && extra.position != [0.0; 3] && extra.wheel_count > 0 {
+            poses[idx + 2] = Some(VehiclePose::new(extra.position, extra.heading, extra.pitch, extra.roll));
+        }
+    }
+    SPEED_MPS.store(truck.speed.to_bits(), Ordering::Relaxed);
+    update_vehicle_axes(&truck, &trailer, &extras);
+    *POSES_SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner()) = poses;
+}
+
+pub(super) fn update_vehicle_axes(
+    truck: &crate::telemetry::Truck,
+    trailer: &crate::telemetry::Trailer,
+    extras: &[crate::telemetry::ExtraTrailer; crate::telemetry::EXTRA_TRAILERS_COUNT],
+) {
+    let mut axes = Vec::with_capacity(10);
+    if truck.position != [0.0; 3] {
+        for (ps, rs) in [(1.0f32, 1.0f32), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
+            axes.push(tilted_axes(truck.heading, truck.pitch * ps, truck.roll * rs));
+        }
+    }
+    if trailer.connected && trailer.placed && trailer.position != [0.0; 3] {
+        axes.push(tilted_axes(trailer.heading, trailer.pitch, trailer.roll));
+        axes.push(tilted_axes(trailer.heading, -trailer.pitch, -trailer.roll));
+    }
+    for extra in extras {
+        if extra.connected && extra.placed && extra.position != [0.0; 3] {
+            axes.push(tilted_axes(extra.heading, extra.pitch, extra.roll));
+            axes.push(tilted_axes(extra.heading, -extra.pitch, -extra.roll));
+        }
+    }
+    *VEHICLE_AXES.lock().unwrap_or_else(|e| e.into_inner()) = axes;
+}
+
