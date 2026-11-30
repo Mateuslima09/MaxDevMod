@@ -13,6 +13,15 @@ import { useMapData } from '../cabin/maps/mapData'
 import { useLive } from '../cabin/state/store'
 import { useText } from '../cabin/state/text'
 import { type AppId, AppIcon } from './icons'
+import {
+  IPAD_DOCK,
+  IPAD_PAGE_ONE,
+  IPAD_PAGE_TWO,
+  IPHONE_DOCK as DOCK,
+  IPHONE_PAGE_ONE as PAGE_ONE,
+  IPHONE_PAGE_THREE as PAGE_THREE,
+  IPHONE_PAGE_TWO as PAGE_TWO,
+} from './framework/registry'
 import { type Prefs, speed, speedUnit } from './prefs'
 import { Scaled } from './Scaled'
 
@@ -22,12 +31,6 @@ const MINIMAP_SCALE = 0.45
 const SWIPE = 50
 /** How far a pointer moves before it's a drag, not a tap (px): a finger's tap wanders a little. */
 const DRAG = 14
-
-/** The apps in the dock, on every page; and each page's own. */
-const DOCK: AppId[] = ['maps', 'music', 'youtubeMusic', 'spotify']
-const PAGE_ONE: AppId[] = ['freight', 'truck', 'commands', 'settings']
-const PAGE_TWO: AppId[] = ['jobMarket', 'garage', 'youtube', 'nupay', 'services', 'character', 'tiktok', 'suspension']
-const PAGE_THREE: AppId[] = ['camera', 'floatScreen', 'brakes', 'gears', 'lights']
 
 /** The home screen's page last shown: back from an app, the phone is on the page it was left on (owner 2026-11-11:
  * out of TikTok, on the second page, it went back to the first, "to drag again each time"). */
@@ -49,20 +52,6 @@ export interface HomeWords {
  * screen's key held), their dots, and the dock under them. The first page has the widgets (the time, the
  * weather or the truck, what plays, where the truck is headed) and the apps; the second, the map.
  */
-const IPAD_DOCK: AppId[] = ['maps', 'youtube', 'youtubeMusic', 'spotify', 'jobMarket', 'settings']
-const IPAD_PAGE_ONE: AppId[] = [
-  'jobMarket',
-  'garage',
-  'youtube',
-  'tiktok',
-  'nupay',
-  'freight',
-  'truck',
-  'commands',
-  'services',
-  'settings',
-]
-const IPAD_PAGE_TWO: AppId[] = ['character', 'music', 'suspension', 'camera', 'floatScreen', 'brakes', 'gears', 'lights']
 
 export function Home({
   words,
@@ -275,7 +264,7 @@ export function Home({
   )
 }
 
-function Icons({ apps, words, open }: { apps: AppId[]; words: HomeWords; open: (app: AppId) => void }) {
+function Icons({ apps, words, open }: { apps: readonly AppId[]; words: HomeWords; open: (app: AppId) => void }) {
   return (
     <nav className="ios-grid">
       {apps.map((id) => (

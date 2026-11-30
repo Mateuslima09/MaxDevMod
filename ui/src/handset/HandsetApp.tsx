@@ -23,6 +23,7 @@ import { CouplingStep } from './FifthWheel'
 import { COMMAND_WORDS } from './commandWords'
 import { goFullScreen } from './fullScreen'
 import { Home } from './Home'
+import { hasCustomChrome, hasOwnHeader, isCompactApp } from './framework/registry'
 import { type AppId, AppIcon, RowIcon } from './icons'
 import { List, Row, Segmented } from './ios'
 import {
@@ -68,8 +69,6 @@ import '../cabin/apps/apps.css'
 /** How much smaller the cab's own screens are drawn in the phone: the map's, and the music apps'. */
 const MAP_SCALE = 0.55
 const MUSIC_SCALE = 0.5
-/** The apps that show one of the cab's screens: a compact bar, the screen the rest. */
-const CAB_APPS: AppId[] = ['maps', 'youtubeMusic', 'spotify']
 
 /**
  * The phone in the game (owner 2026-11-01: "a phone that shows up in the game at a key... as if it were a real
@@ -110,12 +109,12 @@ export function HandsetApp({ remote }: { remote: boolean }) {
   useEffect(() => {
     if (opened?.app === 'character') setApp('character')
   }, [opened])
-  const compact = app !== null && CAB_APPS.includes(app)
+  const compact = isCompactApp(app)
   // TikTok's own site shows under the page, through its app (the phone in the game's alone).
   const onTikTok = app === 'tiktok' && !remote
   // YouTube on the in-game iPad/phone shows YouTube's ad-free video layer under the transparent video hole.
   const onYouTube = app === 'youtube' && !remote
-  const customChrome = onTikTok || app === 'youtube'
+  const customChrome = hasCustomChrome(app, remote)
   useTikTokNotifications(prefs, remote)
   useGameNotifications(prefs.alertsOff, remote)
   // The cargo's paper to sign, in place of the phone (the phone in the game's alone: the host shows it large).
@@ -180,8 +179,8 @@ export function HandsetApp({ remote }: { remote: boolean }) {
             )}
             {!customChrome && <ScrollThumb target={content} />}
             <div className={`ios-content ios-content-${app}`} ref={content}>
-              {/* Nupay, Garage, TikTok and YouTube have their own headers. */}
-              {!compact && app !== 'nupay' && app !== 'garage' && !customChrome && (
+              {/* Nupay, Garage, TikTok and YouTube have their own headers (declared in framework/registry.ts). */}
+              {!compact && !hasOwnHeader(app) && !customChrome && (
                 <h1 className="ios-large-title">{words.apps[app]}</h1>
               )}
               {app === 'maps' && (
