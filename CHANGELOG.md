@@ -3,6 +3,21 @@
 What changed in each release of WestPlay. The newest release's notes are what the app shows when it offers the
 update.
 
+## Unreleased (MAXDEV MOD 3.0 — Preparação Arquitetural)
+- Arquitetura modular preparada para o MAXDEV MOD 3.0 sem alterações funcionais nem quebra de ABI (`Bridge` v60 preservada):
+  - **MAXDEV CORE:** `crates/shared` fatiado em `bridge`, `economy`, `input`, `screens`, `seqlock` e `telemetry`; protocolo Host ↔ WebView isolado em `crates/host/src/protocol.rs` e `ui/src/shared/protocol/{vehicle,economy,media,mobile}.ts`.
+  - **MAXDEV LIFE:** `character::animation` (Animation Manager), `character::behavior` (Behavior Manager), `character::memory` e fachada `life.rs` preservando 100% dos Movers, relógios individuais e física de caminhada.
+  - **MAXDEV INTERACTION:** quebra do ciclo `hints` ↔ `hud` via `hints::types`, extração de `character::prompts` e fachada `interaction.rs`.
+  - **MAXDEV MOBILE:** framework declarativo `AppRegistry` em `ui/src/handset/framework/` integrado ao `HandsetApp` e `Home`.
+  - **MAXDEV SYSTEM & GAME INTEGRATION:** extração de `brake_smoke/{scene_capture,math,sim,renderer,mod}.rs` e `crates/host/src/{process,services,system}.rs`.
+  - Documentação central adicionada: `ARCHITECTURE.md`, `MODULES.md`, `ROADMAP.md` e `DEPENDENCIES.md`.
+
+## 2.5.3 (2026-11-29)
+- Sujeira 3D completa + lavagem interativa com WAP + gotas de chuva na lataria.
+- HUD de Câmbio / Marchas com configuração completa no app Câmbio.
+- Lanterna tática 3D PBR (`F`) e ajuste de faróis baixo/alto ao vivo.
+- Engate manual independente da Nota Fiscal e melhorias no celular (3ª tela, Personagem, YouTube Mix contínuo e rolagem lateral no YT Music).
+
 ## 2.4.8 (beta, 2026-11-21)
 - Brake fade: no brake left at 400 °C. Braking from about 320 °C grinds, a steady sound while the pedal is held;
   the dashboard's warning, longer now, comes at the temperature you choose in the Freios app (320 to 380 °C, 360
