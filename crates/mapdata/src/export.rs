@@ -50,6 +50,9 @@ pub struct Options {
     /// Set to stop the export (another thread may): it ends at its next step with [`ExportError::Stopped`],
     /// letting go of all it holds. The map it was writing isn't touched: its manifest is written last.
     pub stop: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    /// The Mapa Vivo (live.rs): the map read from the game's memory, used when the map's own files give no
+    /// roads (a protected map mod).
+    pub live: Option<std::path::PathBuf>,
 }
 
 /// How far an export has got.
@@ -160,13 +163,22 @@ pub fn export(
     let size = std::cell::Cell::new(None);
     let mut tell = |stage, done| progress(Progress { stage, done, size: size.take() });
     tell(Stage::Reading, 0.0);
-    let definitions = world::load_definitions(files)?;
+    let mut definitions = world::load_definitions(files)?;
     let stop = options.stop.clone().unwrap_or_default();
     let stopped = || stop.load(std::sync::atomic::Ordering::Relaxed);
     // Reading, to 0.15 of the whole, by the map's sector files.
     let mut map = world::load_drawn_map_telling(files, &options.map, &definitions, &mut |done| {
         tell(Stage::Reading, 0.15 * done)
     })?;
+    // No roads in the files (a protected map mod): the map the game had in memory, if there's one.
+    let live = match &options.live {
+        Some(path) if road_extent(&map).is_none() && path.exists() => {
+            map = crate::live::load(path, files, &mut definitions)?;
+            Some(path)
+        }
+        _ => None,
+    };
+    let definitions = definitions;
     if stopped() {
         return Err(ExportError::Stopped);
     }
@@ -230,7 +242,10 @@ pub fn export(
         // drawing let go of its terrain) and drawn with every piece's land held to the end, as always comes out
         // right.
         drop(export);
-        map = world::load_drawn_map_telling(files, &options.map, &definitions, &mut |_| {})?;
+        map = match live {
+            Some(path) => crate::live::load(path, files, &mut world::load_definitions(files)?)?,
+            None => world::load_drawn_map_telling(files, &options.map, &definitions, &mut |_| {})?,
+        };
         export = area::export(
             &mut map,
             &definitions,
@@ -357,6 +372,7 @@ pub fn export(
         "countries": format!("{folder}/countries.json"),
         "pumps": format!("{folder}/pumps.json"),
         "source": options.source,
+        "live": live.is_some(),
     });
     std::fs::write(tiles_dir.join("places.json"), serde_json::to_vec(&places).map_err(std::io::Error::other)?)?;
     std::fs::write(tiles_dir.join("countries.json"), countries.to_json().to_string())?;

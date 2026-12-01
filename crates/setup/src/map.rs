@@ -88,6 +88,27 @@ pub fn source(game: &Game, profile: &Profile, language: Option<&str>) -> serde_j
     })
 }
 
+/// The Mapa Vivo's file in a map's folder: the map read from the game's memory while this profile played
+/// (docs/gps/FASE2.md), for a protected map mod. Only on the player's PC.
+pub const LIVE_FILE: &str = "mapa-vivo.txt";
+/// How the Mapa Vivo builds a map: raised, only the maps built from one are built again. 2: the places in a
+/// protected mod's prefabs (fuel, service, garages, dealers, recruitment, rest areas) from its raw part.
+/// 3: rest areas by their size and flags (Minas Gerais marks them 0xC), not 0xD alone.
+pub const LIVE_VERSION: u32 = 3;
+/// Its raw part (`ultimo-bruto.txt` as the plugin writes it): what the Mapa Vivo doesn't read yet.
+pub const LIVE_RAW_FILE: &str = "mapa-vivo-bruto.txt";
+
+/// `source` with the Mapa Vivo's file in `folder` (its size and time), when there's one: a new one builds the map
+/// again.
+pub fn with_live(mut source: serde_json::Value, folder: &Path) -> serde_json::Value {
+    let live = folder.join(LIVE_FILE);
+    if live.exists() {
+        let (size, modified) = stamp(&live);
+        source["live"] = json!({ "size": size, "modified": modified, "version": LIVE_VERSION });
+    }
+    source
+}
+
 /// Whether the map in `folder` isn't (yet) what `source` would build.
 pub fn needs_building(folder: &Path, source: &serde_json::Value) -> bool {
     let Some(built) = export::built_from(folder) else { return true };
@@ -215,8 +236,9 @@ pub fn build(
         map: profile.map.clone(),
         language: language.map(str::to_owned),
         around: None,
-        source: Some(source(game, profile, language)),
+        source: Some(with_live(source(game, profile, language), &out)),
         stop,
+        live: Some(out.join(LIVE_FILE)).filter(|live| live.exists()),
     };
     let mut skipped: Vec<PathBuf> = Vec::new();
     let mut left_out: Vec<LeftOut> = Vec::new();

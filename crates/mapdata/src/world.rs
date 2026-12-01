@@ -89,6 +89,8 @@ pub struct City {
 #[derive(Default)]
 pub struct Definitions {
     pub road_looks: HashMap<u64, RoadLook>,
+    /// Road look names (`name: "balt road 1 tmpl"`) → their tokens: the Mapa Vivo knows a road's look by name (live.rs).
+    pub road_look_names: HashMap<String, u64>,
     /// Prefab model token → its descriptor's path.
     pub prefab_paths: HashMap<u64, String>,
     /// Prefab model token → its model's descriptor's path (`.pmd`; its `.pmg` beside it): the places'
@@ -116,6 +118,9 @@ pub struct Definitions {
     /// Curve model tokens (`curve.*`) that are a tunnel's ([`tunnel_curve`]): the tube the newer maps build their
     /// tunnels of (Iberia, the Balkans, Greece, the Nordic countries), laid along the road through it.
     pub tunnel_curves: HashSet<u64>,
+    /// Prefab descriptors as the game held them in memory (live.rs), by path: a protected mod's, whose files
+    /// can't be read.
+    pub live_prefabs: HashMap<String, Vec<u8>>,
 }
 
 /// A structure set (a curve model whose path names one): its model's file, and each variation's parts (the
@@ -242,6 +247,9 @@ pub fn load_definitions(files: &GameFiles) -> Result<Definitions, FileError> {
     for unit in sii::read_family(files, "/def/world", "road_look")? {
         if let Some(token) = token_after(&unit.name, "road.") {
             definitions.road_looks.insert(token, road_look(&unit));
+            if let Some(name) = unit.get("name") {
+                definitions.road_look_names.entry(name.trim_matches('"').to_owned()).or_insert(token);
+            }
         }
     }
     for unit in sii::read_family(files, "/def/world", "prefab")? {
@@ -766,7 +774,10 @@ impl<'a> Prefabs<'a> {
             .entry(model)
             .or_insert_with(|| {
                 let path = definitions.prefab_paths.get(&model)?;
-                prefab::parse(&files.read(path).ok()??).ok()
+                match files.read(path).ok().flatten() {
+                    Some(data) => prefab::parse(&data).ok(),
+                    None => prefab::parse(definitions.live_prefabs.get(path.trim_matches('"'))?).ok(),
+                }
             })
             .as_ref()
     }

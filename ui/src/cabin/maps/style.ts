@@ -120,52 +120,61 @@ const PALETTES: Record<Appearance, Palette> = {
   // forecourt, a company's yard) Apple's grey for such ground (#eae9e3, by Ankara's lake), darker than the
   // white roads through them: near white, they hid those roads (a service area's slip roads, which showed
   // when paved was #d6d1c6 on #e6e2d9).
+  // MaxDevMod's own (owner 2026-12-01: "o mapa com a nossa cara, sem o azul"): the Launcher's colours, a neutral
+  // light grey ground, white streets, fast roads a cooler grey, water a muted blue-grey, the route in the
+  // MaxDevMod red.
   light: {
-    ground: '#f4f1eb',
-    water: '#8fdaf8',
-    areas: ['#eae9e3', '#eae9e3', '#e9e9e2', '#bee89c'],
-    buildings: '#e2e2db',
+    ground: '#f2f1ef',
+    water: '#a7cde0',
+    areas: ['#dfdcd7', '#dfdcd7', '#d5d2cc', '#cfe5bf'],
+    buildings: '#e0ddd8',
     roads: {
       rail: { fill: '#c4c2bb', casing: '#c4c2bb' },
-      minor: { fill: '#ffffff', casing: '#ebe8e2' },
-      local: { fill: '#ffffff', casing: '#ebe8e2' },
-      trunk: { fill: '#b3b5b9', casing: '#aeb0b4' },
-      motorway: { fill: '#b3b5b9', casing: '#aeb0b4' },
+      minor: { fill: '#ffffff', casing: '#e3e0db' },
+      local: { fill: '#ffffff', casing: '#e3e0db' },
+      trunk: { fill: '#c9ccd2', casing: '#bcc0c6' },
+      motorway: { fill: '#c9ccd2', casing: '#bcc0c6' },
     },
     // The soft shadow under the roads kept (owner 2026-10-22: white roads on the pale ground hard to see
     // without it), as it was before Apple's colours.
     roadShadow: 'rgb(50 42 25 / 0.42)',
-    tunnel: '#e0dbcd',
-    route: { fill: '#2f7cf6', casing: '#1559c9' },
-    offered: { fill: '#a9c7f5', casing: '#7d9fd6' },
+    tunnel: '#e2dfd9',
+    route: { fill: '#e2242b', casing: '#a3161b' },
+    offered: { fill: '#f2a6a9', casing: '#d07a7e' },
   },
   // Apple's dark map (sampled from the owner's screenshots of it, 2026-10-22): slate-blue ground, its
   // buildings a lighter slate, deep blue water, teal parks; the roads light lines further out and dark
   // bands closer in, darker than the ground, with no shadow.
+  // MaxDevMod's own by night: the Launcher's graphite (its surface #16191e, its lines #252a32 and #333a45), the
+  // roads lighter greys, faster ones lighter still, water a deep petrol, parks a dark green, the route the
+  // MaxDevMod red at its brightest (#ff3a40).
   dark: {
-    ground: '#374d64',
-    water: '#1b3479',
-    areas: ['#33465c', '#3b5169', '#4d6785', '#005d5b'],
-    buildings: '#455f7d',
+    ground: '#16191e',
+    water: '#0e2433',
+    // The game's paved and light areas (a filling station's forecourt, a company's yard) the colour of the
+    // streets, as the game's own map paints them: a shade off the ground, they vanished (owner 2026-12-01, the
+    // Posto Tartária's forecourt in Minas Gerais).
+    areas: ['#2b313a', '#2b313a', '#353c46', '#1b3326'],
+    buildings: '#252a32',
     roads: {
-      rail: { fill: '#56667e', casing: '#56667e' },
-      minor: { fill: '#2e343f', casing: '#29303a' },
-      local: { fill: '#2e343f', casing: '#29303a' },
-      trunk: { fill: '#2e343f', casing: '#29303a' },
-      motorway: { fill: '#2e343f', casing: '#29303a' },
+      rail: { fill: '#3a414c', casing: '#3a414c' },
+      minor: { fill: '#2b313a', casing: '#20252c' },
+      local: { fill: '#2b313a', casing: '#20252c' },
+      trunk: { fill: '#38404b', casing: '#252a32' },
+      motorway: { fill: '#444d5a', casing: '#2b313a' },
     },
     roadsFar: {
-      rail: { fill: '#56667e', casing: '#56667e' },
-      minor: { fill: '#56667e', casing: '#334459' },
-      local: { fill: '#63738b', casing: '#334459' },
-      trunk: { fill: '#6d7e97', casing: '#334459' },
-      motorway: { fill: '#7888a2', casing: '#334459' },
+      rail: { fill: '#3a414c', casing: '#3a414c' },
+      minor: { fill: '#3a414c', casing: '#20252c' },
+      local: { fill: '#4a525e', casing: '#20252c' },
+      trunk: { fill: '#5d6672', casing: '#252a32' },
+      motorway: { fill: '#727b88', casing: '#252a32' },
     },
     roadShadow: 'rgb(0 0 0 / 0)',
-    tunnel: '#334457',
-    route: { fill: '#3d8bff', casing: '#1b4a96' },
+    tunnel: '#1f242b',
+    route: { fill: '#ff3a40', casing: '#8e1418' },
     // Lighter than the ground (the old dark grey-blue vanished into the slate).
-    offered: { fill: '#7f9bcb', casing: '#45608f' },
+    offered: { fill: '#7a4549', casing: '#4a2629' },
   },
 }
 

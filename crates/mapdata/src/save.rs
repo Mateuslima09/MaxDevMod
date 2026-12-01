@@ -92,6 +92,15 @@ fn unscramble(data: &[u8]) -> Result<Vec<u8>, SaveError> {
     Ok(data[6..].iter().enumerate().map(|(place, &byte)| byte ^ key(place)).collect())
 }
 
+/// The save as the game reads it once decrypted (text `SiiN` or binary `BSII`); other files as they are.
+pub fn plain(data: &[u8]) -> Result<Vec<u8>, SaveError> {
+    match data.get(..4) {
+        Some(b"ScsC") => decrypt(data),
+        Some(b"3nK") => unscramble(data),
+        _ => Ok(data.to_vec()),
+    }
+}
+
 fn decrypt(data: &[u8]) -> Result<Vec<u8>, SaveError> {
     let iv: [u8; 16] = data.get(36..52).ok_or(SaveError::Truncated)?.try_into().unwrap();
     let size = u32::from_le_bytes(data.get(52..56).ok_or(SaveError::Truncated)?.try_into().unwrap()) as usize;

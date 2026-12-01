@@ -76,8 +76,10 @@ import { type Area, type OtherPlayer, trackAt } from './truckersmpFeed'
 // pre-bundled it.
 maplibregl.setWorkerUrl(workerUrl)
 
-/** The driving view's tilt, degrees: none, the map flat and seen from above (style.ts RAISED_BUILDINGS). */
-const PITCH = 0
+/** The driving view's tilt, degrees: behind the truck, looking ahead down the road, as Google's navigation
+ * (owner 2026-12-01: "uma visão mais panorâmica"). The buildings stay flat (style.ts RAISED_BUILDINGS): the
+ * tilt alone costs the GPU only the farther tiles in view. */
+const PITCH = 50
 /** The truck sits this far down the map (share of its height above it), leaving the road ahead in view. */
 const PUCK_FROM_TOP = 0.66
 /** How quickly the map turns after the truck (ms): slow enough to feel calm, quick enough to keep up. */

@@ -22,6 +22,7 @@ pub mod gdeflate;
 pub mod geometry;
 pub mod junctions;
 pub mod lanes;
+pub mod live;
 pub mod locale;
 pub mod prefab;
 pub mod reader;

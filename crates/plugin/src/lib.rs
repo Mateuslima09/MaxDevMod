@@ -38,6 +38,8 @@ mod keybinds;
 mod keyboard;
 mod life;
 mod log;
+mod mapa_vivo_sonda;
+mod mapa_vivo_dump;
 mod hide_virtual;
 mod mirror;
 mod mirror_camera_probe;

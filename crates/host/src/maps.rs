@@ -241,6 +241,22 @@ struct Basis {
 /// built from changes, not every few seconds.
 type Failures = HashMap<PathBuf, (serde_json::Value, String)>;
 
+/// Whether a map is being built or waits to be (the game closed, memory to spare): the app closing with the game
+/// waits for it (app/src/main.rs `watch_game_exit`), a map being built only while the game is closed.
+static BUSY: AtomicBool = AtomicBool::new(false);
+/// When the maps were last looked at with the game closed (seconds since 1970), nothing left to build.
+static SETTLED_AT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Whether the maps have been looked at since the given time (seconds since 1970) with the game closed and none is being
+/// built or waits to be: the app may close.
+pub fn settled_since(since: u64) -> bool {
+    !BUSY.load(Ordering::Relaxed) && SETTLED_AT.load(Ordering::Relaxed) >= since
+}
+
+fn now_seconds() -> u64 {
+    SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
 fn watch(maps: &Path, set_up: &SetUpGame, sender: &Sender<MapUpdate>, played: &PlayedMap) {
     let userdata = places::steam().map(|steam| steam.join("userdata"));
     let mut sent: Option<MapUpdate> = None;
@@ -325,6 +341,8 @@ fn watch(maps: &Path, set_up: &SetUpGame, sender: &Sender<MapUpdate>, played: &P
                         break 'look (MapUpdate { folder, built, status, profiles: Vec::new() }, false, false);
                     }
                 };
+                let mut wants = wants;
+                adopt_live_map(&mut wants);
                 let profile = &wants[0].profile;
                 let mut shared = played.lock().unwrap_or_else(|e| e.into_inner());
                 if shared.as_ref().is_none_or(|(known_game, known)| known_game != game || known != profile) {
@@ -339,6 +357,14 @@ fn watch(maps: &Path, set_up: &SetUpGame, sender: &Sender<MapUpdate>, played: &P
                 (update, more, true)
             }
         };
+        // Busy while a map is built or waits for its turn (not for the game: closing the app with the game is
+        // what waits here, and a map waiting for memory may wait long).
+        let waiting = |status: &MapStatus| matches!(status, MapStatus::Queued | MapStatus::Building { .. });
+        let busy = more || waiting(&update.status) || update.profiles.iter().any(|p| waiting(&p.status));
+        BUSY.store(busy, Ordering::Relaxed);
+        if looked && !busy && !game::running() {
+            SETTLED_AT.store(now_seconds(), Ordering::Relaxed);
+        }
         if sent.as_ref() != Some(&update) {
             if sender.send(update.clone()).is_err() {
                 return;
@@ -450,7 +476,7 @@ fn wants(game: &Game, documents: &Path, userdata: Option<&Path>, basis: &Basis, 
         }
         wants.push(Want {
             dirs: vec![profile.dir.clone()],
-            source: map::source(game, &profile, language.as_deref()),
+            source: map::with_live(map::source(game, &profile, language.as_deref()), &folder),
             allowed: !profile.plays_hvt_map(),
             folder,
             profile,
@@ -477,6 +503,34 @@ fn wants(game: &Game, documents: &Path, userdata: Option<&Path>, basis: &Basis, 
         wants.insert(at.min(wants.len()), want);
     }
     wants
+}
+
+/// The Mapa Vivo the plugin last wrote (`Documents\WestPlay\mapa-vivo\ultimo.txt`: the map read from the game's
+/// memory, docs/gps/FASE2.md) moved into the played profile's map folder, its map then built again from it (its
+/// `source` changes). Only a profile's map (never TruckersMP's: the plugin never reads there), one allowed.
+fn adopt_live_map(wants: &mut [Want]) {
+    let Some(written) = places::documents().map(|dir| dir.join("WestPlay").join("mapa-vivo").join("ultimo.txt")) else { return };
+    let Some(want) = wants.first_mut().filter(|want| !want.truckersmp && want.allowed) else { return };
+    if !written.exists() {
+        return;
+    }
+    let target = want.folder.join(map::LIVE_FILE);
+    let moved = std::fs::create_dir_all(&want.folder)
+        .and_then(|()| std::fs::copy(&written, &target))
+        .and_then(|_| std::fs::remove_file(&written));
+    // Its raw part beside it (fields not worked out yet: services, garages, prefabs' own descriptors), kept for
+    // the builder to read as they are worked out.
+    let raw = written.with_file_name("ultimo-bruto.txt");
+    if raw.exists() {
+        let _ = std::fs::copy(&raw, want.folder.join(map::LIVE_RAW_FILE)).and_then(|_| std::fs::remove_file(&raw));
+    }
+    match moved {
+        Ok(()) => {
+            log!("maps: mapa vivo guardado para o perfil {} ({})", want.profile.name, target.display());
+            want.source = map::with_live(want.source.clone(), &want.folder);
+        }
+        Err(error) => log!("maps: mapa vivo não guardado: {error}"),
+    }
 }
 
 /// Removes the maps in `maps` no profile wants any more (owner 2026-10-22): a profile deleted, its map mods
@@ -657,6 +711,7 @@ fn carry_out(
         return (update(&states), false);
     }
     let want = &wants[next];
+    BUSY.store(true, Ordering::Relaxed);
     let mut during = states.clone();
     let mut last_told = -1.0f32;
     let mut last_stage = None;

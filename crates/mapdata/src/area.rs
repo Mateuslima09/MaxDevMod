@@ -688,6 +688,10 @@ pub fn export(
     for (place, at) in overlay_places {
         let known = prefab_places_at.iter().any(|&(other, there)| other == place && distance(at, there) < SAME_PLACE);
         if !known {
+            // The places a player drives to (the Mapa Vivo's), searchable as a prefab's are.
+            if matches!(place, Place::Fuel | Place::Service | Place::Garage | Place::Dealer | Place::Recruitment) {
+                to_route.push((place, None, at, None));
+            }
             features.push(place_feature(at, place, place.generic_name(strings)));
             counts.places += 1;
         }
@@ -1725,6 +1729,12 @@ impl Place {
             "toll_ico" => Some(Self::Toll),
             "border_ico" => Some(Self::Border),
             "weigh_ico" => Some(Self::WeighStation),
+            // A protected mod's places, as the Mapa Vivo marks them (live.rs).
+            "gas_ico" => Some(Self::Fuel),
+            "service_ico" => Some(Self::Service),
+            "garage_ico" => Some(Self::Garage),
+            "dealer_ico" => Some(Self::Dealer),
+            "recruit_ico" => Some(Self::Recruitment),
             _ => None,
         }
     }

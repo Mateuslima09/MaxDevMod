@@ -555,6 +555,16 @@ impl Image {
             .collect()
     }
 
+    /// Where the image is mapped.
+    pub(crate) fn base(&self) -> usize {
+        self.base
+    }
+
+    /// The image's constants (`.rdata`): where they start, and how long they are.
+    pub(crate) fn constants_range(&self) -> (usize, usize) {
+        self.rdata
+    }
+
     /// Whether `at` lies in the image's constants (`.rdata`).
     pub(crate) fn in_constants(&self, at: usize) -> bool {
         (self.rdata.0..self.rdata.0 + self.rdata.1).contains(&at)
@@ -617,7 +627,7 @@ impl Image {
     /// The global holding the core object and the navigator's offset in it, from the telemetry getter for
     /// `truck.navigation.distance` (registered right beside its name): `sub rsp, 28h; mov rax, [global]`,
     /// then `lea rcx, [rax + navigator]` (as crates/host/src/route.rs finds them).
-    fn navigator(&self) -> Option<(usize, usize)> {
+    pub(crate) fn navigator(&self) -> Option<(usize, usize)> {
         let name = self.constant(b"truck.navigation.distance\0")?;
         let code = self.code();
         for site in (0..code.len() - 7).map(|i| self.text.0 + i).filter(|&at| self.lea_target(at) == Some(name)) {

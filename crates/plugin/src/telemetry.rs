@@ -850,6 +850,8 @@ unsafe fn on_game_event(event: u32, info: *const c_void) {
                 crate::bank::serve();
                 // In-memory Company / Fleet & Garage Manager: trucks, trailers, and garage upgrades on the main thread.
                 crate::fleet::serve();
+                // Mapa Vivo, fase 1: a sonda (so com a marca em Documents\WestPlay, nunca no TruckersMP).
+                crate::mapa_vivo_sonda::on_frame_end();
                 // The walking test: on the game's main thread too (it calls the game's camera).
                 crate::character::on_frame_end();
                 // Phase 1 dirt simulator: pure CPU telemetry step (zero GPU impact).
