@@ -176,6 +176,7 @@ pub unsafe extern "system" fn scs_telemetry_shutdown() {
 /// As [`scs_telemetry_shutdown`].
 unsafe fn shutdown() {
     crate::character::shutdown();
+    crate::keybinds::shutdown();
     // SAFETY: on the game's main thread, after a successful init; a detour still running on the render
     // thread is given time to return below, before the plugin can be unloaded.
     unsafe {

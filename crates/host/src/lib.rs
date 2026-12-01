@@ -937,6 +937,10 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
             for (keybind, value) in Keybind::ALL.into_iter().zip(config.settings.get().keybinds.bridge_values()) {
                 host.keybind_slot(keybind).store(value, Ordering::Release);
             }
+            for (i, (button, device)) in config.settings.get().keybinds.bridge_pads().into_iter().enumerate() {
+                host.pad_devices[i].store(device, Ordering::Release);
+                host.pad_buttons[i].store(button, Ordering::Release);
+            }
             let character = config.settings.get().character;
             host.character_sensitivity.store(character.sensitivity.get(), Ordering::Release);
             host.character_enabled.store(u32::from(character.enabled), Ordering::Release);

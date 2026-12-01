@@ -165,6 +165,11 @@ async function chamar(comando, args) {
     }
     case "nome_tecla":
       return null;
+    case "escutar_botao":
+      await new Promise((r) => setTimeout(r, 1500));
+      return { button: 16777220, device: 203702381, nome: "Botão 5", aparelho: "Logitech G29 Driving Force Racing Wheel USB" };
+    case "nome_botao":
+      return { button: args.button, device: args.device, nome: "Botão 5", aparelho: "Logitech G29 Driving Force Racing Wheel USB" };
     case "preferencias":
       return previaPreferencias;
     case "salvar_preferencias":
@@ -216,7 +221,7 @@ let previaConfig = {
   interaction: { key: 164, mode: "hold", sensitivity: 1.0 },
   keybinds: {
     volumeUp: { key: 51, withInteractionKey: true }, volumeDown: { key: 49, withInteractionKey: true },
-    playPause: { key: 50, withInteractionKey: true }, phone: { key: 52, withInteractionKey: true },
+    playPause: { key: 50, withInteractionKey: true }, phone: { key: 52, withInteractionKey: true, pad: { button: 16777220, device: 203702381 } },
     character: { key: 53, withInteractionKey: true }, hints: { key: 54, withInteractionKey: true },
     roughRoad: { key: 55, withInteractionKey: true },
   },

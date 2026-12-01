@@ -659,7 +659,7 @@ pub(super) unsafe fn frame(state: &mut State) {
     refuel.last_fuel = fuel;
     let is_full = full(fuel, capacity);
     let standing = truck.speed.abs() < STANDING;
-    let shown = crate::d3d::game_shown();
+    let shown = crate::d3d::game_has_keys();
     let activate_down = shown && refuel.keys.iter().any(|&key| really_down(VIRTUAL_KEY(key as u16)));
     if activate_down {
         refuel.key_down = Some(Instant::now());

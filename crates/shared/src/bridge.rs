@@ -1,4 +1,4 @@
-//! Shared-memory [`Bridge`] layout (`WPB7` v60) and Windows file-mapping lifecycle ([`BridgeMapping`]).
+//! Shared-memory [`Bridge`] layout (`WPB7` v62) and Windows file-mapping lifecycle ([`BridgeMapping`]).
 
 use std::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
 
@@ -9,7 +9,7 @@ use windows::Win32::System::Memory::{
 use windows::core::HSTRING;
 
 use crate::economy::{BankBlock, FleetBlock, FuelBill, JobMarketBlock, MoneyEvents, RouteBlock};
-use crate::input::{Keybind, PointerBlock, TypingBlock};
+use crate::input::{KEYBIND_COUNT, Keybind, PointerBlock, TypingBlock};
 use crate::seqlock::SeqLock;
 use crate::telemetry::{JobInfo, Nearby, Telemetry, TruckInfo};
 
@@ -20,7 +20,7 @@ pub fn bridge_name() -> String {
     format!("Local\\MaxDevMod.Bridge.v{BRIDGE_VERSION}")
 }
 pub const BRIDGE_MAGIC: u32 = u32::from_le_bytes(*b"WPB7");
-pub const BRIDGE_VERSION: u32 = 61;
+pub const BRIDGE_VERSION: u32 = 62;
 
 #[repr(C)]
 pub struct Bridge {
@@ -256,6 +256,11 @@ pub struct HostBlock {
     /// 1 = on (blocks cab coupling key/button and requires coupling/uncoupling on foot),
     /// 2 = off (vanilla cab coupling), 0 = unset (falls back to `freight_papers` for older hosts).
     pub manual_coupling: AtomicU32,
+    /// Each [`Keybind`]'s controller button besides its key (owner 2026-12-01: the wheel's, an Xbox or PlayStation
+    /// controller's), in [`Keybind::ALL`]'s order: [`crate::pad::PadButton::value`] (0: none) and, in
+    /// `pad_devices`, [`crate::pad::PadButton::device`]. Pressed alone, never with the interaction key.
+    pub pad_buttons: [AtomicU32; KEYBIND_COUNT],
+    pub pad_devices: [AtomicU32; KEYBIND_COUNT],
 }
 
 impl HostBlock {

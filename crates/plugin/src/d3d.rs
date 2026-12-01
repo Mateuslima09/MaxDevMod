@@ -554,6 +554,75 @@ pub fn game_shown() -> bool {
     !window.is_invalid() && unsafe { IsWindowVisible(window).as_bool() && !IsIconic(window).as_bool() }
 }
 
+/// Whether the player is in the game, for its keys and buttons (owner 2026-12-01: "quando eu saio da tela do ETS, mesmo
+/// com o jogo aberto, e clico na segunda tela e mexo em alguma tecla, o plugin reconhece"): the game's window shown
+/// and in front, or in front of it a window of the game's own or Lossless Scaling's (owner 2026-10-28: its window
+/// is in front of the game it scales). Windows tells the keys pressed anywhere, so without this the mod's keys
+/// worked while the player typed in another window.
+pub fn game_has_keys() -> bool {
+    if !game_shown() {
+        return false;
+    }
+    // SAFETY: a plain query.
+    let foreground = unsafe { GetForegroundWindow() };
+    if foreground.is_invalid() {
+        return false;
+    }
+    if game_window() == Some(foreground) {
+        return true;
+    }
+    // Asked once per window in front (a window's process never changes).
+    let key = foreground.0 as isize;
+    if FOREGROUND_ASKED.load(Ordering::Relaxed) == key {
+        return FOREGROUND_PLAYS.load(Ordering::Relaxed);
+    }
+    let plays = ours_or_scaler(foreground);
+    FOREGROUND_PLAYS.store(plays, Ordering::Relaxed);
+    FOREGROUND_ASKED.store(key, Ordering::Relaxed);
+    if !plays {
+        log!("keys: another program's window in front, the mod's keys off until the game's is");
+    }
+    plays
+}
+
+static FOREGROUND_ASKED: AtomicIsize = AtomicIsize::new(0);
+static FOREGROUND_PLAYS: AtomicBool = AtomicBool::new(false);
+
+/// Whether `window` is the game's process's own, or Lossless Scaling's.
+fn ours_or_scaler(window: HWND) -> bool {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{
+        GetCurrentProcessId, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+        QueryFullProcessImageNameW,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+    use windows::core::PWSTR;
+    let mut pid = 0u32;
+    // SAFETY: plain queries about a window and its process; the process's handle is closed after the one question,
+    // and the name is read only as long as Windows said it is.
+    unsafe {
+        GetWindowThreadProcessId(window, Some(&mut pid));
+        if pid == 0 {
+            return false;
+        }
+        if pid == GetCurrentProcessId() {
+            return true;
+        }
+        let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return false };
+        let mut name = [0u16; 1024];
+        let mut length = name.len() as u32;
+        let named = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(name.as_mut_ptr()), &mut length);
+        let _ = CloseHandle(process);
+        named.is_ok() && is_scaler(&String::from_utf16_lossy(&name[..length as usize]))
+    }
+}
+
+/// Lossless Scaling's program, by its path.
+fn is_scaler(path: &str) -> bool {
+    let file = path.rsplit(['\\', '/']).next().unwrap_or(path);
+    file.eq_ignore_ascii_case("LosslessScaling.exe")
+}
+
 /// The game's window (its swap chain's), once looked at.
 pub fn game_window() -> Option<HWND> {
     let window = HWND(GAME_WINDOW.load(Ordering::Relaxed) as *mut c_void);
@@ -681,5 +750,13 @@ mod tests {
         assert_eq!(window_said(window_mode(false, false, true)), "a window, in the background");
         // Never 0, the mode not logged yet.
         assert!((0..8).all(|n| window_mode(n & 1 != 0, n & 2 != 0, n & 4 != 0) != 0));
+    }
+
+    #[test]
+    fn knows_lossless_scaling_by_its_program() {
+        assert!(is_scaler(r"C:\Program Files (x86)\Steam\steamapps\common\Lossless Scaling\LosslessScaling.exe"));
+        assert!(is_scaler("losslessscaling.exe"));
+        assert!(!is_scaler(r"C:\Windows\explorer.exe"));
+        assert!(!is_scaler(r"C:\Lossless Scaling\notepad.exe"));
     }
 }

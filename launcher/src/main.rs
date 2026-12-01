@@ -3,6 +3,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod botoes;
 mod janelas;
 mod motor_aqui;
 mod modo_admin;
@@ -450,6 +451,9 @@ fn main() {
             janelas::config_app,
             janelas::salvar_config_app,
             janelas::nome_tecla,
+            botoes::escutar_botao,
+            botoes::parar_escuta_botao,
+            botoes::nome_botao,
             modo_admin::admin_estado,
             modo_admin::admin_entrar,
             modo_admin::admin_sair,
