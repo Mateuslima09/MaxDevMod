@@ -21,7 +21,8 @@ pub struct Customize {
 }
 
 impl Customize {
-    fn changed(&self) {
+    /// Avisa a tela do caminhão que os papéis de parede ou ícones mudaram (ela relê a pasta).
+    pub fn changed(&self) {
         self.changed.fetch_add(1, Ordering::AcqRel);
     }
 }

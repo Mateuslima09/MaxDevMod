@@ -1,0 +1,218 @@
+//! O que o Launcher enxerga no PC, **só lendo**: os jogos (ETS2/ATS) encontrados, o plugin em cada um e o app
+//! MaxDevMod instalado. Nada aqui grava, move ou apaga arquivo. A detecção dos jogos é a mesma que o app já usa
+//! em campo (`westplay_setup::game`), para não repetir bugs que já foram corrigidos lá.
+
+use std::path::{Path, PathBuf};
+
+use serde::Serialize;
+use westplay_setup::game::{self, FoundBy, Game, Kind};
+use westplay_setup::plugin;
+
+/// Pasta onde o instalador atual (NSIS, modo "usuário atual") coloca o app.
+const PASTA_APP: &str = "MaxDevMod";
+/// Pasta de instalações antigas, de antes da troca de nome.
+const PASTA_APP_LEGADO: &str = "WestPlay";
+/// Executável do app (nome herdado; o Launcher o reconhece como está).
+pub const EXE_APP: &str = "westplay.exe";
+
+/// Tudo o que a tela inicial precisa.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Situacao {
+    pub launcher: String,
+    pub app: Option<App>,
+    /// Instalação antiga encontrada (só informada; o Launcher não mexe nela).
+    pub app_legado: Option<App>,
+    pub jogos: Vec<Jogo>,
+    /// Jogo aberto agora (`ets2`/`ats`), se houver.
+    pub jogo_aberto: Option<&'static str>,
+    /// Versões do jogo já testadas com o plugin.
+    pub versoes_testadas: &'static str,
+    /// Uma atualização interrompida no meio (precisa de restauração).
+    pub transacao_pendente: Option<Pendente>,
+    /// Se este Launcher tem a chave pública do MaxDevMod (sem ela, não atualiza).
+    pub tem_chave: bool,
+    /// Se o MaxDevMod está aberto agora (contas e papel escolhido só com ele fechado).
+    pub app_aberto: bool,
+    /// Onde está o motor (a tela do caminhão): `launcher` (dentro deste), `appAntigo` ou `desligado`. Quem preenche é
+    /// o comando `situacao`, que sabe do motor deste Launcher.
+    pub motor: &'static str,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Pendente {
+    pub versao_nova: String,
+    pub versao_anterior: Option<String>,
+}
+
+/// As pastas de uma atualização: a do app e a do Launcher.
+pub fn pastas() -> Option<crate::instalador::Pastas> {
+    Some(crate::instalador::Pastas { app: pasta_app()?, dados: crate::pasta_dados()? })
+}
+
+fn pendente() -> Option<Pendente> {
+    let t = crate::instalador::transacao_pendente(&pastas()?)?;
+    Some(Pendente { versao_nova: t.versao_nova, versao_anterior: t.versao_anterior })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct App {
+    pub pasta: String,
+    pub versao: Option<String>,
+    pub tem_plugin: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Jogo {
+    /// `ets2` ou `ats`.
+    pub tipo: &'static str,
+    pub nome: &'static str,
+    pub pasta: String,
+    pub versao: Option<String>,
+    pub testado: bool,
+    /// `steam`, `instalado` ou `escolhido`.
+    pub encontrado_por: &'static str,
+    /// `ausente`, `igual` (ao do app instalado), `diferente`, `sem_referencia` (sem app para comparar) ou `erro`.
+    pub plugin: &'static str,
+    /// Outros apps de tela que disputam as telas do caminhão.
+    pub conflitos: Vec<&'static str>,
+}
+
+fn tipo(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Ets2 => "ets2",
+        Kind::Ats => "ats",
+    }
+}
+
+fn local_app_data() -> Option<PathBuf> {
+    std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
+}
+
+/// A pasta do app MaxDevMod (exista ou não). Em build de desenvolvimento, `MAXDEV_PASTA_APP_TESTE` a troca por
+/// uma cópia, para testar atualizações sem tocar na instalação real.
+pub fn pasta_app() -> Option<PathBuf> {
+    #[cfg(debug_assertions)]
+    if let Some(dir) = std::env::var_os("MAXDEV_PASTA_APP_TESTE") {
+        return Some(PathBuf::from(dir));
+    }
+    local_app_data().map(|dir| dir.join(PASTA_APP))
+}
+
+/// O app instalado em `%LOCALAPPDATA%\<pasta>`, se o executável estiver lá.
+fn app_em(dir: PathBuf) -> Option<App> {
+    let exe = dir.join(EXE_APP);
+    exe.is_file().then(|| App {
+        pasta: crate::registro::sem_usuario(&dir),
+        versao: crate::versao::do_arquivo(&exe),
+        tem_plugin: dir.join(plugin::FILE_NAME).is_file(),
+    })
+}
+
+/// O executável do app, para abri-lo.
+pub fn exe_do_app() -> Option<PathBuf> {
+    let exe = pasta_app()?.join(EXE_APP);
+    exe.is_file().then_some(exe)
+}
+
+/// O plugin que acompanha o app instalado: a referência para dizer se o do jogo é "igual".
+fn plugin_do_app() -> Option<PathBuf> {
+    let dll = pasta_app()?.join(plugin::FILE_NAME);
+    dll.is_file().then_some(dll)
+}
+
+pub fn jogo(game: &Game) -> Jogo {
+    let estado_plugin = match plugin_do_app() {
+        None => {
+            if game.plugins_dir().join(plugin::FILE_NAME).is_file() {
+                "sem_referencia"
+            } else {
+                "ausente"
+            }
+        }
+        Some(nosso) => match plugin::state(game, &nosso) {
+            Ok(plugin::State::Missing) => "ausente",
+            Ok(plugin::State::Current) => "igual",
+            Ok(plugin::State::Different) => "diferente",
+            Err(_) => "erro",
+        },
+    };
+    Jogo {
+        tipo: tipo(game.kind),
+        nome: game.kind.name(),
+        pasta: crate::registro::sem_usuario(&game.dir),
+        versao: game.version.map(|v| v.to_string()),
+        testado: game.tested(),
+        encontrado_por: match game.found_by {
+            FoundBy::Steam => "steam",
+            FoundBy::Installed => "instalado",
+            FoundBy::Chosen => "escolhido",
+        },
+        plugin: estado_plugin,
+        conflitos: plugin::other_apps(game),
+    }
+}
+
+pub fn situacao() -> Situacao {
+    let jogos: Vec<Jogo> = game::find().iter().map(jogo).collect();
+    let s = Situacao {
+        launcher: env!("CARGO_PKG_VERSION").to_owned(),
+        app: pasta_app().and_then(app_em),
+        app_legado: local_app_data().and_then(|d| app_em(d.join(PASTA_APP_LEGADO))),
+        transacao_pendente: pendente(),
+        tem_chave: crate::confianca::chave_publica().is_some(),
+        app_aberto: app_aberto(),
+        motor: "desligado",
+        jogos,
+        jogo_aberto: game::running_game().map(tipo),
+        versoes_testadas: game::TESTED_VERSIONS,
+    };
+    crate::registro::linha(&format!(
+        "deteccao: app={} legado={} jogos=[{}] aberto={:?}",
+        s.app.as_ref().and_then(|a| a.versao.as_deref()).unwrap_or("-"),
+        s.app_legado.as_ref().and_then(|a| a.versao.as_deref()).unwrap_or("-"),
+        s.jogos
+            .iter()
+            .map(|j| format!("{} {} plugin={}", j.tipo, j.versao.as_deref().unwrap_or("?"), j.plugin))
+            .collect::<Vec<_>>()
+            .join("; "),
+        s.jogo_aberto,
+    ));
+    s
+}
+
+/// A pasta escolhida pelo jogador, se for uma instalação do jogo.
+pub fn reconhecer(dir: &Path) -> Option<Jogo> {
+    Game::recognise(dir).map(|game| jogo(&game))
+}
+
+/// Se o MaxDevMod está aberto (o processo `westplay.exe`, de qualquer pasta).
+pub fn app_aberto() -> bool {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+    };
+    // SAFETY: uma foto dos processos do PC, fechada abaixo.
+    let Ok(foto) = (unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }) else { return false };
+    let mut entrada = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+    let mut achou = false;
+    // SAFETY: a foto está aberta; `entrada` é local, com o tamanho preenchido como a chamada exige.
+    let mut mais = unsafe { Process32FirstW(foto, &mut entrada) }.is_ok();
+    while mais {
+        let fim = entrada.szExeFile.iter().position(|&c| c == 0).unwrap_or(entrada.szExeFile.len());
+        if String::from_utf16_lossy(&entrada.szExeFile[..fim]).eq_ignore_ascii_case(EXE_APP) {
+            achou = true;
+            break;
+        }
+        // SAFETY: como acima.
+        mais = unsafe { Process32NextW(foto, &mut entrada) }.is_ok();
+    }
+    // SAFETY: a foto é fechada uma vez, depois do último uso.
+    unsafe {
+        let _ = CloseHandle(foto);
+    }
+    achou
+}

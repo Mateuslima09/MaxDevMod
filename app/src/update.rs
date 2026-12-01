@@ -88,7 +88,7 @@ async fn look(app: &AppHandle) -> Result<Option<Offer>, ()> {
     }
     // The host stopped before the installer runs, as when WestPlay quits: the installer replaces its files.
     let handle = app.clone();
-    let updater = match app.updater_builder().on_before_exit(move || crate::stop_host(&handle)).build() {
+    let updater = match app.updater_builder().on_before_exit(move || maxdev_motor::stop_host(&handle)).build() {
         Ok(updater) => updater,
         Err(error) => {
             log!("[update] the updater isn't set up: {error}");

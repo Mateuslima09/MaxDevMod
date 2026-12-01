@@ -1,0 +1,154 @@
+//! As configurações do MaxDevMod, ajustadas pelo Launcher antes de entrar no jogo: abrir e fechar junto com o jogo,
+//! teclas e atalhos, Modo Personagem e os recursos que só se ligam ou desligam.
+//!
+//! Lidas e gravadas pelo **mesmo código do app** (`westplay_host::settings`): mesmo arquivo
+//! (`%APPDATA%\app.westplay\settings.json`), mesmo formato, mesmas correções de valores fora do lugar. O Launcher
+//! só muda as opções da lista [`PERMITIDAS`]: as que o app aplica sozinho ao abrir. As que mexem em arquivos do
+//! jogo quando mudam (suspensão baixa, faróis, resolução e divisão da tela) ficam na janela do próprio app, que
+//! sabe aplicá-las. Gravar só com o MaxDevMod fechado (aberto, ele regravaria as dele por cima).
+
+use std::path::{Path, PathBuf};
+
+use serde_json::Value;
+use westplay_host::settings::{Settings, SettingsFile};
+
+/// O que o Launcher pode mudar, como caminhos no JSON das configurações.
+pub const PERMITIDAS: &[&str] = &[
+    "/launchWithGame",
+    "/interaction/key",
+    "/interaction/mode",
+    "/interaction/sensitivity",
+    "/keybinds/volumeUp",
+    "/keybinds/volumeDown",
+    "/keybinds/playPause",
+    "/keybinds/phone",
+    "/keybinds/character",
+    "/keybinds/hints",
+    "/keybinds/roughRoad",
+    "/character/enabled",
+    "/character/key",
+    "/character/hints",
+    "/cursorSize",
+    "/brakeFade",
+    "/brakeSmoke",
+    "/brakeHud",
+    "/gearHud/enabled",
+    "/suspensionAuto",
+];
+
+/// As configurações como JSON (o mesmo que o app grava), para a tela.
+pub fn ler(dir: &Path) -> Value {
+    serde_json::to_value(SettingsFile::in_dir(dir).load()).unwrap_or(Value::Null)
+}
+
+/// Aplica `mudancas` (um JSON com o mesmo formato) só nas opções [`PERMITIDAS`], passa tudo pelas correções do
+/// app e grava. Devolve como ficou.
+pub fn salvar(dir: &Path, mudancas: &Value) -> std::io::Result<Value> {
+    let arquivo = SettingsFile::in_dir(dir);
+    let config = mesclar(&arquivo.load(), mudancas)?;
+    arquivo.save(&config)?;
+    serde_json::to_value(&config).map_err(std::io::Error::other)
+}
+
+/// `atual` com `mudancas` aplicadas só nas opções [`PERMITIDAS`], passadas pelas correções do app. Serve tanto para o
+/// arquivo (MaxDevMod fechado) quanto para o motor ligado dentro do Launcher, que aplica na hora.
+pub fn mesclar(atual: &Settings, mudancas: &Value) -> std::io::Result<Settings> {
+    let mut atual = serde_json::to_value(atual).map_err(std::io::Error::other)?;
+    for caminho in PERMITIDAS {
+        if let Some(novo) = mudancas.pointer(caminho)
+            && let Some(lugar) = atual.pointer_mut(caminho)
+        {
+            *lugar = novo.clone();
+        }
+    }
+    // As mesmas regras do app: valor que não cabe volta ao padrão daquela opção, número fora da faixa é ajustado.
+    serde_json::from_value(atual).map_err(std::io::Error::other)
+}
+
+/// `Documentos\WestPlay\auto_launch.txt`: o plugin do jogo lê este arquivo para abrir o MaxDevMod quando o jogo
+/// abre (o mesmo que o app faz ao salvar). Com a opção desligada, o arquivo sai.
+pub fn sincronizar_abrir_com_jogo(ligado: bool, exe_app: &Path) -> std::io::Result<()> {
+    let Some(docs) = westplay_setup::places::documents() else { return Ok(()) };
+    marcar_em(&docs.join("WestPlay"), ligado, exe_app)
+}
+
+fn marcar_em(dir: &Path, ligado: bool, exe_app: &Path) -> std::io::Result<()> {
+    let marca = dir.join("auto_launch.txt");
+    if ligado {
+        std::fs::create_dir_all(dir)?;
+        std::fs::write(marca, exe_app.to_string_lossy().as_bytes())
+    } else {
+        match std::fs::remove_file(marca) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// A pasta das configurações do app.
+pub fn pasta() -> Option<PathBuf> {
+    crate::papel::pasta_config_app()
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn muda_so_o_permitido_e_mantem_o_resto() {
+        let tmp = tempfile::tempdir().unwrap();
+        let arquivo = SettingsFile::in_dir(tmp.path());
+        let mut config = arquivo.load();
+        config.look.wallpaper = Some("custom:Serra".into());
+        arquivo.save(&config).unwrap();
+
+        let salvo = salvar(
+            tmp.path(),
+            &json!({
+                "launchWithGame": false,
+                "interaction": { "key": 0x12, "mode": "toggle" },
+                "keybinds": { "phone": { "key": 0x75, "withInteractionKey": false } },
+                "character": { "key": 0x76 },
+                "brakeSmoke": false,
+                // Fora da lista: ignorados.
+                "look": { "wallpaper": "plain" },
+                "suspensionLowFront": "normal"
+            }),
+        )
+        .unwrap();
+        assert_eq!(salvo["launchWithGame"], json!(false));
+        assert_eq!(salvo["interaction"]["key"], json!(0x12));
+        assert_eq!(salvo["interaction"]["mode"], json!("toggle"));
+        assert_eq!(salvo["keybinds"]["phone"], json!({ "key": 0x75, "withInteractionKey": false }));
+        assert_eq!(salvo["character"]["key"], json!(0x76));
+        assert_eq!(salvo["brakeSmoke"], json!(false));
+        assert_eq!(salvo["look"]["wallpaper"], json!("custom:Serra"), "papel não muda por aqui");
+        assert_eq!(salvo["suspensionLowFront"], config_padrao()["suspensionLowFront"], "suspensão não muda por aqui");
+        // E o arquivo, lido pelo app, diz o mesmo.
+        assert_eq!(ler(tmp.path()), salvo);
+    }
+
+    #[test]
+    fn valor_que_nao_cabe_e_corrigido_pelas_regras_do_app() {
+        let tmp = tempfile::tempdir().unwrap();
+        let salvo = salvar(tmp.path(), &json!({ "interaction": { "mode": "qualquer" }, "cursorSize": 42 })).unwrap();
+        assert_eq!(salvo["interaction"]["mode"], config_padrao()["interaction"]["mode"]);
+        assert_eq!(salvo["cursorSize"], config_padrao()["cursorSize"]);
+    }
+
+    #[test]
+    fn marca_de_abrir_com_o_jogo() {
+        let tmp = tempfile::tempdir().unwrap();
+        let exe = Path::new(r"C:\Users\x\AppData\Local\MaxDevMod\westplay.exe");
+        marcar_em(tmp.path(), true, exe).unwrap();
+        assert_eq!(std::fs::read_to_string(tmp.path().join("auto_launch.txt")).unwrap(), exe.to_string_lossy());
+        marcar_em(tmp.path(), false, exe).unwrap();
+        assert!(!tmp.path().join("auto_launch.txt").exists());
+        marcar_em(tmp.path(), false, exe).unwrap();
+    }
+
+    fn config_padrao() -> Value {
+        serde_json::to_value(Settings::default()).unwrap()
+    }
+}

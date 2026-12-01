@@ -7,7 +7,7 @@
 use std::path::{Component, Path, PathBuf};
 
 use tauri::http::{Request, Response, StatusCode, header};
-use tauri::{Manager, Runtime, UriSchemeContext, UriSchemeResponder};
+use tauri::{Runtime, UriSchemeContext, UriSchemeResponder};
 
 pub const SCHEME: &str = "westplay-maps";
 pub const CUSTOMIZE_SCHEME: &str = "westplay-customize";
@@ -33,7 +33,8 @@ fn serve_folder<R: Runtime>(
     responder: UriSchemeResponder,
     folder: &str,
 ) {
-    let maps = context.app_handle().path().app_local_data_dir().map(|dir| dir.join(folder));
+    let _ = context;
+    let maps: Result<PathBuf, ()> = Ok(crate::lugares().dados.join(folder));
     let path = request.uri().path().to_owned();
     std::thread::spawn(move || {
         let response = match maps.ok().and_then(|maps| file_in(&maps, &path)) {

@@ -1956,6 +1956,45 @@ dependencies = [
 ]
 
 [[package]]
+name = "maxdev-launcher"
+version = "0.3.0"
+dependencies = [
+ "base64 0.22.1",
+ "futures-util",
+ "hex",
+ "maxdev-motor",
+ "minisign-verify",
+ "qrcode",
+ "reqwest",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tauri",
+ "tauri-build",
+ "tempfile",
+ "tokio",
+ "westplay-host",
+ "westplay-mapdata",
+ "westplay-setup",
+ "windows",
+ "windows-core",
+ "zip",
+]
+
+[[package]]
+name = "maxdev-motor"
+version = "2.5.3"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tauri",
+ "westplay-host",
+ "westplay-mapdata",
+ "westplay-setup",
+]
+
+[[package]]
 name = "memchr"
 version = "2.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4555,13 +4594,13 @@ checksum = "a28ac98ddc8b9274cb41bb4d9d4d5c425b6020c50c46f25559911905610b4a88"
 name = "westplay-app"
 version = "2.5.3"
 dependencies = [
+ "maxdev-motor",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-updater",
  "westplay-host",
- "westplay-mapdata",
  "westplay-setup",
 ]
 

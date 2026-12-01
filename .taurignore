@@ -1,0 +1,2 @@
+# O Tauri CLI (npx tauri build/dev) e o app principal: ele ignora o Launcher, que compila com cargo (launcher/README.md).
+launcher/

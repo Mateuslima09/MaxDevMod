@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use serde::Serialize;
-use tauri::{AppHandle, Manager, State, WebviewWindow};
+use tauri::{AppHandle, State, WebviewWindow};
 use westplay_host::log;
 use westplay_host::maps::SetUpGame;
 use westplay_mapdata::files::GameFiles;
@@ -40,14 +40,14 @@ struct Inner {
 
 impl SetupStore {
     /// The record kept in `dir`, and the game it names for the host.
-    pub fn load(dir: &Path, app: &AppHandle) -> Self {
+    pub fn load(dir: &Path) -> Self {
         let record = Record::load(dir);
         // The game set up is the one WestPlay works with (another one played: `follow_the_game_played`).
         if let Some(kind) = record.game.as_deref().and_then(kind_of) {
             game::set_current(kind);
         }
         let game = Arc::new(SetUpGame::new(record.game.clone()));
-        Self(Arc::new(Inner { dir: dir.to_path_buf(), record: Mutex::new(record), game, plugin: plugin_file(app) }))
+        Self(Arc::new(Inner { dir: dir.to_path_buf(), record: Mutex::new(record), game, plugin: plugin_file() }))
     }
 
     /// The game set up, for the host.
@@ -133,13 +133,11 @@ fn follow_once(inner: &Inner) {
 
 /// WestPlay's plugin: shipped beside the app (its resources, or the app's own folder in an unbundled release
 /// build); while developing, the release build of it (the one the dev loop builds and installs).
-fn plugin_file(app: &AppHandle) -> Option<PathBuf> {
+fn plugin_file() -> Option<PathBuf> {
     let candidates: Vec<PathBuf> = if cfg!(debug_assertions) {
-        vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/release").join(plugin::FILE_NAME)]
+        vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/release").join(plugin::FILE_NAME)]
     } else {
-        let resources = app.path().resource_dir().ok().map(|dir| dir.join(plugin::FILE_NAME));
-        let beside = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.join(plugin::FILE_NAME)));
-        resources.into_iter().chain(beside).collect()
+        crate::lugares().plugin.clone().into_iter().collect()
     };
     candidates.into_iter().find(|path| path.is_file())
 }
@@ -844,7 +842,7 @@ const IN_USE_FOR: std::time::Duration = std::time::Duration::from_secs(20);
 #[tauri::command]
 pub async fn remove_data(keep: bool, app: AppHandle, store: State<'_, SetupStore>) -> Result<(), String> {
     let config = store.0.dir.clone();
-    let data = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
+    let data = crate::lugares().dados.clone();
     blocking(move || {
         crate::stop_host(&app);
         let until = std::time::Instant::now() + IN_USE_FOR;
@@ -892,7 +890,7 @@ fn remove_soon(path: &Path, until: std::time::Instant) -> bool {
 #[tauri::command]
 pub fn leave_pc(keep: bool, app: AppHandle, store: State<SetupStore>) -> Result<(), String> {
     let config = store.0.dir.clone();
-    let data = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
+    let data = crate::lugares().dados.clone();
     let mut paths: Vec<PathBuf> = if keep {
         std::fs::read_dir(&data)
             .into_iter()
@@ -910,7 +908,7 @@ pub fn leave_pc(keep: bool, app: AppHandle, store: State<SetupStore>) -> Result<
     if let Some(documents) = places::documents() {
         paths.push(documents.join("WestPlay"));
     }
-    let uninstaller = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.join("uninstall.exe")));
+    let uninstaller = crate::lugares().programa.as_ref().map(|dir| dir.join("uninstall.exe"));
     after_exit(&paths, uninstaller.filter(|path| path.is_file()).as_deref())?;
     app.exit(0);
     Ok(())

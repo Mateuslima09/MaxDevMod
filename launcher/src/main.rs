@@ -1,0 +1,448 @@
+//! MaxDevMod Launcher: a porta de entrada do MaxDevMod. Encontra os jogos, o plugin e o app, abre o app e
+//! atualiza o app a partir das releases oficiais assinadas, com backup e rollback (`maxdev_launcher::atualizacao`).
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod janelas;
+mod motor_aqui;
+mod modo_admin;
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+use maxdev_launcher::atualizacao::{self, Busca, Falha, FalhaParaTela, Progresso};
+use maxdev_launcher::manifesto::Manifesto;
+use maxdev_launcher::{deteccao, desinstalar, instalador, registro};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewWindow, WindowEvent};
+use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
+use windows::Win32::System::Threading::CreateMutexW;
+use windows_core::w;
+
+/// Endereços que o Launcher abre no navegador: só os do próprio MaxDevMod.
+const LINKS_PERMITIDOS: &[&str] = &["https://github.com/Mateuslima09/MaxDevMod"];
+
+/// A atualização: o manifesto conferido da última busca, se está instalando, e o pedido de cancelamento.
+#[derive(Default)]
+struct Atualizador {
+    encontrado: Mutex<Option<Manifesto>>,
+    ocupado: AtomicBool,
+    cancelar: Arc<AtomicBool>,
+}
+
+/// Libera o atualizador quando a operação termina, de qualquer jeito.
+struct Livre<'a>(&'a AtomicBool);
+impl Drop for Livre<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+fn ocupar(a: &Atualizador) -> Result<Livre<'_>, FalhaParaTela> {
+    if a.ocupado.swap(true, Ordering::SeqCst) {
+        return Err(FalhaParaTela { codigo: "ocupado", detalhe: "outra operação em andamento".into() });
+    }
+    Ok(Livre(&a.ocupado))
+}
+
+fn versao_instalada() -> Option<String> {
+    deteccao::exe_do_app().and_then(|exe| maxdev_launcher::versao::do_arquivo(&exe))
+}
+
+#[tauri::command]
+async fn situacao(app: AppHandle) -> deteccao::Situacao {
+    let mut s = tauri::async_runtime::spawn_blocking(deteccao::situacao).await.unwrap_or_else(|_| deteccao::situacao());
+    s.motor = if motor_aqui::ligado(&app) {
+        "launcher"
+    } else if s.app_aberto {
+        "appAntigo"
+    } else {
+        "desligado"
+    };
+    s
+}
+
+#[tauri::command]
+async fn procurar_atualizacao(estado: State<'_, Atualizador>) -> Result<Busca, FalhaParaTela> {
+    let _livre = ocupar(&estado)?;
+    let instalada = versao_instalada();
+    let (manifesto, busca) = atualizacao::procurar(instalada.as_deref()).await?;
+    *estado.encontrado.lock().expect("trava") = matches!(busca, Busca::Disponivel(_)).then_some(manifesto);
+    Ok(busca)
+}
+
+#[tauri::command]
+async fn instalar_atualizacao(app: AppHandle, estado: State<'_, Atualizador>) -> Result<(), FalhaParaTela> {
+    let _livre = ocupar(&estado)?;
+    let manifesto = estado.encontrado.lock().expect("trava").clone().ok_or(FalhaParaTela {
+        codigo: "semOferta",
+        detalhe: "procure atualizações primeiro".into(),
+    })?;
+    let pastas = deteccao::pastas().ok_or(Falha::AppAusente)?;
+    estado.cancelar.store(false, Ordering::SeqCst);
+    // No máximo ~10 avisos por segundo (o download avisa a cada pedaço), mas sempre a troca de etapa e o fim.
+    let ultimo = Mutex::new((std::time::Instant::now(), 0u8));
+    let avisar: Arc<dyn Fn(Progresso) + Send + Sync> = Arc::new(move |p: Progresso| {
+        let mut u = ultimo.lock().expect("trava");
+        if p.etapa != u.1 || p.feitos >= p.total || u.0.elapsed() >= std::time::Duration::from_millis(100) {
+            *u = (std::time::Instant::now(), p.etapa);
+            let _ = app.emit("progresso", p);
+        }
+    });
+    atualizacao::instalar(manifesto, pastas, versao_instalada(), estado.cancelar.clone(), avisar).await?;
+    *estado.encontrado.lock().expect("trava") = None;
+    Ok(())
+}
+
+/// Pede o cancelamento (vale até a etapa 4; depois disso a troca termina ou é desfeita).
+#[tauri::command]
+fn cancelar_atualizacao(estado: State<'_, Atualizador>) {
+    registro::linha("cancelamento pedido");
+    estado.cancelar.store(true, Ordering::SeqCst);
+}
+
+/// Devolve a versão anterior de uma atualização interrompida.
+#[tauri::command]
+async fn restaurar_versao_anterior(estado: State<'_, Atualizador>) -> Result<(), FalhaParaTela> {
+    let _livre = ocupar(&estado)?;
+    let pastas = deteccao::pastas().ok_or(Falha::AppAusente)?;
+    let resultado = tauri::async_runtime::spawn_blocking(move || instalador::restaurar(&pastas))
+        .await
+        .map_err(|e| e.to_string())
+        .and_then(|r| r);
+    match &resultado {
+        Ok(()) => registro::linha("restauração concluída: versão anterior devolvida"),
+        Err(e) => registro::linha(&format!("restauração incompleta (backup preservado): {e}")),
+    }
+    resultado.map_err(|detalhe| FalhaParaTela { codigo: "restauracaoFalhou", detalhe })
+}
+
+/// Pede a pasta do jogo ao jogador (quando não foi encontrado sozinho). `Ok(None)`: cancelou.
+#[tauri::command]
+async fn escolher_pasta(janela: WebviewWindow) -> Result<Option<deteccao::Jogo>, String> {
+    let dono = janela.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+    let Some(dir) = westplay_setup::pick::folder(dono, "Escolha a pasta do Euro Truck Simulator 2 ou do American Truck Simulator") else {
+        return Ok(None);
+    };
+    match deteccao::reconhecer(&dir) {
+        Some(jogo) => {
+            registro::linha(&format!("pasta escolhida reconhecida: {} {}", jogo.tipo, jogo.pasta));
+            Ok(Some(jogo))
+        }
+        None => {
+            registro::linha(&format!("pasta escolhida não é do jogo: {}", registro::sem_usuario(&dir)));
+            Err("naoEhOJogo".into())
+        }
+    }
+}
+
+#[tauri::command]
+fn abrir_maxdevmod() -> Result<(), String> {
+    let exe = deteccao::exe_do_app().ok_or("appAusente")?;
+    registro::linha("abrindo o MaxDevMod");
+    std::process::Command::new(&exe)
+        .current_dir(exe.parent().unwrap_or(&exe))
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| {
+            registro::linha(&format!("falha ao abrir o MaxDevMod: {e}"));
+            "falhaAoAbrir".into()
+        })
+}
+
+/// Abre o jogo (`ets2` ou `ats`): pela Steam quando foi achado nela (assim a Steam cuida de atualização e nuvem),
+/// senão pelo executável dele. A tela do caminhão liga sozinha pelo plugin, se "Abrir junto com o jogo" estiver ligado.
+#[tauri::command]
+fn jogar(jogo: String) -> Result<(), String> {
+    use westplay_setup::game::{FoundBy, Kind};
+    let tipo = match jogo.as_str() {
+        "ets2" => Kind::Ets2,
+        "ats" => Kind::Ats,
+        _ => return Err("jogoDesconhecido".into()),
+    };
+    let achado = westplay_setup::game::find().into_iter().find(|g| g.kind == tipo);
+    registro::linha(&format!("jogar: {jogo}"));
+    let aberto = match achado {
+        Some(g) if g.found_by != FoundBy::Steam => {
+            let exe = g.dir.join(tipo.executable());
+            std::process::Command::new(&exe).current_dir(exe.parent().unwrap_or(&g.dir)).spawn()
+        }
+        _ => std::process::Command::new("explorer.exe").arg(format!("steam://rungameid/{}", tipo.steam_app())).spawn(),
+    };
+    aberto.map(|_| ()).map_err(|e| {
+        registro::linha(&format!("jogar: falhou: {e}"));
+        "falhaAoAbrir".into()
+    })
+}
+
+#[tauri::command]
+fn abrir_link(url: String) -> Result<(), String> {
+    if !LINKS_PERMITIDOS.iter().any(|base| url == *base || url.starts_with(&format!("{base}/"))) {
+        return Err("linkNaoPermitido".into());
+    }
+    std::process::Command::new("explorer.exe").arg(&url).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// Abre a pasta de registros no Explorer (para o jogador mandar ao suporte, se quiser).
+#[tauri::command]
+fn abrir_registros() -> Result<(), String> {
+    let dir: PathBuf = registro::pasta().ok_or("semPasta")?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    std::process::Command::new("explorer.exe").arg(&dir).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// As últimas operações registradas (mais recentes primeiro): `[segundos desde 1970, texto]`.
+#[tauri::command]
+fn historico() -> Vec<(u64, String)> {
+    let Some(arquivo) = registro::pasta().map(|d| d.join("launcher.log")) else { return Vec::new() };
+    let texto = std::fs::read_to_string(arquivo).unwrap_or_default();
+    texto
+        .lines()
+        .rev()
+        .take(80)
+        .filter_map(|l| {
+            let (hora, resto) = l.split_once(' ')?;
+            Some((hora.parse().ok()?, resto.to_owned()))
+        })
+        .collect()
+}
+
+/// O que a tela Desinstalar mostra antes de confirmar: tudo o que vai sair (só leitura).
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PlanoDesinstalar {
+    itens: Vec<desinstalar::Item>,
+    jogo_aberto: bool,
+    app_aberto: bool,
+}
+
+#[tauri::command]
+async fn plano_desinstalar() -> PlanoDesinstalar {
+    tauri::async_runtime::spawn_blocking(|| PlanoDesinstalar {
+        itens: desinstalar::plano(&desinstalar::Lugares::deste_pc()),
+        jogo_aberto: westplay_setup::game::running(),
+        app_aberto: deteccao::app_aberto(),
+    })
+    .await
+    .unwrap_or(PlanoDesinstalar { itens: Vec::new(), jogo_aberto: false, app_aberto: false })
+}
+
+/// Tira o MaxDevMod do PC inteiro. Com `admin`, o Windows pede permissão para tirar o plugin de uma pasta protegida.
+#[tauri::command]
+async fn desinstalar_tudo(app: AppHandle, admin: bool, estado: State<'_, Atualizador>) -> Result<desinstalar::Relatorio, String> {
+    let _livre = ocupar(&estado).map_err(|f| f.codigo.to_owned())?;
+    if westplay_setup::game::running() {
+        return Err("jogoAberto".into());
+    }
+    registro::linha(&format!("desinstalar: começando (admin={admin})"));
+    // O motor deste Launcher segura as contas e os mapas: desligado antes de apagar.
+    maxdev_motor::stop_host(&app);
+    let relatorio = tauri::async_runtime::spawn_blocking(move || {
+        if !desinstalar::fechar_app() {
+            return Err("appNaoFechou".to_owned());
+        }
+        Ok(desinstalar::executar(&desinstalar::Lugares::deste_pc(), admin))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    registro::linha(&format!(
+        "desinstalar: saiu [{}] falhas [{}] precisa admin [{}]",
+        relatorio.feitos.join("; "),
+        relatorio.falhas.join("; "),
+        relatorio.precisa_admin.join("; ")
+    ));
+    Ok(relatorio)
+}
+
+/// Depois de desinstalar: fecha o Launcher e apaga a pasta de dados dele em seguida.
+#[tauri::command]
+fn sair_apos_desinstalar(app: AppHandle) {
+    desinstalar::apagar_dados_do_launcher_ao_sair();
+    app.exit(0);
+}
+
+/// Mostra a janela do Launcher (voltando da bandeja).
+fn mostrar(app: &AppHandle) {
+    if let Some(janela) = app.get_webview_window("principal") {
+        let _ = janela.unminimize();
+        let _ = janela.show();
+        let _ = janela.set_focus();
+    }
+}
+
+/// O ícone perto do relógio: clique abre o Launcher; botão direito, "Abrir" e "Sair". Com o motor ligado, fechar a
+/// janela só a esconde (a tela do caminhão continua): é por aqui que se sai de vez.
+fn bandeja(app: &tauri::App) {
+    let (Ok(abrir), Ok(sair)) = (
+        MenuItem::with_id(app, "abrir", "Abrir MaxDevMod Launcher", true, None::<&str>),
+        MenuItem::with_id(app, "sair", "Sair", true, None::<&str>),
+    ) else {
+        return;
+    };
+    let Ok(menu) = Menu::with_items(app, &[&abrir, &sair]) else { return };
+    let mut construtor = TrayIconBuilder::with_id("maxdevmod-launcher")
+        .tooltip("MaxDevMod")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, evento| match evento.id.as_ref() {
+            "abrir" => mostrar(app),
+            "sair" => {
+                registro::linha("saindo pela bandeja");
+                app.exit(0);
+            }
+            _ => {}
+        })
+        .on_tray_icon_event(|icone, evento| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = evento {
+                mostrar(icone.app_handle());
+            }
+        });
+    if let Some(icone) = app.default_window_icon().cloned() {
+        construtor = construtor.icon(icone);
+    }
+    if let Err(e) = construtor.build(app) {
+        registro::linha(&format!("bandeja: não deu para criar o ícone: {e}"));
+    }
+}
+
+/// Só um Launcher por vez (duas instalações ao mesmo tempo disputariam os mesmos arquivos).
+fn ja_esta_aberto() -> bool {
+    // SAFETY: cria (ou abre) um mutex com nome fixo; o handle fica aberto até o processo terminar, de propósito.
+    unsafe { CreateMutexW(None, false, w!("Local\\MaxDevModLauncher")).is_ok() && GetLastError() == ERROR_ALREADY_EXISTS }
+}
+
+fn main() {
+    // Chamado de novo com permissão de administrador só para tirar (ou pôr) o plugin de uma pasta protegida: faz
+    // isso e sai, antes da trava de uma cópia só (senão esta cópia sairia achando que já está aberto).
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(codigo) = westplay_setup::plugin::run_as_administrator_copy(&args) {
+        std::process::exit(codigo);
+    }
+    // Aberto pelo plugin, junto com o jogo: fica na bandeja, sem roubar o foco do jogo.
+    let do_jogo = args.iter().any(|a| a == "--from-game");
+    if ja_esta_aberto() {
+        return;
+    }
+    registro::linha(&format!("launcher {} iniciado{}", env!("CARGO_PKG_VERSION"), if do_jogo { " pelo jogo" } else { "" }));
+    let app = tauri::Builder::default()
+        .manage(Atualizador::default())
+        .manage(motor_aqui::Situacao::default())
+        .manage(modo_admin::Admin::default())
+        .setup(move |app| {
+            // Só em build de desenvolvimento: lê as contas dos perfis reais (só leitura), imprime e sai. Serve para
+            // conferir a leitura sem clicar na janela.
+            #[cfg(debug_assertions)]
+            if std::env::args().any(|a| a == "--testar-contas") {
+                use tauri::Manager;
+                let app = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    let contas = janelas::contas(app.clone()).await;
+                    for c in &contas {
+                        println!("{:<26} entrou={:?} semAnuncios={}", c.nome, c.entrou, c.sem_anuncios);
+                    }
+                    if let Ok(cfg) = janelas::config_app(app.clone()) {
+                        let c = &cfg.config;
+                        println!(
+                            "config: abrirComJogo={} teclaTela={} ({:?}) modo={} celular={} personagem={} appAberto={}",
+                            c["launchWithGame"],
+                            c["interaction"]["key"],
+                            janelas::nome_tecla(c["interaction"]["key"].as_u64().unwrap_or(0) as u32),
+                            c["interaction"]["mode"],
+                            c["keybinds"]["phone"],
+                            janelas::nome_tecla(c["character"]["key"].as_u64().unwrap_or(0) as u32).unwrap_or_default(),
+                            cfg.app_aberto
+                        );
+                    }
+                    if let Some(j) = app.get_webview_window("principal") {
+                        let _ = j.destroy();
+                    }
+                    app.exit(0);
+                });
+            }
+            bandeja(app);
+            motor_aqui::ouvir(app.handle());
+            if let Err(e) = motor_aqui::ligar(app.handle(), do_jogo) {
+                registro::linha(&format!("motor: falhou ao ligar: {e}"));
+            }
+            if !do_jogo {
+                mostrar(app.handle());
+            }
+            // Fechar a janela com o motor ligado: ela só se esconde (a tela do caminhão continua; "Sair" na bandeja).
+            if let Some(janela) = app.get_webview_window("principal") {
+                let handle = app.handle().clone();
+                let esconder = janela.clone();
+                janela.on_window_event(move |evento| {
+                    if let WindowEvent::CloseRequested { api, .. } = evento
+                        && motor_aqui::ligado(&handle)
+                    {
+                        api.prevent_close();
+                        let _ = esconder.hide();
+                        registro::linha("janela escondida; o motor continua (ícone perto do relógio)");
+                    }
+                });
+            }
+            Ok(())
+        })
+        .register_uri_scheme_protocol("papel", |_contexto, pedido| janelas::servir_papel(&pedido))
+        .register_asynchronous_uri_scheme_protocol(maxdev_motor::maps::SCHEME, maxdev_motor::maps::serve)
+        .register_asynchronous_uri_scheme_protocol(maxdev_motor::maps::CUSTOMIZE_SCHEME, maxdev_motor::maps::serve_customize)
+        .invoke_handler(tauri::generate_handler![
+            situacao,
+            procurar_atualizacao,
+            instalar_atualizacao,
+            cancelar_atualizacao,
+            restaurar_versao_anterior,
+            escolher_pasta,
+            abrir_maxdevmod,
+            jogar,
+            abrir_link,
+            abrir_registros,
+            historico,
+            plano_desinstalar,
+            desinstalar_tudo,
+            sair_apos_desinstalar,
+            janelas::contas,
+            janelas::entrar_conta,
+            janelas::sair_conta,
+            janelas::papeis,
+            janelas::adicionar_papeis,
+            janelas::remover_papel,
+            janelas::escolher_papel,
+            janelas::preferencias,
+            janelas::salvar_preferencias,
+            janelas::config_app,
+            janelas::salvar_config_app,
+            janelas::nome_tecla,
+            modo_admin::admin_estado,
+            modo_admin::admin_entrar,
+            modo_admin::admin_sair,
+            modo_admin::admin_perfis,
+            modo_admin::admin_resumo,
+            modo_admin::admin_aplicar,
+            motor_aqui::ligar_motor,
+            motor_aqui::situacao_motor,
+            motor_aqui::qr_pontos,
+            maxdev_motor::comandos::set_westplay_open,
+            maxdev_motor::comandos::get_settings,
+            maxdev_motor::comandos::update_settings,
+            maxdev_motor::comandos::key_name,
+            maxdev_motor::comandos::app_log_place,
+            maxdev_motor::comandos::generate_diagnostic_report,
+            maxdev_motor::setup::setup_state,
+            maxdev_motor::setup::game_running,
+            maxdev_motor::setup::prepare_maps_again,
+            maxdev_motor::setup::choose_game_folder,
+            maxdev_motor::setup::check_game,
+            maxdev_motor::setup::install_into_game,
+            maxdev_motor::setup::finish_setup
+        ])
+        .build(tauri::generate_context!())
+        .expect("abrindo o MaxDevMod Launcher");
+    app.run(|app, evento| {
+        if let RunEvent::Exit = evento {
+            maxdev_motor::stop_host(app);
+        }
+    });
+}

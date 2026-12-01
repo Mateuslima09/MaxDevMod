@@ -50,10 +50,7 @@ pub fn generate(live_summary: &str) -> Result<DiagnosticReportResult, String> {
         issues.push("Nenhum jogo (ETS2 ou ATS) foi encontrado automaticamente na Steam.".into());
         let _ = writeln!(games_section, "Nenhum jogo encontrado automaticamente.");
     }
-    let bundled_dll = std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(|d| d.join("westplay.dll")))
-        .filter(|p| p.exists());
+    let bundled_dll = crate::lugares().plugin.clone().filter(|p| p.exists());
     let bundled_dll_len = bundled_dll.as_ref().and_then(|p| fs::metadata(p).ok().map(|m| m.len()));
 
     for game in &games {
