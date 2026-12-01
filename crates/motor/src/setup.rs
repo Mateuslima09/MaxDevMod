@@ -64,7 +64,7 @@ impl Inner {
     fn update(&self, change: impl FnOnce(&mut Record)) -> Result<(), String> {
         let mut record = self.record.lock().unwrap_or_else(|e| e.into_inner());
         change(&mut record);
-        record.save(&self.dir).map_err(|e| format!("Couldn't save WestPlay's setup: {e}"))?;
+        record.save(&self.dir).map_err(|e| format!("Não deu para salvar a instalação do MaxDevMod: {e}"))?;
         self.game.set(record.game.clone());
         Ok(())
     }
@@ -927,7 +927,7 @@ fn after_exit(paths: &[PathBuf], uninstaller: Option<&Path>) -> Result<(), Strin
         .creation_flags(CREATE_NO_WINDOW)
         .spawn()
         .map(|_| ())
-        .map_err(|e| format!("Couldn't remove WestPlay's data: {e}"))
+        .map_err(|e| format!("Não deu para apagar os dados do MaxDevMod: {e}"))
 }
 
 /// The step's script: wait for process `pid` to end (a minute at most), run `uninstaller` quietly and wait for it,

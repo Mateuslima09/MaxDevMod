@@ -81,7 +81,7 @@ A pasta do código hoje é `Documents\ATS-CarPlay\westplay-base` (vai virar `Doc
 | `crates/motor` | **`maxdev-motor`**: a camada que liga o `host` a uma janela Tauri (lugares das pastas, iniciar/parar, abrir/fechar com o jogo, mapas, personagens, diagnóstico, comandos Tauri). Usado pelo Launcher **e** pelo app antigo | 2,2 mil |
 | `crates/setup` | Achar ETS2/ATS (Steam, VDF, Documents), gerar o `westplay.scs`, instalar/remover o plugin | 10 mil |
 | `crates/mapdata` | Ler arquivos do jogo (HashFS, ZIP, SII, saves criptografados) e gerar o mapa (base do **Mapa Vivo**) | 19 mil |
-| `launcher` | **MaxDevMod Launcher** (`maxdev-launcher.exe`, Tauri 2): a porta de entrada e, desde a Etapa 4, quem roda o motor | 5 mil Rust + `ui/` |
+| `launcher` | **MaxDevMod Launcher** (compila como `maxdev-launcher.exe`, instalado como `MaxDevMod.exe` desde a Etapa 5; Tauri 2): a porta de entrada e, desde a Etapa 4, quem roda o motor | 5 mil Rust + `ui/` |
 | `launcher/ui` | Interface do Launcher: `index.html`, `estilo.css`, `mapas.css` e `js/NN-nome.js` (uma parte por arquivo, carregadas em ordem) | — |
 | `launcher/tools` | `etapa.ps1` (instalar/voltar com backup), `servir.mjs` (prévia no navegador), `testar-atualizacao.ps1` | — |
 | `app` | **App antigo** `westplay.exe` (janela "companion", bandeja, atualizador). Em saída: hoje só janela + bandeja, o resto está no `motor` | 0,4 mil |
@@ -103,7 +103,7 @@ Documentos na raiz: `README.md` (página do GitHub, para jogadores), `CHANGELOG.
 ### 4.1 Os dois processos
 
 ```
- ETS2 / ATS (DirectX 11)                          MaxDevMod Launcher (maxdev-launcher.exe)
+ ETS2 / ATS (DirectX 11)                          MaxDevMod Launcher (MaxDevMod.exe)
  ┌──────────────────────────────┐                 ┌───────────────────────────────────────────┐
  │ westplay.dll (crates/plugin) │                 │ janela + bandeja (launcher/src, ui/)      │
  │  - telemetria SCS            │  memória        │ maxdev-motor (crates/motor)               │
@@ -135,7 +135,7 @@ Documentos na raiz: `README.md` (página do GitHub, para jogadores), `CHANGELOG.
 
 | Pasta | O que guarda |
 |---|---|
-| `%LOCALAPPDATA%\Programs\MaxDevMod` | Launcher instalado (`maxdev-launcher.exe`, `ui/`, `westplay.dll`), atalhos "MaxDevMod Launcher" |
+| `%LOCALAPPDATA%\Programs\MaxDevMod` | Launcher instalado (`MaxDevMod.exe` desde a Etapa 5, antes `maxdev-launcher.exe`; `ui/`, `westplay.dll`), atalhos "MaxDevMod Launcher" |
 | `%APPDATA%\app.westplay` | `settings.json` (preferências), `setup.json` |
 | `%LOCALAPPDATA%\app.westplay` | Mapas gerados, perfis WebView2 (logins das contas), carteira |
 | `Documents\WestPlay` (+ `\ets2` para o ETS2; a raiz é do ATS) | `auto_launch.txt`, `job_market.json`, `fleet.json`, `mod_screens.txt`, logs do plugin |
@@ -275,9 +275,9 @@ essencial, entra no **roteiro rápido** de `docs/TESTES.md`. Diga ao dono, em um
 
 ## 9. Estado atual e próximos passos
 
-- **Migração para o Launcher** (`docs/launcher/MIGRACAO.md`): Etapas 1–4 feitas e instaladas (o motor roda dentro do
-  Launcher), esperando o teste do dono no jogo. Etapas 5–8 (plugin e pastas com nome MaxDevMod, instalador próprio,
-  tirar o app antigo) esperam esse teste.
+- **Migração para o Launcher** (`docs/launcher/MIGRACAO.md`): Etapas 1–4 feitas, instaladas e testadas pelo dono no jogo
+  (01/12). Etapa 5 (programa `MaxDevMod.exe`) começada; 6–8 (pastas e plugin com nome MaxDevMod, instalador próprio,
+  tirar o app antigo) depois.
 - **Organização** (`docs/ORGANIZACAO.md`): Fases A e C feitas. **B** = renomear `ATS-CarPlay` → `MaxDevMod` e
   `westplay-base` → `codigo` com o script `Documents\renomear-para-MaxDevMod.ps1` (Claude fechado). **D** = renomear
   crates `westplay-*` → `maxdev-*` junto da Etapa 7. **E** = dividir arquivos gigantes aos poucos (começada: `mapdata` `area.rs` já dividido). **F** = tirar

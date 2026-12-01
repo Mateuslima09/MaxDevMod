@@ -14,7 +14,9 @@ Este documento é só um plano. Nada foi mudado, compilado ou instalado para esc
 | 2. Motor numa peça separada | **Feito na noite de 01/12/2026**: `crates/motor` (crate `maxdev-motor`); o app antigo usa a peça e foi testado ligando o motor (log igual ao de antes) |
 | 3. Telas no Launcher | **Feito**: Tela do caminhão (ao vivo, ligar/desligar na cabine, divisão, resolução, faixa, tela sempre ligada, placa de vídeo, QR codes), Mapas (todos os perfis, montar de novo), Personagem (pessoa, mouse, nota fiscal, engate, abastecimento, frentista), Instalação → No jogo (instalar/reinstalar com permissão). Contas, papel de parede e Controles passam a valer na hora pelo motor |
 | 4. Motor dentro do Launcher | **Feito e instalado às 06:10** (`launcher\tools\etapa.ps1 -Etapa 4`): Launcher em `%LOCALAPPDATA%\Programs\MaxDevMod`, atalhos, bandeja, abrir/fechar com o jogo, mesma trava do app antigo. Testado no PC sem o jogo; falta seu teste no jogo (`docs/launcher/TESTES.md`) |
-| 5 a 8 | Não feitas: mexem no plugin dentro do jogo e nas pastas de dados; esperam seu teste das Etapas 1 a 4 |
+| Teste das Etapas 1 a 4 | **Feito pelo dono em 01/12/2026**: tudo funcionando igual no jogo, inclusive um mapa montado e o Mapa Vivo (faltam só polimentos) |
+| 5. Programa MaxDevMod | **Começada em 01/12/2026**: o programa instalado passa a ser `MaxDevMod.exe` (`launcher\tools\etapa.ps1 -Etapa 5 -Acao instalar`; o `maxdev-launcher.exe` sai), e os avisos do motor dizem MaxDevMod. Falta: o atualizador atualizar o próprio Launcher, instalar no PC e o seu teste |
+| 6 a 8 | Não feitas |
 
 **A ideia em uma frase:** o programa antigo (`westplay.exe`) tem duas partes, a **janela** e o **motor**. A janela
 será trocada pelo Launcher. O motor é o que realmente faz as coisas funcionarem no jogo, e ele **não será refeito**:
