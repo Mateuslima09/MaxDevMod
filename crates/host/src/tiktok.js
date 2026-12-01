@@ -16,6 +16,34 @@
     }
   }
 
+  // Its videos in H.264, never H.265 (owner 2026-12-01, with a picture: "Estamos com problemas para reproduzir este
+  // vídeo" over and over). TikTok's page asks the browser whether it decodes H.265 (its "bytevc1") and, told yes,
+  // serves it; WebView2 says yes wherever the graphics card has an H.265 decoder, but that decoder (on the game's
+  // card, busy drawing the game) fails often, and the video stops with that message. Told no, TikTok serves the
+  // same video in H.264, which plays everywhere. Before TikTok's own scripts: this runs as the page is made.
+  const HEVC = /hvc1|hev1|hevc|h265|bytevc1/i
+  try {
+    const sources = [window.MediaSource, window.ManagedMediaSource].filter(Boolean)
+    for (const Source of sources) {
+      const supported = Source.isTypeSupported.bind(Source)
+      Source.isTypeSupported = (type) => !HEVC.test(String(type)) && supported(type)
+    }
+    const canPlay = HTMLMediaElement.prototype.canPlayType
+    HTMLMediaElement.prototype.canPlayType = function (type) {
+      return HEVC.test(String(type)) ? '' : canPlay.call(this, type)
+    }
+    const capabilities = navigator.mediaCapabilities
+    if (capabilities && capabilities.decodingInfo) {
+      const decodingInfo = capabilities.decodingInfo.bind(capabilities)
+      capabilities.decodingInfo = (config) =>
+        config && config.video && HEVC.test(String(config.video.contentType))
+          ? Promise.resolve({ supported: false, smooth: false, powerEfficient: false })
+          : decodingInfo(config)
+    }
+  } catch {
+    // Not to be changed: TikTok picks as it would.
+  }
+
   // The page in the phone's shape: TikTok's side menu out of the way, no scroll bars; and as the app is (owner
   // 2026-11-11, with pictures: "the video full, the heart, the comments, the save over it, see-through"): each video
   // the whole page edge to edge, no card nor glow, its buttons over it on the right with nothing behind them, who and
@@ -354,6 +382,20 @@ html,body,main,#column-list-container,[data-e2e="anchoring-player-column"],[data
     pillHiding = setTimeout(() => pill.classList.remove('shown'), 1400)
   }
   document.addEventListener('DOMContentLoaded', drawControls)
+
+  // A video that failed, told to the log (app.log, `[tiktok] a video failed`): what the browser said, so a message
+  // like "Estamos com problemas para reproduzir" can be told apart (decoding, network, format).
+  let failures = 0
+  document.addEventListener(
+    'error',
+    (event) => {
+      const video = event.target
+      if (!(video instanceof HTMLVideoElement) || !video.error || failures >= 20) return
+      failures += 1
+      post({ videoError: { code: video.error.code, message: String(video.error.message || '').slice(0, 200) } })
+    },
+    true,
+  )
 
   // Whether it's signed in, and the account's name: TikTok's own answer to its own page.
   let said = ''

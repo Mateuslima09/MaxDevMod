@@ -123,3 +123,17 @@ Controles no vídeo do TikTok (canto de cima, à direita):
 
 Voltar atrás: em `%LOCALAPPDATA%\MaxDevMod` os arquivos de antes têm o final `.antes-teclas-volume`
 (`westplay.exe` e a pasta `ui`).
+
+
+## "Estamos com problemas para reproduzir este vídeo" (2026-12-01)
+
+O que acontecia: o site do TikTok pergunta ao navegador se ele toca vídeo em **H.265** e, se a resposta é sim,
+manda os vídeos nesse formato. O navegador embutido (WebView2, o mesmo motor do Edge) diz que sim sempre que a
+placa de vídeo tem decodificador H.265, mas esse decodificador, na placa que está desenhando o jogo, falha com
+frequência, e o vídeo para com essa mensagem. Agora a página do TikTok ouve "não" para H.265 e recebe o mesmo
+vídeo em **H.264**, que toca em qualquer placa. Só o app MaxDevMod muda (o jogo não precisa reiniciar).
+
+- [ ] Abrir o TikTok no celular e passar uns 20 a 30 vídeos: a mensagem não aparece mais (ou fica rara).
+- [ ] A qualidade da imagem continua boa (H.264 pode ser um pouco mais pesado na internet, não na placa).
+- [ ] Se a mensagem ainda aparecer, mande o `app.log` (Documentos\WestPlay\logs): agora cada vídeo que falha
+      deixa uma linha `[tiktok] a video failed: code N (...)` dizendo o motivo (decodificação, rede ou formato).
