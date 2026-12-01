@@ -1,0 +1,137 @@
+/* A abertura do MaxDevMod Launcher (launcher/ui/estilo.css, a parte "abertura"), igual a ela: a tela do caminhão
+   toca a mesma abertura escolhida no Launcher (dono 2026-12-01). Mudou lá, mude aqui também. */
+/* ---------- abertura (assinatura da marca) ---------- */
+#abertura {
+  --ab: 0s; /* atraso do logo: o caminhão precisa chegar ao meio antes */
+  position: absolute; inset: 0; z-index: 1; overflow: hidden; display: grid; place-items: center;
+  background: #060709;
+}
+#abertura.v-caminhao { --ab: .45s; }
+#abertura.v-caminhao .abertura-mostrador { display: none; }
+#abertura.v-velocimetro .abertura-caminhao, #abertura.v-velocimetro .abertura-estrada { display: none; }
+
+/* O vulto do caminhão: atravessa da direita para a esquerda, por trás do logo, rápido como quem passa na estrada. */
+.abertura-caminhao {
+  position: absolute; z-index: 1; width: 780px; left: 50%; top: calc(50% - 96px); margin-left: -390px; overflow: visible;
+  transform: translateX(calc(50vw + 420px));
+  animation: vt-passa 1.9s cubic-bezier(.36, .1, .58, .92) .1s forwards;
+}
+@keyframes vt-passa { to { transform: translateX(calc(-50vw - 460px)); } }
+.abertura-caminhao .vt-corpo { animation: vt-balanco .16s ease-in-out infinite alternate; }
+@keyframes vt-balanco { to { transform: translateY(-.8px); } }
+.abertura-caminhao .vt-flare { animation: vt-flare .12s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: center; }
+@keyframes vt-flare { to { opacity: .8; transform: scale(.92); } }
+.abertura-caminhao .vt-lanterna { animation: vt-flare .18s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: center; }
+.abertura-caminhao .vt-rastro { transform-box: fill-box; transform-origin: left center; transform: scaleX(.2); animation: vt-rastro .9s ease-out .15s forwards; }
+@keyframes vt-rastro { to { transform: scaleX(1); } }
+.abertura-estrada {
+  position: absolute; left: 0; right: 0; top: calc(50% + 103px); height: 2px; opacity: 0;
+  background: repeating-linear-gradient(90deg, rgba(255, 255, 255, .14) 0 46px, transparent 46px 92px);
+  animation: abertura-estrada 2.4s ease-out forwards;
+}
+@keyframes abertura-estrada { 15% { opacity: 1; } 75% { opacity: .8; } 100% { opacity: 0; } }.abertura-centro { z-index: 2; position: absolute !important; left: 50%; top: 50%; margin: -160px 0 0 -210px; }
+#abertura.saindo { animation: abertura-sai 0.45s cubic-bezier(.4, 0, .2, 1) forwards; pointer-events: none; }
+@keyframes abertura-sai { to { opacity: 0; transform: scale(1.06); } }
+
+.abertura-fundo {
+  position: absolute; inset: -20%;
+  background: radial-gradient(40% 35% at 50% 48%, rgba(226, 36, 43, 0.38), rgba(226, 36, 43, 0.08) 45%, transparent 70%);
+  opacity: 0; animation: abertura-pulso 2.2s ease-out 0.15s forwards;
+}
+@keyframes abertura-pulso { 0% { opacity: 0; transform: scale(.7); } 35% { opacity: 1; transform: scale(1.05); } 100% { opacity: .55; transform: scale(1); } }
+
+.abertura-faixas i {
+  position: absolute; left: 0; height: 3px; width: 60vw; border-radius: 3px; opacity: 0;
+  background: linear-gradient(90deg, transparent, rgba(226, 36, 43, .9) 70%, #ffd6d6);
+  transform: translateX(130vw); animation: abertura-faixa .75s cubic-bezier(.55, 0, .35, 1) forwards;
+}
+.abertura-faixas i:nth-child(1) { top: 30%; animation-delay: .05s; }
+.abertura-faixas i:nth-child(2) { top: 41%; width: 80vw; height: 2px; animation-delay: .14s; }
+.abertura-faixas i:nth-child(3) { top: 56%; width: 45vw; animation-delay: .22s; background: linear-gradient(90deg, transparent, rgba(220, 225, 232, .7) 70%, #fff); height: 1px; }
+.abertura-faixas i:nth-child(4) { top: 64%; width: 70vw; animation-delay: .1s; }
+.abertura-faixas i:nth-child(5) { top: 22%; width: 35vw; height: 2px; animation-delay: .3s; }
+.abertura-faixas i:nth-child(6) { top: 74%; width: 55vw; height: 2px; animation-delay: .26s; }
+.abertura-faixas i:nth-child(7) { top: 48%; width: 95vw; height: 1px; animation-delay: .38s; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .5)); }
+@keyframes abertura-faixa { 0% { opacity: 0; transform: translateX(130vw); } 15% { opacity: 1; } 100% { opacity: 0; transform: translateX(-140vw); } }
+
+.abertura-centro { position: relative; width: 420px; height: 320px; display: grid; place-items: center; }
+
+.abertura-mostrador { position: absolute; width: 300px; height: 300px; top: 10px; left: 60px; overflow: visible; }
+.abertura-mostrador circle { fill: none; }
+.abertura-mostrador .trilho { stroke: #1a1d23; stroke-width: 2; opacity: 0; animation: abertura-aparece .4s ease-out .3s forwards; }
+.abertura-mostrador .arco {
+  stroke: var(--vermelho); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 553; stroke-dashoffset: 553;
+  transform: rotate(135deg); transform-origin: 100px 100px; filter: drop-shadow(0 0 6px rgba(226, 36, 43, .7));
+  animation: abertura-arco 1s cubic-bezier(.3, .7, .2, 1) .35s forwards;
+}
+@keyframes abertura-arco { to { stroke-dashoffset: 138; } }
+.abertura-mostrador .marcas line { stroke: #3a414d; stroke-width: 2; stroke-linecap: round; opacity: 0; animation: abertura-aparece .3s ease-out forwards; }
+.abertura-mostrador .ponteiro {
+  stroke: #ff4a50; stroke-width: 3; stroke-linecap: round; transform-origin: 100px 100px; transform: rotate(-135deg);
+  opacity: 0; animation: abertura-ponteiro 1.25s cubic-bezier(.3, .8, .25, 1) .35s forwards;
+}
+.abertura-mostrador .eixo { fill: #e6e8eb; opacity: 0; animation: abertura-aparece .3s ease-out .35s forwards; }
+@keyframes abertura-ponteiro {
+  0% { opacity: 0; transform: rotate(-135deg); }
+  10% { opacity: 1; }
+  55% { transform: rotate(128deg); }
+  75% { transform: rotate(92deg); }
+  100% { opacity: .9; transform: rotate(104deg); }
+}
+@keyframes abertura-aparece { to { opacity: 1; } }
+
+.abertura-logo {
+  position: relative; width: 330px; margin-top: 6px; opacity: 0; transform: scale(1.35) translateY(8px);
+  filter: drop-shadow(0 14px 30px rgba(0, 0, 0, .8));
+  animation: abertura-logo .7s cubic-bezier(.18, .9, .25, 1.12) calc(.55s + var(--ab)) forwards;
+}
+.abertura-logo img { width: 100%; display: block; }
+@keyframes abertura-logo { to { opacity: 1; transform: none; } }
+.abertura-brilho {
+  position: absolute; inset: 0; pointer-events: none; mix-blend-mode: screen;
+  background: linear-gradient(105deg, transparent 38%, rgba(255, 255, 255, .95) 50%, transparent 62%) no-repeat;
+  background-size: 260% 100%; background-position: 160% 0;
+  -webkit-mask: url("marca/maxdevmod-logo.png") center / 100% 100% no-repeat;
+  mask: url("marca/maxdevmod-logo.png") center / 100% 100% no-repeat;
+  animation: abertura-brilho .75s ease-in-out calc(1.15s + var(--ab)) forwards;
+}
+@keyframes abertura-brilho { to { background-position: -60% 0; } }
+
+.abertura-texto { position: absolute; bottom: 26px; display: flex; gap: .55em; font-size: 12px; font-weight: 700; letter-spacing: .1em; color: #b8bec8; }
+.abertura-texto span { opacity: 0; transform: translateY(8px); animation: abertura-letra .35s ease-out forwards; }
+.abertura-texto span:nth-child(1) { animation-delay: calc(1.2s + var(--ab)); }
+.abertura-texto span:nth-child(2) { animation-delay: calc(1.24s + var(--ab)); }
+.abertura-texto span:nth-child(3) { animation-delay: calc(1.28s + var(--ab)); }
+.abertura-texto span:nth-child(4) { animation-delay: calc(1.32s + var(--ab)); }
+.abertura-texto span:nth-child(5) { animation-delay: calc(1.36s + var(--ab)); }
+.abertura-texto span:nth-child(6) { animation-delay: calc(1.40s + var(--ab)); }
+.abertura-texto span:nth-child(7) { animation-delay: calc(1.44s + var(--ab)); }
+.abertura-texto span:nth-child(8) { animation-delay: calc(1.48s + var(--ab)); }
+@keyframes abertura-letra { to { opacity: 1; transform: none; } }
+
+.abertura-chao {
+  position: absolute; left: 50%; top: calc(50% + 120px); width: 520px; height: 1px; margin-left: -260px;
+  background: linear-gradient(90deg, transparent, rgba(226, 36, 43, .9), transparent); transform: scaleX(0);
+  animation: abertura-chao .6s cubic-bezier(.3, .8, .2, 1) calc(.95s + var(--ab)) forwards;
+}
+@keyframes abertura-chao { to { transform: scaleX(1); } }
+
+#abertura.v-caminhao .abertura-chao { display: none; }
+#abertura.v-caminhao .abertura-texto { bottom: -24px; }
+/* ---------- abertura "Ignição": estrada, rastros de luz e o logo nascendo de partículas (canvas) ---------- */
+.abertura-canvas { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; display: none; }
+#abertura.v-ignicao { --ab: 1.62s; }
+#abertura.v-ignicao .abertura-canvas { display: block; }
+#abertura.v-ignicao .abertura-faixas, #abertura.v-ignicao .abertura-estrada, #abertura.v-ignicao .abertura-caminhao,
+#abertura.v-ignicao .abertura-mostrador, #abertura.v-ignicao .abertura-chao { display: none; }
+#abertura.v-ignicao .abertura-fundo { animation: abertura-pulso 2.2s ease-out 1.15s forwards; }
+#abertura.v-ignicao .abertura-logo {
+  transform: none; filter: drop-shadow(0 0 22px rgba(226, 36, 43, .45)) drop-shadow(0 14px 30px rgba(0, 0, 0, .8));
+  animation: abertura-logo-ig .5s ease-out calc(.55s + var(--ab)) forwards;
+}
+@keyframes abertura-logo-ig { from { opacity: 0; filter: brightness(2.2) drop-shadow(0 0 30px rgba(255, 80, 80, .9)); } to { opacity: 1; } }
+#abertura.v-ignicao .abertura-texto { bottom: -4px; }
+#abertura.v-ignicao .abertura-logo { width: 470px; }
+
+/* Where it sits on the truck's screen: over the whole boot screen. */
+.boot-abertura { position: absolute; inset: 0; overflow: hidden; }

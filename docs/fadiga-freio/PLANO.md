@@ -202,7 +202,7 @@ reabrir; backup `%LOCALAPPDATA%MaxDevModackups61121-172721`) e **commitada** 
 
 ### 0.2 Estado do repositório quando este plano foi escrito
 
-Pasta: `C:\Users\barce\Documents\ATS-CarPlay\westplay-base` (git, branch local). Havia mudanças **não commitadas**
+Pasta: `C:\Users\barce\Documents\MaxDevMod\codigo` (git, branch local). Havia mudanças **não commitadas**
 das versões 2.4.3 e 2.4.4 (tela flutuante, câmera de ré, retrovisores):
 
 ```

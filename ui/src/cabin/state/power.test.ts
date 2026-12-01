@@ -1,11 +1,15 @@
-import { describe, expect, it } from 'vitest'
-import { CONNECTING_MS, INITIAL_POWER, nextPhaseAt, power, type PowerState, SPLASH_MS } from './power'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { CONNECTING_MS, INITIAL_POWER, nextPhaseAt, power, type PowerState, setBrandSplash, SPLASH_MS } from './power'
 
 function run(events: Parameters<typeof power>[1][], start: PowerState = INITIAL_POWER): PowerState {
   return events.reduce(power, start)
 }
 
 describe('power', () => {
+  // The brand splash is off on the screen now (owner 2026-12-01); its steps are still tested, turned on.
+  beforeAll(() => setBrandSplash(true))
+  afterAll(() => setBrandSplash(false))
+
   it('only reconnects when first seen with the electrics already on', () => {
     const state = run([{ type: 'electrics', on: true, at: 100 }])
     expect(state).toEqual({ phase: 'connecting', since: 100, observed: true })
@@ -76,5 +80,15 @@ describe('nextPhaseAt', () => {
       expect(connecting.phase).toBe('connecting')
       expect(power(connecting, { type: 'tick', at: nextPhaseAt(connecting) ?? 0 }).phase).toBe('on')
     }
+  })
+})
+
+describe('power without the brand splash', () => {
+  it('powers straight into the opening', () => {
+    const state = run([
+      { type: 'electrics', on: false, at: 0 },
+      { type: 'electrics', on: true, at: 1000 },
+    ])
+    expect(state.phase).toBe('connecting')
   })
 })

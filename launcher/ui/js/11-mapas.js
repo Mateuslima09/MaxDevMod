@@ -186,6 +186,29 @@ function perfisDoMapa(m) {
   return (estado.motor?.profileMaps ?? []).filter((p) => p.folder === m.pasta);
 }
 
+/// Os nomes dos perfis que usam o mapa. O motor diz quais são agora; o Launcher guarda o último que viu de cada
+/// pasta, para a aba continuar com o nome do perfil enquanto o motor ainda não leu os perfis.
+const PERFIS_GUARDADOS = "maxdev.mapas.perfis";
+function nomesPerfisDoMapa(m) {
+  let guardados = {};
+  try { guardados = JSON.parse(localStorage.getItem(PERFIS_GUARDADOS) ?? "{}") ?? {}; } catch { guardados = {}; }
+  const agora = [...new Set(perfisDoMapa(m).map((p) => p.name || String(p.dir).split(/[\\/]/).pop()).filter(Boolean))];
+  if (!agora.length) return Array.isArray(guardados[m.pasta]) ? guardados[m.pasta] : [];
+  if (JSON.stringify(guardados[m.pasta]) !== JSON.stringify(agora)) {
+    guardados[m.pasta] = agora;
+    try { localStorage.setItem(PERFIS_GUARDADOS, JSON.stringify(guardados)); } catch { /* sem espaço: só não guarda */ }
+  }
+  return agora;
+}
+
+/// "Perfil Mateus", "Perfis Mateus e Teste", "Perfis Mateus +2".
+function rotuloPerfis(nomes) {
+  if (!nomes.length) return "";
+  if (nomes.length === 1) return `Perfil ${nomes[0]}`;
+  if (nomes.length === 2) return `Perfis ${nomes[0]} e ${nomes[1]}`;
+  return `Perfis ${nomes[0]} +${nomes.length - 1}`;
+}
+
 /// Qual fonte o mapa montado usou: "vivo" ou "jogo".
 const fonteEmUso = (m) => (m.montado ? (m.montado.doVivo ? "vivo" : "jogo") : null);
 
@@ -314,8 +337,9 @@ function abasMapas(lista) {
   return `<div class="abas-mapas" role="tablist">${lista.map((m) => {
     const ativo = m.pasta === estado.mapas.aberto;
     const voce = jogado && jogado.endsWith(m.pasta);
-    return `<button type="button" role="tab" class="aba-mapa ${ativo ? "ativa" : ""}" aria-selected="${ativo}" data-acao="mapaAbrir" data-pasta="${esc(m.pasta)}">
-      <span class="sigla-mini">${m.jogo === "ats" ? "ATS" : "ETS2"}</span>${esc(nomeMapa(m.mapa))}${voce ? '<i class="ponto-voce" title="O perfil que você joga"></i>' : ""}
+    const perfil = rotuloPerfis(nomesPerfisDoMapa(m));
+    return `<button type="button" role="tab" class="aba-mapa ${ativo ? "ativa" : ""} ${perfil ? "com-perfil" : ""}" aria-selected="${ativo}" data-acao="mapaAbrir" data-pasta="${esc(m.pasta)}">
+      <span class="sigla-mini">${m.jogo === "ats" ? "ATS" : "ETS2"}</span><span class="nome-aba"><b>${esc(nomeMapa(m.mapa))}</b>${perfil ? `<small>${esc(perfil)}</small>` : ""}</span>${voce ? '<i class="ponto-voce" title="O perfil que você joga"></i>' : ""}
     </button>`;
   }).join("")}</div>`;
 }
@@ -335,8 +359,7 @@ function telaMapasCards() {
       <div><button type="button" class="botao" data-acao="mapasDeNovo" ${estado.motor?.gameConnected ? "disabled" : ""}>${ICONES.girar}Montar os mapas agora</button></div></section>`;
   }
   const m = lista.find((x) => x.pasta === ms.aberto) ?? lista[0];
-  const perfis = perfisDoMapa(m);
-  const nomesPerfis = perfis.map((p) => p.name || String(p.dir).split(/[\\/]/).pop()).filter(Boolean);
+  const nomesPerfis = nomesPerfisDoMapa(m);
   const deFora = m.montado?.deFora?.length ? nota("aviso", "Mods que ficaram de fora", `Não deu para ler: ${m.montado.deFora.map(esc).join(", ")}. O mapa foi montado com o resto.`) : "";
   return `<section class="tela tela-mapas">
     ${titulo}
@@ -344,7 +367,7 @@ function telaMapasCards() {
     <div class="cabeca-mapa">
       <div>
         <h2>${esc(nomeMapa(m.mapa))}</h2>
-        <p class="miudo">${nomesPerfis.length ? `Perfis: ${nomesPerfis.map(esc).join(", ")}` : "Nenhum perfil usa este mapa agora"}${protegido(m) ? " · mapa protegido" : ""}</p>
+        <p class="miudo">${nomesPerfis.length ? `${nomesPerfis.length === 1 ? "Perfil" : "Perfis"}: ${nomesPerfis.map(esc).join(", ")}` : "Nenhum perfil usa este mapa agora"}${protegido(m) ? " · mapa protegido" : ""}</p>
       </div>
       ${seletorAuto(m)}
     </div>

@@ -16,6 +16,13 @@
   background: var(--superficie-3); color: var(--texto-2);
 }
 .aba-mapa.ativa .sigla-mini { background: var(--vermelho); color: #fff; }
+.nome-aba { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.15; text-align: left; }
+.nome-aba b { font-weight: 700; }
+.nome-aba small {
+  font-size: 11px; font-weight: 600; color: var(--texto-2); opacity: 0.8;
+  max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.aba-mapa.com-perfil { height: 46px; padding-right: 16px; }
 .ponto-voce { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px var(--ok-fundo); }
 
 /* O nome do mapa e o "Automático". */
@@ -53,8 +60,8 @@
   box-shadow: var(--sombra);
   transition: border-color 0.2s, transform 0.2s ease, box-shadow 0.2s;
 }
-.card-fonte:hover { border-color: var(--linha-forte); transform: translateY(-2px); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 22px 40px -24px rgba(0, 0, 0, 0.95); }
-.card-fonte:active { transform: translateY(0) scale(0.995); }
+.card-fonte:hover { border-color: var(--linha-forte); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 22px 40px -24px rgba(0, 0, 0, 0.95); }
+.card-fonte:active { transform: scale(0.995); }
 .card-fonte.escolhido {
   border-color: rgba(226, 36, 43, 0.75);
   background: linear-gradient(180deg, rgba(226, 36, 43, 0.09), transparent 45%), var(--superficie);

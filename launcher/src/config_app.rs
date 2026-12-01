@@ -15,6 +15,7 @@ use westplay_host::settings::{Settings, SettingsFile};
 /// O que o Launcher pode mudar, como caminhos no JSON das configurações.
 pub const PERMITIDAS: &[&str] = &[
     "/launchWithGame",
+    "/look/intro",
     "/interaction/key",
     "/interaction/mode",
     "/interaction/sensitivity",

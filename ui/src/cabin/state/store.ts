@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { isAbertura, useAbertura } from '../boot/abertura/escolha'
 import { createJSONStorage, persist } from 'zustand/middleware'
 import { applyPhoneFit, fitKey, readFit, useShownFit } from './screenFit'
 import {
@@ -864,6 +865,8 @@ function receiveHostMessage(now: () => number): (message: HostMessage) => void {
         if (typeof message.keepScreenOn === 'boolean') {
           cabin.setKeepScreenOn(message.keepScreenOn)
         }
+        // The opening the player chose in the MaxDevMod Launcher (boot/abertura).
+        if (isAbertura(message.intro)) useAbertura.setState({ abertura: message.intro })
         if (message.wallpaper) useCabin.setState({ wallpaperId: message.wallpaper })
         // Chosen here before WestPlay kept it with its settings: kept now.
         else if (cabin.wallpaperId !== DEFAULT_WALLPAPER_ID) postToHost({ type: 'wallpaper', id: cabin.wallpaperId })

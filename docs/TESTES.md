@@ -39,6 +39,15 @@ No ATS:
 Só se quiser testar de verdade (apaga tudo):
 - [ ] 18. **Desinstalar** no Launcher: some plugin, contas, mapas e o programa; o jogo abre normal. Depois reinstalar.
 
+Novos (01/12/2026, tarde):
+- [ ] 19. **Abertura da tela do caminhão**: ao ligar o caminhão, a tela toca a mesma abertura escolhida no Launcher
+      (Configurações → Abertura), sem o logo da marca antes. Trocar no Launcher (Ignição, Caminhão, Velocímetro,
+      Desligada) e ligar o caminhão de novo: muda junto. Desligada: a tela liga direto.
+- [ ] 20. **Travadinhas ao entrar**: no OK do aviso de mods e no **Dirigir**. Na **primeira** vez depois desta versão ainda
+      pode travar um pouco (o plugin prepara os desenhos e guarda); da **segunda** vez em diante não deve travar. A pasta
+      `Documentos\WestPlay\shaders` aparece com uns arquivos `.cso`.
+- [ ] 21. **Mapas** no Launcher: cada aba mostra o mapa e, embaixo, o perfil ("Perfil …").
+
 Se o item 4 falhar (o jogo abrir o app antigo ou nada), volte para o app antigo com:
 `powershell -ExecutionPolicy Bypass -File launcher\tools\etapa.ps1 -Etapa 4 -Acao voltar`
 

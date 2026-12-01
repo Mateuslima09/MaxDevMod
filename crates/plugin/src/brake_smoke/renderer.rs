@@ -635,7 +635,18 @@ impl Drawing {
 }
 
 
+/// Compiled once on this PC and kept (shaders.rs): from then on handed over without compiling on the game's
+/// render thread (owner 2026-12-01: the game hitched entering the cab).
 pub(super) fn compile_src(source: &str, entry: PCSTR, target: PCSTR) -> windows::core::Result<ID3DBlob> {
+    if let Some(blob) = crate::shaders::cached(source.as_bytes(), entry, target) {
+        return Ok(blob);
+    }
+    let blob = compile_src_uncached(source, entry, target)?;
+    crate::shaders::keep(source.as_bytes(), entry, target, &blob);
+    Ok(blob)
+}
+
+fn compile_src_uncached(source: &str, entry: PCSTR, target: PCSTR) -> windows::core::Result<ID3DBlob> {
     let mut code = None;
     let mut errors = None;
     // SAFETY: `source`, `entry`, and `target` are static slices/C-strings.

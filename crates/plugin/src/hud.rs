@@ -403,7 +403,18 @@ impl HudQuad {
     }
 }
 
+/// Compiled once on this PC and kept (shaders.rs): from then on handed over without compiling on the game's
+/// render thread (owner 2026-12-01: the game hitched entering the cab).
 fn compile_shader(entry: PCSTR, target: PCSTR) -> windows::core::Result<ID3DBlob> {
+    if let Some(blob) = crate::shaders::cached(HUD_SHADERS.as_bytes(), entry, target) {
+        return Ok(blob);
+    }
+    let blob = compile_shader_uncached(entry, target)?;
+    crate::shaders::keep(HUD_SHADERS.as_bytes(), entry, target, &blob);
+    Ok(blob)
+}
+
+fn compile_shader_uncached(entry: PCSTR, target: PCSTR) -> windows::core::Result<ID3DBlob> {
     let mut code = None;
     // SAFETY: `HUD_SHADERS` is static ASCII HLSL source; outputs into `code`.
     unsafe {

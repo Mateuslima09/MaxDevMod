@@ -716,6 +716,21 @@ pub struct LookSettings {
     /// Light or dark icons, or (`auto`) as the screen is.
     #[serde(deserialize_with = "lenient")]
     pub icon_style: IconStyle,
+    /// The opening the truck's screen plays as it powers on: the one chosen in the MaxDevMod Launcher (owner
+    /// 2026-12-01: change it there and it changes on the truck's screen too).
+    #[serde(deserialize_with = "lenient")]
+    pub intro: Intro,
+}
+
+/// The MaxDevMod Launcher's openings (its Configurações), named as the Launcher names them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Intro {
+    #[default]
+    Ignicao,
+    Caminhao,
+    Velocimetro,
+    Nenhuma,
 }
 
 /// Which of an icon's looks the screen shows: as the screen is (light or dark), or always one.
@@ -1139,6 +1154,7 @@ mod tests {
                 wallpaper: Some("custom:Dusk".into()),
                 icon_set: Some("Retro".into()),
                 icon_style: IconStyle::Dark,
+                intro: Intro::Caminhao,
             },
             graphics: GraphicsSettings { gpu: Some("10de:2702:00000000:161".into()) },
             sound: SoundSettings {

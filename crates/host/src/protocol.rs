@@ -211,6 +211,7 @@ pub(crate) fn settings_message(settings: &settings::Settings) -> String {
         "wallpaper": settings.look.wallpaper,
         "iconSet": settings.look.icon_set,
         "iconStyle": settings.look.icon_style,
+        "intro": settings.look.intro,
         "equalizer": settings.sound.equalizer.clamped(),
         "equalizerCustom": settings.sound.custom,
         "characterPerson": settings.character.person.get(),

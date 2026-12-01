@@ -1,21 +1,22 @@
-import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { postToHost } from '../../shared/host'
 import type { PowerPhase } from '../state/power'
 import { useLive } from '../state/store'
+import { Abertura } from './abertura/Abertura'
 import { logoBrands } from './brand'
 import './boot.css'
 
 /**
  * Full-screen boot visuals for the power phases before `on` (see state/power.ts):
  * - `splash`: the truck's own boot screen, its brand logo on black.
- * - `connecting`: the WestPlay intro: the W mark appears, then "WestPlay" unrolls out of it to the right.
+ * - `connecting`: the MaxDevMod Launcher's opening, the one chosen there (abertura/: owner 2026-12-01).
  * - `off`: black (the game hides the screen anyway while the electrics are off).
  */
 export function BootScreen({ phase }: { phase: Exclude<PowerPhase, 'on'> }) {
   return (
     <div className={`boot boot-${phase}`} aria-hidden>
       {phase === 'splash' && <BrandSplash />}
-      {phase === 'connecting' && <WestPlayIntro />}
+      {phase === 'connecting' && <Abertura />}
     </div>
   )
 }
@@ -67,44 +68,6 @@ function BrandSplash() {
       ) : (
         <span className="boot-brand-wordmark">{truck.brand}</span>
       )}
-    </div>
-  )
-}
-
-/**
- * The W mark scales in at the centre, then glides left while "WestPlay" is revealed out of it to the
- * right, ending as a centred pair. The mark's starting offset is half the width the text adds, measured
- * before the first paint (and again once the web font has loaded), so the mark starts exactly at the
- * centre whatever the font renders.
- */
-function WestPlayIntro() {
-  const wordmark = useRef<HTMLSpanElement>(null)
-  const [shift, setShift] = useState(0)
-
-  useLayoutEffect(() => {
-    const element = wordmark.current
-    if (!element) return
-    const measure = () => {
-      const gap = parseFloat(getComputedStyle(element.parentElement!).columnGap) || 0
-      setShift((element.offsetWidth + gap) / 2)
-    }
-    measure()
-    // Measure again once the web font is in: a fallback font has a different width.
-    let active = true
-    document.fonts.ready.then(() => active && measure())
-    return () => {
-      active = false
-    }
-  }, [])
-
-  return (
-    <div className="boot-intro" style={{ '--mark-shift': `${shift}px` } as CSSProperties}>
-      <span className="boot-intro-mark">
-        <img src="/maxdevmod.png" alt="" />
-      </span>
-      <span ref={wordmark} className="boot-intro-wordmark">
-        MaxDev<span style={{ color: '#D71920' }}>Mod</span>
-      </span>
     </div>
   )
 }

@@ -129,6 +129,8 @@ export type HostMessage =
       iconSet?: string | null
       /** Light or dark icons, or as the screen is (`IconStyle`). */
       iconStyle?: string
+      /** The opening chosen in the MaxDevMod Launcher (cabin/boot/abertura). */
+      intro?: string
       /** The player's own tone curve (Settings › Equalizer), and whether it plays (Custom) or not (Recommended). */
       equalizer?: Equalizer
       equalizerCustom?: boolean
