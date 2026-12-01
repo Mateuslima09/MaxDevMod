@@ -86,8 +86,8 @@ O crédito "baseado no WestPlay, de enes-less" continua em Sobre e no LICENSE, c
 Regra daqui para frente: arquivo novo passou de ~1.000 linhas, divide.
 
 ### 3.3 Documentação espalhada
-- 14 arquivos `TESTES.md`, um por recurso, com dezenas de itens ainda não testados no jogo. Proposta: um índice só,
-  `docs/TESTES.md`, com o que falta testar de todos, e cada recurso apontando para ele.
+- 14 arquivos `TESTES.md`, um por recurso (cerca de 980 itens não testados no jogo). **Feito (01/12):** índice único
+  `docs/TESTES.md`, com um roteiro rápido de 18 itens para uma sessão de jogo e a tabela de todas as listas.
 - 5 documentos na raiz (ARCHITECTURE, MODULES, ROADMAP, DEPENDENCIES, CHANGELOG) + `docs/`: juntar arquitetura e
   módulos num só e deixar a raiz com README, CHANGELOG e LICENSE.
 - `docs/MANUAL.pdf` (binário) no Git: gerar a partir do `MANUAL.md` quando precisar, em vez de guardar os dois.
