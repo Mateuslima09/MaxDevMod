@@ -1,0 +1,9 @@
+{
+  "mod": "2.5.3",
+  "launcher": { "versao": "0.3.0", "url": null, "tamanho": null, "data": null },
+  "instalador": {
+    "url": "https://github.com/Mateuslima09/MaxDevMod/releases/download/v2.5.3/MaxDevMod_2.5.3_x64-setup.exe",
+    "tamanho": 58076281,
+    "data": "2026-11-30T00:28:15Z"
+  }
+}
