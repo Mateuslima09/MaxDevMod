@@ -18,7 +18,7 @@ Antes de abrir o jogo:
 
 Jogando (ETS2, Eldorado):
 - [ ] 4. Abrir o jogo **sem abrir nada antes**: o Launcher abre sozinho, escondido; no Gerenciador de Tarefas aparece
-      `maxdev-launcher.exe` e **não** `westplay.exe`.
+      `MaxDevMod.exe` (antes da Etapa 5, `maxdev-launcher.exe`) e **não** `westplay.exe`.
 - [ ] 5. **Tela do caminhão** liga; tocar uma música no **YouTube** e no **Spotify**.
 - [ ] 6. **Maps** mostra o mapa do Eldorado (Mapa Vivo), com a inclinação e as cores novas.
 - [ ] 7. **Celular do jogo** (Alt+4) abre; chega uma **notificação** (Nupay, frete ou caminhão).

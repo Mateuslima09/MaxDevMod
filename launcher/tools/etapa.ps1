@@ -3,10 +3,13 @@
 #   powershell -ExecutionPolicy Bypass -File launcher\tools\etapa.ps1 -Etapa 1 -Acao instalar
 #   powershell -ExecutionPolicy Bypass -File launcher\tools\etapa.ps1 -Etapa 1 -Acao voltar
 #   powershell -ExecutionPolicy Bypass -File launcher\tools\etapa.ps1 -Etapa 4 -Acao instalar [-ComPlugin]
+#   powershell -ExecutionPolicy Bypass -File launcher\tools\etapa.ps1 -Etapa 5 -Acao instalar [-ComPlugin]
 #
 # Etapa 4: instala o app (por cima do motor) e o MaxDevMod Launcher (com o motor dentro) em
 #          %LOCALAPPDATA%\Programs\MaxDevMod, com atalhos; o jogo passa a abrir o Launcher. O plugin no jogo só muda
 #          com -ComPlugin. "voltar" devolve o app e faz o jogo abrir o app antigo de novo.
+# Etapa 5: igual à 4, mas o programa passa a se chamar MaxDevMod.exe (o processo no Gerenciador de Tarefas também);
+#          o maxdev-launcher.exe antigo sai da pasta. "voltar" devolve também a pasta do Launcher do backup.
 #
 # instalar: confere jogo e MaxDevMod fechados, faz o backup geral em Documents\MaxDevMod-backups\<data>-etapa-N
 #           (fora das pastas que o MaxDevMod usa e que o Desinstalar apaga) e instala o app + plugin compilados
@@ -23,6 +26,25 @@ $raiz = Resolve-Path (Join-Path $PSScriptRoot '..\..')
 $app = Join-Path $env:LOCALAPPDATA 'MaxDevMod'
 $docs = [Environment]::GetFolderPath('MyDocuments')
 $backups = Join-Path $docs 'MaxDevMod-backups'
+# O Launcher instalado (Etapa 4 em diante) e o nome do programa dele: MaxDevMod.exe da Etapa 5 em diante.
+$prog = Join-Path $env:LOCALAPPDATA 'Programs\MaxDevMod'
+$nomeLauncher = if ($Etapa -ge 5) { 'MaxDevMod.exe' } else { 'maxdev-launcher.exe' }
+$atalhos = @(
+    (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\MaxDevMod Launcher.lnk'),
+    (Join-Path ([Environment]::GetFolderPath('Desktop')) 'MaxDevMod Launcher.lnk')
+)
+
+# Os atalhos "MaxDevMod Launcher" (Menu Iniciar e Área de Trabalho) apontando para o programa dado.
+function Set-Atalhos([string]$alvo) {
+    $sh = New-Object -ComObject WScript.Shell
+    foreach ($lnk in $atalhos) {
+        $a = $sh.CreateShortcut($lnk)
+        $a.TargetPath = $alvo
+        $a.WorkingDirectory = Split-Path $alvo
+        $a.Description = 'MaxDevMod'
+        $a.Save()
+    }
+}
 
 function Get-PastasPlugin {
     $pastas = @()
@@ -46,7 +68,7 @@ function Get-PastasPlugin {
 }
 
 function Assert-TudoFechado {
-    foreach ($p in 'eurotrucks2', 'amtrucks', 'westplay', 'maxdev-launcher') {
+    foreach ($p in 'eurotrucks2', 'amtrucks', 'westplay', 'maxdev-launcher', 'MaxDevMod') {
         if (Get-Process -Name $p -ErrorAction SilentlyContinue) {
             throw "Feche primeiro: $p (o jogo e o MaxDevMod, inclusive pelo ícone perto do relógio)."
         }
@@ -70,7 +92,8 @@ if ($Acao -eq 'instalar') {
         @{ de = (Join-Path $env:APPDATA 'app.westplay'); para = 'roaming-app.westplay' },
         @{ de = (Join-Path $env:LOCALAPPDATA 'app.westplay'); para = 'local-app.westplay' },
         @{ de = (Join-Path $docs 'WestPlay'); para = 'Documents-WestPlay' },
-        @{ de = (Join-Path $env:LOCALAPPDATA 'WestPlay\personagem'); para = 'personagem' }
+        @{ de = (Join-Path $env:LOCALAPPDATA 'WestPlay\personagem'); para = 'personagem' },
+        @{ de = $prog; para = 'launcher' }
     )
     foreach ($c in $copias) {
         if (Test-Path $c.de) {
@@ -113,9 +136,13 @@ if ($Acao -eq 'instalar') {
         Copy-Item $ui $uiDestino -Recurse
         $launcherExe = Join-Path $raiz 'target\release\maxdev-launcher.exe'
         if (-not (Test-Path $launcherExe)) { throw "Falta compilar: $launcherExe" }
-        $prog = Join-Path $env:LOCALAPPDATA 'Programs\MaxDevMod'
         New-Item -ItemType Directory -Force $prog | Out-Null
-        Copy-Item $launcherExe (Join-Path $prog 'maxdev-launcher.exe') -Force
+        $instalado = Join-Path $prog $nomeLauncher
+        Copy-Item $launcherExe $instalado -Force
+        if ($Etapa -ge 5) {
+            # O nome antigo sai: um programa só, para os atalhos, o jogo e o Gerenciador de Tarefas.
+            Remove-Item (Join-Path $prog 'maxdev-launcher.exe') -Force -ErrorAction SilentlyContinue
+        }
         $progUi = Join-Path $prog 'ui'
         if (Test-Path $progUi) { Remove-Item $progUi -Recurse -Force }
         Copy-Item $ui $progUi -Recurse
@@ -132,17 +159,10 @@ if ($Acao -eq 'instalar') {
         }
         # O plugin de referência (o mesmo que está no jogo), para o Launcher instalar e comparar.
         Copy-Item (Join-Path $app 'westplay.dll') (Join-Path $prog 'westplay.dll') -Force
-        $sh = New-Object -ComObject WScript.Shell
-        foreach ($lnk in (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\MaxDevMod Launcher.lnk'), (Join-Path ([Environment]::GetFolderPath('Desktop')) 'MaxDevMod Launcher.lnk')) {
-            $a = $sh.CreateShortcut($lnk)
-            $a.TargetPath = Join-Path $prog 'maxdev-launcher.exe'
-            $a.WorkingDirectory = $prog
-            $a.Description = 'MaxDevMod Launcher'
-            $a.Save()
-        }
+        Set-Atalhos $instalado
         # O jogo passa a abrir o Launcher (o motor dele grava o mesmo ao ligar; aqui já fica certo antes).
         $marca = Join-Path $docs 'WestPlay\auto_launch.txt'
-        if (Test-Path $marca) { [IO.File]::WriteAllText($marca, (Join-Path $prog 'maxdev-launcher.exe')) }
+        if (Test-Path $marca) { [IO.File]::WriteAllText($marca, $instalado) }
     }
     Write-Host "Etapa $Etapa instalada. Backup: $destino"
 } else {
@@ -160,6 +180,15 @@ if ($Acao -eq 'instalar') {
         } catch {
             Start-Process powershell -Verb RunAs -Wait -ArgumentList '-NoProfile', '-Command', "Copy-Item -LiteralPath '$dll' -Destination '$(Join-Path $para 'westplay.dll')' -Force"
         }
+    }
+    $launcherBackup = Join-Path $ultimo.FullName 'launcher'
+    if ($Etapa -ge 5 -and (Test-Path $launcherBackup)) {
+        # O Launcher volta como era antes da etapa (com o nome antigo, maxdev-launcher.exe), e os atalhos com ele.
+        robocopy $launcherBackup $prog /MIR /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+        if ($LASTEXITCODE -ge 8) { throw "Não deu para devolver o Launcher (robocopy $LASTEXITCODE)." }
+        $antigo = Join-Path $prog 'maxdev-launcher.exe'
+        if (Test-Path $antigo) { Set-Atalhos $antigo }
+        Write-Host 'O Launcher voltou ao nome antigo (maxdev-launcher.exe).'
     }
     if ($Etapa -ge 4) {
         # O jogo volta a abrir o app antigo (o Launcher continua instalado, sem abrir com o jogo).

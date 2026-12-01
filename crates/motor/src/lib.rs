@@ -387,7 +387,7 @@ fn start_host(
                 }
                 Ended::Failed(error) => error,
             };
-            let status = Status { error: Some(format!("WestPlay engine stopped: {error}")), ..Default::default() };
+            let status = Status { error: Some(format!("O motor do MaxDevMod parou: {error}")), ..Default::default() };
             let _ = events.emit("host-status", &status);
             return;
         }
