@@ -372,6 +372,8 @@ impl Served {
         let key = self.key.clone();
         let wheel_page = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let is_wheel = wheel_page.clone();
+        // The size of the error is the WebSocket library's to choose (its handshake callback).
+        #[allow(clippy::result_large_err)]
         let check = move |request: &Request, response: Response| -> Result<Response, ErrorResponse> {
             let query = request.uri().query().unwrap_or_default();
             if query.split('&').any(|pair| pair == format!("k={key}")) {

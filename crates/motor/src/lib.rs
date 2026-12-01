@@ -259,7 +259,7 @@ fn keep_character_settings(file: SettingsFile, shared: Arc<SharedSettings>, app:
                 }
             }
             looked = looked.wrapping_add(1);
-            if looked % 5 == 0 && saved.character.enabled {
+            if looked.is_multiple_of(5) && saved.character.enabled {
                 developer_mode();
             }
         }

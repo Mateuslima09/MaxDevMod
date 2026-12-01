@@ -440,7 +440,7 @@ fn read_waypoints(memory: &impl Memory, global: usize, navigator: usize, waypoin
     if !memory.read(array, &mut raw) {
         return None;
     }
-    raw.chunks_exact(WAYPOINT_SIZE)
+    raw.as_chunks::<WAYPOINT_SIZE>().0.iter()
         .map(|entry| {
             let pointer = u64::from_le_bytes(entry[WAYPOINT_NODE..WAYPOINT_NODE + 8].try_into().unwrap()) as usize;
             let mut map_node = [0u8; MAP_NODE_SIZE];
@@ -829,8 +829,6 @@ mod tests {
     const ARRAY: usize = 0x30_000;
     const MAP_NODES: usize = 0x40_000;
     const NAVIGATOR_WAYPOINTS: usize = Fields::V1_61.waypoints;
-    const NAVIGATOR_NEXT_ID: usize = Fields::V1_61.next_id;
-    const NAVIGATOR_NEXT: usize = Fields::V1_61.next;
     const NODE_SIZE: usize = Fields::V1_61.node_size;
 
     /// A navigator with a route of `kinds` (0 a map node, 1 a junction point), id `id`, the next node ahead

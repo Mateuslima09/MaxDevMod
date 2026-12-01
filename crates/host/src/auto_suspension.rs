@@ -296,6 +296,7 @@ impl AutoSuspension {
 
     /// The commands to hold now (bits, with the phones'), scaling rough/smooth road thresholds to match `damping`
     /// and using `rough_after` / `smooth_after` / `brake_after` as the player-configured delays.
+    #[allow(clippy::too_many_arguments)]
     pub fn tick_with_damping(
         &mut self,
         on: bool,
@@ -349,11 +350,10 @@ impl AutoSuspension {
 
         // A load: the rear's reading standing still without a trailer, and its levelling once one is coupled.
         let still = speed < STILL;
-        if t.trailer_connected && !self.coupled && still {
-            if let (Some(before), Some(_)) = (self.rear_unloaded, rear) {
+        if t.trailer_connected && !self.coupled && still
+            && let (Some(before), Some(_)) = (self.rear_unloaded, rear) {
                 self.levelling = Some(Levelling { before, coupled_at: now, presses: 0, next_at: now + SETTLE });
             }
-        }
         self.coupled = t.trailer_connected;
         if !t.trailer_connected && still && self.level == Level::Normal {
             self.rear_unloaded = rear;
@@ -533,7 +533,7 @@ mod tests {
         let mut auto = AutoSuspension::default();
         let rough = |i: u32| {
             let mut t = driving(30.0);
-            let bump = if i % 2 == 0 { 0.03 } else { -0.03 };
+            let bump = if i.is_multiple_of(2) { 0.03 } else { -0.03 };
             t.suspension = [0.1 + bump, 0.1 + bump, -1.0];
             t
         };

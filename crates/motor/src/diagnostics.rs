@@ -185,7 +185,7 @@ pub fn generate(live_summary: &str) -> Result<DiagnosticReportResult, String> {
     // 4. Inspect app.log
     let mut app_log_section = String::new();
     if let Some(app_log) = westplay_host::log::place()
-        && let Ok(text) = fs::read_to_string(&app_log)
+        && let Ok(text) = fs::read_to_string(app_log)
     {
         let _ = writeln!(app_log_section, "--- app.log ({}) (ultimas 100 linhas) ---", app_log.display());
         let _ = writeln!(app_log_section, "{}\n", last_lines(&text, 100));

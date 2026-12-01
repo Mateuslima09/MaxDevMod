@@ -377,7 +377,7 @@ impl Wallet {
             .enumerate()
             .map(|(idx, l)| {
                 // `game.sii` stores `duration` in weeks (5 = 35d, 10 = 70d).
-                let weeks = if l.duration <= 20 { l.duration.max(1) as u32 } else { (l.duration as u32 + 6) / 7 };
+                let weeks = if l.duration <= 20 { l.duration.max(1) as u32 } else { (l.duration as u32).div_ceil(7) };
                 let days_total = weeks * 7;
                 let dp = exact_daily_payment(l.original_amount, l.interest_rate, weeks);
                 let dprin = exact_daily_principal(l.original_amount, weeks).max(1);

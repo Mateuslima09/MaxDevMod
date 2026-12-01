@@ -126,7 +126,7 @@ impl AutoLights {
 fn compute_desired(auto_lights: bool, drl: DrlMode, t: &Telemetry, weather: Option<&Weather>) -> Desired {
     if auto_lights {
         let minute_of_day = t.game_time % 1440;
-        let dark = minute_of_day >= 18 * 60 + 30 || minute_of_day < 6 * 60;
+        let dark = !(6 * 60..18 * 60 + 30).contains(&minute_of_day);
         let rainy = weather.is_some_and(|w| w.now == Sky::Rain || w.wetness.is_some_and(|wet| wet >= 15));
         if dark || rainy {
             return Desired::LowBeam;

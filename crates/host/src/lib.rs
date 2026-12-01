@@ -1334,11 +1334,10 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                         match &command {
                             youtube::Command::Show { x, y, width, height, crop } => {
                                 handset_youtube_rect = Some((*x, *y, *width, *height, *crop));
-                                if let Some(layers) = &phone_layers {
-                                    if let Err(e) = player.attach_to_layers(&stage, layers) {
+                                if let Some(layers) = &phone_layers
+                                    && let Err(e) = player.attach_to_layers(&stage, layers) {
                                         log!("[youtube] attach_to_layers failed: {e}");
                                     }
-                                }
                                 if let Err(e) = player.show_in(phone_dims, *x, *y, *width, *height, *crop) {
                                     log!("[youtube] show_in failed: {e}");
                                 } else {

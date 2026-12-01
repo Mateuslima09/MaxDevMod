@@ -21,6 +21,7 @@
 //! aren't shown), its first row at the top: an ordinary texture's rows run the other way from the GPS screen's
 //! render target, which the game flips (the first tablet's, Kedi739's, mapped as made, showed the frame upside
 //! down: owner 2026-10-24). Its descriptor is laid out as Kedi739's was (`Kedi739.pmd`, his, kept as the pattern).
+#![allow(clippy::chunks_exact_to_as_chunks)] // `chunks_exact` reads well here; `as_chunks` gains nothing.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};

@@ -839,6 +839,7 @@ impl YouTube {
     /// The truck's speakers (none: its sound plays as it is), the driver's head and whether the camera is outside
     /// the cab, and how far (metres; 0: not known): the page is told the speakers when they change, the head when it
     /// moves, the camera when it goes in or out or a quarter metre further, the tone when it's set, the spectrum when it's wanted.
+    #[allow(clippy::too_many_arguments)]
     pub fn cab(
         &self,
         speakers: Option<&[Speaker]>,

@@ -224,6 +224,9 @@ impl Layers {
     }
 }
 
+/// What else is given every message posted to the page (`set_mirror`).
+type Mirror = Box<dyn Fn(&str)>;
+
 pub struct OffscreenWebView {
     /// The WebView2 environment it was made in: another WebView on its profile is made from it (a second
     /// environment on a profile in use is refused).
@@ -239,7 +242,7 @@ pub struct OffscreenWebView {
     failure: Rc<Cell<Option<Failure>>>,
     pub version: String,
     /// Also given every message posted to the page (`set_mirror`): the cab's, for the player's phones.
-    mirror: RefCell<Option<Box<dyn Fn(&str)>>>,
+    mirror: RefCell<Option<Mirror>>,
     /// Whether it's to show (`show`), and whether it's put away meanwhile (`cover`): shown only if both say so.
     wanted: Cell<bool>,
     covered: Cell<bool>,

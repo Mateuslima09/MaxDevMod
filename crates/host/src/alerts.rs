@@ -349,7 +349,7 @@ impl Watch {
                     if self.job.is_some() || settled {
                         let mut alert = Alert::new(Group::Job, "freight", "jobNew");
                         alert.detail = Some(format!("{} → {}", id.0, id.2));
-                        alert.amount = (job.income > 0).then(|| job.income as i64);
+                        alert.amount = (job.income > 0).then_some(job.income as i64);
                         alerts.push(alert);
                     }
                     self.job = Some(id);

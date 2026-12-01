@@ -410,11 +410,10 @@ impl TikTok {
                     *self.state.borrow_mut() = Some(state.clone());
                     reports.push(Report::State(state));
                 }
-                Some(Message::Typing(typing)) => {
-                    if self.typing.replace(typing) != typing {
+                Some(Message::Typing(typing))
+                    if self.typing.replace(typing) != typing => {
                         reports.push(Report::Typing(typing));
                     }
-                }
                 _ => {}
             }
         }

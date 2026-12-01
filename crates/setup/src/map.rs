@@ -348,6 +348,21 @@ mod tests {
     use crate::game::{FoundBy, Version};
     use crate::profiles::MapContent;
 
+    #[test]
+    fn the_players_choice_of_source_is_kept_and_builds_again() {
+        let folder = std::env::temp_dir().join(format!("westplay-fonte-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        assert_eq!(chosen_source(&folder), MapSource::Auto);
+        choose_source(&folder, MapSource::Live).unwrap();
+        assert_eq!(chosen_source(&folder), MapSource::Live);
+        assert_eq!(with_live(json!({}), &folder)["fonte"], "vivo");
+        choose_source(&folder, MapSource::Auto).unwrap();
+        assert_eq!(chosen_source(&folder), MapSource::Auto);
+        assert!(with_live(json!({}), &folder).get("fonte").is_none());
+        choose_source(&folder, MapSource::Auto).unwrap();
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
     fn a_mod(package: &str, sectors: &[&str], definitions: bool) -> Mod {
         Mod {
             package: package.into(),

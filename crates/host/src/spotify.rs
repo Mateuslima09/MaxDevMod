@@ -515,6 +515,7 @@ impl Spotify {
     /// the cab and how far (metres; 0: not known): the page is told the speakers as they change, the head as it moves,
     /// the camera as it goes in or out or a quarter metre further, the tone as it's set and the spectrum as it's wanted (as Apple Music's:
     /// apple_music.rs).
+    #[allow(clippy::too_many_arguments)]
     pub fn cab(
         &self,
         speakers: Option<&[Speaker]>,

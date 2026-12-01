@@ -232,8 +232,8 @@ fn load_tobj_or_dds(files: &GameFiles, tobj_path: &str) -> Option<Texture> {
         return Some(tex);
     }
     // 2. HashFS v1 / ZIP / Folder: `.tobj` contains the `.dds` path inside its binary payload
-    if let Ok(Some(tobj_bytes)) = files.read(tobj_path) {
-        if let Some(dds_rel) = parse_tobj_dds_path(&tobj_bytes) {
+    if let Ok(Some(tobj_bytes)) = files.read(tobj_path)
+        && let Some(dds_rel) = parse_tobj_dds_path(&tobj_bytes) {
             let dds_path = resolve_relative_path(tobj_path, &dds_rel);
             if let Ok(Some(dds_bytes)) = files.read(&dds_path)
                 && let Ok(tex) = decode_dds(&dds_bytes)
@@ -241,7 +241,6 @@ fn load_tobj_or_dds(files: &GameFiles, tobj_path: &str) -> Option<Texture> {
                 return Some(tex);
             }
         }
-    }
     // 3. Fallback: same path with `.dds` extension
     let dds_fallback = tobj_path.strip_suffix(".tobj").map(|s| format!("{s}.dds")).unwrap_or_else(|| tobj_path.to_owned());
     if let Ok(Some(dds_bytes)) = files.read(&dds_fallback)
@@ -323,7 +322,7 @@ fn decode_raw_texture(raw: &RawTexture) -> Result<Texture, String> {
         return Err(format!("invalid texture size {w}x{h}"));
     }
     let bw = w.div_ceil(4);
-    let align = raw.row_alignment as usize;
+    let align = raw.row_alignment;
     match raw.format {
         28 | 29 | 87 | 91 => {
             Texture::from_pixels(raw.width, raw.height, raw.format, &raw.data, Some(aligned_pitch(w * 4, align)))
@@ -373,7 +372,7 @@ fn decode_dds(data: &[u8]) -> Result<Texture, String> {
             if bits == 24 && data.len() >= 128 + width * height * 3 {
                 let bgr = rmask == 0x00ff_0000;
                 let mut rgba = Vec::with_capacity(width * height * 4);
-                for px in data[128..128 + width * height * 3].chunks_exact(3) {
+                for px in data[128..128 + width * height * 3].as_chunks::<3>().0 {
                     if bgr {
                         rgba.extend_from_slice(&[px[2], px[1], px[0], 255]);
                     } else {
