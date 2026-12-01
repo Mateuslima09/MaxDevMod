@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 
 use maxdev_launcher::atualizacao::{self, Busca, Falha, FalhaParaTela, Progresso};
 use maxdev_launcher::manifesto::Manifesto;
-use maxdev_launcher::{deteccao, desinstalar, instalador, registro};
+use maxdev_launcher::{dados, deteccao, desinstalar, instalador, registro};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewWindow, WindowEvent};
@@ -307,6 +307,31 @@ fn bandeja(app: &tauri::App) {
     }
 }
 
+/// Como está a mudança das pastas de dados para o nome novo (Etapa 6), para o cartão "Trazendo seus dados".
+#[tauri::command]
+fn estado_dados() -> dados::Estado {
+    dados::estado()
+}
+
+/// Etapa 6: na primeira abertura, copia as pastas de dados antigas (`app.westplay`) para as de nome novo, antes do
+/// motor ligar (ele passa a usar as novas). Com o app antigo aberto (usando as antigas agora), fica para a próxima.
+/// Uma falha não muda nada: tudo continua nas antigas.
+fn mudar_pastas_de_dados() {
+    if dados::Raizes::deste_pc().is_some_and(|r| r.em_uso() == r.novas()) {
+        return;
+    }
+    if deteccao::app_aberto() {
+        dados::adiar();
+        registro::linha("dados: o MaxDevMod antigo está aberto; a mudança das pastas fica para a próxima vez");
+        return;
+    }
+    registro::linha("dados: copiando as pastas app.westplay para as de nome novo (MaxDevMod)");
+    match dados::migrar_deste_pc() {
+        Ok(feito) => registro::linha(&format!("dados: pastas novas em uso ({feito:?})")),
+        Err(e) => registro::linha(&format!("dados: a cópia falhou, seguem as pastas antigas: {e}")),
+    }
+}
+
 /// Só um Launcher por vez (duas instalações ao mesmo tempo disputariam os mesmos arquivos).
 fn ja_esta_aberto() -> bool {
     // SAFETY: cria (ou abre) um mutex com nome fixo; o handle fica aberto até o processo terminar, de propósito.
@@ -363,9 +388,17 @@ fn main() {
             }
             bandeja(app);
             motor_aqui::ouvir(app.handle());
-            if let Err(e) = motor_aqui::ligar(app.handle(), do_jogo) {
-                registro::linha(&format!("motor: falhou ao ligar: {e}"));
-            }
+            // O motor liga depois da mudança das pastas (na primeira vez ela copia os dados; nas outras, nada).
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                mudar_pastas_de_dados();
+                let ligar = handle.clone();
+                let _ = handle.run_on_main_thread(move || {
+                    if let Err(e) = motor_aqui::ligar(&ligar, do_jogo) {
+                        registro::linha(&format!("motor: falhou ao ligar: {e}"));
+                    }
+                });
+            });
             if !do_jogo {
                 mostrar(app.handle());
             }
@@ -390,6 +423,7 @@ fn main() {
         .register_asynchronous_uri_scheme_protocol(maxdev_motor::maps::CUSTOMIZE_SCHEME, maxdev_motor::maps::serve_customize)
         .invoke_handler(tauri::generate_handler![
             situacao,
+            estado_dados,
             procurar_atualizacao,
             instalar_atualizacao,
             cancelar_atualizacao,

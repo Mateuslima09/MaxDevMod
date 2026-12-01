@@ -10,6 +10,10 @@
 #          com -ComPlugin. "voltar" devolve o app e faz o jogo abrir o app antigo de novo.
 # Etapa 5: igual à 4, mas o programa passa a se chamar MaxDevMod.exe (o processo no Gerenciador de Tarefas também);
 #          o maxdev-launcher.exe antigo sai da pasta. "voltar" devolve também a pasta do Launcher do backup.
+# Etapa 6: igual à 5; o Launcher novo copia sozinho, na primeira abertura, %APPDATA%\app.westplay ->
+#          %APPDATA%\MaxDevMod e %LOCALAPPDATA%\app.westplay -> %LOCALAPPDATA%\MaxDevMod Dados (sem apagar as antigas).
+#          "voltar" tira só a marca "migracao-feita.txt": tudo volta a usar as pastas antigas (as novas ficam, e a
+#          próxima abertura do Launcher novo copia de novo por cima delas).
 #
 # instalar: confere jogo e MaxDevMod fechados, faz o backup geral em Documents\MaxDevMod-backups\<data>-etapa-N
 #           (fora das pastas que o MaxDevMod usa e que o Desinstalar apaga) e instala o app + plugin compilados
@@ -180,6 +184,11 @@ if ($Acao -eq 'instalar') {
         } catch {
             Start-Process powershell -Verb RunAs -Wait -ArgumentList '-NoProfile', '-Command', "Copy-Item -LiteralPath '$dll' -Destination '$(Join-Path $para 'westplay.dll')' -Force"
         }
+    }
+    if ($Etapa -ge 6) {
+        $marcaDados = Join-Path $env:LOCALAPPDATA 'MaxDevMod Dados\migracao-feita.txt'
+        if (Test-Path $marcaDados) { Remove-Item $marcaDados -Force }
+        Write-Host 'As pastas de dados voltam a ser as antigas (app.westplay).'
     }
     $launcherBackup = Join-Path $ultimo.FullName 'launcher'
     if ($Etapa -ge 5 -and (Test-Path $launcherBackup)) {

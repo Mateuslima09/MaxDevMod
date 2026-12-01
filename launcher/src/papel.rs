@@ -22,7 +22,7 @@ pub fn pasta_config_app() -> Option<PathBuf> {
     if let Some(dir) = std::env::var_os("MAXDEV_CONFIG_APP_TESTE") {
         return Some(PathBuf::from(dir));
     }
-    std::env::var_os("APPDATA").map(|dir| PathBuf::from(dir).join("app.westplay"))
+    crate::dados::em_uso().map(|p| p.config)
 }
 
 /// Onde ficam os arquivos dos papéis (servidos à tela do Launcher).

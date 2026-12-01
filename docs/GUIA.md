@@ -136,8 +136,8 @@ Documentos na raiz: `README.md` (página do GitHub, para jogadores), `CHANGELOG.
 | Pasta | O que guarda |
 |---|---|
 | `%LOCALAPPDATA%\Programs\MaxDevMod` | Launcher instalado (`MaxDevMod.exe` desde a Etapa 5, antes `maxdev-launcher.exe`; `ui/`, `westplay.dll`), atalhos "MaxDevMod Launcher" |
-| `%APPDATA%\app.westplay` | `settings.json` (preferências), `setup.json` |
-| `%LOCALAPPDATA%\app.westplay` | Mapas gerados, perfis WebView2 (logins das contas), carteira |
+| `%APPDATA%\app.westplay` (depois da Etapa 6: `%APPDATA%\MaxDevMod`) | `settings.json` (preferências), `setup.json` |
+| `%LOCALAPPDATA%\app.westplay` (depois da Etapa 6: `%LOCALAPPDATA%\MaxDevMod Dados`) | Mapas gerados, perfis WebView2 (logins das contas), carteira |
 | `Documents\WestPlay` (+ `\ets2` para o ETS2; a raiz é do ATS) | `auto_launch.txt`, `job_market.json`, `fleet.json`, `mod_screens.txt`, logs do plugin |
 | `%LOCALAPPDATA%\WestPlay\personagem` | Arquivos dos personagens (vêm **embutidos no exe** e são extraídos ao abrir) |
 | `%LOCALAPPDATA%\MaxDevMod Launcher\registro` | Registro de operações do Launcher |
@@ -276,7 +276,8 @@ essencial, entra no **roteiro rápido** de `docs/TESTES.md`. Diga ao dono, em um
 ## 9. Estado atual e próximos passos
 
 - **Migração para o Launcher** (`docs/launcher/MIGRACAO.md`): Etapas 1–4 feitas, instaladas e testadas pelo dono no jogo
-  (01/12). Etapa 5 (programa `MaxDevMod.exe`) começada; 6–8 (pastas e plugin com nome MaxDevMod, instalador próprio,
+  (01/12). Etapa 5 (programa `MaxDevMod.exe`) e 6 (pastas de dados `MaxDevMod` / `MaxDevMod Dados`,
+  `launcher/src/dados.rs`) começadas; 7–8 (pastas e plugin com nome MaxDevMod, instalador próprio,
   tirar o app antigo) depois.
 - **Organização** (`docs/ORGANIZACAO.md`): Fases A e C feitas. **B** = renomear `ATS-CarPlay` → `MaxDevMod` e
   `westplay-base` → `codigo` com o script `Documents\renomear-para-MaxDevMod.ps1` (Claude fechado). **D** = renomear

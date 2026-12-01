@@ -86,7 +86,7 @@ pub fn pasta_dados_app() -> Option<PathBuf> {
     if let Some(dir) = std::env::var_os("MAXDEV_DADOS_APP_TESTE") {
         return Some(PathBuf::from(dir));
     }
-    std::env::var_os("LOCALAPPDATA").map(|dir| PathBuf::from(dir).join("app.westplay"))
+    crate::dados::em_uso().map(|p| p.dados)
 }
 
 pub fn perfil(servico: Servico) -> Option<PathBuf> {

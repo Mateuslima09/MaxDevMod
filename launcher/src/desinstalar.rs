@@ -66,6 +66,12 @@ impl Lugares {
         if let Some(roaming) = &roaming {
             pastas.push(("Configurações e atalhos", roaming.join("app.westplay")));
         }
+        // As mesmas, com os nomes novos (Etapa 6: copiadas das antigas, que continuam lá).
+        if let (Some(local), Some(roaming)) = (&local, &roaming) {
+            let novas = crate::dados::Raizes { roaming: roaming.clone(), local: local.clone() }.novas();
+            pastas.push(("Contas logadas, mapas, carteira, papéis de parede e volante (nome novo)", novas.dados));
+            pastas.push(("Configurações e atalhos (nome novo)", novas.config));
+        }
         // Só a pasta Documentos do Windows (e a do perfil do usuário): é onde o app e o plugin a criam.
         let mut documentos: Vec<PathBuf> = places::documents().into_iter().collect();
         if let Some(home) = std::env::var_os("USERPROFILE") {

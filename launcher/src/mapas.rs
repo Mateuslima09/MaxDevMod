@@ -17,7 +17,7 @@ use westplay_setup::map::{self as mapa, MapSource};
 
 /// A pasta dos mapas do MaxDevMod (a mesma do motor).
 fn pasta_mapas() -> Option<PathBuf> {
-    Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("app.westplay").join("maps"))
+    Some(crate::dados::em_uso()?.dados.join("maps"))
 }
 
 /// A pasta de um mapa pelo nome, sem sair da pasta dos mapas.

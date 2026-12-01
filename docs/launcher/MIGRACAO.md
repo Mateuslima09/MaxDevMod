@@ -16,7 +16,8 @@ Este documento é só um plano. Nada foi mudado, compilado ou instalado para esc
 | 4. Motor dentro do Launcher | **Feito e instalado às 06:10** (`launcher\tools\etapa.ps1 -Etapa 4`): Launcher em `%LOCALAPPDATA%\Programs\MaxDevMod`, atalhos, bandeja, abrir/fechar com o jogo, mesma trava do app antigo. Testado no PC sem o jogo; falta seu teste no jogo (`docs/launcher/TESTES.md`) |
 | Teste das Etapas 1 a 4 | **Feito pelo dono em 01/12/2026**: tudo funcionando igual no jogo, inclusive um mapa montado e o Mapa Vivo (faltam só polimentos) |
 | 5. Programa MaxDevMod | **Começada em 01/12/2026**: o programa instalado passa a ser `MaxDevMod.exe` (`launcher\tools\etapa.ps1 -Etapa 5 -Acao instalar`; o `maxdev-launcher.exe` sai), e os avisos do motor dizem MaxDevMod. Falta: o atualizador atualizar o próprio Launcher, instalar no PC e o seu teste |
-| 6 a 8 | Não feitas |
+| 6. Pastas de dados | **Começada em 01/12/2026**: o Launcher copia na primeira abertura `%APPDATA%\app.westplay` → `%APPDATA%\MaxDevMod` e `%LOCALAPPDATA%\app.westplay` → `%LOCALAPPDATA%\MaxDevMod Dados` (cartão "Trazendo seus dados"; o motor liga depois), grava `migracao-feita.txt` e passa a usar as novas; as antigas ficam. Código em `launcher/src/dados.rs`. Falta instalar (`etapa.ps1 -Etapa 6`) e o seu teste (contas continuam logadas?) |
+| 7 e 8 | Não feitas |
 
 **A ideia em uma frase:** o programa antigo (`westplay.exe`) tem duas partes, a **janela** e o **motor**. A janela
 será trocada pelo Launcher. O motor é o que realmente faz as coisas funcionarem no jogo, e ele **não será refeito**:

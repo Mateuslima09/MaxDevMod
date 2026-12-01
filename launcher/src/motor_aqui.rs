@@ -21,19 +21,20 @@ use tauri::{AppHandle, Emitter, Listener, Manager};
 #[derive(Default)]
 pub struct Situacao(pub Mutex<Option<Value>>);
 
-/// Onde o motor acha as coisas quando roda no Launcher: os dados de sempre (`app.westplay`), e as páginas da cabine
+/// Onde o motor acha as coisas quando roda no Launcher: as pastas de dados em uso (as novas, `MaxDevMod`, depois
+/// da mudança da Etapa 6; até lá as de sempre, `app.westplay`: [`maxdev_launcher::dados`]), e as páginas da cabine
 /// e o plugin ao lado do Launcher ou, se não houver, na pasta do app antigo instalado.
 fn lugares() -> Option<Lugares> {
     let local = PathBuf::from(std::env::var_os("LOCALAPPDATA")?);
-    let roaming = PathBuf::from(std::env::var_os("APPDATA")?);
+    let pastas = maxdev_launcher::dados::em_uso()?;
     let ao_lado = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.to_path_buf()));
     let app_antigo = local.join("MaxDevMod");
     let achar = |nome: &str| -> Option<PathBuf> {
         ao_lado.iter().chain([&app_antigo]).map(|d| d.join(nome)).find(|p| p.exists())
     };
     Some(Lugares {
-        config: roaming.join("app.westplay"),
-        dados: local.join("app.westplay"),
+        config: pastas.config,
+        dados: pastas.dados,
         plugin: achar(westplay_setup::plugin::FILE_NAME),
         ui: achar("ui").filter(|d| d.join("cabin.html").is_file()),
         programa: None,
@@ -49,6 +50,10 @@ pub fn ligado(app: &AppHandle) -> bool {
 pub fn ligar(app: &AppHandle, from_game: bool) -> Result<bool, String> {
     if ligado(app) {
         return Ok(true);
+    }
+    // Enquanto as pastas de dados são copiadas para as de nome novo (Etapa 6), o motor espera: ele liga sozinho no fim.
+    if maxdev_launcher::dados::estado().fase == "copiando" {
+        return Err("copiandoDados".into());
     }
     let Some(trava) = westplay_host::Instance::claim() else {
         registro::linha("motor: o MaxDevMod antigo já está aberto; o Launcher fica sem motor");
