@@ -216,7 +216,10 @@ powershell -ExecutionPolicy Bypass -File launcher\tools\etapa.ps1 -Etapa 4 -Acao
 powershell -ExecutionPolicy Bypass -File launcher\tools\etapa.ps1 -Etapa 4 -Acao voltar              # volta para o app antigo
 ```
 
-O script faz backup em `Documents\MaxDevMod-backups`. O exe em uso não pode ser sobrescrito: feche o Launcher (e o
+Instalador do Launcher (Etapa 8), sem instalar nada: `powershell -ExecutionPolicy Bypass -File launcher\tools\instalador.ps1`
+(sai em `target\release\bundle\nsis`; o GitHub também monta, em Actions → "Instalador do Launcher").
+
+O script `etapa.ps1` faz backup em `Documents\MaxDevMod-backups`. O exe em uso não pode ser sobrescrito: feche o Launcher (e o
 jogo, se for trocar o plugin). Mudou a ponte → o jogo precisa ser reiniciado.
 
 ### 6.5 Registrar o que falta testar

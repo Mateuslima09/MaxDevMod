@@ -400,8 +400,9 @@ pub fn atalhos_launcher() -> Vec<PathBuf> {
 }
 
 /// Depois que o Launcher fechar: apaga a pasta de dados dele (registro, backups de atualização) e, se ele estiver
-/// instalado em `Programs\MaxDevMod`, também essa pasta (com o próprio `.exe`) e os atalhos. Um passo sem janela
-/// espera 3 s e apaga. Rodando de outro lugar (uma pasta de compilação), o `.exe` fica onde está.
+/// instalado em `Programs\MaxDevMod`, também essa pasta (com o próprio `.exe`, pelo desinstalador dele quando há
+/// um) e os atalhos. Um passo sem janela espera 3 s e apaga. Rodando de outro lugar (uma pasta de compilação), o
+/// `.exe` fica onde está.
 pub fn apagar_dados_do_launcher_ao_sair() {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -411,6 +412,16 @@ pub fn apagar_dados_do_launcher_ao_sair() {
     if let (Some(programa), Some(exe_dir)) = (pasta_programa_launcher(), exe_dir)
         && mesma(&programa, &exe_dir)
     {
+        // Instalado pelo instalador próprio (Etapa 8): o desinstalador dele tira também a entrada em "Aplicativos
+        // instalados". Na pasta dele (`_?=`) e esperado, para a pasta só sair depois.
+        let desinstalador = programa.join("uninstall.exe");
+        if desinstalador.is_file() {
+            passos.push_str(&format!(
+                " & start \"\" /wait \"{}\" /S _?={}",
+                desinstalador.display(),
+                programa.display()
+            ));
+        }
         passos.push_str(&format!(" & rmdir /s /q \"{}\"", programa.display()));
         for atalho in atalhos_launcher() {
             passos.push_str(&format!(" & del /f /q \"{}\"", atalho.display()));

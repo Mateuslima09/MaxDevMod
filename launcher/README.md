@@ -23,7 +23,7 @@ A porta de entrada do MaxDevMod. É um programa separado do app: ele **não alte
 | Controles: abrir/fechar com o jogo, tecla da tela, atalhos, Modo Personagem, recursos (com o código do app) | pronto; salvar só com o MaxDevMod fechado |
 | Abertura animada "Ignição" (estrada com rastros de luz, clarão, logo montado por partículas com as cores reais; ~3 s, 60 fps; clique pula). Opções: Caminhão, Velocímetro, Desligada | pronta |
 | Ferramenta de publicação (`maxdev-publicar`) | pronta |
-| Primeira instalação pelo Launcher (atalhos, desinstalador) | ainda não: o instalador atual faz |
+| Primeira instalação pelo Launcher (atalhos, desinstalador) | Etapa 8: `tools/instalador.ps1` monta o instalador (`tauri.instalador.conf.json`, `instalador/hooks.nsh`); falta o teste do zero |
 | Reparar pelo manifesto | ainda não |
 
 ## Compilar
