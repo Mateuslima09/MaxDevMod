@@ -1977,6 +1977,7 @@ dependencies = [
  "westplay-host",
  "westplay-mapdata",
  "westplay-setup",
+ "westplay-shared",
  "windows",
  "windows-core",
  "zip",

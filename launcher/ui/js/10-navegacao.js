@@ -172,8 +172,17 @@ document.addEventListener("click", async (ev) => {
     abertura(true);
   } else if (alvo.dataset.acao === "escutar") {
     if (estado.cfgAppAberto) return;
+    if (estado.escutandoBotao) pararEscutaBotao();
     estado.escutando = estado.escutando === alvo.dataset.caminho ? null : alvo.dataset.caminho;
     modificador = null;
+    desenhar();
+  } else if (alvo.dataset.acao === "escutarBotao") {
+    if (estado.cfgAppAberto) return;
+    escutarBotao(alvo.dataset.atalho);
+  } else if (alvo.dataset.acao === "tirarBotao") {
+    if (estado.cfgAppAberto) return;
+    delete estado.cfgEdit.keybinds[alvo.dataset.atalho].pad;
+    estado.cfgAviso = null;
     desenhar();
   } else if (alvo.dataset.acao === "modo") {
     estado.cfgEdit.interaction.mode = alvo.dataset.valor;

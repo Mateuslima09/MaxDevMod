@@ -111,7 +111,8 @@ function Keybinds({
     }
     setRefused(null)
     if (which === 'screen') update({ ...settings, interaction: { ...settings.interaction, key: binding.key } })
-    else update({ ...settings, keybinds: { ...settings.keybinds, [which]: binding } })
+    // The keybind's controller button (set in the Launcher) stays.
+    else update({ ...settings, keybinds: { ...settings.keybinds, [which]: { ...settings.keybinds[which], ...binding } } })
   }
   return (
     <>

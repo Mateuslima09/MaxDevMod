@@ -16,6 +16,7 @@ pub mod cityhash;
 pub mod economy;
 pub mod input;
 pub mod navigator;
+pub mod pad;
 pub mod screens;
 pub mod seqlock;
 pub mod telemetry;

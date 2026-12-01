@@ -445,7 +445,7 @@ fn really_down(key: VIRTUAL_KEY) -> bool {
 /// Once a frame, at its end, on the game's main thread: the keys, and the walking camera's step.
 pub fn on_frame_end() {
     person::on_frame();
-    let shown = crate::d3d::game_shown();
+    let shown = crate::d3d::game_has_keys();
     let f8_down = really_down(walk_key()) && shown;
     let pressed = crate::input::newly_down(&WAS_DOWN, f8_down);
     let slower = crate::input::newly_down(&WAS_SLOWER, really_down(VK_OEM_MINUS)) && shown;

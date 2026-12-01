@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
+use westplay_shared::pad::PadButton;
 use westplay_shared::{
     CHARACTER_KEY, CHARACTER_PEOPLE, CHARACTER_PERSON, CHARACTER_SENSITIVITY, KEYBIND_COUNT, Keybind, keybind_value,
 };
@@ -874,7 +875,7 @@ impl Default for Keybinds {
     /// then the phone's Personagem with 5, the key hints bar with 6 (owner 2026-11-07), and emergency rough-road
     /// suspension with 7 (owner 2026-11-22).
     fn default() -> Self {
-        let with_key = |code| Binding { key: KeyCode(code), with_interaction_key: true };
+        let with_key = |code| Binding { key: KeyCode(code), with_interaction_key: true, pad: None };
         Self {
             volume_down: with_key(0x31),
             play_pause: with_key(0x32),
@@ -903,6 +904,23 @@ impl Keybinds {
             keybind_value(binding.key.virtual_key(), binding.with_interaction_key)
         })
     }
+
+    /// Each keybind's controller button as the bridge carries it (`HostBlock::pad_buttons` and `pad_devices`;
+    /// `(0, 0)`: none), in [`Keybind::ALL`]'s order.
+    pub fn bridge_pads(&self) -> [(u32, u32); KEYBIND_COUNT] {
+        Keybind::ALL.map(|keybind| {
+            let binding = match keybind {
+                Keybind::VolumeUp => self.volume_up,
+                Keybind::VolumeDown => self.volume_down,
+                Keybind::PlayPause => self.play_pause,
+                Keybind::Phone => self.phone,
+                Keybind::Character => self.character,
+                Keybind::Hints => self.hints,
+                Keybind::RoughRoad => self.rough_road,
+            };
+            binding.pad.and_then(PadBinding::button).map_or((0, 0), |button| (button.value(), button.device()))
+        })
+    }
 }
 
 /// A key for one of WestPlay's actions, pressed alone or while holding the interaction key (while using the
@@ -912,6 +930,34 @@ impl Keybinds {
 pub struct Binding {
     pub key: KeyCode,
     pub with_interaction_key: bool,
+    /// A controller's button for it too (owner 2026-12-01: the wheel's, an Xbox or PlayStation controller's),
+    /// pressed alone; `None`: none. One that isn't a button is dropped on the way in.
+    #[serde(default, deserialize_with = "pad_binding", skip_serializing_if = "Option::is_none")]
+    pub pad: Option<PadBinding>,
+}
+
+/// A controller's button as the settings keep it: [`PadButton::value`] and [`PadButton::device`], numbers the
+/// Launcher's capture gives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PadBinding {
+    pub button: u32,
+    pub device: u32,
+}
+
+impl PadBinding {
+    pub fn of(button: PadButton) -> Self {
+        Self { button: button.value(), device: button.device() }
+    }
+
+    pub fn button(self) -> Option<PadButton> {
+        PadButton::of(self.button, self.device)
+    }
+}
+
+/// A binding's controller button: `None` for anything that isn't one (never the binding's whole fall back).
+fn pad_binding<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<PadBinding>, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(PadBinding::deserialize(value).ok().filter(|pad| pad.button().is_some()))
 }
 
 /// How WestPlay sits on the truck's screen.
@@ -1131,7 +1177,7 @@ mod tests {
                 sensitivity: Sensitivity::new(1.6),
             },
             keybinds: Keybinds {
-                volume_up: Binding { key: KeyCode::new(0x6b).unwrap(), with_interaction_key: false },
+                volume_up: Binding { key: KeyCode::new(0x6b).unwrap(), with_interaction_key: false, pad: None },
                 ..Keybinds::default()
             },
             screen: ScreenSettings { truck_strip: TruckStrip::Off, ..Default::default() },
@@ -1182,7 +1228,7 @@ mod tests {
         assert_eq!(partial.interaction.sensitivity.get(), 2.0);
         // From before the keybinds: the interaction key with 1 (down), 2 (play/pause) and 3 (up).
         assert_eq!(partial.keybinds, Keybinds::default());
-        let with_key = |code| Binding { key: KeyCode::new(code).unwrap(), with_interaction_key: true };
+        let with_key = |code| Binding { key: KeyCode::new(code).unwrap(), with_interaction_key: true, pad: None };
         assert_eq!(
             [partial.keybinds.volume_down, partial.keybinds.play_pause, partial.keybinds.volume_up],
             [with_key(0x31), with_key(0x32), with_key(0x33)]
@@ -1219,10 +1265,31 @@ mod tests {
         assert_eq!(settings.keybinds.play_pause, defaults.play_pause);
         assert_eq!(
             settings.keybinds.volume_up,
-            Binding { key: KeyCode::new(107).unwrap(), with_interaction_key: false }
+            Binding { key: KeyCode::new(107).unwrap(), with_interaction_key: false, pad: None }
         );
         // Not an object at all: every default.
         assert_eq!(parse(r#"{"version": 2, "keybinds": 4}"#).unwrap().keybinds, defaults);
+    }
+
+    #[test]
+    fn a_keybinds_controller_button_is_kept_and_a_broken_one_dropped() {
+        let settings = parse(
+            r#"{"version": 2, "keybinds": {"phone": {"key": 117, "withInteractionKey": false, "pad": {"button": 16777220, "device": 3105162349}}, "hints": {"key": 54, "withInteractionKey": true, "pad": {"button": 99}}}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            settings.keybinds.phone.pad.and_then(PadBinding::button),
+            Some(PadButton::Button { device: 3_105_162_349, index: 4 })
+        );
+        assert_eq!(settings.keybinds.phone.key.virtual_key(), 117);
+        // Not a button: no button, the key kept.
+        assert_eq!(settings.keybinds.hints.pad, None);
+        assert_eq!(settings.keybinds.hints.key.virtual_key(), 54);
+        let pads = settings.keybinds.bridge_pads();
+        assert_eq!(pads[Keybind::Phone as usize], (16_777_220, 3_105_162_349));
+        assert_eq!(pads[Keybind::Hints as usize], (0, 0));
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&settings).unwrap()).unwrap();
+        assert_eq!(back.keybinds, settings.keybinds);
     }
 
     #[test]

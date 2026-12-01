@@ -98,6 +98,8 @@ enum DeviceKind {
 struct JoyLayout {
     instance_guid: String,
     product_guid: String,
+    /// Its product as a keybind's controller button names it ([`westplay_shared::pad::device_of_product`]).
+    device: u32,
     buttons: [Option<u32>; MAX_JOY_BUTTONS],
     povs: [Option<u32>; MAX_JOY_POVS],
 }
@@ -167,7 +169,10 @@ impl JoyLayout {
         for (slot, (_, offset)) in povs.iter_mut().zip(povs_vec) {
             *slot = Some(offset);
         }
-        Self { instance_guid, product_guid, buttons, povs }
+        let device = westplay_shared::pad::device_of_product(
+            product_guid.get(..8).and_then(|data1| u32::from_str_radix(data1, 16).ok()).unwrap_or(0),
+        );
+        Self { instance_guid, product_guid, device, buttons, povs }
     }
 
     fn button_index_at(&self, offset: u32) -> Option<usize> {
@@ -403,11 +408,19 @@ unsafe fn install_xinput_hook() {
             .or_else(|| LoadLibraryW(w!("xinput1_4.dll")).ok());
         let Some(module) = module else { return };
         let Some(target) = GetProcAddress(module, s!("XInputGetState")) else { return };
-        if let Err(err) = hook(target as usize, xinput_get_state as *mut c_void, &ORIG_XINPUT_GET_STATE, "XInputGetState")
+        if let Err(err) =
+            hook(target as usize, xinput_get_state as *mut c_void, &ORIG_XINPUT_GET_STATE, "XInputGetState")
         {
             log!("xinput: hook skipped ({err})");
         }
     }
+}
+
+/// `XInputGetState` as Windows has it, the hook's own changes left out (`None`: not hooked, Windows' own is that).
+pub fn xinput_unhooked() -> Option<westplay_shared::pad::XInputGetStateFn> {
+    let original = ORIG_XINPUT_GET_STATE.load(Ordering::Acquire);
+    // SAFETY: the trampoline of `XInputGetState`, whose state argument `XInputGetStateFn` passes as a plain pointer.
+    (original != 0).then(|| unsafe { std::mem::transmute::<usize, westplay_shared::pad::XInputGetStateFn>(original) })
 }
 
 unsafe extern "system" fn xinput_get_state(user_index: u32, state: *mut XInputState) -> u32 {
@@ -423,6 +436,18 @@ unsafe extern "system" fn xinput_get_state(user_index: u32, state: *mut XInputSt
                     if s.gamepad.w_buttons & mask != 0 {
                         crate::character::freight::note_blocked_attach_held();
                         s.gamepad.w_buttons &= !mask;
+                    }
+                }
+                // The mod's keybinds' buttons (and triggers) are the mod's, not the game's.
+                let taken = crate::keybinds::xinput_taken();
+                if taken != 0 {
+                    let s = &mut *state;
+                    s.gamepad.w_buttons &= !(taken as u16);
+                    if taken & (1 << 16) != 0 {
+                        s.gamepad.b_left_trigger = 0;
+                    }
+                    if taken & (1 << 17) != 0 {
+                        s.gamepad.b_right_trigger = 0;
                     }
                 }
             });
@@ -480,7 +505,8 @@ unsafe fn get_device_state(original: &AtomicUsize, device: *mut c_void, size: u3
     unsafe {
         let original: GetDeviceStateFn = std::mem::transmute(original.load(Ordering::Acquire));
         let result = original(device, size, data);
-        if result.is_ok() && !data.is_null() {
+        // The keybinds' own reads of the controllers (`westplay_shared::pad`) see them as they are.
+        if result.is_ok() && !data.is_null() && !westplay_shared::pad::on_poller_thread() {
             guarded(|| on_device_state(device, size, data as *mut u8));
         }
         result
@@ -504,7 +530,7 @@ unsafe fn get_device_data(
         let capacity = if count.is_null() { 0 } else { *count };
         let original: GetDeviceDataFn = std::mem::transmute(original.load(Ordering::Acquire));
         let result = original(device, object_size, data, count, flags);
-        if result.is_ok() && !count.is_null() {
+        if result.is_ok() && !count.is_null() && !westplay_shared::pad::on_poller_thread() {
             guarded(|| on_device_data(device, object_size, data, count, capacity, flags));
         }
         result
@@ -558,6 +584,28 @@ unsafe fn on_device_state(device: *mut c_void, size: u32, state: *mut u8) {
                         let val = at.read_unaligned();
                         if pov_matches_mask(val, mask) {
                             crate::character::freight::note_blocked_attach_held();
+                            at.write_unaligned(u32::MAX);
+                        }
+                    }
+                }
+            }
+            // The mod's keybinds' buttons and hat directions are the mod's, not the game's (owner 2026-12-01).
+            if let Some((btn_masks, pov_masks)) = crate::keybinds::joy_taken(layout.device) {
+                for (btn_idx, offset) in layout.buttons.iter().enumerate() {
+                    if btn_masks[btn_idx / 64] & (1u64 << (btn_idx % 64)) != 0
+                        && let Some(off) = *offset
+                        && off < size
+                    {
+                        *state.add(off as usize) = 0;
+                    }
+                }
+                for (pov_idx, offset) in layout.povs.iter().enumerate() {
+                    if pov_masks[pov_idx] != 0
+                        && let Some(off) = *offset
+                        && off + 4 <= size
+                    {
+                        let at = state.add(off as usize) as *mut u32;
+                        if pov_matches_mask(at.read_unaligned(), pov_masks[pov_idx]) {
                             at.write_unaligned(u32::MAX);
                         }
                     }
@@ -678,14 +726,28 @@ unsafe fn on_device_data(
             if data.is_null() || (object_size as usize) < EVENT_HEAD {
                 return;
             }
-            let Some((btn_masks, pov_masks)) =
-                crate::character::freight::joy_attach_block_for(&layout.instance_guid, &layout.product_guid)
-            else {
+            let attach = crate::character::freight::joy_attach_block_for(&layout.instance_guid, &layout.product_guid);
+            let taken = crate::keybinds::joy_taken(layout.device);
+            if attach.is_none() && taken.is_none() {
                 return;
-            };
+            }
+            let (btn_masks, pov_masks) = attach.unwrap_or_default();
+            let (taken_btns, taken_povs) = taken.unwrap_or_default();
             let peek = flags & DIGDD_PEEK != 0;
             let events = std::slice::from_raw_parts_mut(data as *mut u8, *count as usize * object_size as usize);
             let kept = retain_events(events, object_size as usize, |offset, value| {
+                // The mod's keybinds' buttons: the mod's, not the game's (owner 2026-12-01).
+                if let Some(btn_idx) = layout.button_index_at(offset)
+                    && taken_btns[btn_idx / 64] & (1u64 << (btn_idx % 64)) != 0
+                {
+                    return false;
+                }
+                if let Some(pov_idx) = layout.pov_index_at(offset)
+                    && taken_povs[pov_idx] != 0
+                    && pov_matches_mask(value, taken_povs[pov_idx])
+                {
+                    return false;
+                }
                 if let Some(btn_idx) = layout.button_index_at(offset)
                     && btn_masks[btn_idx / 64] & (1u64 << (btn_idx % 64)) != 0
                 {
@@ -764,11 +826,7 @@ unsafe fn on_device_data(
             for at in (0..kept).map(|index| index * size) {
                 let word = |from: usize| u32::from_le_bytes(events[from..from + 4].try_into().unwrap());
                 let ofs = word(at);
-                let btn_idx = layout
-                    .buttons
-                    .iter()
-                    .chain(&layout.extra_buttons)
-                    .position(|&o| o == Some(ofs));
+                let btn_idx = layout.buttons.iter().chain(&layout.extra_buttons).position(|&o| o == Some(ofs));
                 if let Some(idx) = btn_idx
                     && crate::character::freight::takes_mouse_button(idx)
                 {
@@ -1010,6 +1068,10 @@ fn interaction_key_held() -> bool {
 /// up (owner 2026-11-11: Windows took the left Alt as held long after it was let go, its release lost, and the mouse
 /// stayed the screen's: the camera wouldn't turn, in the cab or on foot).
 pub fn interaction_key_down() -> bool {
+    // Pressed in another program's window, it's not the game's (owner 2026-12-01).
+    if !crate::d3d::game_has_keys() {
+        return false;
+    }
     let key = match bridge::get().map(|bridge| bridge.host.interaction_key.load(Ordering::Acquire)) {
         Some(key) if key != 0 => key,
         _ => DEFAULT_INTERACTION_KEY,
@@ -1068,7 +1130,7 @@ static KEY_WAS_DOWN: AtomicBool = AtomicBool::new(false);
 /// Once a frame: in toggle mode, each press of the interaction key turns using the screen on or off. It's
 /// off whenever WestPlay isn't on the screen, and as the game pauses.
 pub fn on_frame() {
-    if !crate::d3d::game_shown() {
+    if !crate::d3d::game_has_keys() {
         forget_keys();
     }
     let pressed = newly_down(&KEY_WAS_DOWN, interaction_key_down());

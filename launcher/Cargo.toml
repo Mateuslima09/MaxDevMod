@@ -43,6 +43,7 @@ maxdev-motor = { path = "../crates/motor" }
 westplay-host = { path = "../crates/host" }
 westplay-mapdata = { path = "../crates/mapdata" }
 westplay-setup = { path = "../crates/setup" }
+westplay-shared = { path = "../crates/shared" }
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading"] }
 windows-core = "0.62"
 zip = { version = "4", default-features = false, features = ["deflate-flate2"] }

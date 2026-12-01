@@ -10,6 +10,7 @@ estado.cfgEdit = null; // como está na tela
 estado.cfgAppAberto = false;
 estado.cfgAviso = null;
 estado.escutando = null; // caminho da tecla esperando o jogador apertar
+estado.escutandoBotao = null; // atalho esperando um botão do volante ou controle
 
 const ATALHOS = [
   ["volumeDown", "Diminuir volume"],
@@ -57,6 +58,56 @@ function nomeTecla(k) {
   return "0x" + k.toString(16).toUpperCase().padStart(2, "0");
 }
 
+// Botões de volante e controle (dono, 2026-12-01): o nome vem do Rust, que lê os controles ligados.
+const NOMES_BOTAO = new Map();
+const chaveBotao = (p) => `${p.button}:${p.device}`;
+function nomeBotao(p) {
+  const k = chaveBotao(p);
+  if (NOMES_BOTAO.has(k)) return NOMES_BOTAO.get(k);
+  NOMES_BOTAO.set(k, null);
+  chamar("nome_botao", { button: p.button, device: p.device })
+    .then((b) => { NOMES_BOTAO.set(k, b); if (estado.tela === "controles") desenhar(); })
+    .catch(() => {});
+  return null;
+}
+
+function botaoControle(k, pad, bloq) {
+  if (estado.escutandoBotao === k) {
+    return `<button type="button" class="tecla controle escutando" data-acao="escutarBotao" data-atalho="${k}">Aperte no volante/controle…</button>`;
+  }
+  if (!pad) {
+    return `<button type="button" class="tecla controle vazio" data-acao="escutarBotao" data-atalho="${k}" title="Usar um botão do volante ou de um controle Xbox/PlayStation" ${bloq}>+ Volante/controle</button>`;
+  }
+  const b = nomeBotao(pad);
+  const titulo = b ? (b.aparelho ? `${b.nome} · ${b.aparelho}` : `${b.nome} · aparelho desligado agora`) : "";
+  return `<span class="par-controle"><button type="button" class="tecla controle" data-acao="escutarBotao" data-atalho="${k}" title="${esc(titulo)}" ${bloq}>🎮 ${esc(b ? b.nome : "…")}</button>`
+    + `<button type="button" class="tirar-controle" data-acao="tirarBotao" data-atalho="${k}" title="Tirar o botão" ${bloq}>×</button></span>`;
+}
+
+async function escutarBotao(k) {
+  if (estado.escutandoBotao === k) { pararEscutaBotao(); return; }
+  estado.escutandoBotao = k;
+  estado.escutando = null;
+  desenhar();
+  let r = null;
+  try { r = await chamar("escutar_botao"); } catch { r = null; }
+  if (estado.escutandoBotao !== k) return;
+  estado.escutandoBotao = null;
+  if (r) {
+    NOMES_BOTAO.set(chaveBotao(r), r);
+    estado.cfgEdit.keybinds[k].pad = { button: r.button, device: r.device };
+    estado.cfgAviso = null;
+  }
+  desenhar();
+}
+
+function pararEscutaBotao() {
+  if (!estado.escutandoBotao) return;
+  estado.escutandoBotao = null;
+  chamar("parar_escuta_botao").catch(() => {});
+  desenhar();
+}
+
 async function carregarConfigApp() {
   try {
     const r = await chamar("config_app");
@@ -92,12 +143,16 @@ function telaControles() {
   // A mesma combinação em dois atalhos: avisa (o jogo faria as duas coisas).
   const combinacao = (b) => `${b.key}:${b.withInteractionKey}`;
   const repetidos = new Set(ATALHOS.map(([k]) => combinacao(c.keybinds[k])).filter((x, i, a) => a.indexOf(x) !== i));
+  const pads = ATALHOS.map(([k]) => c.keybinds[k].pad).filter(Boolean).map(chaveBotao);
+  const padRepetido = (p) => p && pads.filter((x) => x === chaveBotao(p)).length > 1;
   const atalhos = ATALHOS.map(([k, nome, dica]) => {
     const b = c.keybinds[k];
-    return `<div class="ajuste"><div><b>${nome}</b>${dica ? `<small>${dica}</small>` : ""}${repetidos.has(combinacao(b)) ? `<small class="aviso-tecla">Mesma tecla de outro atalho</small>` : ""}</div>
+    return `<div class="ajuste"><div><b>${nome}</b>${dica ? `<small>${dica}</small>` : ""}${repetidos.has(combinacao(b)) ? `<small class="aviso-tecla">Mesma tecla de outro atalho</small>` : ""}${padRepetido(b.pad) ? `<small class="aviso-tecla">Mesmo botão de outro atalho</small>` : ""}</div>
       <div class="lado">
         <label class="mais"><input type="checkbox" data-cfg="/keybinds/${k}/withInteractionKey" ${b.withInteractionKey ? "checked" : ""} ${bloq} /> ${esc(nomeTecla(teclaTela))} +</label>
         ${botaoTecla(`/keybinds/${k}/key`, b.key)}
+        <span class="ou">ou</span>
+        ${botaoControle(k, b.pad, bloq)}
       </div></div>`;
   }).join("");
   const recursos = RECURSOS.map(([p, nome, dica]) => `<div class="ajuste"><div><b>${nome}</b><small>${dica}</small></div>${chave(p, bloq)}</div>`).join("");
@@ -132,7 +187,7 @@ function telaControles() {
     </article>
     <article class="cartao">
       <div class="cartao-topo"><h3>Atalhos</h3></div>
-      <p class="miudo">Clique numa tecla e aperte a nova (vale botão lateral do mouse). Esc cancela.</p>
+      <p class="miudo">Clique numa tecla e aperte a nova (vale botão lateral do mouse). Em "Volante/controle", aperte um botão do volante ou de um controle Xbox/PlayStation: ele faz o mesmo que a tecla, e o jogo deixa de usar esse botão. Esc cancela. Os atalhos só funcionam com a janela do jogo na frente.</p>
       <div class="ajustes">${atalhos}</div>
     </article>
     <article class="cartao">
@@ -172,6 +227,7 @@ function escolherTecla(k) {
   desenhar();
 }
 window.addEventListener("keydown", (e) => {
+  if (estado.escutandoBotao && e.key === "Escape") { e.preventDefault(); pararEscutaBotao(); return; }
   if (!estado.escutando) return;
   e.preventDefault();
   e.stopPropagation();
