@@ -28,6 +28,7 @@ Jogando (ETS2, Eldorado):
 - [ ] 10. **Frete**: pegar a nota fiscal com o conferente; **engate manual** (quinta roda e pés de apoio).
 - [ ] 11. **Abastecimento** a pé na bomba e pagar o frentista.
 - [ ] 12. **Câmera de ré** ao dar ré com a carreta.
+- [ ] 12b. **Câmera de ré na Scania mod (TCD Scania S)**: dar ré e ver se a imagem acompanha sem travar. Se travar, mandar o `Documents\WestPlay\logs\plugin.log` (as linhas `camera frame` dizem de que espelho veio a imagem).
 - [ ] 13. **Tela flutuante** na cabine.
 - [ ] 14. **Suspensão automática** numa estrada ruim; **fadiga de freio** numa descida longa (som e aviso).
 - [ ] 15. **Volante pelo celular** (código QR do Volante).

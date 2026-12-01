@@ -665,6 +665,77 @@ fn vote(numbers: &[f32; 48]) {
     }
 }
 
+/// Camera frames in a row our high-quality mirror group's own view (its blocks before they're moved) was of the other
+/// side than the driver's, and how many in a row flip it ([`check_group`]).
+static GROUP_WRONG: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+const GROUP_WRONG_FRAMES: u64 = 3;
+/// Our camera's frames since the last log, by what our mirror's own view was: the driver's side, the other side,
+/// looking back but not agreed by the truck's parts (the side told anyway), no turn looking back, not drawn at all.
+static GROUP_SEEN: Mutex<[u64; 5]> = Mutex::new([0; 5]);
+/// Frames since our camera came on, each logged for the first few (owner 2026-12-01, a mod Scania: why it stuck).
+static FRAMES_ON: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+const FRAMES_LOGGED: u64 = 24;
+
+/// After each frame with our camera on: which side our mirror's own view was of, and with the mirrors' high quality,
+/// the other group taken for ours when it held the other side's view a few camera frames in a row. Its order among
+/// the frame's mirrors isn't the same in every truck (a mod Scania, owner 2026-12-01: its camera moved the right
+/// mirror most frames, the picture left unshown and the screen stuck on an old one).
+fn check_group(frame: u64, behind: [f32; 3], voted: Option<[[f32; 3]; 3]>) {
+    let n = FRAMES_ON.fetch_add(1, Ordering::Relaxed);
+    let driver = driver_side();
+    let (drawn, looked_back) = {
+        let votes = VOTES.lock().unwrap_or_else(|e| e.into_inner());
+        let looked_back = votes
+            .values()
+            .filter(|(count, turn)| *count >= 4 && looks_back(turn, behind))
+            .max_by_key(|(count, _)| *count)
+            .map(|(_, turn)| *turn);
+        (!votes.is_empty(), looked_back)
+    };
+    let side = voted.or(looked_back).map(|turn| side_of(&turn, behind));
+    let kind = match (drawn, voted.is_some(), side) {
+        (false, _, _) => 4,
+        (_, _, None) => 3,
+        (_, true, Some(side)) if side == driver => 0,
+        (_, true, Some(_)) => 1,
+        (_, false, Some(_)) => 2,
+    };
+    GROUP_SEEN.lock().unwrap_or_else(|e| e.into_inner())[kind] += 1;
+    let groups = crate::mirror::groups_last();
+    let mut flipped = false;
+    if drawn && groups > 1 {
+        match side {
+            Some(side) if side == driver => GROUP_WRONG.store(0, Ordering::Relaxed),
+            Some(_) => {
+                if GROUP_WRONG.fetch_add(1, Ordering::Relaxed) + 1 >= GROUP_WRONG_FRAMES
+                    && crate::mirror::flip_group("our camera's view was of the other side's mirror")
+                {
+                    GROUP_WRONG.store(0, Ordering::Relaxed);
+                    flipped = true;
+                }
+            }
+            None => {}
+        }
+    }
+    if n < FRAMES_LOGGED {
+        const KINDS: [&str; 5] = ["driver's side", "other side", "looking back, not the truck's parts'", "no turn looking back", "not moved (a frame of the glass mirror's own)"];
+        log!(
+            "retrovisor: camera frame {n}: our view {} (side {side:?}, driver {driver}), groups {groups}, ours {}{}",
+            KINDS[kind],
+            crate::mirror::our_group(),
+            if flipped { ", flipped" } else { "" }
+        );
+    }
+    if frame.is_multiple_of(600) {
+        let mut seen = GROUP_SEEN.lock().unwrap_or_else(|e| e.into_inner());
+        log!(
+            "retrovisor: our mirror's own view, the last 600 frames: {} the driver's side, {} the other side, {} looking back but not the truck's parts', {} no turn looking back, {} not moved (groups {groups}, ours {})",
+            seen[0], seen[1], seen[2], seen[3], seen[4], crate::mirror::our_group()
+        );
+        *seen = [0; 5];
+    }
+}
+
 /// The blocks already rewritten this frame (buffer, first constant): one bound for two draws is moved once.
 /// Each with whether it's one of the truck's parts.
 static DONE: LazyLock<Mutex<std::collections::HashMap<(usize, u32), bool>>> =
@@ -681,6 +752,8 @@ pub fn on_present(frame: u64) {
     }
     if on != ON.swap(on, Ordering::Relaxed) {
         ON_AT.store(frame, Ordering::Relaxed);
+        FRAMES_ON.store(0, Ordering::Relaxed);
+        GROUP_WRONG.store(0, Ordering::Relaxed);
         log!("retrovisor: our camera {}", if on { "on (the second main mirror moved)" } else { "off" });
     }
     DONE.lock().unwrap_or_else(|e| e.into_inner()).clear();
@@ -718,6 +791,9 @@ pub fn on_present(frame: u64) {
         WRONG_SIDE.fetch_add(1, Ordering::Relaxed);
     } else if ours_side != 0 {
         WRONG_SIDE.store(0, Ordering::Relaxed);
+    }
+    if on {
+        check_group(frame, behind_now, voted);
     }
     // Our camera's turn: only the driver's side mirror's (owner 2026-11-18); the other one's view in our texture (the
     // game hands the views round) isn't our camera's.
