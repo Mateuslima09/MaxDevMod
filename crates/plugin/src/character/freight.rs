@@ -1683,7 +1683,7 @@ pub(super) unsafe fn frame(state: &mut State) {
     keep_attach(&freight.keys, blocks_attach);
     keep_specs(4..8, &freight.keys.activate_specs, blocks_activate);
     USE_KEPT.store(on_foot.is_some(), Ordering::Release);
-    let shown = crate::d3d::game_shown();
+    let shown = crate::d3d::game_has_keys();
     let down_specs = |keys: &[KeySpec]| shown && keys.iter().any(|k| really_down(VIRTUAL_KEY(k.vk as u16)));
     let kb_attach = crate::input::newly_down(&freight.was_attach, down_specs(&freight.keys.attach));
     let ext_down = shown && EXT_ATTACH_DOWN.swap(false, Ordering::AcqRel);

@@ -138,6 +138,8 @@ export const KEYBIND_IDS: KeybindId[] = [
 export interface Binding {
   key: KeyCode
   withInteractionKey: boolean
+  /** A steering wheel's or controller's button too (`westplay_shared::pad`, chosen in the Launcher's Controles). */
+  pad?: { button: number; device: number }
 }
 
 /** Mirrors `westplay_host::settings::Sensitivity` (the app corrects anything outside it). */

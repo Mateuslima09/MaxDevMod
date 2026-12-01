@@ -178,7 +178,7 @@ impl Animator {
 }
 
 fn key_is_pressed(vk: u32, second_vk: u32) -> bool {
-    if vk == 0 {
+    if vk == 0 || !crate::d3d::game_has_keys() {
         return false;
     }
     let down = |code: u32| -> bool {

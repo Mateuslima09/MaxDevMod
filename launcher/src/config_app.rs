@@ -130,6 +130,24 @@ mod testes {
     }
 
     #[test]
+    fn o_botao_do_volante_de_um_atalho_vai_junto_e_sai_quando_tirado() {
+        let tmp = tempfile::tempdir().unwrap();
+        let botao = json!({ "button": 0x0100_0004, "device": 0xc24_046d });
+        let salvo = salvar(
+            tmp.path(),
+            &json!({ "keybinds": { "phone": { "key": 0x75, "withInteractionKey": false, "pad": botao } } }),
+        )
+        .unwrap();
+        assert_eq!(salvo["keybinds"]["phone"]["pad"], botao);
+        assert_eq!(ler(tmp.path())["keybinds"]["phone"]["pad"], botao);
+        // Sem o botão: tirado.
+        let salvo =
+            salvar(tmp.path(), &json!({ "keybinds": { "phone": { "key": 0x75, "withInteractionKey": false } } }))
+                .unwrap();
+        assert_eq!(salvo["keybinds"]["phone"], json!({ "key": 0x75, "withInteractionKey": false }));
+    }
+
+    #[test]
     fn valor_que_nao_cabe_e_corrigido_pelas_regras_do_app() {
         let tmp = tempfile::tempdir().unwrap();
         let salvo = salvar(tmp.path(), &json!({ "interaction": { "mode": "qualquer" }, "cursorSize": 42 })).unwrap();

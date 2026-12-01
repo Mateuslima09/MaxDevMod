@@ -20,7 +20,7 @@ Quando algo aqui ficar desatualizado, corrija este arquivo no mesmo commit da mu
 5. **TruckersMP:** escrita na memória do jogo, Modo Personagem e Bolsa de Fretes/Garagem/Nupay ao vivo ficam
    **desligados** quando `core_ets2mp.dll` / `core_atsmp.dll` estão carregadas. Não remova essa proteção.
 6. **Contrato da ponte (`Bridge`)**: mudou a forma de `PluginBlock`/`HostBlock`, sobe `BRIDGE_VERSION`
-   (`crates/shared/src/bridge.rs`, hoje **60**). Plugin e motor só conversam se a versão for igual, e o jogo precisa
+   (`crates/shared/src/bridge.rs`, hoje **61**). Plugin e motor só conversam se a versão for igual, e o jogo precisa
    ser reiniciado para carregar o plugin novo.
 7. **Licença GPL-3.0-or-later.** O MaxDevMod é um fork do **WestPlay** (de enes-less): o crédito fica em Sobre e no
    `LICENSE`. Não remova.
@@ -108,7 +108,7 @@ Documentos na raiz: `README.md` (página do GitHub, para jogadores), `CHANGELOG.
  │ westplay.dll (crates/plugin) │                 │ janela + bandeja (launcher/src, ui/)      │
  │  - telemetria SCS            │  memória        │ maxdev-motor (crates/motor)               │
  │  - hooks de Present (D3D11)  │◄─compartilhada─►│  └─ westplay-host (crates/host)           │
- │  - Modo Personagem, HUDs     │  Bridge v60     │      - WebView2 offscreen (ui/dist)       │
+ │  - Modo Personagem, HUDs     │  Bridge v61     │      - WebView2 offscreen (ui/dist)       │
  │  - desenha as texturas       │◄─texturas GPU──►│      - YouTube, Spotify, Apple, TikTok    │
  └──────────────────────────────┘  compartilhadas │      - servidor do celular/volante (QR)   │
                                                   └───────────────────────────────────────────┘
@@ -118,7 +118,7 @@ Documentos na raiz: `README.md` (página do GitHub, para jogadores), `CHANGELOG.
   (`d3d::on_present`), desenha na cena as texturas que o motor produziu (tela da cabine, celular, HUDs).
 - O **motor** (`crates/host`, ligado por `crates/motor`) roda **fora** do jogo: desenha as páginas React num WebView2
   invisível, copia o resultado para texturas DirectX compartilhadas e responde aos comandos vindos da ponte.
-- A ponte é a memória compartilhada `Local\WestPlay.Bridge.v60` (lock-free, `SeqLock`), mais texturas DX11
+- A ponte é a memória compartilhada `Local\WestPlay.Bridge.v61` (lock-free, `SeqLock`), mais texturas DX11
   compartilhadas por nome com `KeyedMutex`, mais alguns arquivos em `Documents\WestPlay`.
 - O mutex `Local\WestPlay.Instance` garante **um motor por vez**; o plugin confere esse mutex.
 

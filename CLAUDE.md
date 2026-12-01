@@ -1,6 +1,6 @@
 ## Leia primeiro
 
-O guia do projeto está em `docs/GUIA.md`: o que é, como funciona, onde fica cada coisa, como compilar/testar/instalar/publicar e as regras de ouro (o dono não programa, release só quando ele pedir, nunca rodar o Desinstalar, Bridge v60, TruckersMP). Leia antes da primeira mudança e corrija-o no mesmo commit quando algo nele mudar.
+O guia do projeto está em `docs/GUIA.md`: o que é, como funciona, onde fica cada coisa, como compilar/testar/instalar/publicar e as regras de ouro (o dono não programa, release só quando ele pedir, nunca rodar o Desinstalar, Bridge v61, TruckersMP). Leia antes da primeira mudança e corrija-o no mesmo commit quando algo nele mudar.
 
 ## graphify
 

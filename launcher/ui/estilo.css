@@ -460,7 +460,7 @@ main.parado .tela { animation: none; }
 .ajuste { display: grid; grid-template-columns: 1fr auto; gap: 16px; align-items: center; padding: 10px 2px; border-bottom: 1px solid var(--linha); }
 .ajuste:last-child { border-bottom: 0; }
 .ajuste > div:first-child b { display: block; font-weight: 600; }
-.ajuste > div:first-child small { color: var(--texto-3); }
+.ajuste > div:first-child small { display: block; color: var(--texto-3); }
 .ajuste .lado { display: flex; align-items: center; gap: 10px; }
 .tecla {
   min-width: 96px; height: 34px; padding: 0 12px; border-radius: 8px; cursor: pointer; font-weight: 700; font-size: 13px;
@@ -471,6 +471,13 @@ main.parado .tela { animation: none; }
 .tecla.escutando { border-color: var(--vermelho); color: var(--vermelho-forte); animation: tecla-pisca 1s ease-in-out infinite; }
 @keyframes tecla-pisca { 50% { box-shadow: 0 0 0 4px var(--vermelho-fundo); } }
 .mais { color: var(--texto-3); font-size: 12px; }
+.ou { color: var(--texto-3); font-size: 12px; }
+.tecla.controle { width: 184px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tecla.controle.vazio { color: var(--texto-3); font-weight: 600; border-style: dashed; }
+.par-controle { display: inline-flex; align-items: center; gap: 4px; width: 184px; }
+.par-controle .tecla.controle { width: auto; flex: 1; }
+.tirar-controle { width: 24px; height: 24px; border-radius: 6px; border: 1px solid var(--linha-forte); background: transparent; color: var(--texto-3); cursor: pointer; font-size: 15px; line-height: 1; }
+.tirar-controle:hover { color: var(--vermelho-forte); border-color: var(--vermelho); }
 .chave { position: relative; width: 42px; height: 24px; flex: none; }
 .chave input { appearance: none; margin: 0; width: 100%; height: 100%; border-radius: 99px; background: var(--superficie-3); border: 1px solid var(--linha-forte); cursor: pointer; transition: background .15s; }
 .chave input:checked { background: var(--vermelho); border-color: var(--vermelho); }
@@ -482,7 +489,7 @@ main.parado .tela { animation: none; }
 .segmento { display: inline-flex; border: 1px solid var(--linha-forte); border-radius: 9px; overflow: hidden; }
 .segmento button { border: 0; background: transparent; padding: 7px 12px; cursor: pointer; color: var(--texto-2); font-size: 13px; }
 .segmento button.ativo { background: var(--vermelho); color: #fff; font-weight: 600; }
-.aviso-tecla { color: var(--aviso); font-size: 12px; }
+.aviso-tecla, .ajuste > div:first-child small.aviso-tecla { display: block; color: var(--aviso); font-size: 12px; }
 .barra-salvar {
   position: sticky; bottom: -32px; margin: 0 -32px -32px; padding: 14px 32px; display: flex; gap: 10px; align-items: center;
   background: linear-gradient(180deg, rgba(13, 14, 17, 0), var(--fundo) 30%); z-index: 2;
