@@ -99,6 +99,34 @@ static GROUPS_NOW: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::
 /// Which high-quality mirror group (0 or 1) is the driver's side mirror for our reversing camera; flipped when
 /// `rear_camera::ours_wrong_side()` reports it held the passenger-side view (owner 2026-11-22).
 static OUR_GROUP: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// The frame our high-quality mirror group last changed at, and the fewest frames between two changes (a change takes
+/// a few frames to show in the votes: changed sooner, it went back and forth, owner 2026-12-01).
+static GROUP_CHANGED_AT: AtomicU64 = AtomicU64::new(0);
+const GROUP_COOLDOWN: u64 = 30;
+
+/// Which high-quality mirror group our camera moves (its order among the frame's main mirrors' steps).
+pub fn our_group() -> u32 {
+    OUR_GROUP.load(Ordering::Relaxed)
+}
+
+/// How many main mirrors were drawn with the high quality's steps last frame (0: the mirrors' quality isn't high).
+pub fn groups_last() -> u32 {
+    GROUPS_LAST.load(Ordering::Relaxed)
+}
+static GROUPS_LAST: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// The other high-quality mirror group taken for ours, unless ours changed lately; whether it was.
+pub fn flip_group(why: &str) -> bool {
+    let now = FRAME.load(Ordering::Relaxed);
+    if now.saturating_sub(GROUP_CHANGED_AT.load(Ordering::Relaxed)) < GROUP_COOLDOWN {
+        return false;
+    }
+    GROUP_CHANGED_AT.store(now, Ordering::Relaxed);
+    let next = OUR_GROUP.fetch_xor(1, Ordering::Relaxed) ^ 1;
+    log!("retrovisor: our high-quality mirror group is now {next} ({why})");
+    true
+}
+
 /// Whether the last frame drew its mirrors with the high quality; the widest main mirror of the last frame, and of
 /// this one so far.
 static HIGH_QUALITY_LAST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -308,7 +336,11 @@ pub unsafe fn on_set_render_targets(context: *mut c_void, count: u32, views: *co
         if step_portrait && count == 4 {
             let index = GROUPS_NOW.fetch_add(1, Ordering::Relaxed);
             let tag = index as usize + 1;
-            let ours = index == OUR_GROUP.load(Ordering::Relaxed);
+            // Only one drawn last frame (the virtual mirrors off), it's ours whichever was chosen (owner 2026-12-01: the
+            // second chosen, one drawn, our camera moved nothing for 4 s and the screen kept an old picture).
+            let last = GROUPS_LAST.load(Ordering::Relaxed);
+            let chosen = OUR_GROUP.load(Ordering::Relaxed);
+            let ours = index == if last > 0 { chosen.min(last - 1) } else { chosen };
             IN_GROUP.store(true, Ordering::Relaxed);
             GROUP_TAG.store(tag, Ordering::Relaxed);
             GROUP_OURS.store(ours, Ordering::Relaxed);
@@ -556,7 +588,9 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
         let slip = missed && !SLIPPED_LAST.load(Ordering::Relaxed);
         SLIPPED_LAST.store(slip, Ordering::Relaxed);
         let camera_next = alternating() && (!was_camera || slip);
-        HIGH_QUALITY_LAST.store(GROUPS_NOW.swap(0, Ordering::Relaxed) > 0, Ordering::Relaxed);
+        let groups = GROUPS_NOW.swap(0, Ordering::Relaxed);
+        GROUPS_LAST.store(groups, Ordering::Relaxed);
+        HIGH_QUALITY_LAST.store(groups > 0, Ordering::Relaxed);
         IN_GROUP.store(false, Ordering::Relaxed);
         MAX_PORTRAIT.store(MAX_NOW.swap(0, Ordering::Relaxed), Ordering::Relaxed);
         CAMERA_FRAME.store(camera_next, Ordering::Relaxed);
@@ -621,9 +655,11 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
             } else if ours != 0 && since_switch >= WRONG_SIDE_COOLDOWN && crate::rear_camera::ours_wrong_side() {
                 // Ours holding the other side's view a while (the game hands the views round its textures): the
                 // other main mirror drawn is ours now, the driver's side one's (owner 2026-11-18).
-                if HIGH_QUALITY_LAST.load(Ordering::Relaxed) {
-                    let next = OUR_GROUP.fetch_xor(1, Ordering::Relaxed) ^ 1;
-                    log!("retrovisor: our high-quality mirror group is now {next} (the one before held the other side's view)");
+                // With our camera on, the group is told by its own view (`rear_camera::check_group`): a texture's
+                // side is a few frames old as the game hands the views round, and flipped on it the group went back
+                // and forth every 4 frames (a mod Scania, owner 2026-12-01: the camera stuck on an old picture).
+                if HIGH_QUALITY_LAST.load(Ordering::Relaxed) && !crate::rear_camera::active() {
+                    flip_group("the one before held the other side's view");
                 }
                 let other = state.0.scores.iter()
                     .filter(|(address, _)| **address != ours && (!any_virtual || crate::hide_virtual::is_virtual(**address)))
