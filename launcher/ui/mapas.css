@@ -1,0 +1,166 @@
+/* MaxDevMod Launcher — Mapas (js/11-mapas.js): os cards "Mapa do jogo" e "Mapa Vivo" com a prévia das estradas. */
+
+.tela-mapas { gap: 18px; }
+
+/* As abas dos mapas do PC. */
+.abas-mapas { display: flex; gap: 8px; flex-wrap: wrap; }
+.aba-mapa {
+  display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px 0 8px;
+  border: 1px solid var(--linha); border-radius: 99px; background: var(--superficie); color: var(--texto-2);
+  cursor: pointer; font-weight: 600; transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+.aba-mapa:hover { background: var(--superficie-2); color: var(--texto); }
+.aba-mapa.ativa { border-color: rgba(226, 36, 43, 0.6); background: var(--vermelho-fundo); color: var(--texto); }
+.sigla-mini {
+  font-size: 10.5px; font-weight: 800; letter-spacing: 0.04em; padding: 3px 7px; border-radius: 99px;
+  background: var(--superficie-3); color: var(--texto-2);
+}
+.aba-mapa.ativa .sigla-mini { background: var(--vermelho); color: #fff; }
+.ponto-voce { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px var(--ok-fundo); }
+
+/* O nome do mapa e o "Automático". */
+.cabeca-mapa { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.cabeca-mapa h2 { margin: 0; font-size: 19px; font-weight: 800; letter-spacing: -0.01em; }
+.cabeca-mapa .miudo { margin-top: 2px; }
+.botao-auto {
+  display: flex; align-items: center; gap: 12px; padding: 9px 12px 9px 12px; max-width: 400px; text-align: left;
+  border: 1px solid var(--linha); border-radius: var(--raio-g); background: var(--superficie); cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+.botao-auto:hover { border-color: var(--linha-forte); background: var(--superficie-2); }
+.botao-auto > svg { width: 22px; height: 22px; flex: none; fill: none; stroke: var(--texto-2); stroke-width: 1.8; stroke-linecap: round; }
+.botao-auto span { display: grid; gap: 1px; }
+.botao-auto small { color: var(--texto-3); font-size: 12px; line-height: 1.3; }
+.botao-auto .chave {
+  flex: none; width: 38px; height: 22px; border-radius: 99px; background: var(--superficie-3); position: relative;
+  transition: background 0.2s;
+}
+.botao-auto .chave::after {
+  content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #9aa2ad;
+  transition: transform 0.2s ease, background 0.2s;
+}
+.botao-auto.ligado { border-color: rgba(226, 36, 43, 0.5); }
+.botao-auto.ligado > svg { stroke: var(--vermelho-forte); }
+.botao-auto.ligado .chave { background: var(--vermelho); }
+.botao-auto.ligado .chave::after { transform: translateX(16px); background: #fff; }
+
+/* Os dois cards, lado a lado. */
+.cards-fonte { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 16px; }
+.card-fonte {
+  position: relative; display: grid; gap: 12px; align-content: start; text-align: left; padding: 16px;
+  border: 1px solid var(--linha); border-radius: 16px; cursor: pointer; overflow: hidden;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.02), transparent 40%), var(--superficie);
+  box-shadow: var(--sombra);
+  transition: border-color 0.2s, transform 0.2s ease, box-shadow 0.2s;
+}
+.card-fonte:hover { border-color: var(--linha-forte); transform: translateY(-2px); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 22px 40px -24px rgba(0, 0, 0, 0.95); }
+.card-fonte:active { transform: translateY(0) scale(0.995); }
+.card-fonte.escolhido {
+  border-color: rgba(226, 36, 43, 0.75);
+  background: linear-gradient(180deg, rgba(226, 36, 43, 0.09), transparent 45%), var(--superficie);
+  box-shadow: 0 0 0 1px rgba(226, 36, 43, 0.35), 0 24px 44px -26px rgba(226, 36, 43, 0.65);
+}
+/* As faixas de velocidade da marca no canto do card escolhido. */
+.card-fonte.escolhido::before {
+  content: ""; position: absolute; top: 0; right: 56px; width: 90px; height: 3px; border-radius: 0 0 3px 3px;
+  background: linear-gradient(90deg, transparent, var(--vermelho) 30%, var(--vermelho-forte));
+}
+
+.card-fonte-topo { display: flex; align-items: center; gap: 12px; }
+.card-fonte-topo h3 { margin: 0; font-size: 16px; font-weight: 800; display: flex; align-items: center; gap: 8px; }
+.card-fonte-topo small { color: var(--texto-3); font-size: 12.5px; }
+.card-fonte-topo > div { flex: 1; min-width: 0; }
+.card-fonte-icone {
+  width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; flex: none;
+  background: var(--superficie-3); border: 1px solid var(--linha-forte);
+}
+.card-fonte-icone svg { width: 22px; height: 22px; fill: none; stroke: var(--texto); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.card-fonte.vivo .card-fonte-icone { background: var(--vermelho-fundo); border-color: rgba(226, 36, 43, 0.4); }
+.card-fonte.vivo .card-fonte-icone svg { stroke: var(--vermelho-forte); }
+.card-fonte-marca {
+  width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; flex: none;
+  border: 2px solid var(--linha-forte); transition: background 0.2s, border-color 0.2s;
+}
+.card-fonte-marca svg { width: 15px; height: 15px; fill: none; stroke: #fff; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; opacity: 0; transform: scale(0.5); transition: opacity 0.2s, transform 0.25s cubic-bezier(0.3, 1.6, 0.5, 1); }
+.card-fonte.escolhido .card-fonte-marca { background: var(--vermelho); border-color: var(--vermelho); }
+.card-fonte.escolhido .card-fonte-marca svg { opacity: 1; transform: none; }
+
+/* "Ao vivo": um ponto que pulsa ao lado do nome do Mapa Vivo. */
+.pulso { width: 8px; height: 8px; border-radius: 50%; background: var(--vermelho-forte); position: relative; }
+.pulso::after {
+  content: ""; position: absolute; inset: -4px; border-radius: 50%; border: 2px solid var(--vermelho-forte);
+  animation: pulso 1.8s ease-out infinite;
+}
+@keyframes pulso { from { opacity: 0.9; transform: scale(0.5); } to { opacity: 0; transform: scale(1.6); } }
+
+/* A prévia. */
+.previa-mapa {
+  position: relative; aspect-ratio: 1120 / 640; border-radius: 12px; overflow: hidden;
+  background: radial-gradient(circle at 50% 50%, #1a1e24, #0b0d10 70%); border: 1px solid var(--linha);
+}
+.previa-mapa img {
+  display: block; width: 100%; height: 100%; object-fit: cover; transition: transform 0.6s ease;
+}
+.previa-mapa img.nova { animation: revelar 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.card-fonte:hover .previa-mapa img { transform: scale(1.045); }
+@keyframes revelar { from { opacity: 0; clip-path: inset(0 100% 0 0); filter: blur(4px); } to { opacity: 1; clip-path: inset(0 0 0 0); filter: none; } }
+.card-fonte.em-uso .previa-mapa::after {
+  content: "GPS"; position: absolute; top: 10px; left: 10px; font-size: 10.5px; font-weight: 800; letter-spacing: 0.08em;
+  padding: 3px 8px; border-radius: 99px; background: rgba(11, 13, 16, 0.78); color: var(--ok); border: 1px solid rgba(63, 207, 140, 0.4);
+}
+.previa-mapa.vazia {
+  display: grid; place-content: center; justify-items: center; gap: 6px; padding: 22px; text-align: center; color: var(--texto-2);
+  background: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.018) 0 10px, transparent 10px 20px), radial-gradient(circle, #171a20, #0d0f13 75%);
+}
+.previa-mapa.vazia svg { width: 30px; height: 30px; fill: none; stroke: var(--texto-3); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.previa-mapa.vazia b { color: var(--texto); font-size: 14px; }
+.previa-mapa.vazia span { font-size: 12.5px; max-width: 320px; line-height: 1.4; }
+.previa-mapa.trancada svg { stroke: var(--aviso); }
+.previa-mapa.carregando-previa { display: grid; place-items: center; color: var(--texto-3); font-size: 12.5px; }
+/* A varredura de radar enquanto a prévia é desenhada. */
+.varredura {
+  position: absolute; inset: 0;
+  background: linear-gradient(90deg, transparent 0%, rgba(226, 36, 43, 0.0) 40%, rgba(226, 36, 43, 0.22) 50%, transparent 52%);
+  animation: varrer 1.4s linear infinite;
+}
+@keyframes varrer { from { transform: translateX(-60%); } to { transform: translateX(60%); } }
+@media (prefers-reduced-motion: reduce) {
+  .varredura, .pulso::after, .previa-mapa img { animation: none; }
+  .card-fonte, .card-fonte:hover .previa-mapa img { transform: none; }
+}
+
+.card-fonte-selo { display: flex; gap: 6px; min-height: 24px; }
+.numeros-mapa { margin: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.numeros-mapa div { padding: 8px 10px; border-radius: 10px; background: var(--superficie-2); border: 1px solid var(--linha); }
+.numeros-mapa dd { margin: 0; font-size: 17px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.numeros-mapa dt { color: var(--texto-3); font-size: 11.5px; }
+.chips-lugares { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip-lugar { font-size: 12px; color: var(--texto-2); padding: 3px 9px; border-radius: 99px; background: var(--superficie-2); border: 1px solid var(--linha); }
+.chip-lugar b { color: var(--texto); font-variant-numeric: tabular-nums; }
+.card-fonte-rodape { margin: 0; color: var(--texto-3); font-size: 12px; }
+
+/* A faixa de status embaixo dos cards. */
+.faixa-mapa {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 14px; border-radius: 12px;
+  border: 1px solid var(--linha); background: var(--superficie); color: var(--texto-2); font-size: 13px;
+}
+.faixa-mapa > span { flex: 1; min-width: 200px; }
+.faixa-mapa.aviso { border-color: rgba(243, 180, 63, 0.35); }
+.faixa-mapa.erro { border-color: rgba(255, 93, 93, 0.35); }
+.faixa-mapa.montando { display: grid; gap: 8px; }
+.faixa-mapa .botao { height: 36px; }
+
+.detalhes-mapa { border: 1px solid var(--linha); border-radius: 12px; background: var(--superficie); padding: 0 16px; }
+.detalhes-mapa[open] { padding-bottom: 16px; display: grid; gap: 14px; }
+.detalhes-mapa summary { cursor: pointer; padding: 12px 0; color: var(--texto-2); font-weight: 600; }
+.detalhes-mapa summary:hover { color: var(--texto); }
+
+/* No automático: o card que vale, marcado de leve. */
+.card-fonte.efetivo { border-color: rgba(226, 36, 43, 0.38); }
+.card-fonte.efetivo .card-fonte-marca { border-color: rgba(226, 36, 43, 0.6); }
+.card-fonte.efetivo .card-fonte-marca svg { opacity: 1; transform: none; stroke: var(--vermelho-forte); }
+.auto-tag {
+  font-size: 10.5px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--vermelho-forte);
+  padding: 2px 7px; border-radius: 99px; background: var(--vermelho-fundo);
+}
+.faixa-mapa > .etiqueta { flex: none; }

@@ -195,3 +195,21 @@ Foto do dono no Posto Tartária (MG): o jogo mostra pátio, combustível, oficin
 ## Botão 3D / 2D (2026-12-01 11:32)
 
 Nos Mapas, acima da bússola, um botão redondo mostra a vista que um toque dá: "2D" (mapa plano, de cima, ainda seguindo a direção do caminhão) ou "3D" (inclinado 50°, atrás do caminhão). A escolha fica salva (localStorage `maxdevmod.maps.view`). A bússola continua: norte para cima e plano; a seta volta à vista escolhida. Instalado pela Etapa 4 (backup 2026-12-01-1132-etapa-4), sem testar no jogo.
+
+## Escolha do mapa no Launcher: Mapa do jogo × Mapa Vivo (2026-12-01 13:59)
+
+Tela **Mapas** do Launcher refeita (pedido do dono: "opção de mapa... tipo card, com prévia"):
+
+- Abas com os mapas do PC (Minas Gerais, Eldorado, Europa...), com um ponto verde no do perfil que está sendo jogado.
+- Dois cards por mapa: **Mapa do jogo** (arquivos do jogo e dos mods) e **Mapa Vivo** (lido da memória pelo plugin). Cada card tem a prévia desenhada das estradas (rodovias claras; no Mapa Vivo, em vermelho), os números (estradas, cruzamentos, cidades, empresas / cidades, lugares, MB), os lugares (postos, descanso, oficinas, garagens...) e quando foi montado ou lido. Num mapa protegido, o card do jogo mostra um cadeado ("Arquivos protegidos").
+- Chave **Automático** (padrão): o mapa do jogo, ou o Mapa Vivo quando os arquivos não têm estradas. Clicar num card escolhe essa fonte; clicar de novo volta ao automático.
+- Faixa de status: pronto, montando (com a barra de progresso), falta montar (com o botão "Montar agora"), sem Mapa Vivo, falhou.
+
+Como funciona:
+- A escolha fica em `fonte.txt` na pasta do mapa (`auto`/`jogo`/`vivo`; sem arquivo = automático). `setup::map::{MapSource, chosen_source, choose_source}`. `with_live` põe `"fonte"` no source quando não é automático, e assim o mapa é montado de novo.
+- `export::Options::live_always` usa o Mapa Vivo mesmo com estradas nos arquivos. O manifesto ganhou `filesRoads`, que diz se os arquivos tinham estradas, ou seja, se o mapa é protegido.
+- `host::maps::ProfileMap` ganhou `folder` e `name`, para o Launcher ligar perfil e mapa.
+- Launcher: `launcher/src/mapas.rs` traz os comandos `mapas_info`, `escolher_fonte_mapa` e `mapa_previa`. A prévia do mapa montado lê os blocos `.pbf`, num leitor MVT próprio e pequeno, no nível mais detalhado até o 11 com até 1 MB. A do Mapa Vivo vem das linhas N/R/P/C. As duas ficam guardadas pela data do arquivo. Tela: `launcher/ui/js/11-mapas.js` e `launcher/ui/mapas.css`, num arquivo próprio que substitui `TELAS.mapas`.
+- Medido com os mapas deste PC: as prévias saem em 15 a 80 ms. MG tem 1.909 linhas no mapa montado e 20.813 no Mapa Vivo; Eldorado tem 5.784 e 53.862; Europa tem 9.547.
+
+Instalado pela Etapa 4 (backup 2026-12-01-1359-etapa-4). Testado na prévia do navegador. Ainda não foi visto na janela real do Launcher nem com o jogo.

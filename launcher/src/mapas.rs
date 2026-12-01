@@ -606,3 +606,24 @@ mod no_pc {
         }
     }
 }
+
+#[cfg(test)]
+mod exportar_previas {
+    /// Grava as prévias reais deste PC em JSON (para as imagens de demonstração). Só à mão.
+    #[test]
+    #[ignore = "grava arquivos"]
+    fn gravar_previas() {
+        let destino = std::path::PathBuf::from(std::env::var("PREVIAS_DESTINO").unwrap());
+        let pasta = super::pasta_mapas().unwrap();
+        for e in std::fs::read_dir(pasta).unwrap().flatten() {
+            let nome = e.file_name().to_string_lossy().into_owned();
+            if let Ok(p) = super::previa_montado(&e.path()) {
+                std::fs::write(destino.join(format!("{nome}-montado.json")), serde_json::to_string(&p).unwrap()).unwrap();
+            }
+            if let Ok(t) = std::fs::read_to_string(e.path().join("mapa-vivo.txt")) {
+                std::fs::write(destino.join(format!("{nome}-vivo.json")), serde_json::to_string(&super::previa_do_vivo(&t)).unwrap()).unwrap();
+            }
+            std::fs::write(destino.join(format!("{nome}-info.json")), serde_json::to_string(&super::info_de(&e.path())).unwrap()).unwrap();
+        }
+    }
+}
