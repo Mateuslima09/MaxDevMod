@@ -410,6 +410,7 @@ impl TikTok {
                     *self.state.borrow_mut() = Some(state.clone());
                     reports.push(Report::State(state));
                 }
+                Some(Message::VideoError(failure)) => log!("[tiktok] a video failed: {failure}"),
                 Some(Message::Typing(typing))
                     if self.typing.replace(typing) != typing => {
                         reports.push(Report::Typing(typing));
@@ -526,6 +527,8 @@ enum Message {
     Ready,
     State(State),
     Typing(bool),
+    /// A video of the page failed to play: the browser's code and words, one line.
+    VideoError(String),
     /// The LIVE's room talks.
     Live,
     Event(Event),
@@ -541,6 +544,14 @@ fn read_message(message: &str) -> Option<Message> {
     }
     if value.get("live").and_then(serde_json::Value::as_bool) == Some(true) {
         return Some(Message::Live);
+    }
+    if let Some(failure) = value.get("videoError") {
+        let code = failure.get("code").and_then(serde_json::Value::as_u64).unwrap_or(0);
+        let words = failure.get("message").and_then(serde_json::Value::as_str).and_then(one_line);
+        return Some(Message::VideoError(match words {
+            Some(words) => format!("code {code} ({words})"),
+            None => format!("code {code}"),
+        }));
     }
     if let Some(typing) = value.get("typing").and_then(serde_json::Value::as_bool) {
         return Some(Message::Typing(typing));
@@ -649,6 +660,10 @@ mod tests {
         );
         assert_eq!(read_message(r#"{"typing":true}"#), Some(Message::Typing(true)));
         assert_eq!(read_message(r#"{"ready":true}"#), Some(Message::Ready));
+        assert_eq!(
+            read_message(r#"{"videoError":{"code":3,"message":"PIPELINE_ERROR_DECODE\n"}}"#),
+            Some(Message::VideoError("code 3 (PIPELINE_ERROR_DECODE)".into()))
+        );
         assert_eq!(read_message("not json"), None);
     }
 
