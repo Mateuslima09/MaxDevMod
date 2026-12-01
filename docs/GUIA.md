@@ -280,7 +280,7 @@ essencial, entra no **roteiro rápido** de `docs/TESTES.md`. Diga ao dono, em um
   tirar o app antigo) esperam esse teste.
 - **Organização** (`docs/ORGANIZACAO.md`): Fases A e C feitas. **B** = renomear `ATS-CarPlay` → `MaxDevMod` e
   `westplay-base` → `codigo` com o script `Documents\renomear-para-MaxDevMod.ps1` (Claude fechado). **D** = renomear
-  crates `westplay-*` → `maxdev-*` junto da Etapa 7. **E** = dividir arquivos gigantes aos poucos. **F** = tirar
+  crates `westplay-*` → `maxdev-*` junto da Etapa 7. **E** = dividir arquivos gigantes aos poucos (começada: `mapdata` `area.rs` já dividido). **F** = tirar
   `app/` e `ui/src/companion/` depois da Etapa 8.
 - **Testes no jogo pendentes**: `docs/TESTES.md` (roteiro rápido de 18 itens + ~980 itens por recurso).
 - **Avisos do clippy restantes**: o plugin (~130, metade é comentário `SAFETY` faltando) e os arquivos do Mapa Vivo.
