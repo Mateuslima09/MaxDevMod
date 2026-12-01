@@ -10,6 +10,10 @@
 //! Each pass is read back on the spot (the GPU waits for it), so the frame it's taken in stutters: at most
 //! [`MAX_CAPTURES`] a game, [`COOLDOWN_FRAMES`] apart. Written to `Documents\WestPlay\logs\retrovisor`.
 
+// Sonda desligada de propósito (limite 0, nenhuma captura): a comparação com o limite é sempre falsa até alguém
+// ligá-la de novo para investigar. Por isso o clippy é avisado aqui, sem mudar nada.
+#![allow(clippy::absurd_extreme_comparisons)]
+
 use std::ffi::c_void;
 use std::fmt::Write as _;
 use std::path::PathBuf;

@@ -864,6 +864,8 @@ unsafe fn probe_block(
 }
 
 /// At each present: the probe's frame armed, and the last one written.
+// A sonda está desligada (PROBES = 0): a comparação com o limite é sempre falsa até ela ser ligada de novo.
+#[allow(clippy::absurd_extreme_comparisons)]
 fn probe_present(presents: u64, head: [f32; 3]) {
     if PROBING.swap(false, Ordering::Relaxed) {
         let mut probe = PROBE.lock().unwrap_or_else(|e| e.into_inner());

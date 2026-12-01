@@ -393,11 +393,13 @@ mod tests {
         let setra = screen_layouts().iter().position(|layout| layout.id == "setra-516").unwrap();
         assert_eq!(screen_layouts()[setra].gps_scripts, ["ui/dashboard/gps.dlc_toys.sii"]);
         assert!(screen_supported(setra, "vehicle.setra516hd"));
+        // Also the Shop Pisc Volvo FH23, which uses the same toy GPS tablet.
+        assert!(screen_supported(setra, "vehicle.pisc.fh23"));
         // Any other truck with the toy GPS keeps the game's own.
         for truck in ["vehicle.daf.2021", "vehicle.scania.s_2016", "vehicle.setradt531"] {
             assert!(!screen_supported(setra, truck), "{truck}");
         }
-        assert_eq!(layout_trucks("setra-516"), ["setra516hd"]);
+        assert_eq!(layout_trucks("setra-516"), ["setra516hd", "pisc.fh23"]);
         assert!(layout_trucks("daf-2021").is_empty());
         // Laid out at the tablet's 1.648:1.
         assert_eq!(page_height(setra), 777);

@@ -1,0 +1,60 @@
+name: Conferir
+
+# A cada envio e a cada pull request: os testes da interface e do Rust, a checagem de tipos e o clippy. Um erro aparece
+# aqui, na hora, em vez de depois no jogo (docs/ORGANIZACAO.md, Fase C). Não gera instalador: isso é o build.yml.
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: conferir-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  interface:
+    name: Interface (testes e tipos)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Dependências
+        working-directory: ui
+        run: npm ci
+
+      - name: Tipos (TypeScript)
+        working-directory: ui
+        run: npx tsc -b --noEmit
+
+      - name: Testes
+        working-directory: ui
+        run: npm test
+
+  rust:
+    name: Rust (testes e clippy)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Testes
+        run: cargo test --workspace
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets

@@ -305,8 +305,9 @@ export const useCabin = create<CabinState>()(
   ),
 )
 
-// Keep `useGameMap` live-synced between the handset FloatScreenApp and the cabin Dashboard.
-if (typeof window !== 'undefined') {
+// Keep `useGameMap` live-synced between the handset FloatScreenApp and the cabin Dashboard. Only where the page has
+// real window events (the tests give a bare `window` without them).
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
   const cabinKey = IS_DEMO ? 'westplay.cabin.demo' : 'westplay.cabin'
   window.addEventListener('storage', (event) => {
     if (event.key !== cabinKey || !event.newValue) return

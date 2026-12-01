@@ -5,6 +5,10 @@
 //! `Documents\WestPlay\logs\retrovisor\pilha-N.txt` to be read (disassembled) by hand. The check that leaves the
 //! mirror out is in one of these functions, before it calls on to draw it.
 
+// Sonda desligada de propósito (limite 0, nenhuma captura): a comparação com o limite é sempre falsa até alguém
+// ligá-la de novo para investigar. Por isso o clippy é avisado aqui, sem mudar nada.
+#![allow(clippy::absurd_extreme_comparisons)]
+
 use std::fmt::Write as _;
 use std::sync::atomic::{AtomicU32, Ordering};
 

@@ -2,14 +2,16 @@ import { describe, expect, it } from 'vitest'
 import { convert, distance, formatMoney, speed } from './prefs'
 
 describe('formatMoney', () => {
-  it("says the game's money in the currency chosen in Nupay, or its own", () => {
+  // Since 2.5.0 (Nupay live, the game's own bank) the amount is never converted: the currency chosen in Nupay only
+  // changes how it is written (convert() keeps the amount, prefs.ts).
+  it("says the game's money as it is, in the currency chosen in Nupay or its own", () => {
     // A job paying $12,500 in ATS.
     expect(formatMoney(12_500, 'USD', 'auto', 'en')).toBe('$12,500')
-    expect(formatMoney(12_500, 'USD', 'BRL', 'pt')).toBe('R$\u00a067.500')
-    expect(formatMoney(12_500, 'USD', 'EUR', 'en')).toBe('€10,750')
+    expect(formatMoney(12_500, 'USD', 'BRL', 'pt')).toBe('R$\u00a012.500')
+    expect(formatMoney(12_500, 'USD', 'EUR', 'en')).toBe('€12,500')
     // ETS2's euros, in its own and in dollars.
     expect(formatMoney(8_600, 'EUR', 'auto', 'pt')).toBe('€\u00a08.600')
-    expect(formatMoney(8_600, 'EUR', 'USD', 'en')).toBe('$10,000')
+    expect(formatMoney(8_600, 'EUR', 'USD', 'en')).toBe('$8,600')
   })
 
   it('signs a movement when asked', () => {
@@ -42,8 +44,8 @@ describe('convert', () => {
     expect(convert(1234, 'EUR', 'EUR')).toBe(1234)
   })
 
-  it('goes through the dollar both ways', () => {
-    expect(convert(100, 'USD', 'BRL')).toBeCloseTo(540)
-    expect(convert(convert(100, 'EUR', 'BRL'), 'BRL', 'EUR')).toBeCloseTo(100)
+  it('keeps the amount between currencies too (no rates since Nupay live)', () => {
+    expect(convert(100, 'USD', 'BRL')).toBe(100)
+    expect(convert(convert(100, 'EUR', 'BRL'), 'BRL', 'EUR')).toBe(100)
   })
 })

@@ -480,10 +480,16 @@ mod tests {
         assert_eq!(RUN.len() % (2 * RUN_STEP), 0);
         assert_eq!((WALKS, RUNS), (10, 12));
         let sounds = recorded();
-        assert_eq!(sounds.len(), WALKS + RUNS + 4);
-        // The brake fade's two, last: loud; the warning faded out at its end, the grinding a loop (its end runs on
+        // The steps, the doors' two, the brake fade's two, then the three made here (the washer's jet and impact, the
+        // flashlight's click): never silent, never past full scale.
+        assert_eq!(sounds.len(), WALKS + RUNS + 4 + 3);
+        for s in &sounds[WALKS + RUNS + 4..] {
+            let loudest = s.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+            assert!(!s.is_empty() && loudest > 0.05 && loudest <= 1.0, "{loudest}");
+        }
+        // The brake fade's two: loud; the warning faded out at its end, the grinding a loop (its end runs on
         // into its start, no jump).
-        for s in &sounds[WALKS + RUNS + 2..] {
+        for s in &sounds[WALKS + RUNS + 2..WALKS + RUNS + 4] {
             let loudest = s.iter().fold(0.0f32, |m, v| m.max(v.abs()));
             assert!(loudest > 0.8 && loudest <= 1.0, "{loudest}");
         }

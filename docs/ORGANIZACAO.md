@@ -13,6 +13,20 @@ Data: 01/12/2026. Só análise: nada foi movido, renomeado ou apagado para escre
   `prefs` (2, conversão de moeda do Nupay), `playsHere` (2). Entram na Fase C: consertar antes de ligar a conferência
   automática.
 
+- **Fase C feita em 01/12/2026:**
+  - Todos os testes passam: interface 532/532 (eram 475) e Rust 800/800 (eram 798). Os que falhavam estavam desatualizados,
+    não o código: a moeda do Nupay (desde a 2.5.0 o valor é o do jogo, sem conversão; a moeda escolhida só muda o
+    símbolo — se um dia quiser a conversão de volta, é decisão sua), o recado de configurações do motor (ganhou o HUD de
+    câmbio e os faróis), a tela da Setra que também serve o Volvo FH23, os sons novos do lava-jato e da lanterna, e os
+    textos novos dos idiomas da janela antiga.
+  - Dois consertos de verdade no código: `store.ts` só usa eventos da janela quando eles existem, e qualquer texto que
+    faltar num idioma agora aparece em inglês, nunca em branco.
+  - As sondas desligadas do retrovisor e da tela flutuante (limite 0) avisam o clippy que é de propósito: 0 erros no clippy.
+    Ficam 192 avisos de estilo para limpar aos poucos (não quebram nada).
+  - `tools\compilar.ps1`: um comando que compila tudo na ordem certa e confere que o plugin é o novo (`-Testes` roda os
+    testes antes).
+  - `.github/workflows/conferir.yml`: a cada envio ao GitHub, testes da interface e do Rust, tipos e clippy.
+
 **Resumo:** o código é bom e bem testado (845 testes em Rust, 75 na interface), mas a "casa" está desarrumada:
 nomes antigos em todo lugar (ATS-CarPlay, ETS-ATS-CarPlay, WestPlay), coisas soltas na pasta de cima, código do
 app antigo que vai deixar de ser usado, alguns arquivos gigantes e nenhuma conferência automática a cada mudança.

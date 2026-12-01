@@ -326,14 +326,19 @@ const WORDS: Record<string, CompanionWords> = Object.fromEntries(
 export function companionWords(code: string): CompanionWords {
   const words = WORDS[code] ?? WORDS.en_us
   if (words === WORDS.en_us) return words
-  return {
-    ...words,
-    controls: {
-      ...words.controls,
-      character: words.controls.character ?? WORDS.en_us.controls.character,
-      hideBar: words.controls.hideBar ?? WORDS.en_us.controls.hideBar,
-    },
+  return withEnglish(words, WORDS.en_us)
+}
+
+/** `words` with every text it lacks taken from English (`english`), at any depth: a text added in English and not yet
+ * translated shows in English, never blank. */
+function withEnglish<T>(words: T, english: T): T {
+  if (typeof english !== 'object' || english === null || Array.isArray(english)) return words ?? english
+  if (typeof words !== 'object' || words === null) return english
+  const out: Record<string, unknown> = { ...(words as Record<string, unknown>) }
+  for (const [key, value] of Object.entries(english as Record<string, unknown>)) {
+    out[key] = withEnglish((words as Record<string, unknown>)[key], value)
   }
+  return out as T
 }
 
 export function companionLanguages(): string[] {

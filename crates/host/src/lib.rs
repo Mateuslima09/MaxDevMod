@@ -3534,14 +3534,18 @@ mod tests {
     #[test]
     fn tells_the_page_the_truck_strip_wallpaper_and_icons() {
         let mut settings = crate::settings::Settings::default();
-        let message: serde_json::Value = serde_json::from_str(&settings_message(&settings)).unwrap();
+        let mut message: serde_json::Value = serde_json::from_str(&settings_message(&settings)).unwrap();
+        // The gear HUD and the headlights, checked apart below (one json! for all would pass the macro's depth).
+        let fields = message.as_object_mut().unwrap();
+        let gear_hud = fields.remove("gearHud").unwrap();
+        let headlights = fields.remove("headlights").unwrap();
         assert_eq!(
             message,
             serde_json::json!({
                 "type": "settings",
                 "truckStrip": "auto",
                 "split": "off",
-                "screenResolution": "high",
+                "screenResolution": "gameDefault",
                 "keepScreenOn": false,
                 "wallpaper": null,
                 "iconSet": null,
@@ -3573,6 +3577,24 @@ mod tests {
                 "brakeSmoke": true,
                 "brakeAlarm": 360,
                 "audioOutput": "cabin",
+            })
+        );
+        assert_eq!(
+            gear_hud,
+            serde_json::json!({
+                "enabled": true, "corner": "bottomRight", "size": "medium", "scalePct": 100, "opacityPct": 88,
+                "offsetX": 0, "offsetY": 0, "showRpm": true, "onFoot": false,
+            })
+        );
+        assert_eq!(
+            headlights,
+            serde_json::json!({
+                "autoLights": false,
+                "drl": "off",
+                "beam": {
+                    "lowColor": "original", "highColor": "sameAsLow", "intensity": 100, "highIntensity": 100,
+                    "range": 100, "highRange": 100, "angle": 100, "highAngle": 100, "pitch": 0, "highPitch": 0,
+                },
             })
         );
         settings.screen.truck_strip = crate::settings::TruckStrip::Off;

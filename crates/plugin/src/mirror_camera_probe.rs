@@ -15,6 +15,10 @@
 //! [`COOLDOWN_FRAMES`] apart (move the truck back a little between them). Written to
 //! `Documents\WestPlay\logs\retrovisor\camera-N.txt`.
 
+// Sonda desligada de propósito (limite 0, nenhuma captura): a comparação com o limite é sempre falsa até alguém
+// ligá-la de novo para investigar. Por isso o clippy é avisado aqui, sem mudar nada.
+#![allow(clippy::absurd_extreme_comparisons)]
+
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::fmt::Write as _;
