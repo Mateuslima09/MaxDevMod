@@ -2054,3 +2054,30 @@
     background: rgb(255 255 255 / 0.14);
   }
 }
+
+/* A tall screen's Now Playing (the phone's, upright): the cover on top, as wide as the screen lets it (and no
+   taller than leaves room under it), and the song, the time, the controls and the volume under it, the width of
+   the screen, as Spotify's own app has it (owner 2026-12-01: in the phone the controls ran off to the right and
+   the cover sat to one side). */
+@container sp-now (max-aspect-ratio: 4 / 5) {
+  .spotify-app .sp-now-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    justify-items: center;
+    align-items: center;
+    gap: 40px;
+    padding-top: 24px;
+  }
+
+  .spotify-app .sp-now-art {
+    width: min(100%, calc(100cqh - 560px));
+    height: auto;
+    max-height: none;
+    min-height: 0;
+  }
+
+  .spotify-app .sp-now-side {
+    width: 100%;
+    gap: 28px;
+  }
+}
