@@ -77,7 +77,7 @@ O crédito "baseado no WestPlay, de enes-less" continua em Sobre e no LICENSE, c
 ### 3.2 Arquivos gigantes (difíceis de mexer sem quebrar)
 | Arquivo | Linhas | Proposta |
 |---|---|---|
-| `crates/mapdata/src/area.rs` | 5.345 | Dividir por assunto: estradas, áreas, água, nomes |
+| `crates/mapdata/src/area.rs` | 5.345 | **Feito (01/12, Fase E):** virou a pasta `area/` com 7 partes: `mod.rs` (a exportação, 815), `water.rs` (água e chão, 668), `items.rs` (o que cada item desenha, 333), `places.rs` (lugares e nomes, 437), `roads.rs` (linhas das estradas, 830), `junctions.rs` (junções, 1.065) e `tests.rs` (os 167 testes, 1.217). Nada mudou no mapa |
 | `crates/host/src/lib.rs` | 3.696 | Continuar a divisão começada na 3.0 (laço principal × mensagens × contas) |
 | `crates/plugin/src/character/mod.rs` + `freight.rs` | 2.471 + 2.304 | Separar andar / interagir / frete |
 | `launcher/ui/app.js` | ~2.400 num arquivo só | **Feito (01/12):** dividido em 11 partes em `launcher/ui/js/` (base, telas, contas, multimídia, controles, abertura, desinstalar, admin, motor, navegação), carregadas em ordem pelo `index.html` |
