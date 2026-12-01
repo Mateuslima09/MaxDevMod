@@ -1,0 +1,304 @@
+# Guia do projeto MaxDevMod
+
+Documento de entrada para quem vai mexer no projeto: uma pessoa nova ou uma IA (Claude, Codex, etc.). Leia este
+arquivo inteiro antes da primeira mudança. Ele explica **o que é**, **como funciona**, **onde fica cada coisa**,
+**como compilar, testar e publicar** e **as regras que não podem ser quebradas**.
+
+Atualizado em 01/12/2026 (versão 2.5.3 do app, Launcher 0.3.0, branch de trabalho `launcher/prototipo`).
+Quando algo aqui ficar desatualizado, corrija este arquivo no mesmo commit da mudança.
+
+---
+
+## 0. Antes de tudo: as regras de ouro
+
+1. **O dono não programa.** Fale com ele em português simples, sem jargão; explique o que muda *para ele* (no jogo,
+   no Launcher). Ele testa cada mudança dentro do jogo.
+2. **Nada de release, push de tag ou publicação sem o dono pedir** ("release", "enviar", "publicar"). Depois de uma
+   mudança, instale **localmente** (seção 6.4) e deixe o teste no jogo anotado na lista de testes (seção 6.5).
+3. **Nunca rode o "Desinstalar" de verdade** neste PC: ele apaga plugin, contas, mapas e o programa.
+4. **Nunca contorne o Smart App Control** do Windows (ele às vezes bloqueia builds sem assinatura). Avise o dono.
+5. **TruckersMP:** escrita na memória do jogo, Modo Personagem e Bolsa de Fretes/Garagem/Nupay ao vivo ficam
+   **desligados** quando `core_ets2mp.dll` / `core_atsmp.dll` estão carregadas. Não remova essa proteção.
+6. **Contrato da ponte (`Bridge`)**: mudou a forma de `PluginBlock`/`HostBlock`, sobe `BRIDGE_VERSION`
+   (`crates/shared/src/bridge.rs`, hoje **60**). Plugin e motor só conversam se a versão for igual, e o jogo precisa
+   ser reiniciado para carregar o plugin novo.
+7. **Licença GPL-3.0-or-later.** O MaxDevMod é um fork do **WestPlay** (de enes-less): o crédito fica em Sobre e no
+   `LICENSE`. Não remova.
+8. **Segredos fora do Git**: `site/.env.local` (token do Vercel), chaves privadas de assinatura, `.env` de outros
+   projetos. Nunca commitar, nunca enviar no deploy.
+9. **Vários agentes podem estar trabalhando na mesma pasta** (abas do Claude em paralelo). Commite só os arquivos que
+   você mudou; nunca `git stash`, `reset --hard` ou troca de branch sem o dono pedir; não mexa em arquivos que outra
+   sessão declarou como dela.
+10. **Prove antes de dizer que funciona**: testes passando, log, captura de tela da prévia. O que não deu para provar
+    (o jogo, um celular de verdade), diga que não foi provado.
+
+---
+
+## 1. O que é o MaxDevMod
+
+Um mod para **Euro Truck Simulator 2** e **American Truck Simulator** (versão 1.62, Windows 10/11 x64) que coloca
+dentro da cabine:
+
+- uma **central multimídia estilo CarPlay** na tela do caminhão (mapa ao vivo, YouTube, Spotify, Apple Music,
+  YouTube Music, TikTok, câmera de ré), e uma **tela flutuante** para caminhões sem tela;
+- um **celular/iPad** interativo (Alt+4) com apps próprios (Nupay, fretes, garagem, notificações…);
+- o **celular de verdade** do jogador como controle remoto e como **volante** (QR code, servidor local HTTPS);
+- simulações: **fumaça e fadiga de freio**, **suspensão automática**, faróis automáticos, sujeira;
+- o **Modo Personagem** (F8): descer do caminhão e andar, conferente com nota fiscal, engate manual, frentista;
+- o **Mapa Vivo**: o mapa do jogo lido da própria memória/arquivos do jogo (funciona até com mapas pagos com DRM).
+
+Site de download: **maxdevmod.com.br** (pasta `site/`, hospedado no Vercel). Repositório: **github.com/Mateuslima09/MaxDevMod**.
+
+---
+
+## 2. Tecnologias
+
+| Parte | Tecnologia |
+|---|---|
+| Código nativo | **Rust 2024** (workspace Cargo, `resolver = "3"`), crate `windows` 0.62, DirectX 11/DXGI, MinHook, SCS SDK 1.15 |
+| Janelas do PC | **Tauri 2** (Launcher e app antigo) |
+| Páginas dentro do jogo | **React 19 + TypeScript + Vite** (`ui/`), Zustand, MapLibre; desenhadas por **WebView2 offscreen** |
+| Interface do Launcher | **HTML, CSS e JavaScript puros**, sem dependências nem build (`launcher/ui/`) |
+| Testes | `cargo test` (Rust), **Vitest** (`ui/`), `tsc` para tipos, **clippy** |
+| Personagens 3D | Blender 3.6 portátil + SCS Blender Tools 2.4.1 (repositório separado `personagem_scs`) |
+| Site | HTML/CSS/JS estáticos no **Vercel** |
+| Conferência automática | GitHub Actions (`.github/workflows/conferir.yml` a cada push; `build.yml` em tags `v*`) |
+
+No PC do dono **não há Python**: scripts auxiliares em **Node** ou **PowerShell**. No PowerShell use `npx.cmd`/`npm.cmd`
+(o `npx.ps1` é bloqueado pela política de execução).
+
+---
+
+## 3. Mapa do repositório
+
+A pasta do código hoje é `Documents\ATS-CarPlay\westplay-base` (vai virar `Documents\MaxDevMod\codigo`, ver seção 9).
+
+| Caminho | O que é | Tamanho aprox. |
+|---|---|---|
+| `crates/plugin` | **`westplay.dll`**, o plugin carregado pelo jogo: hooks de DirectX, telemetria SCS, leitura/escrita na memória do jogo, Modo Personagem, HUDs, fumaça de freio, câmera de ré, tela flutuante | 49 mil linhas |
+| `crates/shared` | O **contrato** entre plugin e motor: `Bridge` (`#[repr(C)]`, `SeqLock`), telas, telemetria, economia, entrada. Sem dependências pesadas | 2,6 mil |
+| `crates/host` | O **motor de verdade** (crate `westplay-host`): WebView2 offscreen, captura GPU, serviços de música/vídeo, servidor do celular/volante, simulações (freio, suspensão, faróis), mensagens com as páginas | 30 mil |
+| `crates/motor` | **`maxdev-motor`**: a camada que liga o `host` a uma janela Tauri (lugares das pastas, iniciar/parar, abrir/fechar com o jogo, mapas, personagens, diagnóstico, comandos Tauri). Usado pelo Launcher **e** pelo app antigo | 2,2 mil |
+| `crates/setup` | Achar ETS2/ATS (Steam, VDF, Documents), gerar o `westplay.scs`, instalar/remover o plugin | 10 mil |
+| `crates/mapdata` | Ler arquivos do jogo (HashFS, ZIP, SII, saves criptografados) e gerar o mapa (base do **Mapa Vivo**) | 19 mil |
+| `launcher` | **MaxDevMod Launcher** (`maxdev-launcher.exe`, Tauri 2): a porta de entrada e, desde a Etapa 4, quem roda o motor | 5 mil Rust + `ui/` |
+| `launcher/ui` | Interface do Launcher: `index.html`, `estilo.css`, `mapas.css` e `js/NN-nome.js` (uma parte por arquivo, carregadas em ordem) | — |
+| `launcher/tools` | `etapa.ps1` (instalar/voltar com backup), `servir.mjs` (prévia no navegador), `testar-atualizacao.ps1` | — |
+| `app` | **App antigo** `westplay.exe` (janela "companion", bandeja, atualizador). Em saída: hoje só janela + bandeja, o resto está no `motor` | 0,4 mil |
+| `ui` | Páginas React desenhadas dentro do jogo: `cabin` (central), `handset` (celular/iPad), `phone` (celular real), `wheel` (volante), `companion` (janela do app antigo, em saída), `shared` (protocolo) | 83 mil |
+| `site` | Site maxdevmod.com.br (lê as releases do GitHub para o botão de download) | — |
+| `tools` | `compilar.ps1` (compila tudo na ordem certa), SDK da SCS, ferramentas dos personagens | — |
+| `assets` | Imagens, ícones, sons de origem | — |
+| `docs` | Documentação por recurso (cada pasta com `TESTES.md`), manual, organização, migração | — |
+| `graphify-out` | Grafo de conhecimento do código (ver `CLAUDE.md`: use `graphify query` antes de buscar no código) | — |
+
+Documentos na raiz: `README.md` (página do GitHub, para jogadores), `CHANGELOG.md`, `ARCHITECTURE.md` e
+`MODULES.md` (detalhe dos módulos internos do plugin, host e ui — ainda descrevem o app antigo como dono do motor),
+`ROADMAP.md`, `DEPENDENCIES.md`, `LICENSE`, `THIRD_PARTY_*`.
+
+---
+
+## 4. Como funciona (em tempo de execução)
+
+### 4.1 Os dois processos
+
+```
+ ETS2 / ATS (DirectX 11)                          MaxDevMod Launcher (maxdev-launcher.exe)
+ ┌──────────────────────────────┐                 ┌───────────────────────────────────────────┐
+ │ westplay.dll (crates/plugin) │                 │ janela + bandeja (launcher/src, ui/)      │
+ │  - telemetria SCS            │  memória        │ maxdev-motor (crates/motor)               │
+ │  - hooks de Present (D3D11)  │◄─compartilhada─►│  └─ westplay-host (crates/host)           │
+ │  - Modo Personagem, HUDs     │  Bridge v60     │      - WebView2 offscreen (ui/dist)       │
+ │  - desenha as texturas       │◄─texturas GPU──►│      - YouTube, Spotify, Apple, TikTok    │
+ └──────────────────────────────┘  compartilhadas │      - servidor do celular/volante (QR)   │
+                                                  └───────────────────────────────────────────┘
+```
+
+- O **plugin** vive dentro do jogo. Ele lê a telemetria e a memória do jogo, escreve na ponte e, a cada quadro
+  (`d3d::on_present`), desenha na cena as texturas que o motor produziu (tela da cabine, celular, HUDs).
+- O **motor** (`crates/host`, ligado por `crates/motor`) roda **fora** do jogo: desenha as páginas React num WebView2
+  invisível, copia o resultado para texturas DirectX compartilhadas e responde aos comandos vindos da ponte.
+- A ponte é a memória compartilhada `Local\WestPlay.Bridge.v60` (lock-free, `SeqLock`), mais texturas DX11
+  compartilhadas por nome com `KeyedMutex`, mais alguns arquivos em `Documents\WestPlay`.
+- O mutex `Local\WestPlay.Instance` garante **um motor por vez**; o plugin confere esse mutex.
+
+### 4.2 Quem abre quem
+
+1. O jogador abre o jogo. O plugin lê `Documents\WestPlay\auto_launch.txt` e, se não houver motor rodando, abre o
+   programa indicado com `--from-game`. Hoje esse arquivo aponta para o **Launcher** (Etapa 4 da migração).
+2. Com `--from-game`, o Launcher liga o motor e fica **escondido** (só na bandeja). Aberto pelo atalho, mostra a janela.
+3. Fechar pelo **X** esconde a janela quando o motor está ligado. Fechar o jogo fecha o Launcher **só se a janela
+   estiver escondida**.
+4. Segunda instância: avisa a primeira e sai.
+
+### 4.3 Onde ficam os dados no PC do jogador
+
+| Pasta | O que guarda |
+|---|---|
+| `%LOCALAPPDATA%\Programs\MaxDevMod` | Launcher instalado (`maxdev-launcher.exe`, `ui/`, `westplay.dll`), atalhos "MaxDevMod Launcher" |
+| `%APPDATA%\app.westplay` | `settings.json` (preferências), `setup.json` |
+| `%LOCALAPPDATA%\app.westplay` | Mapas gerados, perfis WebView2 (logins das contas), carteira |
+| `Documents\WestPlay` (+ `\ets2` para o ETS2; a raiz é do ATS) | `auto_launch.txt`, `job_market.json`, `fleet.json`, `mod_screens.txt`, logs do plugin |
+| `%LOCALAPPDATA%\WestPlay\personagem` | Arquivos dos personagens (vêm **embutidos no exe** e são extraídos ao abrir) |
+| `%LOCALAPPDATA%\MaxDevMod Launcher\registro` | Registro de operações do Launcher |
+| Pasta do jogo `bin\win_x64\plugins` | `westplay.dll` |
+| `Documents\<jogo>\mod` | `westplay.scs` (telas de mod, tablet, personagens, faróis…) |
+
+Os nomes "westplay" continuam de propósito: mudar pastas e nomes de IPC é a Etapa 5–7 da migração e quebra a
+compatibilidade com instalações existentes se feito sem cuidado.
+
+---
+
+## 5. Onde mexer para…
+
+| Quero… | Onde |
+|---|---|
+| Uma tela nova no Launcher | A função da tela num arquivo `launcher/ui/js/NN-nome.js`, registrada na tabela `TELAS` (`10-navegacao.js`; uma parte posterior pode redefinir uma entrada, como `11-mapas.js` faz com `TELAS.mapas`), a tag `<script>` na ordem certa em `launcher/ui/index.html`, comandos em `launcher/src/*.rs` + `generate_handler!` em `launcher/src/main.rs`. Comando Tauri não pode ser `pub` na raiz de uma lib: ponha num módulo (ex.: `motor::comandos`) |
+| Uma configuração que o Launcher muda | `launcher/src/config_app.rs` (lista `PERMITIDAS`); com o motor ligado ela vale na hora por `maxdev_motor::aplicar` |
+| Um app no celular do jogo | `ui/src/handset/framework/registry.ts` (`MOBILE_APPS`) + a pasta do app em `ui/src/handset/` |
+| Algo na central da cabine | `ui/src/cabin/` (estado em Zustand) |
+| Uma mensagem nova entre motor e página | `crates/host/src/protocol.rs` (Rust) e `ui/src/shared/protocol/*.ts` (TypeScript) |
+| Um dado novo do jogo para o motor | Campo em `crates/shared/src/bridge.rs` (**sobe `BRIDGE_VERSION`**), escrita no plugin, leitura no host |
+| Desenho novo dentro do jogo (HUD, overlay) | `crates/plugin/src/`, chamado de `d3d::on_present` **respeitando a ordem** descrita em `ARCHITECTURE.md` §3 |
+| Uma tela de caminhão de mod | `crates/shared/src/screens.rs` (layouts) + `crates/setup` (gera o `westplay.scs`) |
+| Um personagem novo | Siga `docs/personagem/INCLUIR_PERSONAGEM.md` (padrão de 41 ossos, alturas, um Profile por pessoa) |
+| O mapa (Mapa Vivo) | `crates/mapdata` + `launcher/src/mapas.rs` + `launcher/ui/js/11-mapas.js`; estudo em `docs/gps/` |
+| O site | `site/` (ver seção 6.6) |
+
+Para achar código: `graphify query "<pergunta>"` primeiro (regra do `CLAUDE.md`), depois leitura direta.
+
+---
+
+## 6. Compilar, testar, instalar, publicar
+
+### 6.1 Compilar
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\compilar.ps1            # tudo, na ordem certa
+powershell -ExecutionPolicy Bypass -File tools\compilar.ps1 -Testes    # roda os testes antes
+powershell -ExecutionPolicy Bypass -File tools\compilar.ps1 -SoLauncher
+```
+
+Ordem que o script segue (e que vale se fizer à mão): **plugin** → **páginas `ui/` + app antigo** (Tauri CLI, gera
+`ui/dist`) → **plugin de novo** (o Tauri pode deixar um plugin velho no lugar) → **Launcher**. No fim ele confere que o
+`westplay.dll` é mais novo que o código do plugin.
+
+Armadilhas:
+- **Nunca** `cargo build --release -p westplay-app` puro: gera um exe que tenta `localhost:5173` (bloqueado por
+  `compile_error!`). Use `npx.cmd @tauri-apps/cli build --no-bundle --config app/tauri.release.conf.json`.
+- O Launcher compila com `cargo build --release -p maxdev-launcher` (a feature `custom-protocol` embute `launcher/ui`).
+- Os personagens são empacotados no exe pelo `crates/motor/build.rs`: confira o aviso do build antes de um release.
+- `target/` cresce muito (dezenas de GB). Está combinado limpar quando o trabalho do Mapa Vivo terminar.
+
+### 6.2 Testar
+
+```powershell
+cargo test --workspace --no-fail-fast
+cargo clippy --workspace --all-targets
+cd ui; npm test; npx.cmd tsc -b --noEmit
+```
+
+Hoje: **804 testes Rust** e **532 da interface** passam; clippy sem erros. Testes que precisam de GPU real ou de
+elevação pulam quando a variável `CI` existe (GitHub). Mudou comportamento → atualize o teste junto; teste
+desatualizado se corrige, não se apaga.
+
+### 6.3 Prévia sem o jogo
+
+- Launcher no navegador: `node launcher/tools/servir.mjs` → `http://127.0.0.1:5180` (dados simulados; `?captura&conectado&tela=X` abre uma tela direto).
+- Páginas da cabine: `cd ui; npm run dev` (Vite).
+
+### 6.4 Instalar no PC do dono (sem publicar)
+
+```powershell
+powershell -ExecutionPolicy Bypass -File launcher\tools\etapa.ps1 -Etapa 4 -Acao instalar            # Launcher + motor
+powershell -ExecutionPolicy Bypass -File launcher\tools\etapa.ps1 -Etapa 4 -Acao instalar -ComPlugin # também o westplay.dll (jogo fechado)
+powershell -ExecutionPolicy Bypass -File launcher\tools\etapa.ps1 -Etapa 4 -Acao voltar              # volta para o app antigo
+```
+
+O script faz backup em `Documents\MaxDevMod-backups`. O exe em uso não pode ser sobrescrito: feche o Launcher (e o
+jogo, se for trocar o plugin). Mudou a ponte → o jogo precisa ser reiniciado.
+
+### 6.5 Registrar o que falta testar
+
+Tudo o que não foi testado no jogo vira item `- [ ]` no `TESTES.md` do recurso (`docs/<recurso>/TESTES.md`) e, se for
+essencial, entra no **roteiro rápido** de `docs/TESTES.md`. Diga ao dono, em uma linha, o que ele deve testar.
+
+### 6.6 Publicar (só quando o dono pedir)
+
+- **Release do app**: `npx.cmd @tauri-apps/cli build --config app/tauri.release.conf.json` (ou
+  `npm.cmd run build:release`) — sempre com essa config, senão o instalador sai sem `westplay.dll` e sem os hooks.
+  Publique em `gh release create … -R Mateuslima09/MaxDevMod`, **nunca** no `upstream` (WestPlay).
+- **Launcher**: o atualizador assinado está pronto, mas desligado até a chave pública ir para `launcher/chave.pub`
+  (ver `docs/launcher/UPDATE-PROTOCOL.md`). O site escolhe sozinho um `.exe` com "launcher" no nome na última release.
+- **Site**: `cd site; npx.cmd vercel deploy --prod` (projeto Vercel `maxdevmod-launcher`). O `.vercelignore` deixa de
+  fora `.env*` e `servir.mjs`.
+
+---
+
+## 7. Convenções
+
+**Rust**
+- Edição 2024, `rustfmt.toml`: `max_width = 120`. Rode `cargo fmt` no que mudou.
+- Todo bloco `unsafe` tem um comentário `// SAFETY:` dizendo por que é seguro; `unsafe fn` pública tem `# Safety`.
+- Clippy sem erros; avisos se limpam aos poucos. `#[allow(...)]` só com um comentário dizendo por que.
+- Pânico não pode derrubar o jogo: código chamado pelos hooks passa por `hooks::contained`.
+- Comentários e docs dos crates (`crates/*`, `app`) em **inglês**, contando o *porquê*, com a origem da decisão
+  quando vier do dono (`owner 2026-10-24: "…"`). O Launcher (`launcher/`) e os documentos em `docs/` em **português**.
+
+**Interface do Launcher (`launcher/ui`)**
+- Scripts clássicos (não módulos) carregados em ordem: dividem o escopo global. Parte nova entra na lista do
+  `index.html` na posição certa. Nada de dependências ou passo de build.
+- Identidade: grafite, vermelho de ação, prata (`estilo.css`).
+
+**Páginas do jogo (`ui/`)**: TypeScript conferido por `tsc -b`, `oxlint`, `prettier`, testes Vitest ao lado do arquivo (`*.test.ts`).
+
+**Tamanho**: arquivo novo passou de ~1.000 linhas, divida por assunto.
+
+**Git**
+- Branch de trabalho atual: `launcher/prototipo` (vira o novo `main` depois dos testes no jogo).
+- Mensagens em português com prefixo: `feat(área):`, `fix:`, `docs:`, `style:`, `refactor:`, `chore:`, `ci:`.
+- Um assunto por commit. Commite só o que é seu. Push só com o dono de acordo; tag/release só quando ele pedir.
+
+---
+
+## 8. Armadilhas conhecidas
+
+- **Plugin velho**: depois de compilar, confira que o `westplay.dll` contém a mudança (o `compilar.ps1` já confere a
+  data). Um DLL velho faz o jogo "não ver" a mudança.
+- **WebView2 + View Transitions em iframe** derrubava a janela (STATUS_BREAKPOINT); ver `docs/app-janela/TESTES.md`.
+- **Mapas pagos (ModFy/DRM, ex. Eldorado)**: o Maps do jogo fica em branco; por isso existe o Mapa Vivo.
+- **Esconder o motor** escondia o mapa do jogo na tela do caminhão (resolvido na ponte 53; ver `docs/tela-do-caminhao`).
+- **Blender**: fique na 3.6 para exportar com o SCS Blender Tools.
+- **Scripts Bash** neste PC: sem Python; cuidado com crases e apóstrofos dentro de heredoc.
+
+---
+
+## 9. Estado atual e próximos passos
+
+- **Migração para o Launcher** (`docs/launcher/MIGRACAO.md`): Etapas 1–4 feitas e instaladas (o motor roda dentro do
+  Launcher), esperando o teste do dono no jogo. Etapas 5–8 (plugin e pastas com nome MaxDevMod, instalador próprio,
+  tirar o app antigo) esperam esse teste.
+- **Organização** (`docs/ORGANIZACAO.md`): Fases A e C feitas. **B** = renomear `ATS-CarPlay` → `MaxDevMod` e
+  `westplay-base` → `codigo` com o script `Documents\renomear-para-MaxDevMod.ps1` (Claude fechado). **D** = renomear
+  crates `westplay-*` → `maxdev-*` junto da Etapa 7. **E** = dividir arquivos gigantes aos poucos. **F** = tirar
+  `app/` e `ui/src/companion/` depois da Etapa 8.
+- **Testes no jogo pendentes**: `docs/TESTES.md` (roteiro rápido de 18 itens + ~980 itens por recurso).
+- **Avisos do clippy restantes**: o plugin (~130, metade é comentário `SAFETY` faltando) e os arquivos do Mapa Vivo.
+
+---
+
+## 10. Documentos de referência
+
+| Documento | Para quê |
+|---|---|
+| `CLAUDE.md` | Regras curtas para agentes (graphify, build/release) |
+| `ARCHITECTURE.md`, `MODULES.md` | Detalhe interno do plugin, host e `ui/` (ordem de desenho, camadas de colisão, Movers) |
+| `docs/launcher/MIGRACAO.md` | Plano das 8 etapas app antigo → Launcher |
+| `docs/launcher/UPDATE-PROTOCOL.md` | Atualização assinada do Launcher |
+| `docs/launcher/ADMIN.md` | Modo administrador do Launcher |
+| `docs/ORGANIZACAO.md` | Análise da organização e fases A–F |
+| `docs/TESTES.md` | O que falta testar no jogo |
+| `docs/personagem/INCLUIR_PERSONAGEM.md` | Como incluir um personagem |
+| `docs/gps/` | Estudo e fases do Mapa Vivo |
+| `docs/MANUAL.md` | Manual do jogador |
+| `CHANGELOG.md`, `ROADMAP.md` | Histórico de versões e planos |

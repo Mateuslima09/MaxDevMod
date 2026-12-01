@@ -89,7 +89,8 @@ Regra daqui para frente: arquivo novo passou de ~1.000 linhas, divide.
 - 14 arquivos `TESTES.md`, um por recurso (cerca de 980 itens não testados no jogo). **Feito (01/12):** índice único
   `docs/TESTES.md`, com um roteiro rápido de 18 itens para uma sessão de jogo e a tabela de todas as listas.
 - 5 documentos na raiz (ARCHITECTURE, MODULES, ROADMAP, DEPENDENCIES, CHANGELOG) + `docs/`: juntar arquitetura e
-  módulos num só e deixar a raiz com README, CHANGELOG e LICENSE.
+  módulos num só e deixar a raiz com README, CHANGELOG e LICENSE. **Feito em parte (01/12):** `docs/GUIA.md` é a porta de entrada
+  (estrutura, funcionamento, compilar/testar/publicar, regras), ligado no `CLAUDE.md` e no README.
 - `docs/MANUAL.pdf` (binário) no Git: gerar a partir do `MANUAL.md` quando precisar, em vez de guardar os dois.
 
 ### 3.4 Compilar e instalar

@@ -280,6 +280,10 @@ Gostou do MaxDevMod? Deixe uma estrela no repositório:
   <a href="https://github.com/Mateuslima09/MaxDevMod"><img alt="Deixe uma estrela no GitHub" src="https://img.shields.io/badge/GitHub-MaxDevMod-e53935?style=for-the-badge"></a>
 </p>
 
+## Para desenvolvedores
+
+Como o projeto é organizado, como compilar, testar e contribuir: [docs/GUIA.md](docs/GUIA.md).
+
 ## Licença
 
 Distribuído sob a licença **GNU General Public License v3.0 ou posterior (GPL-3.0-or-later)**. Veja [LICENSE](LICENSE),
