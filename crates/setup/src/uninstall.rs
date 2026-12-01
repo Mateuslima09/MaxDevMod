@@ -114,6 +114,48 @@ fn without_mods(units: &[Unit]) -> Vec<Compared<'_>> {
         .collect()
 }
 
+/// What of MaxDevMod's own goes when its folder in Documents (`dir`, `Documents\MaxDevMod`) is removed: the
+/// folder itself when everything in it is ours, otherwise only our entries in it. A folder of that name may be
+/// someone's own as well (on the owner's PC, the project's code, 2026-12-01): what isn't ours stays.
+pub fn documents_removal(dir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+    let mut ours = Vec::new();
+    let mut all_ours = true;
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_lowercase();
+        if documents_entry_ours(&name, entry.path().is_dir()) {
+            ours.push(entry.path());
+        } else {
+            all_ours = false;
+        }
+    }
+    if all_ours { vec![dir.to_path_buf()] } else { ours }
+}
+
+/// Whether an entry of MaxDevMod's folder in Documents (its name in lower case) is one MaxDevMod makes there:
+/// the plugin's, the engine's and the Launcher's files, its logs, the Mapa Vivo and ETS2's own folder.
+fn documents_entry_ours(name: &str, is_dir: bool) -> bool {
+    const FOLDERS: &[&str] = &["logs", "mapa-vivo", "ets2"];
+    const FILES: &[&str] = &[
+        "auto_launch.txt",
+        "job_market.json",
+        "fleet.json",
+        "mod_screens.txt",
+        "tablet_apart.txt",
+        "rays.txt",
+        "tela-flutuante.txt",
+        "camera-de-re.txt",
+        "dirt_state.txt",
+        "preco-da-bomba.txt",
+        "mapa_vivo_sonda.txt",
+        "migracao-feita.txt",
+    ];
+    if is_dir {
+        return FOLDERS.contains(&name);
+    }
+    FILES.contains(&name) || ["maxdevmod", "westplay", "freight-"].iter().any(|start| name.starts_with(start))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -177,5 +219,37 @@ mod tests {
         assert!(!ours.join(format!("{}.partial", game_mod::FILE_NAME)).exists());
         assert!(ours.join("settings.json").exists());
         let _ = std::fs::remove_dir_all(&docs);
+    }
+
+    #[test]
+    fn documents_folder_keeps_what_isnt_ours() {
+        let root = std::env::temp_dir().join(format!("westplay-docs-removal-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        // All of it ours: the folder itself goes.
+        let only_ours = root.join("so-nosso");
+        std::fs::create_dir_all(only_ours.join("logs")).unwrap();
+        std::fs::create_dir_all(only_ours.join("ets2")).unwrap();
+        std::fs::write(only_ours.join("auto_launch.txt"), b"x").unwrap();
+        std::fs::write(only_ours.join("maxdevmod.scs"), b"x").unwrap();
+        assert_eq!(documents_removal(&only_ours), vec![only_ours.clone()]);
+        // Someone's code beside it: only ours goes.
+        let mixed = root.join("misturada");
+        std::fs::create_dir_all(mixed.join("codigo")).unwrap();
+        std::fs::create_dir_all(mixed.join("mapa-vivo")).unwrap();
+        std::fs::write(mixed.join("notas.txt"), b"x").unwrap();
+        std::fs::write(mixed.join("fleet.json"), b"x").unwrap();
+        std::fs::write(mixed.join("freight-ets2.txt"), b"x").unwrap();
+        std::fs::write(mixed.join("maxdevmod_farois.scs"), b"x").unwrap();
+        let mut removed = documents_removal(&mixed);
+        removed.sort();
+        let mut expected: Vec<PathBuf> = ["fleet.json", "freight-ets2.txt", "mapa-vivo", "maxdevmod_farois.scs"]
+            .iter()
+            .map(|name| mixed.join(name))
+            .collect();
+        expected.sort();
+        assert_eq!(removed, expected);
+        // No folder: nothing.
+        assert!(documents_removal(&root.join("nenhuma")).is_empty());
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

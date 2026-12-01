@@ -906,7 +906,9 @@ pub fn leave_pc(keep: bool, app: AppHandle, store: State<SetupStore>) -> Result<
         vec![data, config]
     };
     if let Some(documents) = places::documents() {
-        paths.push(documents.join(westplay_setup::names::DOCUMENTS_FOLDER));
+        // Of Documents\MaxDevMod only what's MaxDevMod's, when someone keeps other things there too.
+        let ours = documents.join(westplay_setup::names::DOCUMENTS_FOLDER);
+        paths.extend(westplay_setup::uninstall::documents_removal(&ours));
         paths.push(documents.join(westplay_setup::names::OLD_DOCUMENTS_FOLDER));
     }
     let uninstaller = crate::lugares().programa.as_ref().map(|dir| dir.join("uninstall.exe"));

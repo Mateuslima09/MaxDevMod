@@ -172,7 +172,7 @@ pub fn plano(l: &Lugares) -> Vec<Item> {
                 tipo: "pasta",
                 descricao: (*descricao).to_owned(),
                 caminho: crate::registro::sem_usuario(pasta),
-                bytes: Some(tamanho(pasta)),
+                bytes: Some(alvos(pasta).iter().map(|alvo| tamanho(alvo)).sum()),
             });
         }
     }
@@ -295,10 +295,12 @@ pub fn executar(l: &Lugares, admin: bool) -> Relatorio {
     }
     let ate = Instant::now() + PRESA_POR;
     for (_, pasta) in &l.pastas {
-        if pasta.exists() {
-            match apagar(pasta, ate) {
-                Ok(()) => r.feitos.push(crate::registro::sem_usuario(pasta)),
-                Err(e) => r.falhas.push(format!("{}: {e}", crate::registro::sem_usuario(pasta))),
+        for alvo in alvos(pasta) {
+            if alvo.exists() {
+                match apagar(&alvo, ate) {
+                    Ok(()) => r.feitos.push(crate::registro::sem_usuario(&alvo)),
+                    Err(e) => r.falhas.push(format!("{}: {e}", crate::registro::sem_usuario(&alvo))),
+                }
             }
         }
     }
@@ -330,6 +332,16 @@ fn rodar_desinstalador(programa: &Path) {
         .raw_arg(format!("/S _?={}", programa.display()))
         .creation_flags(CREATE_NO_WINDOW)
         .status();
+}
+
+/// O que sai de uma das `pastas`: ela inteira, menos a `Documentos\MaxDevMod`, de onde saem só os arquivos do
+/// MaxDevMod quando há outras coisas nela (no PC do dono, o código do projeto: decisão dele, 01/12/2026).
+fn alvos(pasta: &Path) -> Vec<PathBuf> {
+    if pasta.file_name().is_some_and(|nome| nome.eq_ignore_ascii_case(westplay_setup::names::DOCUMENTS_FOLDER)) {
+        westplay_setup::uninstall::documents_removal(pasta)
+    } else {
+        vec![pasta.to_path_buf()]
+    }
 }
 
 /// Apaga um arquivo ou uma pasta, tentando de novo enquanto estiver preso, até `ate`.
