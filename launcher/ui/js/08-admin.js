@@ -1,0 +1,240 @@
+// MaxDevMod Launcher — Modo administrador.
+// Parte de ui/js, carregada em ordem pelo index.html (escopo global comum com as outras partes).
+
+"use strict";
+
+// ---------------------------------------------------------------- Modo administrador
+// Só para o dono, com senha. A liberação vive no Rust (cada comando confere); aqui só a tela.
+const ADR = [[1, "Explosivos"], [2, "Gases"], [4, "Líquidos inflamáveis"], [8, "Sólidos inflamáveis"], [16, "Tóxicos"], [32, "Corrosivos"]];
+const HABILIDADES = [["longDist", "Longa distância"], ["heavy", "Carga pesada"], ["fragile", "Carga frágil"], ["urgent", "Entregas urgentes"], ["mechanical", "Direção econômica"]];
+const TAMANHOS = { nenhuma: "Sem garagem", minuscula: "Minúscula (1 vaga)", pequena: "Pequena (3 vagas)", grande: "Grande (5 vagas)", desconhecido: "Tamanho desconhecido" };
+const num = (n) => Number(n ?? 0).toLocaleString("pt-BR");
+estado.adm = { liberado: false, carregando: false, perfis: null, caminho: null, resumo: null, erro: null, aviso: null, ocupado: false };
+
+function textoFalhaAdm(e) {
+  const s = String(e ?? "");
+  if (s === "senhaErrada") return "Senha errada.";
+  if (s.startsWith("travado:")) return `Muitas tentativas erradas. Espere ${s.split(":")[1]} segundos.`;
+  if (s === "jogoAberto") return "Feche o ETS2/ATS primeiro: com o jogo aberto, ele gravaria o save por cima.";
+  if (s === "saveDesconhecido") return "Esse save não existe mais. Recarregue a lista.";
+  if (s === "binario") return "Esse save está em formato binário. Use g_save_format 2 no config.cfg do jogo, salve de novo e volte.";
+  if (s.startsWith("invalido: ")) return s.slice(10);
+  return s;
+}
+
+async function carregarAdmin() {
+  const a = estado.adm;
+  a.liberado = !!(await chamar("admin_estado").catch(() => false));
+  if (a.liberado && !a.perfis) await carregarPerfisAdmin();
+  if (estado.tela === "admin") desenhar();
+}
+
+async function carregarPerfisAdmin() {
+  const a = estado.adm;
+  a.carregando = true;
+  try {
+    a.perfis = (await chamar("admin_perfis")) ?? [];
+    const todos = a.perfis.flatMap((p) => p.saves);
+    if (!todos.some((s) => s.caminho === a.caminho)) a.caminho = a.perfis[0]?.saves[0]?.caminho ?? null;
+    await carregarResumoAdmin();
+  } catch (e) {
+    if (String(e) === "bloqueado") a.liberado = false;
+    a.erro = textoFalhaAdm(e);
+  }
+  a.carregando = false;
+}
+
+async function carregarResumoAdmin() {
+  const a = estado.adm;
+  a.resumo = null;
+  if (!a.caminho) return;
+  try {
+    a.resumo = await chamar("admin_resumo", { caminho: a.caminho });
+  } catch (e) {
+    if (String(e) === "bloqueado") a.liberado = false;
+    a.erro = textoFalhaAdm(e);
+  }
+}
+
+async function aplicarAdmin(alteracao, feito) {
+  const a = estado.adm;
+  a.ocupado = true; a.erro = null; a.aviso = null;
+  desenhar();
+  try {
+    a.resumo = await chamar("admin_aplicar", { caminho: a.caminho, alteracao });
+    a.aviso = feito;
+  } catch (e) {
+    if (String(e) === "bloqueado") a.liberado = false;
+    a.erro = textoFalhaAdm(e);
+  }
+  a.ocupado = false;
+  desenhar();
+}
+
+function telaAdmin() {
+  const a = estado.adm;
+  const titulo = `<div class="titulo-tela"><h1>Administrador</h1><p>Ferramentas de teste do dono do MaxDevMod.</p></div>`;
+  if (!a.liberado) {
+    return `<section class="tela">${titulo}
+      ${a.erro ? nota("erro", "Não entrou", esc(a.erro)) : ""}
+      <article class="cartao adm-senha">
+        <div class="cartao-topo"><h3>Área restrita</h3>${etiqueta("marca", "Senha")}</div>
+        <p class="suave">Digite a senha de administrador para abrir as ferramentas.</p>
+        <form id="adm-form" class="adm-linha" autocomplete="off">
+          <input id="adm-senha" class="adm-campo" type="password" autocomplete="off" spellcheck="false" placeholder="Senha" ${a.ocupado ? "disabled" : ""} />
+          <button type="submit" class="botao principal" ${a.ocupado ? "disabled" : ""}>${a.ocupado ? "Conferindo…" : "Entrar"}</button>
+        </form>
+      </article></section>`;
+  }
+  const perfis = a.perfis ?? [];
+  const opcoes = perfis.map((p) => `<optgroup label="${esc(SIGLA[p.jogo] ?? p.jogo)} · ${esc(p.nome)}">${p.saves.map((s) =>
+    `<option value="${esc(s.caminho)}" ${s.caminho === a.caminho ? "selected" : ""}>${esc(p.nome)} · ${esc(s.pasta)} · ${new Date(s.modificado * 1000).toLocaleString("pt-BR")}</option>`).join("")}</optgroup>`).join("");
+  const r = a.resumo;
+  const bloq = a.ocupado || !r ? "disabled" : "";
+  const topo = `<section class="tela">${titulo}
+    ${nota("aviso", "Feche o jogo antes de mudar", "Cada mudança grava direto no save escolhido (com backup em Documentos\\MaxDevMod-backups\\admin). Depois, abra o jogo e carregue esse mesmo save.")}
+    ${a.erro ? nota("erro", "Não deu certo", esc(a.erro)) : ""}
+    ${a.aviso ? nota("info", "Feito", esc(a.aviso)) : ""}
+    <article class="cartao">
+      <div class="cartao-topo"><h3>Save</h3><button type="button" class="botao" data-acao="admSair">Sair do modo administrador</button></div>
+      ${perfis.length ? `<select id="adm-save" class="adm-campo largo">${opcoes}</select>` : `<p class="suave">${a.carregando ? "Procurando perfis…" : "Nenhum perfil com save encontrado."}</p>`}
+      <div class="linha-botoes"><button type="button" class="botao" data-acao="admRecarregar">${ICONES.girar}Recarregar</button></div>
+    </article>`;
+  if (!r) return `${topo}${a.carregando ? `<p class="suave">Lendo o save…</p>` : ""}</section>`;
+  const donas = r.garagens.filter((g) => g.status !== 0);
+  const livres = r.garagens.filter((g) => g.status === 0);
+  const hab = r.habilidades;
+  return `${topo}
+    <article class="cartao">
+      <div class="cartao-topo"><h3>Perfil</h3></div>
+      <dl class="dados">
+        <div><dt>Dinheiro</dt><dd><b>${num(r.dinheiro)}</b></dd></div>
+        <div><dt>Experiência</dt><dd>${num(r.xp)} XP · nível ≈ ${num(r.nivel)}</dd></div>
+        <div><dt>Habilidades</dt><dd>${num(r.pontosGastos)} pontos usados · ≈ ${num(Math.max(0, r.pontosLivres))} livres</dd></div>
+        <div><dt>Sede</dt><dd>${esc(r.sede ?? "nenhuma")}</dd></div>
+      </dl>
+    </article>
+    <div class="grade">
+      <article class="cartao">
+        <div class="cartao-topo"><h3>Dinheiro</h3></div>
+        <div class="adm-linha"><input id="adm-dinheiro" class="adm-campo" type="number" step="1000" value="100000" ${bloq} />
+          <button type="button" class="botao principal" data-acao="admDinheiro" ${bloq}>Adicionar</button></div>
+        <div class="linha-botoes">${[100000, 1000000, 10000000].map((v) => `<button type="button" class="botao" data-acao="admDinheiro" data-valor="${v}" ${bloq}>+ ${num(v)}</button>`).join("")}</div>
+      </article>
+      <article class="cartao">
+        <div class="cartao-topo"><h3>Níveis e pontos de habilidade</h3></div>
+        <p class="miudo">Cada nível dá 1 ponto de habilidade.</p>
+        <div class="adm-linha"><input id="adm-niveis" class="adm-campo" type="number" min="1" max="1000" value="1" ${bloq} />
+          <button type="button" class="botao principal" data-acao="admNiveis" ${bloq}>Adicionar níveis</button></div>
+        <div class="adm-linha"><input id="adm-pontos" class="adm-campo" type="number" min="1" max="1000" value="1" ${bloq} />
+          <button type="button" class="botao" data-acao="admPontos" ${bloq}>Adicionar pontos</button></div>
+      </article>
+    </div>
+    <article class="cartao">
+      <div class="cartao-topo"><h3>Habilidades</h3><button type="button" class="botao" data-acao="admTudo" ${bloq}>Liberar todas</button></div>
+      <div class="ajustes">
+        <div class="ajuste"><div><b>ADR (cargas perigosas)</b><small>Cada classe é um ponto.</small></div>
+          <div class="adm-adr">${ADR.map(([bit, nome]) => `<label><input type="checkbox" data-adr="${bit}" ${hab.adr & bit ? "checked" : ""} ${bloq} /> ${nome}</label>`).join("")}</div></div>
+        ${HABILIDADES.map(([k, nome]) => `<div class="ajuste"><div><b>${nome}</b></div>
+          <select data-hab="${k}" ${bloq}>${[0, 1, 2, 3, 4, 5, 6].map((n) => `<option value="${n}" ${hab[k] === n ? "selected" : ""}>${n === 0 ? "Nenhum" : `Nível ${n}`}</option>`).join("")}</select></div>`).join("")}
+      </div>
+      <div class="linha-botoes"><button type="button" class="botao principal" data-acao="admHabilidades" ${bloq}>Salvar habilidades</button></div>
+    </article>
+    <article class="cartao">
+      <div class="cartao-topo"><h3>Garagens</h3>${etiqueta("ok", `${donas.length} suas`)}</div>
+      <dl class="dados">${donas.map((g) => `<div><dt>${esc(g.cidade)}</dt><dd>${esc(TAMANHOS[g.tamanho] ?? g.tamanho)}
+        ${g.tamanho === "grande" ? "" : ` <button type="button" class="botao" data-acao="admMelhorar" data-cidade="${esc(g.cidade)}" ${bloq}>Melhorar</button>`}</dd></div>`).join("") || `<p class="suave">Nenhuma garagem ainda.</p>`}</dl>
+      ${livres.length ? `<div class="adm-linha">
+        <select id="adm-cidade" class="adm-campo" ${bloq}>${livres.map((g) => `<option value="${esc(g.cidade)}">${esc(g.cidade)}</option>`).join("")}</select>
+        <select id="adm-tamanho" class="adm-campo" ${bloq}><option value="minuscula">Minúscula</option><option value="pequena">Pequena</option><option value="grande">Grande</option></select>
+        <button type="button" class="botao principal" data-acao="admComprar" ${bloq}>Comprar garagem</button></div>` : ""}
+      <p class="miudo">De graça: o dinheiro não muda. A primeira garagem vira a sede.</p>
+    </article>
+  </section>`;
+}
+
+function habilidadesDaTela() {
+  const h = { adr: 0 };
+  document.querySelectorAll("[data-adr]").forEach((c) => { if (c.checked) h.adr |= Number(c.dataset.adr); });
+  document.querySelectorAll("[data-hab]").forEach((s) => { h[s.dataset.hab] = Number(s.value); });
+  return h;
+}
+
+document.addEventListener("submit", async (ev) => {
+  if (ev.target.id !== "adm-form") return;
+  ev.preventDefault();
+  const campo = document.getElementById("adm-senha");
+  const senha = campo.value;
+  campo.value = "";
+  if (!senha) return;
+  const a = estado.adm;
+  a.ocupado = true; a.erro = null;
+  desenhar();
+  try {
+    await chamar("admin_entrar", { senha });
+    a.liberado = true;
+    a.perfis = null;
+    await carregarPerfisAdmin();
+  } catch (e) {
+    a.erro = textoFalhaAdm(e);
+  }
+  a.ocupado = false;
+  desenhar();
+});
+
+document.addEventListener("change", async (ev) => {
+  if (ev.target.id !== "adm-save") return;
+  estado.adm.caminho = ev.target.value;
+  estado.adm.erro = null; estado.adm.aviso = null;
+  await carregarResumoAdmin();
+  desenhar();
+});
+
+document.addEventListener("click", async (ev) => {
+  const alvo = ev.target.closest("button");
+  if (!alvo || alvo.disabled || !alvo.dataset.acao?.startsWith("adm")) return;
+  const a = estado.adm;
+  const valor = (id) => Number(document.getElementById(id)?.value);
+  switch (alvo.dataset.acao) {
+    case "admSair":
+      await chamar("admin_sair").catch(() => {});
+      estado.adm = { ...estado.adm, liberado: false, perfis: null, resumo: null, erro: null, aviso: null };
+      desenhar();
+      break;
+    case "admRecarregar":
+      a.erro = null; a.aviso = null; a.perfis = null;
+      desenhar();
+      await carregarPerfisAdmin();
+      desenhar();
+      break;
+    case "admDinheiro": {
+      const v = alvo.dataset.valor ? Number(alvo.dataset.valor) : valor("adm-dinheiro");
+      if (!Number.isFinite(v) || v === 0) return;
+      aplicarAdmin({ tipo: "dinheiro", valor: Math.trunc(v) }, `${num(v)} adicionados ao saldo.`);
+      break;
+    }
+    case "admNiveis":
+    case "admPontos": {
+      const v = valor(alvo.dataset.acao === "admNiveis" ? "adm-niveis" : "adm-pontos");
+      if (!(v >= 1 && v <= 1000)) { a.erro = "Escolha de 1 a 1000."; desenhar(); return; }
+      aplicarAdmin({ tipo: "niveis", quantidade: Math.trunc(v) }, alvo.dataset.acao === "admNiveis" ? `${v} nível(is) a mais.` : `${v} ponto(s) de habilidade a mais.`);
+      break;
+    }
+    case "admTudo":
+      aplicarAdmin({ tipo: "habilidades", habilidades: { adr: 63, longDist: 6, heavy: 6, fragile: 6, urgent: 6, mechanical: 6 } }, "Todas as habilidades liberadas no máximo.");
+      break;
+    case "admHabilidades":
+      aplicarAdmin({ tipo: "habilidades", habilidades: habilidadesDaTela() }, "Habilidades salvas.");
+      break;
+    case "admComprar": {
+      const cidade = document.getElementById("adm-cidade")?.value;
+      const tamanho = document.getElementById("adm-tamanho")?.value;
+      if (cidade) aplicarAdmin({ tipo: "comprarGaragem", cidade, tamanho }, `Garagem em ${cidade} comprada.`);
+      break;
+    }
+    case "admMelhorar":
+      aplicarAdmin({ tipo: "melhorarGaragem", cidade: alvo.dataset.cidade }, `Garagem em ${alvo.dataset.cidade} melhorada.`);
+      break;
+  }
+});
+

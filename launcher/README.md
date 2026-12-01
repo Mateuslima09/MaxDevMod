@@ -60,4 +60,6 @@ erro).
 - `src/deteccao.rs`: tudo o que é lido do PC (somente leitura).
 - `src/registro.rs`: registro de operações em `%LOCALAPPDATA%\MaxDevMod Launcher\registro`.
 - `src/versao.rs`: versão de um `.exe`.
-- `ui/`: interface (HTML, CSS e JS puros, sem dependências). Identidade em `ui/estilo.css`.
+- `ui/`: interface (HTML, CSS e JS puros, sem dependências). Identidade em `ui/estilo.css`. O código fica em
+  `ui/js/`, uma parte por arquivo (`00-base.js` … `10-navegacao.js`), carregadas em ordem pelo `index.html`: arquivo
+  novo entra na lista dele, na posição certa.

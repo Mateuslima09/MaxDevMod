@@ -17,6 +17,7 @@ pub mod deteccao;
 pub mod desinstalar;
 pub mod instalador;
 pub mod manifesto;
+pub mod mapas;
 pub mod pacote;
 pub mod papel;
 pub mod publicacao;

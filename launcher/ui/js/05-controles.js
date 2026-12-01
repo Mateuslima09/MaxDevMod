@@ -1,0 +1,195 @@
+// MaxDevMod Launcher — Controles: atalhos, abrir com o jogo, Modo Personagem, recursos.
+// Parte de ui/js, carregada em ordem pelo index.html (escopo global comum com as outras partes).
+
+"use strict";
+
+// ---------------- Controles (configurações do MaxDevMod) ----------------
+
+estado.cfg = null; // como está gravado
+estado.cfgEdit = null; // como está na tela
+estado.cfgAppAberto = false;
+estado.cfgAviso = null;
+estado.escutando = null; // caminho da tecla esperando o jogador apertar
+
+const ATALHOS = [
+  ["volumeDown", "Diminuir volume"],
+  ["playPause", "Tocar / pausar"],
+  ["volumeUp", "Aumentar volume"],
+  ["phone", "Celular", "Pega ou guarda o celular no jogo"],
+  ["character", "Celular no app Personagem"],
+  ["hints", "Dicas de teclas", "Mostra ou esconde a barra de dicas"],
+  ["roughRoad", "Suspensão de emergência", "Levanta a suspensão na estrada ruim"],
+];
+const RECURSOS = [
+  ["/brakeFade", "Fadiga de freio", "Os freios esquentam e perdem força"],
+  ["/brakeSmoke", "Fumaça dos freios", "Fumaça 3D quando os freios superaquecem"],
+  ["/brakeHud", "HUD de freio", "Temperatura dos freios na tela"],
+  ["/gearHud/enabled", "HUD de câmbio", "Marcha, RPM e modo do câmbio"],
+  ["/suspensionAuto", "Suspensão automática", "Baixa na estrada, sobe na cidade e no ruim"],
+];
+
+const ler = (obj, caminho) => caminho.split("/").slice(1).reduce((o, k) => o?.[k], obj);
+function gravar(obj, caminho, valor) {
+  const partes = caminho.split("/").slice(1);
+  const ultimo = partes.pop();
+  const alvo = partes.reduce((o, k) => (o[k] ??= {}), obj);
+  alvo[ultimo] = valor;
+}
+const copia = (v) => JSON.parse(JSON.stringify(v));
+
+// Nomes das teclas: do Windows (o mesmo do app); enquanto não chega, um nome nosso.
+const NOMES_TECLA = new Map();
+const NOMES_NOSSOS = {
+  0x05: "Mouse (voltar)", 0x06: "Mouse (avançar)", 0x08: "Backspace", 0x09: "Tab", 0x0d: "Enter", 0x10: "Shift", 0x11: "Ctrl", 0x12: "Alt",
+  0x14: "Caps Lock", 0x20: "Espaço", 0x21: "Page Up", 0x22: "Page Down", 0x23: "End", 0x24: "Home", 0x25: "←", 0x26: "↑", 0x27: "→", 0x28: "↓",
+  0x2d: "Insert", 0x2e: "Delete", 0xa0: "Shift esq.", 0xa1: "Shift dir.", 0xa2: "Ctrl esq.", 0xa3: "Ctrl dir.", 0xa4: "Alt esq.", 0xa5: "Alt dir.",
+};
+function nomeTecla(k) {
+  if (NOMES_NOSSOS[k]) return NOMES_NOSSOS[k];
+  if (NOMES_TECLA.get(k)) return NOMES_TECLA.get(k);
+  if ((k >= 0x30 && k <= 0x39) || (k >= 0x41 && k <= 0x5a)) return String.fromCharCode(k);
+  if (k >= 0x70 && k <= 0x87) return "F" + (k - 0x6f);
+  if (k >= 0x60 && k <= 0x69) return "Num " + (k - 0x60);
+  if (!previa && !NOMES_TECLA.has(k)) {
+    NOMES_TECLA.set(k, null);
+    chamar("nome_tecla", { tecla: k }).then((n) => { if (n) { NOMES_TECLA.set(k, n); if (estado.tela === "controles") desenhar(); } }).catch(() => {});
+  }
+  return "0x" + k.toString(16).toUpperCase().padStart(2, "0");
+}
+
+async function carregarConfigApp() {
+  try {
+    const r = await chamar("config_app");
+    estado.cfg = r.config;
+    estado.cfgEdit = copia(r.config);
+    estado.cfgAppAberto = r.appAberto;
+  } catch (e) {
+    estado.cfgAviso = { erro: String(e) };
+    estado.cfg = estado.cfgEdit = null;
+  }
+  if (estado.tela === "controles") desenhar();
+}
+
+const mudou = () => estado.cfg && JSON.stringify(estado.cfg) !== JSON.stringify(estado.cfgEdit);
+
+function chave(caminho, bloq) {
+  return `<label class="chave"><input type="checkbox" data-cfg="${caminho}" ${ler(estado.cfgEdit, caminho) ? "checked" : ""} ${bloq} /></label>`;
+}
+
+function botaoTecla(caminho, valor) {
+  const ouvindo = estado.escutando === caminho;
+  return `<button type="button" class="tecla ${ouvindo ? "escutando" : ""}" data-acao="escutar" data-caminho="${caminho}">${ouvindo ? "Aperte…" : esc(nomeTecla(valor))}</button>`;
+}
+
+function telaControles() {
+  if (!estado.cfgEdit) {
+    return `<section class="tela"><div class="titulo-tela"><h1>Controles</h1></div>
+      ${estado.cfgAviso?.erro ? nota("erro", "Não deu para ler as configurações do MaxDevMod", esc(estado.cfgAviso.erro)) : `<p class="suave">Carregando…</p>`}</section>`;
+  }
+  const c = estado.cfgEdit;
+  const bloq = estado.cfgAppAberto ? "disabled" : "";
+  const teclaTela = c.interaction.key;
+  // A mesma combinação em dois atalhos: avisa (o jogo faria as duas coisas).
+  const combinacao = (b) => `${b.key}:${b.withInteractionKey}`;
+  const repetidos = new Set(ATALHOS.map(([k]) => combinacao(c.keybinds[k])).filter((x, i, a) => a.indexOf(x) !== i));
+  const atalhos = ATALHOS.map(([k, nome, dica]) => {
+    const b = c.keybinds[k];
+    return `<div class="ajuste"><div><b>${nome}</b>${dica ? `<small>${dica}</small>` : ""}${repetidos.has(combinacao(b)) ? `<small class="aviso-tecla">Mesma tecla de outro atalho</small>` : ""}</div>
+      <div class="lado">
+        <label class="mais"><input type="checkbox" data-cfg="/keybinds/${k}/withInteractionKey" ${b.withInteractionKey ? "checked" : ""} ${bloq} /> ${esc(nomeTecla(teclaTela))} +</label>
+        ${botaoTecla(`/keybinds/${k}/key`, b.key)}
+      </div></div>`;
+  }).join("");
+  const recursos = RECURSOS.map(([p, nome, dica]) => `<div class="ajuste"><div><b>${nome}</b><small>${dica}</small></div>${chave(p, bloq)}</div>`).join("");
+  const aviso = estado.cfgAviso;
+  const resultado = aviso?.ok ? nota("info", "Configurações salvas", "Já valem na próxima vez que o MaxDevMod abrir.")
+    : aviso?.erro === "appAberto" ? nota("aviso", "Feche o MaxDevMod para salvar", "Com ele aberto, ele regravaria as configurações dele por cima.")
+    : aviso?.erro ? nota("erro", "Não deu para salvar", esc(aviso.erro)) : "";
+  return `<section class="tela">
+    <div class="titulo-tela"><h1>Controles</h1><p>Deixe o MaxDevMod do seu jeito antes de entrar no jogo.</p></div>
+    ${estado.cfgAppAberto ? nota("aviso", "O MaxDevMod está aberto", "Feche o MaxDevMod para mudar as configurações por aqui; aberto, use a janela dele.") : ""}
+    ${resultado}
+    <article class="cartao">
+      <div class="cartao-topo"><h3>No jogo</h3></div>
+      <div class="ajustes">
+        <div class="ajuste"><div><b>Abrir junto com o jogo</b><small>O MaxDevMod abre quando o ETS2/ATS abre e fecha quando o jogo fecha.</small></div>${chave("/launchWithGame", bloq)}</div>
+      </div>
+    </article>
+    <article class="cartao">
+      <div class="cartao-topo"><h3>Tela do caminhão</h3></div>
+      <div class="ajustes">
+        <div class="ajuste"><div><b>Tecla da tela</b><small>Com ela, o mouse mexe na tela do caminhão.</small></div>${botaoTecla("/interaction/key", teclaTela)}</div>
+        <div class="ajuste"><div><b>Como a tecla funciona</b></div>
+          <div class="segmento">
+            <button type="button" data-acao="modo" data-valor="hold" class="${c.interaction.mode === "hold" ? "ativo" : ""}" ${bloq}>Segurar</button>
+            <button type="button" data-acao="modo" data-valor="toggle" class="${c.interaction.mode === "toggle" ? "ativo" : ""}" ${bloq}>Apertar liga/desliga</button>
+          </div></div>
+        <div class="ajuste"><div><b>Sensibilidade do mouse</b><small>${Number(c.interaction.sensitivity).toFixed(1)}×</small></div>
+          <input type="range" min="0.5" max="3" step="0.1" value="${c.interaction.sensitivity}" data-cfg="/interaction/sensitivity" data-numero="1" ${bloq} /></div>
+        <div class="ajuste"><div><b>Tamanho do cursor</b></div>
+          <select data-cfg="/cursorSize" ${bloq}>${[["small", "Pequeno"], ["normal", "Normal"], ["large", "Grande"], ["larger", "Maior"]].map(([v, n]) => `<option value="${v}" ${c.cursorSize === v ? "selected" : ""}>${n}</option>`).join("")}</select></div>
+      </div>
+    </article>
+    <article class="cartao">
+      <div class="cartao-topo"><h3>Atalhos</h3></div>
+      <p class="miudo">Clique numa tecla e aperte a nova (vale botão lateral do mouse). Esc cancela.</p>
+      <div class="ajustes">${atalhos}</div>
+    </article>
+    <article class="cartao">
+      <div class="cartao-topo"><h3>Modo Personagem</h3></div>
+      <div class="ajustes">
+        <div class="ajuste"><div><b>Modo Personagem</b><small>Descer do caminhão e andar.</small></div>${chave("/character/enabled", bloq)}</div>
+        <div class="ajuste"><div><b>Tecla para descer / subir</b></div>${botaoTecla("/character/key", c.character.key)}</div>
+        <div class="ajuste"><div><b>Dicas na tela</b></div>${chave("/character/hints", bloq)}</div>
+      </div>
+    </article>
+    <article class="cartao">
+      <div class="cartao-topo"><h3>Recursos</h3></div>
+      <div class="ajustes">${recursos}</div>
+    </article>
+    <div class="barra-salvar">
+      <button type="button" class="botao principal" data-acao="salvarConfig" ${!mudou() || estado.cfgAppAberto ? "disabled" : ""}>Salvar</button>
+      <button type="button" class="botao" data-acao="desfazerConfig" ${mudou() ? "" : "disabled"}>Desfazer</button>
+      <span class="miudo">Faróis, suspensão baixa e resolução da tela ficam na janela do MaxDevMod: elas mexem em arquivos do jogo.</span>
+    </div>
+  </section>`;
+}
+
+// Captura de tecla (como a janela do app faz): Shift, Ctrl e Alt valem quando soltos sozinhos (AltGr manda Ctrl
+// junto com Alt direito); os botões laterais do mouse também valem. Esc cancela.
+const LADO = { ShiftLeft: 0xa0, ShiftRight: 0xa1, ControlLeft: 0xa2, ControlRight: 0xa3, AltLeft: 0xa4, AltRight: 0xa5, MetaLeft: 0x5b, MetaRight: 0x5c };
+const teclaDo = (e) => LADO[e.code] ?? (e.keyCode > 0 && e.keyCode < 0xff ? e.keyCode : null);
+const ligavel = (k) => ![0x01, 0x02, 0x04, 0x5b, 0x5c, 0x1b].includes(k);
+let modificador = null;
+function escolherTecla(k) {
+  const caminho = estado.escutando;
+  estado.escutando = null;
+  modificador = null;
+  if (k !== null && ligavel(k)) {
+    gravar(estado.cfgEdit, caminho, k);
+    estado.cfgAviso = null;
+  }
+  desenhar();
+}
+window.addEventListener("keydown", (e) => {
+  if (!estado.escutando) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (e.repeat) return;
+  if (e.key === "Escape") { estado.escutando = null; modificador = null; desenhar(); return; }
+  const k = teclaDo(e);
+  if (k === null) return;
+  if (k >= 0xa0 && k <= 0xa5) { modificador = k; return; }
+  escolherTecla(k);
+}, true);
+window.addEventListener("keyup", (e) => {
+  if (!estado.escutando || modificador === null) return;
+  e.preventDefault();
+  if (teclaDo(e) === modificador) escolherTecla(modificador);
+}, true);
+window.addEventListener("mousedown", (e) => {
+  if (!estado.escutando || (e.button !== 3 && e.button !== 4)) return;
+  e.preventDefault();
+  escolherTecla(e.button === 3 ? 0x05 : 0x06);
+}, true);
+

@@ -80,7 +80,7 @@ O crédito "baseado no WestPlay, de enes-less" continua em Sobre e no LICENSE, c
 | `crates/mapdata/src/area.rs` | 5.345 | Dividir por assunto: estradas, áreas, água, nomes |
 | `crates/host/src/lib.rs` | 3.696 | Continuar a divisão começada na 3.0 (laço principal × mensagens × contas) |
 | `crates/plugin/src/character/mod.rs` + `freight.rs` | 2.471 + 2.304 | Separar andar / interagir / frete |
-| `launcher/ui/app.js` | ~2.400 num arquivo só | Um arquivo por tela (`telas/visao.js`, `telas/celular.js`...), ainda sem dependências |
+| `launcher/ui/app.js` | ~2.400 num arquivo só | **Feito (01/12):** dividido em 11 partes em `launcher/ui/js/` (base, telas, contas, multimídia, controles, abertura, desinstalar, admin, motor, navegação), carregadas em ordem pelo `index.html` |
 | `crates/host/src/youtube.rs`, `youtube_music.rs` | 2.110 + 1.822 | Juntar o que os dois têm igual |
 
 Regra daqui para frente: arquivo novo passou de ~1.000 linhas, divide.

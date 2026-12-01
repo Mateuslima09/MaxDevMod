@@ -1,0 +1,361 @@
+// MaxDevMod Launcher — Navegação: tabela de telas, desenhar, botões, prévia e início.
+// Parte de ui/js, carregada em ordem pelo index.html (escopo global comum com as outras partes).
+
+"use strict";
+
+const TELAS = { admin: telaAdmin, visao: telaVisao, instalacao: telaInstalacao, atualizacoes: telaAtualizacoes, contas: telaContas, multimidia: telaMultimidia, controles: telaControles, reparar: telaReparar, historico: telaHistorico, config: telaConfig, desinstalar: telaDesinstalar, tela: telaTela, mapas: telaMapas, personagem: telaPersonagem, celular: telaCelular };
+
+let desenho = 0;
+async function desenhar() {
+  const meu = ++desenho;
+  const main = document.getElementById("conteudo");
+  let html;
+  if (estado.carregando) html = telaCarregando();
+  else if (estado.erro && estado.tela !== "config" && estado.tela !== "historico") html = telaErro();
+  else html = await TELAS[estado.tela]();
+  if (meu !== desenho) return;
+  // A entrada animada só quando a tela muda; redesenhos da mesma tela (progresso) não piscam.
+  main.classList.toggle("parado", main.dataset.tela === estado.tela && !estado.carregando);
+  main.dataset.tela = estado.carregando ? "" : estado.tela;
+  main.innerHTML = html;
+  // A política de segurança não deixa estilo no HTML; a largura da barra é posta aqui.
+  main.querySelectorAll("[data-p]").forEach((el) => el.style.setProperty("--p", el.dataset.p));
+}
+
+// ---------------- ações ----------------
+
+async function escolher() {
+  estado.aviso = null;
+  try {
+    const jogo = await chamar("escolher_pasta");
+    if (jogo && ![...estado.situacao.jogos, ...estado.escolhidos].some((j) => j.pasta === jogo.pasta)) {
+      estado.escolhidos.push(jogo);
+    }
+  } catch (e) {
+    if (String(e) === "naoEhOJogo") {
+      estado.aviso = "naoEhOJogo";
+      estado.tela = "instalacao";
+      marcarMenu();
+    }
+  }
+  desenhar();
+}
+
+const comoFalha = (e) => (e && typeof e === "object" && e.codigo ? e : { codigo: String(e), detalhe: "" });
+
+async function procurar() {
+  Object.assign(estado.atu, { fase: "procurando", falha: null, oferta: null });
+  desenhar();
+  try {
+    const r = await chamar("procurar_atualizacao");
+    if (r.tipo === "disponivel") {
+      estado.atu.oferta = r;
+      estado.atu.fase = "disponivel";
+    } else {
+      estado.atu.fase = "emDia";
+    }
+  } catch (e) {
+    Object.assign(estado.atu, { fase: "erro", falha: comoFalha(e) });
+  }
+  marcarNovidade();
+  desenhar();
+}
+
+async function instalar() {
+  Object.assign(estado.atu, { fase: "instalando", falha: null, cancelando: false, progresso: { etapa: 3, feitos: 0, total: estado.atu.oferta.tamanho } });
+  desenhar();
+  try {
+    await chamar("instalar_atualizacao");
+    estado.atu.fase = "concluido";
+  } catch (e) {
+    Object.assign(estado.atu, { fase: "erro", falha: comoFalha(e) });
+  }
+  estado.atu.cancelando = false;
+  marcarNovidade();
+  // A versão instalada (ou uma transação interrompida) mudou: lê o PC de novo, sem sair desta tela.
+  try {
+    estado.situacao = await chamar("situacao");
+  } catch {}
+  desenhar();
+}
+
+async function restaurar() {
+  estado.restaurando = true;
+  estado.falhaRestauracao = null;
+  desenhar();
+  try {
+    await chamar("restaurar_versao_anterior");
+  } catch (e) {
+    estado.falhaRestauracao = comoFalha(e);
+  }
+  estado.restaurando = false;
+  carregar();
+}
+
+/// Um ponto vermelho em "Atualizações" quando há versão nova esperando.
+function marcarNovidade() {
+  const botao = document.querySelector('#menu button[data-tela="atualizacoes"]');
+  botao?.classList.toggle("novidade", ["disponivel", "confirmar"].includes(estado.atu.fase));
+}
+
+function marcarMenu() {
+  document.querySelectorAll("#menu button").forEach((b) => b.classList.toggle("ativo", b.dataset.tela === estado.tela));
+}
+
+document.addEventListener("click", async (ev) => {
+  const alvo = ev.target.closest("button");
+  if (!alvo || alvo.disabled) return;
+  if (alvo.dataset.tela) {
+    estado.tela = alvo.dataset.tela;
+    estado.aviso = null;
+    // Contas e papéis são lidos de novo a cada visita (podem ter mudado no app).
+    if (estado.tela === "contas") { estado.contas = null; estado.contaErro = null; estado.contaSair = null; carregarContas(); }
+    if (estado.tela === "multimidia") { estado.papeis = null; estado.papelAviso = null; estado.papelRemover = null; carregarPapeis(); }
+    if (estado.tela === "desinstalar" && !["apagando", "admin", "fim"].includes(estado.des.fase)) carregarPlanoDesinstalar();
+    if (estado.tela === "admin") { estado.adm.erro = null; estado.adm.aviso = null; carregarAdmin(); }
+    if (["tela", "mapas", "personagem", "celular"].includes(estado.tela)) { estado.motorAviso = null; carregarMotor(); }
+    if (estado.tela === "instalacao") { estado.noJogo = { fase: "parado", relatorio: null, erro: null }; carregarSetup(); }
+    if (estado.tela === "controles" && !mudou()) { estado.cfgEdit = null; estado.cfgAviso = null; estado.escutando = null; carregarConfigApp(); }
+    marcarMenu();
+    await desenhar();
+    document.getElementById("conteudo").scrollTop = 0;
+  } else if (alvo.dataset.link) {
+    if (!previa) chamar("abrir_link", { url: alvo.dataset.link }).catch(() => {});
+  } else if (alvo.dataset.janela && !previa) {
+    const janela = tauri.window.getCurrentWindow();
+    ({ minimizar: () => janela.minimize(), maximizar: () => janela.toggleMaximize(), fechar: () => janela.close() })[alvo.dataset.janela]();
+  } else if (alvo.dataset.acao === "recarregar") {
+    carregar();
+  } else if (alvo.dataset.acao === "escolher") {
+    escolher();
+  } else if (alvo.dataset.acao === "registros") {
+    chamar("abrir_registros").catch(() => {});
+  } else if (alvo.dataset.acao === "procurar") {
+    procurar();
+  } else if (alvo.dataset.acao === "pedirInstalar") {
+    estado.atu.fase = "confirmar";
+    desenhar();
+  } else if (alvo.dataset.acao === "naoAgora") {
+    estado.atu.fase = "disponivel";
+    desenhar();
+  } else if (alvo.dataset.acao === "instalar") {
+    instalar();
+  } else if (alvo.dataset.acao === "cancelar") {
+    estado.atu.cancelando = true;
+    desenhar();
+    chamar("cancelar_atualizacao").catch(() => {});
+  } else if (alvo.dataset.acao === "desConfirmar") {
+    estado.des.fase = "confirmar";
+    desenhar();
+  } else if (alvo.dataset.acao === "desCancelar") {
+    estado.des.fase = "lista";
+    desenhar();
+  } else if (alvo.dataset.acao === "desApagar") {
+    desinstalarTudo(false);
+  } else if (alvo.dataset.acao === "desAdmin") {
+    desinstalarTudo(true);
+  } else if (alvo.dataset.acao === "desFim") {
+    estado.des.fase = "fim";
+    desenhar();
+  } else if (alvo.dataset.acao === "desRecomecar") {
+    estado.des.relatorio = null;
+    carregarPlanoDesinstalar();
+  } else if (alvo.dataset.acao === "desSair") {
+    if (previa) carregarPlanoDesinstalar();
+    else chamar("sair_apos_desinstalar").catch(() => {});
+  } else if (alvo.dataset.acao === "restaurar") {
+    restaurar();
+  } else if (alvo.dataset.acao === "abertura") {
+    localStorage.setItem("maxdev.abertura", alvo.dataset.valor);
+    desenhar();
+  } else if (alvo.dataset.acao === "verAbertura") {
+    abertura(true);
+  } else if (alvo.dataset.acao === "escutar") {
+    if (estado.cfgAppAberto) return;
+    estado.escutando = estado.escutando === alvo.dataset.caminho ? null : alvo.dataset.caminho;
+    modificador = null;
+    desenhar();
+  } else if (alvo.dataset.acao === "modo") {
+    estado.cfgEdit.interaction.mode = alvo.dataset.valor;
+    estado.cfgAviso = null;
+    desenhar();
+  } else if (alvo.dataset.acao === "desfazerConfig") {
+    estado.cfgEdit = copia(estado.cfg);
+    estado.cfgAviso = null;
+    desenhar();
+  } else if (alvo.dataset.acao === "salvarConfig") {
+    try {
+      const salvo = await chamar("salvar_config_app", { mudancas: estado.cfgEdit });
+      estado.cfg = salvo;
+      estado.cfgEdit = copia(salvo);
+      estado.cfgAviso = { ok: true };
+    } catch (e) {
+      estado.cfgAviso = { erro: String(e) };
+      if (String(e) === "appAberto") estado.cfgAppAberto = true;
+    }
+    desenhar();
+  } else if (alvo.dataset.acao === "entrar") {
+    estado.contaErro = null;
+    try {
+      await chamar("entrar_conta", { servico: alvo.dataset.servico });
+    } catch (e) {
+      estado.contaErro = String(e);
+    }
+    desenhar();
+  } else if (alvo.dataset.acao === "sair") {
+    estado.contaSair = alvo.dataset.servico;
+    desenhar();
+  } else if (alvo.dataset.acao === "naoSair") {
+    estado.contaSair = null;
+    desenhar();
+  } else if (alvo.dataset.acao === "confirmarSair") {
+    estado.contaSair = null;
+    estado.contaErro = null;
+    try {
+      await chamar("sair_conta", { servico: alvo.dataset.servico });
+    } catch (e) {
+      estado.contaErro = String(e);
+    }
+    carregarContas();
+  } else if (alvo.dataset.acao === "recarregarContas") {
+    estado.contaErro = null;
+    estado.situacao = await chamar("situacao").catch(() => estado.situacao);
+    carregarContas();
+  } else if (alvo.dataset.acao === "irAtualizacoes") {
+    estado.tela = "atualizacoes";
+    marcarMenu();
+    desenhar();
+  } else if (alvo.dataset.acao === "adicionarPapel") {
+    try {
+      const r = await chamar("adicionar_papeis");
+      if (r) estado.papelAviso = r;
+    } catch (e) {
+      estado.papelAviso = { erro: String(e) };
+    }
+    carregarPapeis();
+  } else if (alvo.dataset.acao === "usarPapel") {
+    estado.papelAviso = null;
+    try {
+      await chamar("escolher_papel", { id: alvo.dataset.id || null });
+    } catch (e) {
+      estado.papelAviso = { erro: String(e) };
+    }
+    carregarPapeis();
+  } else if (alvo.dataset.acao === "removerPapel") {
+    estado.papelRemover = alvo.dataset.id;
+    desenhar();
+  } else if (alvo.dataset.acao === "naoRemover") {
+    estado.papelRemover = null;
+    desenhar();
+  } else if (alvo.dataset.acao === "confirmarRemover") {
+    estado.papelRemover = null;
+    estado.papelAviso = null;
+    try {
+      await chamar("remover_papel", { id: alvo.dataset.id });
+    } catch (e) {
+      estado.papelAviso = { erro: String(e) };
+    }
+    carregarPapeis();
+  } else if (alvo.dataset.acao === "jogar") {
+    alvo.disabled = true;
+    estado.falhaJogar = false;
+    try {
+      await chamar("jogar", { jogo: alvo.dataset.jogo });
+      setTimeout(() => { if (estado.tela === "visao") carregar(); }, 15000);
+    } catch {
+      estado.falhaJogar = true;
+      desenhar();
+    }
+    setTimeout(() => (alvo.disabled = false), 4000);
+  } else if (alvo.dataset.acao === "ligarMotor") {
+    alvo.disabled = true;
+    estado.motorAviso = null;
+    try {
+      await chamar("ligar_motor");
+    } catch (e) {
+      estado.motorAviso = String(e);
+    }
+    try { estado.situacao = await chamar("situacao"); } catch {}
+    await carregarMotor();
+    desenhar();
+  } else if (["split", "resolucao", "faixa"].includes(alvo.dataset.acao)) {
+    const campo = { split: "split", resolucao: "resolution", faixa: "truckStrip" }[alvo.dataset.acao];
+    mudarCfg((c) => { c.screen[campo] = alvo.dataset.valor; });
+  } else if (alvo.dataset.acao === "pessoa") {
+    mudarCfg((c) => { c.character.person = Number(alvo.dataset.valor); });
+  } else if (alvo.dataset.acao === "mapasDeNovo") {
+    alvo.disabled = true;
+    await chamar("prepare_maps_again").catch(() => {});
+  } else if (alvo.dataset.acao === "instalarJogo" || alvo.dataset.acao === "instalarJogoAdmin") {
+    instalarNoJogo(alvo.dataset.dir, alvo.dataset.acao === "instalarJogoAdmin");
+  } else if (alvo.dataset.acao === "abrir") {
+    alvo.disabled = true;
+    try {
+      await chamar("abrir_maxdevmod");
+    } catch {
+      estado.erro = null;
+    }
+    setTimeout(() => (alvo.disabled = false), 2500);
+  }
+});
+
+if (previa) {
+  const caixa = document.getElementById("previa");
+  const sel = document.getElementById("previa-estado");
+  sel.innerHTML = Object.keys(SIMULADOS).map((k) => `<option>${esc(k)}</option>`).join("");
+  sel.addEventListener("change", () => { estado.escolhidos = []; estado.atu = { fase: "parado", oferta: null, progresso: null, falha: null, cancelando: false }; estado.falhaRestauracao = null; marcarNovidade(); carregar(); });
+  if (CAPTURA.has("estado")) sel.value = CAPTURA.get("estado");
+  if (CAPTURA.has("conectado")) Object.assign(previaMotor, { gameConnected: true, screenDrawing: true, framesPerSecond: 60, westplayOpen: true });
+  if (CAPTURA.has("tela")) { estado.tela = CAPTURA.get("tela"); marcarMenu(); }
+  caixa.hidden = CAPTURA.has("captura");
+}
+
+// O aviso de versão nova também aparece na Visão geral.
+function novidade() {
+  if (!["disponivel", "confirmar"].includes(estado.atu.fase) || !estado.atu.oferta) return "";
+  return `<div class="nota novidade-nota">${ICONES.info}<div><strong>MaxDevMod ${esc(estado.atu.oferta.versao)} disponível</strong>
+    <p>Uma versão nova foi publicada. Instale quando quiser.</p></div>
+    <button type="button" class="botao principal" data-acao="irAtualizacoes">Ver novidades</button></div>`;
+}
+
+document.addEventListener("change", (ev) => {
+  const campo = ev.target;
+  if (!campo.dataset?.cfg || !estado.cfgEdit) return;
+  const valor = campo.type === "checkbox" ? campo.checked : campo.dataset.numero ? Number(campo.value) : campo.value;
+  gravar(estado.cfgEdit, campo.dataset.cfg, valor);
+  estado.cfgAviso = null;
+  desenhar();
+});
+
+document.addEventListener("change", async (ev) => {
+  const campo = ev.target;
+  if (campo.dataset?.cfgMotor) {
+    mudarCfg((c) => gravar(c, campo.dataset.cfgMotor, campo.checked));
+  } else if (campo.id === "westplay-aberto") {
+    campo.disabled = true;
+    await chamar("set_westplay_open", { open: campo.checked }).catch(() => {});
+  } else if (campo.dataset?.acaoSelect === "gpu") {
+    mudarCfg((c) => { c.graphics = { ...(c.graphics ?? {}), gpu: campo.value || null }; });
+  } else if (campo.id === "sensibilidade") {
+    mudarCfg((c) => { c.character.sensitivity = Number(campo.value); });
+  }
+});
+
+document.addEventListener("input", (ev) => {
+  if (ev.target.id !== "sensibilidade") return;
+  const valor = document.getElementById("sensibilidade-valor");
+  if (valor) valor.textContent = ev.target.value;
+});
+
+document.addEventListener("change", async (ev) => {
+  if (ev.target.id !== "avisar-versao") return;
+  estado.preferencias = { ...estado.preferencias, avisarVersaoNova: ev.target.checked };
+  await chamar("salvar_preferencias", { preferencias: estado.preferencias }).catch(() => {});
+  if (!CAPTURA?.has("captura")) agendarAviso();
+});
+
+(async () => {
+  estado.preferencias = (await chamar("preferencias").catch(() => null)) ?? estado.preferencias;
+  await carregar();
+  if (!CAPTURA?.has("captura")) agendarAviso();
+})();
