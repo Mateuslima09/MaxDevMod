@@ -3257,6 +3257,10 @@ mod tests {
     #[test]
     fn a_game_run_normally_isnt_elevated() {
         use windows::Win32::System::Threading::GetCurrentProcessId;
+        // GitHub's machines (CI) run everything as administrator: this one runs on a player's PC only.
+        if std::env::var_os("CI").is_some() {
+            return;
+        }
         assert!(!super::is_elevated(0));
         // This test, run as the player runs WestPlay (not as administrator): not elevated.
         // SAFETY: a plain query.

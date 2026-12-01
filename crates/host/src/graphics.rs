@@ -143,6 +143,10 @@ mod tests {
 
     #[test]
     fn lists_this_pcs_gpus_with_ids_that_tell_them_apart() {
+        // GitHub's machines (CI) have no real GPU to list: this one runs on a player's PC only.
+        if std::env::var_os("CI").is_some() {
+            return;
+        }
         let adapters = adapters();
         let mut ids: Vec<&str> = adapters.iter().map(|a| a.id.as_str()).collect();
         ids.dedup();

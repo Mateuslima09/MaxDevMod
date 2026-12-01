@@ -54,7 +54,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Testes
-        run: cargo test --workspace
+        run: cargo test --workspace --no-fail-fast
 
       - name: Clippy
         run: cargo clippy --workspace --all-targets

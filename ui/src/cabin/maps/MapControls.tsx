@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useText } from '../state/text'
-import { followBearing, northUpLiveMap, recentreLiveMap, useMapBrowsing, zoomLiveMap } from './liveMap'
+import { followBearing, northUpLiveMap, recentreLiveMap, toggleMapView, useMapBrowsing, useMapView, zoomLiveMap } from './liveMap'
 
 /**
  * The Maps app's buttons over the map, like CarPlay's: zoom in and out; the compass right over the zoom pair,
@@ -25,6 +25,7 @@ export function MapControls() {
           <path d="M20.5 3.5 3.8 10.6c-.8.4-.7 1.6.2 1.8l6.6 1.1 1.1 6.6c.2.9 1.4 1 1.8.2Z" fill="currentColor" />
         </svg>
       </button>
+      <MapViewToggle />
       <MapCompass label={text.northUp} />
       <MapZoom />
     </div>
@@ -63,6 +64,24 @@ export function DashboardMapControls() {
     <div ref={controls} className={shown ? 'map-controls dashboard-zoom' : 'map-controls dashboard-zoom faded'}>
       <MapZoom />
     </div>
+  )
+}
+
+/**
+ * The driving view, tilted (3D, behind the truck looking down the road, as Google's navigation) or flat from
+ * above (2D): the button shows the view a tap gives (owner 2026-12-01: "se eu quiser modo de cima também").
+ */
+function MapViewToggle() {
+  const flat = useMapView((state) => state.flat)
+  return (
+    <button
+      type="button"
+      className="map-view-toggle glass"
+      aria-label={flat ? 'Ver o mapa inclinado (3D)' : 'Ver o mapa de cima (2D)'}
+      onClick={toggleMapView}
+    >
+      {flat ? '3D' : '2D'}
+    </button>
   )
 }
 

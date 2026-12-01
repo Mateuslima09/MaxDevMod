@@ -191,3 +191,7 @@ Foto do dono no Posto Tartária (MG): o jogo mostra pátio, combustível, oficin
   depósitos), não `0xD` como no Eldorado; os pequenos (`0xD` e `0x5` no MG, `0xF` no Eldorado, 6 a 16 m) são de
   ícone e pedágio. Regra nova (`live.rs::add_places`): bit `0x8` ligado, `0x2` desligado, e 20 m ou mais. MG:
   descansos de 22 para 107; o Tartária ganhou o seu. `LIVE_VERSION` 3 remonta os mapas vivos.
+
+## Botão 3D / 2D (2026-12-01 11:32)
+
+Nos Mapas, acima da bússola, um botão redondo mostra a vista que um toque dá: "2D" (mapa plano, de cima, ainda seguindo a direção do caminhão) ou "3D" (inclinado 50°, atrás do caminhão). A escolha fica salva (localStorage `maxdevmod.maps.view`). A bússola continua: norte para cima e plano; a seta volta à vista escolhida. Instalado pela Etapa 4 (backup 2026-12-01-1132-etapa-4), sem testar no jogo.

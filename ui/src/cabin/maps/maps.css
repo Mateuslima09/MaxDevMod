@@ -905,3 +905,18 @@
   pointer-events: none;
   transition-duration: 900ms;
 }
+
+/* The 3D / 2D switch (MapControls.tsx), over the compass, as wide and of the same glass. */
+.map-view-toggle {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  color: inherit;
+  font-size: calc(17px * var(--text-scale, 1));
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.map-view-toggle:active {
+  scale: 0.92;
+}

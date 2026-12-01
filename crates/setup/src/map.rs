@@ -98,6 +98,53 @@ pub const LIVE_VERSION: u32 = 3;
 /// Its raw part (`ultimo-bruto.txt` as the plugin writes it): what the Mapa Vivo doesn't read yet.
 pub const LIVE_RAW_FILE: &str = "mapa-vivo-bruto.txt";
 
+/// Where a map's maps come from, the player's choice in the Launcher's Maps (owner 2026-12-01), kept in the map's
+/// folder ([`SOURCE_FILE`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MapSource {
+    /// The game's files, the Mapa Vivo where they give no roads (a protected map mod).
+    #[default]
+    Auto,
+    /// The game's files only (a protected map then shows its cities alone).
+    Files,
+    /// The Mapa Vivo (the map read from the game's memory) whenever there's one.
+    Live,
+}
+
+impl MapSource {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Files => "jogo",
+            Self::Live => "vivo",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        [Self::Auto, Self::Files, Self::Live].into_iter().find(|s| s.name() == name.trim())
+    }
+}
+
+/// The file in a map's folder that keeps its [`MapSource`] (none: automatic).
+pub const SOURCE_FILE: &str = "fonte.txt";
+
+/// The source the player chose for the map in `folder`.
+pub fn chosen_source(folder: &Path) -> MapSource {
+    std::fs::read_to_string(folder.join(SOURCE_FILE)).ok().and_then(|s| MapSource::from_name(&s)).unwrap_or_default()
+}
+
+/// Keeps the player's choice for the map in `folder` (its `source` then changes: built again).
+pub fn choose_source(folder: &Path, source: MapSource) -> std::io::Result<()> {
+    if source == MapSource::Auto {
+        return match std::fs::remove_file(folder.join(SOURCE_FILE)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        };
+    }
+    std::fs::create_dir_all(folder)?;
+    std::fs::write(folder.join(SOURCE_FILE), source.name())
+}
+
 /// `source` with the Mapa Vivo's file in `folder` (its size and time), when there's one: a new one builds the map
 /// again.
 pub fn with_live(mut source: serde_json::Value, folder: &Path) -> serde_json::Value {
@@ -105,6 +152,11 @@ pub fn with_live(mut source: serde_json::Value, folder: &Path) -> serde_json::Va
     if live.exists() {
         let (size, modified) = stamp(&live);
         source["live"] = json!({ "size": size, "modified": modified, "version": LIVE_VERSION });
+    }
+    // The player's choice, when not automatic (as before it, the maps built then stay as they are).
+    let chosen = chosen_source(folder);
+    if chosen != MapSource::Auto {
+        source["fonte"] = json!(chosen.name());
     }
     source
 }
@@ -238,7 +290,8 @@ pub fn build(
         around: None,
         source: Some(with_live(source(game, profile, language), &out)),
         stop,
-        live: Some(out.join(LIVE_FILE)).filter(|live| live.exists()),
+        live: Some(out.join(LIVE_FILE)).filter(|live| live.exists() && chosen_source(&out) != MapSource::Files),
+        live_always: chosen_source(&out) == MapSource::Live,
     };
     let mut skipped: Vec<PathBuf> = Vec::new();
     let mut left_out: Vec<LeftOut> = Vec::new();

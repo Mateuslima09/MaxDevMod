@@ -80,6 +80,36 @@ maplibregl.setWorkerUrl(workerUrl)
  * (owner 2026-12-01: "uma visão mais panorâmica"). The buildings stay flat (style.ts RAISED_BUILDINGS): the
  * tilt alone costs the GPU only the farther tiles in view. */
 const PITCH = 50
+/** Where the player's choice of view is kept: tilted ("3d", the default) or flat from above ("2d"). */
+const VIEW_KEY = 'maxdevmod.maps.view'
+
+function storedFlat(): boolean {
+  try {
+    return window.localStorage.getItem(VIEW_KEY) === '2d'
+  } catch {
+    return false
+  }
+}
+
+/** The driving view tilted (3D) or flat from above (2D), the player's choice (owner 2026-12-01). */
+export const useMapView = createStore<{ flat: boolean }>(() => ({ flat: storedFlat() }))
+
+/** The driving view's tilt now: none when the player chose the flat view. */
+function drivingPitch(): number {
+  return useMapView.getState().flat ? 0 : PITCH
+}
+
+/** Switches the driving view between tilted and flat, kept for next time; the map glides to it. */
+export function toggleMapView() {
+  const flat = !useMapView.getState().flat
+  useMapView.setState({ flat })
+  try {
+    window.localStorage.setItem(VIEW_KEY, flat ? '2d' : '3d')
+  } catch {
+    // Kept for this session only.
+  }
+  if (live && live.mode !== 'browse' && !live.northUp) glideToTruck(live)
+}
 /** The truck sits this far down the map (share of its height above it), leaving the road ahead in view. */
 const PUCK_FROM_TOP = 0.66
 /** How quickly the map turns after the truck (ms): slow enough to feel calm, quick enough to keep up. */
@@ -231,7 +261,7 @@ function create(data: MapData, appearance: Appearance): LiveMap {
     style: mapStyle(appearance, data),
     center: data.centre,
     zoom: 15,
-    pitch: PITCH,
+    pitch: drivingPitch(),
     maxPitch: 70,
     minZoom: MIN_ZOOM,
     maxZoom: MAX_ZOOM,
@@ -1103,7 +1133,7 @@ function updateCamera(target: LiveMap, now: number, dt: number) {
   // the middle.
   const wanted = target.northUp
     ? { bearing: 0, pitch: 0, top: 0 }
-    : { bearing, pitch: PITCH, top: height * (PUCK_FROM_TOP - 0.5) * 2 }
+    : { bearing, pitch: drivingPitch(), top: height * (PUCK_FROM_TOP - 0.5) * 2 }
   const padding = { top: wanted.top, bottom: 0, left: 0, right: 0 }
 
   if (target.mode === 'return' && target.glide) {

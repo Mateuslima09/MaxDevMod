@@ -96,6 +96,10 @@ pub enum MapStatus {
 #[serde(rename_all = "camelCase")]
 pub struct ProfileMap {
     pub dir: String,
+    /// Its map's folder's name in the maps folder (the Launcher's Maps finds the map by it).
+    pub folder: String,
+    /// The profile's name, as the game shows it.
+    pub name: String,
     pub status: MapStatus,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub left_out: Vec<String>,
@@ -665,6 +669,8 @@ fn profile_maps(wants: &[Want], states: &[MapStatus]) -> Vec<ProfileMap> {
             };
             want.dirs.iter().filter(|dir| !dir.as_os_str().is_empty()).map(move |dir| ProfileMap {
                 dir: dir.to_string_lossy().into_owned(),
+                folder: want.folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+                name: want.profile.name.clone(),
                 status: status.clone(),
                 left_out: left_out.clone(),
                 truckersmp: want.truckersmp,

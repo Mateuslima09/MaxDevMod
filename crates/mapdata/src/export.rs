@@ -53,6 +53,8 @@ pub struct Options {
     /// The Mapa Vivo (live.rs): the map read from the game's memory, used when the map's own files give no
     /// roads (a protected map mod).
     pub live: Option<std::path::PathBuf>,
+    /// The Mapa Vivo even where the map's own files give roads (the player chose it in the Launcher's Maps).
+    pub live_always: bool,
 }
 
 /// How far an export has got.
@@ -170,9 +172,11 @@ pub fn export(
     let mut map = world::load_drawn_map_telling(files, &options.map, &definitions, &mut |done| {
         tell(Stage::Reading, 0.15 * done)
     })?;
-    // No roads in the files (a protected map mod): the map the game had in memory, if there's one.
+    // No roads in the files (a protected map mod): the map the game had in memory, if there's one; or it
+    // anyway, the player's choice.
+    let files_roads = road_extent(&map).is_some();
     let live = match &options.live {
-        Some(path) if road_extent(&map).is_none() && path.exists() => {
+        Some(path) if (options.live_always || !files_roads) && path.exists() => {
             map = crate::live::load(path, files, &mut definitions)?;
             Some(path)
         }
@@ -373,6 +377,8 @@ pub fn export(
         "pumps": format!("{folder}/pumps.json"),
         "source": options.source,
         "live": live.is_some(),
+        // Whether the map's own files had roads (the Launcher's Maps tells a protected map by it).
+        "filesRoads": files_roads,
     });
     std::fs::write(tiles_dir.join("places.json"), serde_json::to_vec(&places).map_err(std::io::Error::other)?)?;
     std::fs::write(tiles_dir.join("countries.json"), countries.to_json().to_string())?;
