@@ -509,11 +509,14 @@ fn wants(game: &Game, documents: &Path, userdata: Option<&Path>, basis: &Basis, 
     wants
 }
 
-/// The Mapa Vivo the plugin last wrote (`Documents\WestPlay\mapa-vivo\ultimo.txt`: the map read from the game's
+/// The Mapa Vivo the plugin last wrote (`Documents\MaxDevMod\mapa-vivo\ultimo.txt`: the map read from the game's
 /// memory, docs/gps/FASE2.md) moved into the played profile's map folder, its map then built again from it (its
 /// `source` changes). Only a profile's map (never TruckersMP's: the plugin never reads there), one allowed.
 fn adopt_live_map(wants: &mut [Want]) {
-    let Some(written) = places::documents().map(|dir| dir.join("WestPlay").join("mapa-vivo").join("ultimo.txt")) else { return };
+    let folder = westplay_shared::names::DOCUMENTS_FOLDER;
+    let Some(written) = places::documents().map(|dir| dir.join(folder).join("mapa-vivo").join("ultimo.txt")) else {
+        return;
+    };
     let Some(want) = wants.first_mut().filter(|want| !want.truckersmp && want.allowed) else { return };
     if !written.exists() {
         return;

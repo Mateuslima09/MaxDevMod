@@ -20,7 +20,7 @@ Quando algo aqui ficar desatualizado, corrija este arquivo no mesmo commit da mu
 5. **TruckersMP:** escrita na memória do jogo, Modo Personagem e Bolsa de Fretes/Garagem/Nupay ao vivo ficam
    **desligados** quando `core_ets2mp.dll` / `core_atsmp.dll` estão carregadas. Não remova essa proteção.
 6. **Contrato da ponte (`Bridge`)**: mudou a forma de `PluginBlock`/`HostBlock`, sobe `BRIDGE_VERSION`
-   (`crates/shared/src/bridge.rs`, hoje **60**). Plugin e motor só conversam se a versão for igual, e o jogo precisa
+   (`crates/shared/src/bridge.rs`, hoje **61**). Plugin e motor só conversam se a versão for igual, e o jogo precisa
    ser reiniciado para carregar o plugin novo.
 7. **Licença GPL-3.0-or-later.** O MaxDevMod é um fork do **WestPlay** (de enes-less): o crédito fica em Sobre e no
    `LICENSE`. Não remova.
@@ -75,7 +75,7 @@ A pasta do código hoje é `Documents\ATS-CarPlay\westplay-base` (vai virar `Doc
 
 | Caminho | O que é | Tamanho aprox. |
 |---|---|---|
-| `crates/plugin` | **`westplay.dll`**, o plugin carregado pelo jogo: hooks de DirectX, telemetria SCS, leitura/escrita na memória do jogo, Modo Personagem, HUDs, fumaça de freio, câmera de ré, tela flutuante | 49 mil linhas |
+| `crates/plugin` | **`maxdevmod.dll`** (o cargo ainda gera `westplay.dll`; o nome novo é dado ao instalar, Etapa 7), o plugin carregado pelo jogo: hooks de DirectX, telemetria SCS, leitura/escrita na memória do jogo, Modo Personagem, HUDs, fumaça de freio, câmera de ré, tela flutuante | 49 mil linhas |
 | `crates/shared` | O **contrato** entre plugin e motor: `Bridge` (`#[repr(C)]`, `SeqLock`), telas, telemetria, economia, entrada. Sem dependências pesadas | 2,6 mil |
 | `crates/host` | O **motor de verdade** (crate `westplay-host`): WebView2 offscreen, captura GPU, serviços de música/vídeo, servidor do celular/volante, simulações (freio, suspensão, faróis), mensagens com as páginas | 30 mil |
 | `crates/motor` | **`maxdev-motor`**: a camada que liga o `host` a uma janela Tauri (lugares das pastas, iniciar/parar, abrir/fechar com o jogo, mapas, personagens, diagnóstico, comandos Tauri). Usado pelo Launcher **e** pelo app antigo | 2,2 mil |
@@ -105,10 +105,10 @@ Documentos na raiz: `README.md` (página do GitHub, para jogadores), `CHANGELOG.
 ```
  ETS2 / ATS (DirectX 11)                          MaxDevMod Launcher (MaxDevMod.exe)
  ┌──────────────────────────────┐                 ┌───────────────────────────────────────────┐
- │ westplay.dll (crates/plugin) │                 │ janela + bandeja (launcher/src, ui/)      │
+ │maxdevmod.dll (crates/plugin) │                 │ janela + bandeja (launcher/src, ui/)      │
  │  - telemetria SCS            │  memória        │ maxdev-motor (crates/motor)               │
  │  - hooks de Present (D3D11)  │◄─compartilhada─►│  └─ westplay-host (crates/host)           │
- │  - Modo Personagem, HUDs     │  Bridge v60     │      - WebView2 offscreen (ui/dist)       │
+ │  - Modo Personagem, HUDs     │  Bridge v61     │      - WebView2 offscreen (ui/dist)       │
  │  - desenha as texturas       │◄─texturas GPU──►│      - YouTube, Spotify, Apple, TikTok    │
  └──────────────────────────────┘  compartilhadas │      - servidor do celular/volante (QR)   │
                                                   └───────────────────────────────────────────┘
@@ -118,13 +118,14 @@ Documentos na raiz: `README.md` (página do GitHub, para jogadores), `CHANGELOG.
   (`d3d::on_present`), desenha na cena as texturas que o motor produziu (tela da cabine, celular, HUDs).
 - O **motor** (`crates/host`, ligado por `crates/motor`) roda **fora** do jogo: desenha as páginas React num WebView2
   invisível, copia o resultado para texturas DirectX compartilhadas e responde aos comandos vindos da ponte.
-- A ponte é a memória compartilhada `Local\WestPlay.Bridge.v60` (lock-free, `SeqLock`), mais texturas DX11
-  compartilhadas por nome com `KeyedMutex`, mais alguns arquivos em `Documents\WestPlay`.
-- O mutex `Local\WestPlay.Instance` garante **um motor por vez**; o plugin confere esse mutex.
+- A ponte é a memória compartilhada `Local\MaxDevMod.Bridge.v61` (lock-free, `SeqLock`; até a Etapa 7 era
+  `Local\WestPlay.Bridge.v60`), mais texturas DX11 compartilhadas por nome com `KeyedMutex`, mais alguns arquivos em
+  `Documents\MaxDevMod`. Os nomes ficam em `crates/shared/src/names.rs`.
+- O mutex `Local\MaxDevMod.Instance` garante **um motor por vez**; o plugin confere esse mutex.
 
 ### 4.2 Quem abre quem
 
-1. O jogador abre o jogo. O plugin lê `Documents\WestPlay\auto_launch.txt` e, se não houver motor rodando, abre o
+1. O jogador abre o jogo. O plugin lê `Documents\MaxDevMod\auto_launch.txt` e, se não houver motor rodando, abre o
    programa indicado com `--from-game`. Hoje esse arquivo aponta para o **Launcher** (Etapa 4 da migração).
 2. Com `--from-game`, o Launcher liga o motor e fica **escondido** (só na bandeja). Aberto pelo atalho, mostra a janela.
 3. Fechar pelo **X** esconde a janela quando o motor está ligado. Fechar o jogo fecha o Launcher **só se a janela
@@ -138,11 +139,11 @@ Documentos na raiz: `README.md` (página do GitHub, para jogadores), `CHANGELOG.
 | `%LOCALAPPDATA%\Programs\MaxDevMod` | Launcher instalado (`MaxDevMod.exe` desde a Etapa 5, antes `maxdev-launcher.exe`; `ui/`, `westplay.dll`), atalhos "MaxDevMod Launcher" |
 | `%APPDATA%\app.westplay` (depois da Etapa 6: `%APPDATA%\MaxDevMod`) | `settings.json` (preferências), `setup.json` |
 | `%LOCALAPPDATA%\app.westplay` (depois da Etapa 6: `%LOCALAPPDATA%\MaxDevMod Dados`) | Mapas gerados, perfis WebView2 (logins das contas), carteira |
-| `Documents\WestPlay` (+ `\ets2` para o ETS2; a raiz é do ATS) | `auto_launch.txt`, `job_market.json`, `fleet.json`, `mod_screens.txt`, logs do plugin |
+| `Documents\MaxDevMod` (antes da Etapa 7: `Documents\WestPlay`, que fica como cópia; + `\ets2` para o ETS2; a raiz é do ATS) | `auto_launch.txt`, `job_market.json`, `fleet.json`, `mod_screens.txt`, `maxdevmod.scs` (telas de mod, tablet, personagens…; o plugin monta sozinho), `maxdevmod_suspensao.scs`, `maxdevmod_farois.scs`, logs do plugin |
 | `%LOCALAPPDATA%\WestPlay\personagem` | Arquivos dos personagens (vêm **embutidos no exe** e são extraídos ao abrir) |
 | `%LOCALAPPDATA%\MaxDevMod Launcher\registro` | Registro de operações do Launcher |
-| Pasta do jogo `bin\win_x64\plugins` | `westplay.dll` |
-| `Documents\<jogo>\mod` | `westplay.scs` (telas de mod, tablet, personagens, faróis…) |
+| Pasta do jogo `bin\win_x64\plugins` | `maxdevmod.dll` (o `westplay.dll` antigo fica ao lado como `westplay.dll.antigo`, que o jogo não carrega) |
+| `Documents\<jogo>\mod` | Nada nosso hoje. Só o WestPlay 1.2 punha um `westplay.scs` aqui; se ele existir, o plugin não monta o mod (seriam dois) |
 
 Os nomes "westplay" continuam de propósito: mudar pastas e nomes de IPC é a Etapa 5–7 da migração e quebra a
 compatibilidade com instalações existentes se feito sem cuidado.

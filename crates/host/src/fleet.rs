@@ -148,7 +148,7 @@ fn parse_hex_u64(s: &str) -> Option<u64> {
 }
 
 fn snapshot_file_path() -> Option<PathBuf> {
-    Some(westplay_setup::places::documents()?.join("WestPlay").join(FLEET_FILE))
+    Some(westplay_setup::places::documents()?.join(westplay_shared::names::DOCUMENTS_FOLDER).join(FLEET_FILE))
 }
 
 fn load_city_names(maps_dir: &Path, folder: &str) -> Option<HashMap<String, String>> {

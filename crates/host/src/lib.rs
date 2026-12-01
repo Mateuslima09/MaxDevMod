@@ -3429,7 +3429,7 @@ mod tests {
     #[test]
     fn only_one_westplay_claims_the_session() {
         // A name of the test's own (a WestPlay may be running on this PC).
-        let name = windows::core::w!(r"Local\WestPlay.Instance.Test");
+        let name = windows::core::w!(r"Local\MaxDevMod.Instance.Test");
         let first = super::Instance::claim_named(name).expect("the first claims it");
         assert!(super::Instance::claim_named(name).is_none(), "a second must not");
         drop(first);

@@ -29,7 +29,10 @@ use westplay_shared::{CAB_MARK_HEIGHT, CAB_MARK_WIDTH, SCREEN_WIDTH, ScreenLayou
 use crate::cab_mark;
 
 /// The mod's file, in WestPlay's own folder (`places::westplay_documents`).
-pub const FILE_NAME: &str = "westplay.scs";
+pub const FILE_NAME: &str = westplay_shared::names::MOD_FILE;
+/// The same, as WestPlay named it: what WestPlay up to 1.2 put in the game's own `mod` folder and listed in the
+/// profiles (`uninstall` takes it out).
+pub const OLD_FILE_NAME: &str = westplay_shared::names::OLD_MOD_FILE;
 /// Where the mod's screen materials and textures live in the game's file system.
 const SCREEN_DIR: &str = "material/ui/westplay";
 /// The screen's draw order in its group: the stock elements use layers 0 to 3.
@@ -1410,7 +1413,7 @@ mod tests {
         let mod_dir = root.join("Euro Truck Simulator 2").join("mod");
         let path = install(b"mod", &mod_dir).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"mod");
-        assert!(!mod_dir.join("westplay.scs.partial").exists());
+        assert!(!mod_dir.join(format!("{FILE_NAME}.partial")).exists());
         // A file where the folder should be: the step and its path in the error.
         let blocked = root.join("blocked");
         std::fs::write(&blocked, b"").unwrap();

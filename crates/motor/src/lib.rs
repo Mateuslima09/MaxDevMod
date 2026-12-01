@@ -150,13 +150,12 @@ pub fn aplicar(settings: Settings, store: &SettingsStore, app: &AppHandle) -> Re
     Ok(settings)
 }
 
-/// Syncs `Documents\WestPlay\auto_launch.txt` with the player's `launch_with_game` setting so `westplay.dll` knows
+/// Syncs `Documents\MaxDevMod\auto_launch.txt` with the player's `launch_with_game` setting so `westplay.dll` knows
 /// whether to launch `westplay.exe` automatically when ETS2 or ATS starts.
 pub fn sync_auto_launch(enabled: bool) {
-    let Some(docs) = westplay_setup::places::documents() else {
+    let Some(dir) = westplay_setup::places::maxdevmod_documents() else {
         return;
     };
-    let dir = docs.join("WestPlay");
     let marker = dir.join("auto_launch.txt");
     if enabled {
         if let Ok(exe) = std::env::current_exe() {

@@ -65,11 +65,11 @@ pub fn mesclar(atual: &Settings, mudancas: &Value) -> std::io::Result<Settings> 
     serde_json::from_value(atual).map_err(std::io::Error::other)
 }
 
-/// `Documentos\WestPlay\auto_launch.txt`: o plugin do jogo lê este arquivo para abrir o MaxDevMod quando o jogo
+/// `Documentos\MaxDevMod\auto_launch.txt`: o plugin do jogo lê este arquivo para abrir o MaxDevMod quando o jogo
 /// abre (o mesmo que o app faz ao salvar). Com a opção desligada, o arquivo sai.
 pub fn sincronizar_abrir_com_jogo(ligado: bool, exe_app: &Path) -> std::io::Result<()> {
-    let Some(docs) = westplay_setup::places::documents() else { return Ok(()) };
-    marcar_em(&docs.join("WestPlay"), ligado, exe_app)
+    let Some(pasta) = westplay_setup::places::maxdevmod_documents() else { return Ok(()) };
+    marcar_em(&pasta, ligado, exe_app)
 }
 
 fn marcar_em(dir: &Path, ligado: bool, exe_app: &Path) -> std::io::Result<()> {

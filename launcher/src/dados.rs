@@ -9,6 +9,9 @@
 //! no fim grava [`MARCA`] na pasta nova de dados. Até a marca existir, todo mundo continua usando as antigas: uma
 //! cópia que falhou no meio (disco cheio, arquivo preso) não muda nada, e é tentada de novo na próxima abertura.
 //! Para voltar: apagar as pastas novas (as antigas não foram tocadas).
+//!
+//! Etapa 7: do mesmo jeito, `Documents\WestPlay` → `Documents\MaxDevMod` ([`migrar_documentos`]), com os mods
+//! renomeados (`westplay.scs` → `maxdevmod.scs`...), porque o plugin novo procura lá, pelos nomes novos.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -102,14 +105,32 @@ pub enum Resultado {
     Copiada { bytes: u64 },
 }
 
-/// Faz a mudança neste PC, se ainda não foi feita. Atualiza o [`estado`] enquanto copia.
+/// Se ainda falta alguma mudança neste PC (as pastas de dados ou a de Documentos).
+pub fn falta_neste_pc() -> bool {
+    let dados = Raizes::deste_pc().is_some_and(|r| r.em_uso() != r.novas());
+    let documentos =
+        westplay_setup::places::documents().is_some_and(|d| !d.join(DOCUMENTOS_NOVA).join(MARCA).is_file());
+    dados || documentos
+}
+
+/// Faz as mudanças neste PC (pastas de dados e a de Documentos), se ainda não foram feitas. Atualiza o [`estado`]
+/// enquanto copia; as duas contam juntas na barra.
 pub fn migrar_deste_pc() -> Result<Resultado, String> {
     let raizes = Raizes::deste_pc().ok_or("sem as pastas do Windows (APPDATA/LOCALAPPDATA)")?;
-    let resultado = migrar(&raizes, |copiados, total| {
+    let mostrar = |copiados, total| {
         mudar(|e| {
             e.fase = "copiando";
             e.copiados = copiados;
             e.total = total;
+        })
+    };
+    let resultado = migrar(&raizes, mostrar).and_then(|dados| {
+        let Some(documentos) = westplay_setup::places::documents() else { return Ok(dados) };
+        migrar_documentos(&documentos, mostrar).map(|docs| match (dados, docs) {
+            (Resultado::Copiada { bytes: a }, Resultado::Copiada { bytes: b }) => Resultado::Copiada { bytes: a + b },
+            (Resultado::Copiada { bytes }, _) | (_, Resultado::Copiada { bytes }) => Resultado::Copiada { bytes },
+            (Resultado::JaFeita, Resultado::JaFeita) => Resultado::JaFeita,
+            _ => Resultado::NadaParaCopiar,
         })
     });
     mudar(|e| match &resultado {
@@ -156,6 +177,54 @@ pub fn migrar(raizes: &Raizes, mut progresso: impl FnMut(u64, u64)) -> Result<Re
     let texto = format!("Pastas trazidas de {} e {}.\n", antigas.config.display(), antigas.dados.display());
     std::fs::write(novas.dados.join(MARCA), texto).map_err(|e| format!("gravar a marca: {e}"))?;
     Ok(if nada { Resultado::NadaParaCopiar } else { Resultado::Copiada { bytes: copiados } })
+}
+
+/// O nome da pasta do MaxDevMod em Documentos, agora e antes (`westplay_setup::names`).
+const DOCUMENTOS_NOVA: &str = westplay_setup::names::DOCUMENTS_FOLDER;
+const DOCUMENTOS_ANTIGA: &str = westplay_setup::names::OLD_DOCUMENTS_FOLDER;
+
+/// Etapa 7: copia `<documentos>\WestPlay` para `<documentos>\MaxDevMod` (sem apagar a antiga), renomeia nela os mods
+/// para os nomes novos (`westplay_setup::names::RENAMED_FILES`, na pasta e na de cada jogo) e grava a [`MARCA`] no fim.
+pub fn migrar_documentos(documentos: &Path, mut progresso: impl FnMut(u64, u64)) -> Result<Resultado, String> {
+    let nova = documentos.join(DOCUMENTOS_NOVA);
+    if nova.join(MARCA).is_file() {
+        return Ok(Resultado::JaFeita);
+    }
+    let antiga = documentos.join(DOCUMENTOS_ANTIGA);
+    let mut copiados = 0;
+    let resultado = if antiga.is_dir() {
+        let total = tamanho(&antiga);
+        progresso(0, total);
+        copiar(&antiga, &nova, &mut |bytes| {
+            copiados += bytes;
+            progresso(copiados, total);
+        })?;
+        Resultado::Copiada { bytes: copiados }
+    } else {
+        std::fs::create_dir_all(&nova).map_err(|e| format!("criar {}: {e}", nova.display()))?;
+        Resultado::NadaParaCopiar
+    };
+    renomear_mods(&nova)?;
+    let texto = format!("Pasta trazida de {}.\n", antiga.display());
+    std::fs::write(nova.join(MARCA), texto).map_err(|e| format!("gravar a marca: {e}"))?;
+    Ok(resultado)
+}
+
+/// Os mods com o nome do WestPlay em `pasta` e nas pastas dentro dela (a de cada jogo) passam aos nomes novos.
+fn renomear_mods(pasta: &Path) -> Result<(), String> {
+    let mut pastas = vec![pasta.to_path_buf()];
+    if let Ok(itens) = std::fs::read_dir(pasta) {
+        pastas.extend(itens.flatten().filter(|i| i.file_type().is_ok_and(|t| t.is_dir())).map(|i| i.path()));
+    }
+    for dir in pastas {
+        for (antigo, novo) in westplay_setup::names::RENAMED_FILES {
+            let de = dir.join(antigo);
+            if de.is_file() {
+                std::fs::rename(&de, dir.join(novo)).map_err(|e| format!("renomear {}: {e}", de.display()))?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Bytes de todos os arquivos dentro de `pasta` (0 se ela não existe).
@@ -251,6 +320,31 @@ mod testes {
         assert_eq!(migrar(&r, |_, _| {}).unwrap(), Resultado::NadaParaCopiar);
         assert_eq!(r.em_uso(), r.novas());
         assert!(r.novas().config.is_dir());
+    }
+
+    #[test]
+    fn documentos_vao_para_maxdevmod_com_os_mods_renomeados() {
+        let tmp = tempfile::tempdir().unwrap();
+        let docs = tmp.path();
+        escrever(&docs.join("WestPlay/westplay.scs"), "mod ats");
+        escrever(&docs.join("WestPlay/westplay_suspensao.scs"), "suspensao");
+        escrever(&docs.join("WestPlay/auto_launch.txt"), "C:\\x\\MaxDevMod.exe");
+        escrever(&docs.join("WestPlay/ets2/westplay.scs"), "mod ets2");
+        escrever(&docs.join("WestPlay/ets2/westplay_farois.txt"), "feito para");
+        escrever(&docs.join("WestPlay/mapa-vivo/ultimo.txt"), "mapa");
+
+        assert!(matches!(migrar_documentos(docs, |_, _| {}).unwrap(), Resultado::Copiada { .. }));
+
+        let nova = docs.join("MaxDevMod");
+        assert_eq!(std::fs::read_to_string(nova.join("maxdevmod.scs")).unwrap(), "mod ats");
+        assert!(nova.join("maxdevmod_suspensao.scs").is_file());
+        assert_eq!(std::fs::read_to_string(nova.join("ets2/maxdevmod.scs")).unwrap(), "mod ets2");
+        assert!(nova.join("ets2/maxdevmod_farois.txt").is_file());
+        assert!(!nova.join("westplay.scs").exists() && !nova.join("ets2/westplay.scs").exists());
+        assert!(nova.join("auto_launch.txt").is_file() && nova.join("mapa-vivo/ultimo.txt").is_file());
+        // A antiga fica como estava.
+        assert!(docs.join("WestPlay/westplay.scs").is_file());
+        assert_eq!(migrar_documentos(docs, |_, _| {}).unwrap(), Resultado::JaFeita);
     }
 
     #[test]

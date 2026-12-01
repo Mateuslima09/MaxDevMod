@@ -17,10 +17,10 @@ use crate::telemetry::{JobInfo, Nearby, Telemetry, TruckInfo};
 /// bridge is laid out as whichever opened it first; one of another version, still held by a game or an app,
 /// would keep its layout until both are gone). [`BridgeMapping::matches`] still guards it.
 pub fn bridge_name() -> String {
-    format!("Local\\WestPlay.Bridge.v{BRIDGE_VERSION}")
+    format!("Local\\MaxDevMod.Bridge.v{BRIDGE_VERSION}")
 }
 pub const BRIDGE_MAGIC: u32 = u32::from_le_bytes(*b"WPB7");
-pub const BRIDGE_VERSION: u32 = 60;
+pub const BRIDGE_VERSION: u32 = 61;
 
 #[repr(C)]
 pub struct Bridge {
@@ -340,7 +340,7 @@ mod tests {
 
     #[test]
     fn the_bridges_name_carries_its_version() {
-        assert_eq!(bridge_name(), format!("Local\\WestPlay.Bridge.v{}", BRIDGE_VERSION));
+        assert_eq!(bridge_name(), format!("Local\\MaxDevMod.Bridge.v{}", BRIDGE_VERSION));
     }
 
     #[test]

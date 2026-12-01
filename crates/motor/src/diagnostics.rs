@@ -35,7 +35,7 @@ pub fn generate(live_summary: &str) -> Result<DiagnosticReportResult, String> {
     let _ = writeln!(out, "================================================================\n");
 
     let docs = dirs_documents();
-    let westplay_dir = docs.as_ref().map(|d| d.join("WestPlay"));
+    let westplay_dir = docs.as_ref().map(|d| d.join(westplay_setup::names::DOCUMENTS_FOLDER));
     let logs_dir = westplay_dir
         .as_ref()
         .map(|d| d.join("logs"))
@@ -43,7 +43,8 @@ pub fn generate(live_summary: &str) -> Result<DiagnosticReportResult, String> {
         .ok_or_else(|| "Nao foi possivel localizar a pasta de logs.".to_owned())?;
     let _ = fs::create_dir_all(&logs_dir);
 
-    // 1. Check installed games & westplay.dll / westplay.scs
+    // 1. Check installed games & the plugin / the screens' mod
+    let (dll_name, scs_name) = (westplay_setup::plugin::FILE_NAME, westplay_setup::game_mod::FILE_NAME);
     let games = westplay_setup::game::find();
     let mut games_section = String::new();
     if games.is_empty() {
@@ -62,35 +63,41 @@ pub fn generate(live_summary: &str) -> Result<DiagnosticReportResult, String> {
         let _ = writeln!(games_section, "[{name}] Pasta: {}", game.dir.display());
         let _ = writeln!(games_section, "  Versao detectada: {:?}", game.version);
 
-        let dll = game.dir.join("bin").join("win_x64").join("plugins").join("westplay.dll");
+        let dll = game.plugins_dir().join(dll_name);
+        if game.plugins_dir().join(westplay_setup::plugin::OLD_FILE_NAME).is_file() {
+            issues.push(format!(
+                "{name}: o plugin antigo {} ainda esta no jogo — instale o plugin pelo MaxDevMod com o jogo fechado.",
+                westplay_setup::plugin::OLD_FILE_NAME
+            ));
+        }
         match fs::metadata(&dll) {
             Ok(meta) => {
-                let _ = writeln!(games_section, "  westplay.dll: OK ({} bytes)", meta.len());
+                let _ = writeln!(games_section, "  {dll_name}: OK ({} bytes)", meta.len());
                 if let Some(expected) = bundled_dll_len
                     && meta.len() != expected
                 {
                     issues.push(format!(
-                        "{name}: westplay.dll no jogo ({} bytes) diferente da versao do app ({expected} bytes) — reinstale o plugin pelo app com o jogo fechado.",
+                        "{name}: {dll_name} no jogo ({} bytes) diferente da versao do app ({expected} bytes) — reinstale o plugin pelo app com o jogo fechado.",
                         meta.len()
                     ));
                 }
             }
             Err(_) => {
-                let _ = writeln!(games_section, "  westplay.dll: AUSENTE ({})", dll.display());
-                issues.push(format!("{name}: plugin westplay.dll nao esta instalado em bin/win_x64/plugins/."));
+                let _ = writeln!(games_section, "  {dll_name}: AUSENTE ({})", dll.display());
+                issues.push(format!("{name}: plugin {dll_name} nao esta instalado em bin/win_x64/plugins/."));
             }
         }
 
         if let Some(wp) = &westplay_dir {
             let sub = if name == "ETS2" { wp.join("ets2") } else { wp.clone() };
-            let scs = sub.join("westplay.scs");
+            let scs = sub.join(scs_name);
             match fs::metadata(&scs) {
                 Ok(meta) => {
-                    let _ = writeln!(games_section, "  westplay.scs: OK ({} bytes)", meta.len());
+                    let _ = writeln!(games_section, "  {scs_name}: OK ({} bytes)", meta.len());
                 }
                 Err(_) => {
-                    let _ = writeln!(games_section, "  westplay.scs: AUSENTE ({})", scs.display());
-                    issues.push(format!("{name}: mod westplay.scs nao encontrado em {}.", sub.display()));
+                    let _ = writeln!(games_section, "  {scs_name}: AUSENTE ({})", scs.display());
+                    issues.push(format!("{name}: mod {scs_name} nao encontrado em {}.", sub.display()));
                 }
             }
             let mod_screens = sub.join("mod_screens.txt");
@@ -118,9 +125,12 @@ pub fn generate(live_summary: &str) -> Result<DiagnosticReportResult, String> {
                 if !tail.trim().is_empty() {
                     let _ = writeln!(game_logs_section, "--- {label} game.crash.txt (ultimas 35 linhas) ---");
                     let _ = writeln!(game_logs_section, "{tail}\n");
-                    if tail.to_lowercase().contains("westplay.dll") {
+                    let lower = tail.to_lowercase();
+                    if let Some(dll) =
+                        [dll_name, westplay_setup::plugin::OLD_FILE_NAME].into_iter().find(|d| lower.contains(d))
+                    {
                         issues.push(format!(
-                            "{label}: game.crash.txt menciona westplay.dll (possivel conflito ou versao incompativel do jogo)."
+                            "{label}: game.crash.txt menciona {dll} (possivel conflito ou versao incompativel do jogo)."
                         ));
                     } else {
                         issues.push(format!("{label}: existe um game.crash.txt registrado recentemente."));
@@ -136,16 +146,17 @@ pub fn generate(live_summary: &str) -> Result<DiagnosticReportResult, String> {
                         "{label}: o jogo foi aberto em OpenGL em vez de DirectX 11 — o MaxDevMod exige DirectX 11."
                     ));
                 }
-                if !lower.contains("loading 'westplay'") {
+                if !lower.contains("loading 'maxdevmod'") && !lower.contains("loading 'westplay'") {
                     issues.push(format!(
-                        "{label}: o game.log.txt nao mostra 'loading westplay' — o jogo pode nao ter carregado a DLL."
+                        "{label}: o game.log.txt nao mostra 'loading maxdevmod' — o jogo pode nao ter carregado a DLL."
                     ));
                 }
                 let interesting: Vec<&str> = text
                     .lines()
                     .filter(|l| {
                         let ll = l.to_lowercase();
-                        ll.contains("westplay")
+                        ll.contains("maxdevmod")
+                            || ll.contains("westplay")
                             || ll.contains("<error>")
                             || ll.contains("[dx11]")
                             || ll.contains("[gl]")

@@ -39,7 +39,7 @@ unsafe impl Send for Instance {}
 impl Instance {
     /// Claims being the one WestPlay, or `None` if another is running.
     pub fn claim() -> Option<Self> {
-        Self::claim_named(windows::core::w!(r"Local\WestPlay.Instance"))
+        Self::claim_named(windows::core::w!(r"Local\MaxDevMod.Instance"))
     }
 
     pub(crate) fn claim_named(name: windows::core::PCWSTR) -> Option<Self> {

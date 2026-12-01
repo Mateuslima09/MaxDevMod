@@ -1229,7 +1229,7 @@ impl Freight {
 /// Where a game's papers are kept (Documents\WestPlay, by the game).
 fn papers_file() -> std::path::PathBuf {
     let game = crate::log::game_dir().file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-    crate::log::documents_dir().join("WestPlay").join(format!("freight-{game}.txt"))
+    crate::log::westplay_dir().join(format!("freight-{game}.txt"))
 }
 
 /// What E does now on foot, for the key hints bar.

@@ -15,6 +15,7 @@ pub mod bridge;
 pub mod cityhash;
 pub mod economy;
 pub mod input;
+pub mod names;
 pub mod navigator;
 pub mod screens;
 pub mod seqlock;

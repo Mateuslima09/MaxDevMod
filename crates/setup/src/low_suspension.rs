@@ -13,9 +13,9 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use westplay_mapdata::files::GameFiles;
 
 /// The archive's name, beside WestPlay's mod (the plugin mounts both).
-pub const FILE_NAME: &str = "westplay_suspensao.scs";
+pub const FILE_NAME: &str = westplay_shared::names::SUSPENSION_FILE;
 /// What it was made for (the level and the game's version), beside it: made again when that changes.
-const MADE_FOR: &str = "westplay_suspensao.txt";
+const MADE_FOR: &str = "maxdevmod_suspensao.txt";
 
 /// How low the front may go: as the game has it, lower, or the lowest (the test's).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -108,7 +108,7 @@ fn app_em(dir: PathBuf) -> Option<App> {
     exe.is_file().then(|| App {
         pasta: crate::registro::sem_usuario(&dir),
         versao: crate::versao::do_arquivo(&exe),
-        tem_plugin: dir.join(plugin::FILE_NAME).is_file(),
+        tem_plugin: plugin_em(&dir).is_some(),
     })
 }
 
@@ -118,16 +118,22 @@ pub fn exe_do_app() -> Option<PathBuf> {
     exe.is_file().then_some(exe)
 }
 
-/// O plugin que acompanha o app instalado: a referência para dizer se o do jogo é "igual".
+/// O plugin numa pasta de programa: com o nome de agora (`maxdevmod.dll`) ou com o que a compilação e o app antigo
+/// dão a ele (`westplay.dll`). É o mesmo arquivo; no jogo ele entra sempre com o nome de agora.
+pub fn plugin_em(dir: &Path) -> Option<PathBuf> {
+    [plugin::FILE_NAME, plugin::BUILT_FILE_NAME].into_iter().map(|nome| dir.join(nome)).find(|dll| dll.is_file())
+}
+
+/// O plugin de referência para dizer se o do jogo é "igual": o que vem ao lado do Launcher, senão o do app antigo.
 fn plugin_do_app() -> Option<PathBuf> {
-    let dll = pasta_app()?.join(plugin::FILE_NAME);
-    dll.is_file().then_some(dll)
+    let ao_lado = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.to_path_buf()));
+    ao_lado.and_then(|dir| plugin_em(&dir)).or_else(|| plugin_em(&pasta_app()?))
 }
 
 pub fn jogo(game: &Game) -> Jogo {
     let estado_plugin = match plugin_do_app() {
         None => {
-            if game.plugins_dir().join(plugin::FILE_NAME).is_file() {
+            if [plugin::FILE_NAME, plugin::OLD_FILE_NAME].iter().any(|n| game.plugins_dir().join(n).is_file()) {
                 "sem_referencia"
             } else {
                 "ausente"

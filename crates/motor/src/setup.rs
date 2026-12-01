@@ -135,7 +135,7 @@ fn follow_once(inner: &Inner) {
 /// build); while developing, the release build of it (the one the dev loop builds and installs).
 fn plugin_file() -> Option<PathBuf> {
     let candidates: Vec<PathBuf> = if cfg!(debug_assertions) {
-        vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/release").join(plugin::FILE_NAME)]
+        vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/release").join(plugin::BUILT_FILE_NAME)]
     } else {
         crate::lugares().plugin.clone().into_iter().collect()
     };
@@ -906,7 +906,8 @@ pub fn leave_pc(keep: bool, app: AppHandle, store: State<SetupStore>) -> Result<
         vec![data, config]
     };
     if let Some(documents) = places::documents() {
-        paths.push(documents.join("WestPlay"));
+        paths.push(documents.join(westplay_setup::names::DOCUMENTS_FOLDER));
+        paths.push(documents.join(westplay_setup::names::OLD_DOCUMENTS_FOLDER));
     }
     let uninstaller = crate::lugares().programa.as_ref().map(|dir| dir.join("uninstall.exe"));
     after_exit(&paths, uninstaller.filter(|path| path.is_file()).as_deref())?;

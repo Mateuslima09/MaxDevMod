@@ -19,9 +19,9 @@ use westplay_mapdata::archive::Archive;
 use westplay_mapdata::files::{GameFiles, Mount};
 
 /// The archive's name, beside WestPlay's mod (the plugin mounts both).
-pub const FILE_NAME: &str = "westplay_farois.scs";
+pub const FILE_NAME: &str = westplay_shared::names::HEADLIGHTS_FILE;
 /// Stamp file beside it recording which config + game version built it.
-const MADE_FOR: &str = "westplay_farois.txt";
+const MADE_FOR: &str = "maxdevmod_farois.txt";
 
 /// Headlight color preset (normalized linear RGB tint ratios, preserving each truck's physical luminance).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]

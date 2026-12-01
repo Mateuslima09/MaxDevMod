@@ -313,11 +313,12 @@ fn estado_dados() -> dados::Estado {
     dados::estado()
 }
 
-/// Etapa 6: na primeira abertura, copia as pastas de dados antigas (`app.westplay`) para as de nome novo, antes do
-/// motor ligar (ele passa a usar as novas). Com o app antigo aberto (usando as antigas agora), fica para a próxima.
+/// Etapas 6 e 7: na primeira abertura, copia as pastas de dados antigas (`app.westplay`) e `Documentos\WestPlay`
+/// para as de nome novo, antes do motor ligar (ele passa a usar as novas). Com o app antigo aberto (usando as
+/// antigas agora), fica para a próxima.
 /// Uma falha não muda nada: tudo continua nas antigas.
 fn mudar_pastas_de_dados() {
-    if dados::Raizes::deste_pc().is_some_and(|r| r.em_uso() == r.novas()) {
+    if !dados::falta_neste_pc() {
         return;
     }
     if deteccao::app_aberto() {
@@ -325,7 +326,7 @@ fn mudar_pastas_de_dados() {
         registro::linha("dados: o MaxDevMod antigo está aberto; a mudança das pastas fica para a próxima vez");
         return;
     }
-    registro::linha("dados: copiando as pastas app.westplay para as de nome novo (MaxDevMod)");
+    registro::linha("dados: copiando app.westplay e Documentos\\WestPlay para as pastas de nome novo (MaxDevMod)");
     match dados::migrar_deste_pc() {
         Ok(feito) => registro::linha(&format!("dados: pastas novas em uso ({feito:?})")),
         Err(e) => registro::linha(&format!("dados: a cópia falhou, seguem as pastas antigas: {e}")),

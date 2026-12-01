@@ -2,6 +2,8 @@
 //! version and DLCs), the player's profiles and the mods each one plays with, and which of them carry a map.
 //! Finding is read-only; building WestPlay's game mod writes only its own file (`game_mod`).
 
+/// MaxDevMod's names on the PC (its Documents folder, plugin and mods), and WestPlay's before them.
+pub use westplay_shared::names;
 pub mod cab_mark;
 pub mod clerk;
 pub mod developer;

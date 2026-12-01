@@ -135,7 +135,7 @@ fn queue(job: Job) -> Result<(), Job> {
 }
 
 pub fn log_dir() -> &'static PathBuf {
-    LOG_DIR.get_or_init(|| documents_dir().join("WestPlay").join("logs"))
+    LOG_DIR.get_or_init(|| documents_dir().join(westplay_shared::names::DOCUMENTS_FOLDER).join("logs"))
 }
 
 /// The game's id as the SDK gave it at load (`ats`, `eut2`), for [`game_dir`].
@@ -148,7 +148,7 @@ pub fn set_game(game_id: &str) {
 
 /// WestPlay's root folder in Documents (`Documents\WestPlay`).
 pub fn westplay_dir() -> PathBuf {
-    log_dir().parent().map_or_else(|| documents_dir().join("WestPlay"), Path::to_path_buf)
+    log_dir().parent().map_or_else(|| documents_dir().join(westplay_shared::names::DOCUMENTS_FOLDER), Path::to_path_buf)
 }
 
 /// The game's own folder in WestPlay's (`westplay_shared::westplay_game_folder`): its mod and the files setup writes

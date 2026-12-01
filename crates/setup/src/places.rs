@@ -112,12 +112,17 @@ fn homedir(options: &str) -> Option<PathBuf> {
     words.get(at + 1).filter(|folder| !folder.starts_with('-')).map(PathBuf::from)
 }
 
+/// MaxDevMod's folder in Documents (`Documents\MaxDevMod`; `Documents\WestPlay` up to the Etapa 7).
+pub fn maxdevmod_documents() -> Option<PathBuf> {
+    Some(documents()?.join(westplay_shared::names::DOCUMENTS_FOLDER))
+}
+
 /// WestPlay's own folder in Documents (in Windows' Documents, as the plugin finds it) for the game it works with now
 /// (`game::current`): its screens mod, which the plugin mounts into the game itself (`game_mod`), and what goes
 /// with it. ATS's is WestPlay's folder itself, its logs' too; ETS2's a folder in it
 /// (`westplay_shared::westplay_game_folder`).
 pub fn westplay_documents() -> Option<PathBuf> {
-    let dir = documents()?.join("WestPlay");
+    let dir = maxdevmod_documents()?;
     Some(match westplay_shared::westplay_game_folder(crate::game::current().sdk_id()) {
         Some(folder) => dir.join(folder),
         None => dir,

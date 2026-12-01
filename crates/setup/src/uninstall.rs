@@ -24,9 +24,12 @@ pub fn remove_mod(game_documents: &Path) -> io::Result<()> {
     remove_mod_from(&game_documents.join("mod"))
 }
 
-/// Removes WestPlay's screens mod (and a copy left half-written) from `dir`.
+/// Removes the screens mod (and a copy left half-written) from `dir`, by its name now and by WestPlay's.
 pub fn remove_mod_from(dir: &Path) -> io::Result<()> {
-    for file in [dir.join(game_mod::FILE_NAME), dir.join(format!("{}.partial", game_mod::FILE_NAME))] {
+    let files = [game_mod::FILE_NAME, game_mod::OLD_FILE_NAME]
+        .into_iter()
+        .flat_map(|name| [dir.join(name), dir.join(format!("{name}.partial"))]);
+    for file in files {
         match std::fs::remove_file(&file) {
             Ok(()) => {}
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
@@ -38,7 +41,7 @@ pub fn remove_mod_from(dir: &Path) -> io::Result<()> {
 
 /// How a profile lists WestPlay's mod: its package is the mod's file without `.scs` (`westplay|WestPlay`).
 pub fn is_westplay(entry: &str) -> bool {
-    entry.split('|').next() == Some(game_mod::FILE_NAME.trim_end_matches(".scs"))
+    entry.split('|').next() == Some(game_mod::OLD_FILE_NAME.trim_end_matches(".scs"))
 }
 
 /// What taking WestPlay out of the profiles did.
@@ -157,11 +160,11 @@ mod tests {
         let docs = folder("mod");
         let mods = docs.join("mod");
         std::fs::create_dir_all(&mods).unwrap();
-        std::fs::write(mods.join(game_mod::FILE_NAME), b"mod").unwrap();
+        std::fs::write(mods.join(game_mod::OLD_FILE_NAME), b"mod").unwrap();
         std::fs::write(mods.join("promods.scs"), b"theirs").unwrap();
         remove_mod(&docs).unwrap();
         remove_mod(&docs).unwrap();
-        assert!(!mods.join(game_mod::FILE_NAME).exists());
+        assert!(!mods.join(game_mod::OLD_FILE_NAME).exists());
         assert!(mods.join("promods.scs").exists());
         // WestPlay's own folder, its half-written copy too.
         let ours = docs.join("WestPlay");

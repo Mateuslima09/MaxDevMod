@@ -20,9 +20,9 @@ use std::ffi::{CString, c_char, c_void};
 use std::path::{Path, PathBuf};
 
 /// The low suspension's archive, beside WestPlay's mod (`westplay_setup::low_suspension::FILE_NAME`).
-const LOW_SUSPENSION: &str = "westplay_suspensao.scs";
+const LOW_SUSPENSION: &str = westplay_shared::names::SUSPENSION_FILE;
 /// Custom headlights archive (color, intensity, range, beam angle & pitch: `westplay_setup::headlights::FILE_NAME`).
-const HEADLIGHTS: &str = "westplay_farois.scs";
+const HEADLIGHTS: &str = westplay_shared::names::HEADLIGHTS_FILE;
 
 use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -124,7 +124,7 @@ pub(crate) fn game_folder(game_id: &str) -> Option<&'static str> {
 /// On the game's main thread, from the plugin's init.
 pub unsafe fn mount(game_id: &str) {
     // Its own game's: ATS's and ETS2's, each built from its game (`crate::log::game_dir`).
-    let path = Some(crate::log::game_dir().join("westplay.scs"));
+    let path = Some(crate::log::game_dir().join(westplay_shared::names::MOD_FILE));
     // One WestPlay made while the game had this one open (`westplay_setup::game_mod::install`): in its place now,
     // before the game has it open.
     // And the low suspension & custom headlights archives beside it, the same way.
@@ -156,8 +156,8 @@ pub unsafe fn mount(game_id: &str) {
         log!("mod mount: no {looked}: nothing mounted (beside it: {beside:?})");
         return;
     };
-    let old =
-        game_folder(game_id).map(|folder| crate::log::documents_dir().join(folder).join("mod").join("westplay.scs"));
+    let old = game_folder(game_id)
+        .map(|folder| crate::log::documents_dir().join(folder).join("mod").join(westplay_shared::names::OLD_MOD_FILE));
     if let Some(old) = old.filter(|old| old.is_file()) {
         log!("mod mount: WestPlay 1.2's mod is still in {} (two would stop the game): nothing mounted", old.display());
         return;
@@ -167,7 +167,7 @@ pub unsafe fn mount(game_id: &str) {
     // open, so it lasts as long as the process).
     unsafe {
         let name: Vec<u16> =
-            format!("Local\\WestPlay.ModMounted.{}", GetCurrentProcessId()).encode_utf16().chain([0]).collect();
+            format!("Local\\MaxDevMod.ModMounted.{}", GetCurrentProcessId()).encode_utf16().chain([0]).collect();
         if CreateMutexW(None, false, PCWSTR(name.as_ptr())).is_err() || GetLastError() == ERROR_ALREADY_EXISTS {
             log!("mod mount: already mounted in this game process");
             return;

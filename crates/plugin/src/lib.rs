@@ -219,7 +219,7 @@ fn maybe_launch_app() {
         // Already running: `Local\WestPlay.Instance` is held by `westplay.exe` for its lifetime.
         // SAFETY: static wide string; if the mutex exists, we immediately close our handle and skip launching.
         if let Ok(handle) = unsafe {
-            OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, windows::core::w!(r"Local\WestPlay.Instance"))
+            OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, windows::core::w!(r"Local\MaxDevMod.Instance"))
         } {
             unsafe {
                 let _ = CloseHandle(handle);

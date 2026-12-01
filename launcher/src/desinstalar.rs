@@ -78,9 +78,12 @@ impl Lugares {
             documentos.push(PathBuf::from(home).join("Documents"));
         }
         for docs in documentos {
-            let pasta = docs.join("WestPlay");
-            if !pastas.iter().any(|(_, p)| mesma(p, &pasta)) {
-                pastas.push(("Logs, frota, fretes, mod de telas, Mapa Vivo e abrir com o jogo", pasta));
+            // A pasta com o nome de agora e a do WestPlay (até a Etapa 7), que pode ter ficado.
+            for nome in [westplay_setup::names::DOCUMENTS_FOLDER, westplay_setup::names::OLD_DOCUMENTS_FOLDER] {
+                let pasta = docs.join(nome);
+                if !pastas.iter().any(|(_, p)| mesma(p, &pasta)) {
+                    pastas.push(("Logs, frota, fretes, mod de telas, Mapa Vivo e abrir com o jogo", pasta));
+                }
             }
         }
         Self {
@@ -114,18 +117,23 @@ pub struct Item {
 pub fn plano(l: &Lugares) -> Vec<Item> {
     let mut itens = Vec::new();
     for jogo in &l.jogos {
-        let dll = jogo.plugins_dir().join(plugin::FILE_NAME);
-        if dll.is_file() {
-            itens.push(Item {
-                tipo: "plugin",
-                descricao: format!("Plugin no {}", jogo.kind.name()),
-                caminho: crate::registro::sem_usuario(&dll),
-                bytes: std::fs::metadata(&dll).ok().map(|m| m.len()),
-            });
-        }
+        // O plugin com o nome de agora ou o do WestPlay (até a Etapa 7): o mesmo item, e sai do mesmo jeito.
+        let Some(dll) = [plugin::FILE_NAME, plugin::OLD_FILE_NAME]
+            .into_iter()
+            .map(|nome| jogo.plugins_dir().join(nome))
+            .find(|dll| dll.is_file())
+        else {
+            continue;
+        };
+        itens.push(Item {
+            tipo: "plugin",
+            descricao: format!("Plugin no {}", jogo.kind.name()),
+            caminho: crate::registro::sem_usuario(&dll),
+            bytes: std::fs::metadata(&dll).ok().map(|m| m.len()),
+        });
     }
     for (tipo, docs) in &l.documentos_jogos {
-        let scs = docs.join("mod").join(game_mod::FILE_NAME);
+        let scs = docs.join("mod").join(game_mod::OLD_FILE_NAME);
         if scs.is_file() {
             itens.push(Item {
                 tipo: "mod",
@@ -250,8 +258,8 @@ pub struct Relatorio {
 pub fn executar(l: &Lugares, admin: bool) -> Relatorio {
     let mut r = Relatorio::default();
     for jogo in &l.jogos {
-        let dll = jogo.plugins_dir().join(plugin::FILE_NAME);
-        if !dll.is_file() {
+        let tem = [plugin::FILE_NAME, plugin::OLD_FILE_NAME].iter().any(|nome| jogo.plugins_dir().join(nome).is_file());
+        if !tem {
             continue;
         }
         let nome = format!("plugin do {}", jogo.kind.name());
@@ -436,7 +444,7 @@ mod testes {
         escrever(&plugins.join("outro.dll"), "plugin de outra pessoa");
         escrever(&jogo_dir.join("base.scs"), "jogo");
         let docs = raiz.join("Documents").join("American Truck Simulator");
-        escrever(&docs.join("mod").join(game_mod::FILE_NAME), "nosso mod");
+        escrever(&docs.join("mod").join(game_mod::OLD_FILE_NAME), "nosso mod");
         escrever(&docs.join("mod").join("mapa.scs"), "mod do jogador");
         escrever(&docs.join("config.cfg"), "uset g_developer \"1\"\nuset r_fullscreen \"1\"\n");
         let dados = raiz.join("Local").join("app.westplay");
@@ -468,7 +476,7 @@ mod testes {
         assert!(r.falhas.is_empty(), "{:?}", r.falhas);
         assert!(r.precisa_admin.is_empty());
         assert!(!plugins.join(plugin::FILE_NAME).exists());
-        assert!(!docs.join("mod").join(game_mod::FILE_NAME).exists());
+        assert!(!docs.join("mod").join(game_mod::OLD_FILE_NAME).exists());
         assert!(!dados.exists() && !docs_westplay.exists() && !programa.exists());
         // O que não é do MaxDevMod fica.
         assert!(plugins.join("outro.dll").exists());

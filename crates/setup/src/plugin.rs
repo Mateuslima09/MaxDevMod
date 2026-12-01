@@ -19,7 +19,15 @@ use windows::core::{HSTRING, PCWSTR, w};
 use crate::game::Game;
 
 /// The plugin's file, in the game's plugins folder.
-pub const FILE_NAME: &str = "westplay.dll";
+pub const FILE_NAME: &str = westplay_shared::names::PLUGIN_FILE;
+/// The plugin's file as WestPlay named it. Installing MaxDevMod's takes it out of the game (two plugins would fight
+/// over the screens), set aside beside it as [`SET_ASIDE`] (the game loads only `.dll` files); uninstalling removes
+/// it too.
+pub const OLD_FILE_NAME: &str = westplay_shared::names::OLD_PLUGIN_FILE;
+/// What the old plugin is renamed to when MaxDevMod's goes in: kept, not loaded (to go back: rename it again).
+pub const SET_ASIDE: &str = "westplay.dll.antigo";
+/// The file the build makes (`cargo build -p westplay-plugin`), before it's installed under [`FILE_NAME`].
+pub const BUILT_FILE_NAME: &str = "westplay.dll";
 /// The argument WestPlay is started with, as administrator, to copy the plugin and nothing else.
 const COPY_ARGUMENT: &str = "--westplay-install-plugin";
 /// The same, to remove it and nothing else (uninstalling).
@@ -82,6 +90,10 @@ impl From<io::Error> for InstallError {
 pub fn state(game: &Game, ours: &Path) -> io::Result<State> {
     let installed = match std::fs::read(game.plugins_dir().join(FILE_NAME)) {
         Ok(bytes) => bytes,
+        // Only WestPlay's old file there: one to replace.
+        Err(error) if error.kind() == io::ErrorKind::NotFound && game.plugins_dir().join(OLD_FILE_NAME).is_file() => {
+            return Ok(State::Different);
+        }
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(State::Missing),
         Err(error) => return Err(error),
     };
@@ -124,11 +136,14 @@ pub fn uninstall(game: &Game) -> Result<(), InstallError> {
 
 fn remove_from(plugins: &Path) -> Result<(), InstallError> {
     let target = plugins.join(FILE_NAME);
+    let old = plugins.join(OLD_FILE_NAME);
     // The game holding it (running) told apart from a folder needing rights, as when installing.
-    if target.exists() {
-        std::fs::OpenOptions::new().write(true).open(&target)?;
+    for loaded in [&target, &old] {
+        if loaded.exists() {
+            std::fs::OpenOptions::new().write(true).open(loaded)?;
+        }
     }
-    for file in [target, plugins.join(format!("{FILE_NAME}.partial"))] {
+    for file in [target, plugins.join(format!("{FILE_NAME}.partial")), old] {
         match std::fs::remove_file(&file) {
             Ok(()) => {}
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
@@ -144,8 +159,11 @@ fn copy_into(ours: &Path, plugins: &Path) -> Result<PathBuf, InstallError> {
     // loaded file is refused as "access denied" too). Opening it to write, as nobody may while it's loaded,
     // says "in use"; it's closed again untouched. (Append alone isn't enough: Windows lets a loaded DLL be
     // opened for that.)
-    if target.exists() {
-        std::fs::OpenOptions::new().write(true).open(&target)?;
+    let old = plugins.join(OLD_FILE_NAME);
+    for loaded in [&target, &old] {
+        if loaded.exists() {
+            std::fs::OpenOptions::new().write(true).open(loaded)?;
+        }
     }
     std::fs::create_dir_all(plugins)?;
     let partial = plugins.join(format!("{FILE_NAME}.partial"));
@@ -153,6 +171,11 @@ fn copy_into(ours: &Path, plugins: &Path) -> Result<PathBuf, InstallError> {
     if let Err(error) = std::fs::rename(&partial, &target) {
         let _ = std::fs::remove_file(&partial);
         return Err(error.into());
+    }
+    // WestPlay's old plugin out of the game, set aside (not loaded): with both, two plugins would fight over the
+    // screens.
+    if old.is_file() {
+        std::fs::rename(&old, plugins.join(SET_ASIDE))?;
     }
     Ok(target)
 }
@@ -281,6 +304,27 @@ mod tests {
         uninstall(&game).unwrap();
         assert_eq!(state(&game, &ours).unwrap(), State::Missing);
         uninstall(&game).unwrap();
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn takes_westplays_old_plugin_out_of_the_game() {
+        let (game, ours, root) = setup("old");
+        let plugins = game.plugins_dir();
+        std::fs::create_dir_all(&plugins).unwrap();
+        std::fs::write(plugins.join(OLD_FILE_NAME), b"westplay").unwrap();
+        // Only the old one there: it needs replacing.
+        assert_eq!(state(&game, &ours).unwrap(), State::Different);
+        install(&game, &ours).unwrap();
+        assert_eq!(state(&game, &ours).unwrap(), State::Current);
+        // Out of the game, kept beside it under a name the game doesn't load.
+        assert!(!plugins.join(OLD_FILE_NAME).exists());
+        assert_eq!(std::fs::read(plugins.join(SET_ASIDE)).unwrap(), b"westplay");
+        // Uninstalling takes either name out.
+        std::fs::write(plugins.join(OLD_FILE_NAME), b"westplay").unwrap();
+        uninstall(&game).unwrap();
+        assert!(!plugins.join(FILE_NAME).exists());
+        assert!(!plugins.join(OLD_FILE_NAME).exists());
         let _ = std::fs::remove_dir_all(root);
     }
 

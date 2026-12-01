@@ -35,7 +35,7 @@ fn lugares() -> Option<Lugares> {
     Some(Lugares {
         config: pastas.config,
         dados: pastas.dados,
-        plugin: achar(westplay_setup::plugin::FILE_NAME),
+        plugin: achar(westplay_setup::plugin::FILE_NAME).or_else(|| achar(westplay_setup::plugin::BUILT_FILE_NAME)),
         ui: achar("ui").filter(|d| d.join("cabin.html").is_file()),
         programa: None,
     })

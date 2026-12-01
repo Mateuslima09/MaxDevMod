@@ -17,7 +17,8 @@ Este documento é só um plano. Nada foi mudado, compilado ou instalado para esc
 | Teste das Etapas 1 a 4 | **Feito pelo dono em 01/12/2026**: tudo funcionando igual no jogo, inclusive um mapa montado e o Mapa Vivo (faltam só polimentos) |
 | 5. Programa MaxDevMod | **Começada em 01/12/2026**: o programa instalado passa a ser `MaxDevMod.exe` (`launcher\tools\etapa.ps1 -Etapa 5 -Acao instalar`; o `maxdev-launcher.exe` sai), e os avisos do motor dizem MaxDevMod. Falta: o atualizador atualizar o próprio Launcher, instalar no PC e o seu teste |
 | 6. Pastas de dados | **Começada em 01/12/2026**: o Launcher copia na primeira abertura `%APPDATA%\app.westplay` → `%APPDATA%\MaxDevMod` e `%LOCALAPPDATA%\app.westplay` → `%LOCALAPPDATA%\MaxDevMod Dados` (cartão "Trazendo seus dados"; o motor liga depois), grava `migracao-feita.txt` e passa a usar as novas; as antigas ficam. Código em `launcher/src/dados.rs`. Falta instalar (`etapa.ps1 -Etapa 6`) e o seu teste (contas continuam logadas?) |
-| 7 e 8 | Não feitas |
+| 7. Plugin novo | **Começada em 01/12/2026** (pull request, ainda não instalada): plugin `maxdevmod.dll`, `Documents\MaxDevMod`, mods `maxdevmod*.scs`, canais `Local\MaxDevMod.*`, `Bridge.v61` (nomes em `crates/shared/src/names.rs`). Ao instalar, o `westplay.dll` de cada jogo vira `westplay.dll.antigo` (o jogo não carrega). O Launcher copia `Documents\WestPlay` → `Documents\MaxDevMod` na primeira abertura e renomeia os mods (`dados::migrar_documentos`); a antiga fica. `%LOCALAPPDATA%\WestPlay\personagem` ainda não muda. Instalar junto com a 6: `etapa.ps1 -Etapa 7 -ComPlugin`, jogo fechado. **Depois de instalar, não abra o app antigo** (ele poria o `westplay.dll` de volta) |
+| 8 | Não feita |
 
 **A ideia em uma frase:** o programa antigo (`westplay.exe`) tem duas partes, a **janela** e o **motor**. A janela
 será trocada pelo Launcher. O motor é o que realmente faz as coisas funcionarem no jogo, e ele **não será refeito**:
@@ -291,17 +292,17 @@ combinar os mesmos nomes.
 - A pasta de documentos muda para `Documents\MaxDevMod` (copiando a antiga, sem apagar) e os arquivos das pessoas
   para dentro dos dados do programa novo.
 - **Ao instalar o plugin novo, o `westplay.dll` antigo é retirado** dos dois jogos. Se ficassem os dois, o jogo
-  carregaria dois plugins brigando pela mesma tela. O instalador também troca o `westplay.scs` pelo `maxdevmod.scs`
-  na lista de mods de cada perfil (o código de mexer nos perfis já existe e é testado, `crates/setup/src/uninstall.rs`).
-- O `westplay.dll` retirado vai para a pasta de backup, não para o lixo.
+  carregaria dois plugins brigando pela mesma tela. (O mod de telas não está na lista de mods dos perfis: o plugin o
+  monta sozinho a partir de `Documents\MaxDevMod`, então basta renomear o arquivo.)
+- O `westplay.dll` retirado fica ao lado, como `westplay.dll.antigo` (o jogo só carrega `.dll`), não vai para o lixo.
 - A proteção do TruckersMP (`crates/plugin/src/truckersmp.rs`) não muda.
 
 **Backup:** o geral, mais o `westplay.dll` e a lista de mods de cada perfil.
 **Seu teste no jogo:** a lista completa da Etapa 4 nos dois jogos (ETS2 e ATS), mais: na pasta `plugins` de cada jogo
 só existe `maxdevmod.dll`; o Gerenciador de mods do jogo mostra o mod novo e não o antigo; TruckersMP com as funções
 protegidas desligadas.
-**Como voltar:** com o jogo fechado, tirar o `maxdevmod.dll`, devolver o `westplay.dll` do backup e abrir o app antigo
-(ele reinstala o próprio mod no perfil). As pastas antigas continuam intactas.
+**Como voltar:** com o jogo fechado, `etapa.ps1 -Etapa 7 -Acao voltar` (tira o `maxdevmod.dll` e devolve o
+`westplay.dll` do backup). As pastas antigas continuam intactas.
 
 ---
 

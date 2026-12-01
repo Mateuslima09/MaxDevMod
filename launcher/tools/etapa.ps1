@@ -14,6 +14,10 @@
 #          %APPDATA%\MaxDevMod e %LOCALAPPDATA%\app.westplay -> %LOCALAPPDATA%\MaxDevMod Dados (sem apagar as antigas).
 #          "voltar" tira só a marca "migracao-feita.txt": tudo volta a usar as pastas antigas (as novas ficam, e a
 #          próxima abertura do Launcher novo copia de novo por cima delas).
+# Etapa 7: igual à 6, e o plugin novo: entra nos dois jogos como maxdevmod.dll (o westplay.dll sai do jogo, guardado
+#          ao lado como westplay.dll.antigo, que o jogo não carrega, e no backup); Documents\WestPlay é copiado para
+#          Documents\MaxDevMod com os mods renomeados (westplay.scs -> maxdevmod.scs...). "voltar" devolve o
+#          westplay.dll, tira o maxdevmod.dll e faz o jogo abrir o app antigo.
 #
 # instalar: confere jogo e MaxDevMod fechados, faz o backup geral em Documents\MaxDevMod-backups\<data>-etapa-N
 #           (fora das pastas que o MaxDevMod usa e que o Desinstalar apaga) e instala o app + plugin compilados
@@ -150,7 +154,43 @@ if ($Acao -eq 'instalar') {
         $progUi = Join-Path $prog 'ui'
         if (Test-Path $progUi) { Remove-Item $progUi -Recurse -Force }
         Copy-Item $ui $progUi -Recurse
-        if ($ComPlugin) {
+        if ($Etapa -ge 7) {
+            # O plugin com o nome novo, nos jogos e ao lado do Launcher (a referência dele); o westplay.dll sai do jogo.
+            Write-Host 'Instalando o plugin novo (maxdevmod.dll) nos jogos...'
+            Copy-Item $dll (Join-Path $prog 'maxdevmod.dll') -Force
+            Remove-Item (Join-Path $prog 'westplay.dll') -Force -ErrorAction SilentlyContinue
+            foreach ($p in $plugins) {
+                $novo = Join-Path $p 'maxdevmod.dll'
+                $velho = Join-Path $p 'westplay.dll'
+                $guardado = Join-Path $p 'westplay.dll.antigo'
+                $comando = "Copy-Item -LiteralPath '$dll' -Destination '$novo' -Force; if (Test-Path -LiteralPath '$velho') { Move-Item -LiteralPath '$velho' -Destination '$guardado' -Force }"
+                try {
+                    Invoke-Expression $comando
+                } catch {
+                    Start-Process powershell -Verb RunAs -Wait -ArgumentList '-NoProfile', '-Command', $comando
+                }
+            }
+            # Documents\WestPlay -> Documents\MaxDevMod (o Launcher faria o mesmo ao abrir; aqui fica pronto antes do jogo).
+            $docsNova = Join-Path $docs 'MaxDevMod'
+            $docsAntiga = Join-Path $docs 'WestPlay'
+            if (-not (Test-Path (Join-Path $docsNova 'migracao-feita.txt'))) {
+                if (Test-Path $docsAntiga) {
+                    robocopy $docsAntiga $docsNova /E /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+                    if ($LASTEXITCODE -ge 8) { throw "Não deu para copiar $docsAntiga (robocopy $LASTEXITCODE)." }
+                }
+                New-Item -ItemType Directory -Force $docsNova | Out-Null
+                $renomear = @{ 'westplay.scs' = 'maxdevmod.scs'; 'westplay_suspensao.scs' = 'maxdevmod_suspensao.scs';
+                    'westplay_suspensao.txt' = 'maxdevmod_suspensao.txt'; 'westplay_farois.scs' = 'maxdevmod_farois.scs';
+                    'westplay_farois.txt' = 'maxdevmod_farois.txt' }
+                foreach ($dir in @((Get-Item $docsNova)) + @(Get-ChildItem $docsNova -Directory)) {
+                    foreach ($de in $renomear.Keys) {
+                        $f = Join-Path $dir.FullName $de
+                        if (Test-Path $f) { Move-Item $f (Join-Path $dir.FullName $renomear[$de]) -Force }
+                    }
+                }
+                [IO.File]::WriteAllText((Join-Path $docsNova 'migracao-feita.txt'), "Pasta trazida de $docsAntiga.`n")
+            }
+        } elseif ($ComPlugin) {
             Write-Host 'Instalando também o plugin novo nos jogos...'
             Copy-Item $dll (Join-Path $app 'westplay.dll') -Force
             foreach ($p in $plugins) {
@@ -161,11 +201,14 @@ if ($Acao -eq 'instalar') {
                 }
             }
         }
-        # O plugin de referência (o mesmo que está no jogo), para o Launcher instalar e comparar.
-        Copy-Item (Join-Path $app 'westplay.dll') (Join-Path $prog 'westplay.dll') -Force
+        if ($Etapa -lt 7) {
+            # O plugin de referência (o mesmo que está no jogo), para o Launcher instalar e comparar.
+            Copy-Item (Join-Path $app 'westplay.dll') (Join-Path $prog 'westplay.dll') -Force
+        }
         Set-Atalhos $instalado
         # O jogo passa a abrir o Launcher (o motor dele grava o mesmo ao ligar; aqui já fica certo antes).
-        $marca = Join-Path $docs 'WestPlay\auto_launch.txt'
+        $pastaDocs = if ($Etapa -ge 7) { 'MaxDevMod' } else { 'WestPlay' }
+        $marca = Join-Path $docs "$pastaDocs\auto_launch.txt"
         if (Test-Path $marca) { [IO.File]::WriteAllText($marca, $instalado) }
     }
     Write-Host "Etapa $Etapa instalada. Backup: $destino"
@@ -185,6 +228,16 @@ if ($Acao -eq 'instalar') {
             Start-Process powershell -Verb RunAs -Wait -ArgumentList '-NoProfile', '-Command', "Copy-Item -LiteralPath '$dll' -Destination '$(Join-Path $para 'westplay.dll')' -Force"
         }
     }
+    if ($Etapa -ge 7) {
+        # O maxdevmod.dll sai dos jogos (o westplay.dll do backup já voltou acima) e o guardado também.
+        foreach ($p in $plugins) {
+            $comando = "Remove-Item -LiteralPath '$(Join-Path $p 'maxdevmod.dll')', '$(Join-Path $p 'westplay.dll.antigo')' -Force -ErrorAction SilentlyContinue"
+            try { Invoke-Expression $comando } catch { Start-Process powershell -Verb RunAs -Wait -ArgumentList '-NoProfile', '-Command', $comando }
+        }
+        $marcaDocs = Join-Path $docs 'MaxDevMod\migracao-feita.txt'
+        if (Test-Path $marcaDocs) { Remove-Item $marcaDocs -Force }
+        Write-Host 'O plugin antigo (westplay.dll) voltou aos jogos; Documents\WestPlay volta a valer.'
+    }
     if ($Etapa -ge 6) {
         $marcaDados = Join-Path $env:LOCALAPPDATA 'MaxDevMod Dados\migracao-feita.txt'
         if (Test-Path $marcaDados) { Remove-Item $marcaDados -Force }
@@ -195,9 +248,9 @@ if ($Acao -eq 'instalar') {
         # O Launcher volta como era antes da etapa (com o nome antigo, maxdev-launcher.exe), e os atalhos com ele.
         robocopy $launcherBackup $prog /MIR /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
         if ($LASTEXITCODE -ge 8) { throw "Não deu para devolver o Launcher (robocopy $LASTEXITCODE)." }
-        $antigo = Join-Path $prog 'maxdev-launcher.exe'
-        if (Test-Path $antigo) { Set-Atalhos $antigo }
-        Write-Host 'O Launcher voltou ao nome antigo (maxdev-launcher.exe).'
+        $devolvido = @('MaxDevMod.exe', 'maxdev-launcher.exe') | ForEach-Object { Join-Path $prog $_ } | Where-Object { Test-Path $_ } | Select-Object -First 1
+        if ($devolvido) { Set-Atalhos $devolvido }
+        Write-Host "O Launcher voltou como era antes da etapa ($devolvido)." 
     }
     if ($Etapa -ge 4) {
         # O jogo volta a abrir o app antigo (o Launcher continua instalado, sem abrir com o jogo).
