@@ -1,4 +1,4 @@
-; Os passos do MaxDevMod no instalador do Launcher (Etapa 8, docs/launcher/MIGRACAO.md), pelos ganchos do
+﻿; Os passos do MaxDevMod no instalador do Launcher (Etapa 8, docs/launcher/MIGRACAO.md), pelos ganchos do
 ; instalador do Tauri (`bundle.windows.nsis.installerHooks`, launcher/tauri.instalador.conf.json).
 
 !include LogicLib.nsh

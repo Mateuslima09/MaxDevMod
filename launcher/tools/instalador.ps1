@@ -1,4 +1,4 @@
-# Etapa 8 (docs/launcher/MIGRACAO.md): monta o instalador do MaxDevMod Launcher.
+﻿# Etapa 8 (docs/launcher/MIGRACAO.md): monta o instalador do MaxDevMod Launcher.
 #   powershell -ExecutionPolicy Bypass -File launcher\tools\instalador.ps1
 # Compila o plugin (vai como maxdevmod.dll), as telas do motor (ui\dist) e o Launcher (vai como MaxDevMod.exe), e
 # sai em target\release\bundle\nsis\MaxDevMod Launcher_<versão>_x64-setup.exe. Não instala nada neste PC e não
