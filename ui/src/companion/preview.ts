@@ -363,7 +363,7 @@ export function answer(command: string, args?: Record<string, unknown>): Promise
       }, 1200)
       return later(undefined)
     case 'open_support_page':
-      window.open('https://github.com/Mateuslima09/ETS-ATS-CarPlay', '_blank', 'noopener')
+      window.open('https://github.com/Mateuslima09/MaxDevMod', '_blank', 'noopener')
       return later(undefined)
     case 'app_log_place':
       return later('C:\\Users\\Player\\Documents\\WestPlay\\logs\\app.log')

@@ -85,7 +85,7 @@ pub fn apple_music_check(accounts: State<Accounts>) {
 }
 
 /// The project's official GitHub repository page ("Meu Git").
-const SUPPORT_PAGE: &str = "https://github.com/Mateuslima09/ETS-ATS-CarPlay";
+const SUPPORT_PAGE: &str = "https://github.com/Mateuslima09/MaxDevMod";
 
 /// Opens the support page (Support me) in the player's browser. The address is fixed here, so the companion
 /// can't open any other.

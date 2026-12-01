@@ -24,7 +24,7 @@ falhas. Se algo não funcionar, veja a parte [7. Problemas comuns](#7-problemas-
 ### Instalar
 
 1. Feche o jogo.
-2. Baixe o instalador na página de [versões](https://github.com/Mateuslima09/ETS-ATS-CarPlay/releases) e rode.
+2. Baixe o instalador na página de [versões](https://github.com/Mateuslima09/MaxDevMod/releases) e rode.
 3. O app do MaxDevMod abre e guia você: acha o jogo, instala o plugin e o mod de telas e monta o seu mapa. A montagem
    do mapa só acontece com o jogo fechado.
 4. Pronto. Abra o jogo e entre num caminhão.
@@ -408,7 +408,7 @@ app do PC.
 
 O Windows 11 pode ter o Controle Inteligente de Aplicativos ligado. Ele bloqueia alguns programas não assinados, como
 o MaxDevMod, sem a opção "Executar assim mesmo". Se isso acontecer, avise o autor no
-[GitHub](https://github.com/Mateuslima09/ETS-ATS-CarPlay) e use a versão anterior enquanto isso. Desligar esse
+[GitHub](https://github.com/Mateuslima09/MaxDevMod) e use a versão anterior enquanto isso. Desligar esse
 recurso é escolha sua: ele fica em **Segurança do Windows → Controle de aplicativos e do navegador**, e depois de
 desligado o Windows não deixa religar sem reinstalar o sistema.
 

@@ -353,6 +353,6 @@ export const words: CompanionWords = {
     title: 'My Git',
     sub: 'Enjoying MaxDevMod? Visit the official repository on GitHub, check out the project and leave a star ⭐ to support it.',
     button: 'View on GitHub',
-    note: 'Opens github.com/Mateuslima09/ETS-ATS-CarPlay in your browser.',
+    note: 'Opens github.com/Mateuslima09/MaxDevMod in your browser.',
   },
 }

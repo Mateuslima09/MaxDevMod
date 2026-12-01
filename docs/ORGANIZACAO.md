@@ -2,6 +2,17 @@
 
 Data: 01/12/2026. Só análise: nada foi movido, renomeado ou apagado para escrever este documento.
 
+## Andamento
+
+- **Fase A feita em 01/12/2026:** sobras da pasta de cima movidas para `arquivo` (com um LEIA.md) e `pesquisa`;
+  endereço do GitHub neste PC trocado para `MaxDevMod.git`; links de Suporte (motor, manual e 42 arquivos de idioma) para
+  `github.com/Mateuslima09/MaxDevMod`; pacote npm `maxdevmod` e `npm run build` consertado; apagadas as branches
+  `ats-port`, `chore/graphify-setup`, `local/sem-tela-cheia` e `local/tiktok-nota-fiscal-engate` (todas já no `main`).
+- **Achado na Fase A:** 57 dos 532 testes da interface já falhavam antes (a mesma conta no último commit, sem as
+  mudanças): `words.test` (40, idiomas da janela antiga com chaves faltando), `connectHost` (8), `store` (5),
+  `prefs` (2, conversão de moeda do Nupay), `playsHere` (2). Entram na Fase C: consertar antes de ligar a conferência
+  automática.
+
 **Resumo:** o código é bom e bem testado (845 testes em Rust, 75 na interface), mas a "casa" está desarrumada:
 nomes antigos em todo lugar (ATS-CarPlay, ETS-ATS-CarPlay, WestPlay), coisas soltas na pasta de cima, código do
 app antigo que vai deixar de ser usado, alguns arquivos gigantes e nenhuma conferência automática a cada mudança.
@@ -95,7 +106,7 @@ Regra daqui para frente: arquivo novo passou de ~1.000 linhas, divide.
 |---|---|---|---|
 | **A** | Arrumar a pasta de cima (mover sobras para `arquivo`/`pesquisa`), trocar o endereço do GitHub neste PC, links de suporte para `MaxDevMod`, consertar `npm run build`, apagar branches já juntadas | Baixo, tudo com volta | Seu OK |
 | **B** | Renomear `ATS-CarPlay` → `MaxDevMod` e `westplay-base` → `codigo` | Médio | Todas as abas do Claude fechadas; copiar a memória do Claude para o caminho novo; refazer o `wp-sonda` (ou apagá-lo antes) |
-| **C** | Um comando de compilar e testes automáticos no GitHub | Baixo | — |
+| **C** | Consertar os 57 testes da interface que já falham; um comando de compilar; testes automáticos no GitHub | Baixo | — |
 | **D** | Renomear as peças `westplay-*` → `maxdev-*` (invisível para o jogador) | Baixo, trabalho grande e mecânico | Fazer junto com a Etapa 7 da migração (plugin novo), para mexer uma vez só |
 | **E** | Dividir os arquivos gigantes, um por vez, com testes antes e depois | Baixo por arquivo | Fazer quando cada parte for mexida de novo |
 | **F** | Tirar `app/` e a interface antiga | Médio | Depois da Etapa 8 (instalador do Launcher) e do app antigo desinstalado |
