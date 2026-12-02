@@ -33,6 +33,9 @@ pub const DEALER_ICON: &str = "dealer_ico";
 pub const RECRUITMENT_ICON: &str = "recruit_ico";
 pub const WEIGH_ICON: &str = "weigh_ico";
 
+/// A map area's colour (map areas' numbering: 0 road, 1 light, 2 dark, 3 green): the memory's isn't read yet.
+const AREA_COLOR: u32 = 1;
+
 /// Its first line.
 pub const HEADER: &str = "# MaxDevMod mapa vivo 1";
 
@@ -204,6 +207,22 @@ pub fn parse(text: &str, prefab_of: impl Fn(&str) -> Option<Prefab>, definitions
                 });
             }
             Some("E") if f.len() >= 5 => company_lines.push(f.iter().map(|s| (*s).to_owned()).collect()),
+            // A map area (a filling station's or a depot's yard the mod's author drew over the prefab, which draws
+            // none: the Posto Formigão in Minas Gerais). Its colour isn't read from memory yet: paved (1), as the
+            // yards these are.
+            Some("A") if f.len() >= 2 => {
+                let Ok(uid) = f[0].parse::<u64>() else { continue };
+                let ring = uids(f[1]);
+                if ring.len() < 3 {
+                    continue;
+                }
+                items.push(Item {
+                    uid,
+                    item_type: item_type::MAP_AREA,
+                    bounds: [0.0; 4],
+                    data: ItemData::MapArea { flags: MapFlags::default(), draw_over: false, nodes: ring, color: AREA_COLOR },
+                });
+            }
             _ => {}
         }
     }
@@ -344,6 +363,13 @@ pub fn parse(text: &str, prefab_of: impl Fn(&str) -> Option<Prefab>, definitions
             ItemData::Company { node, .. } => {
                 let Some(at) = point(node) else { continue };
                 [at[0], at[1], at[0], at[1]]
+            }
+            ItemData::MapArea { nodes: ring, .. } => {
+                let corners: Vec<[f32; 2]> = ring.iter().filter_map(point).collect();
+                if corners.is_empty() {
+                    continue;
+                }
+                bounds_of(&corners, 0.0)
             }
             _ => continue,
         };
@@ -604,5 +630,24 @@ mod tests {
         let company = map.items.iter().find_map(|i| match i.data { ItemData::Company { prefab, .. } => Some(prefab), _ => None });
         assert_eq!(company, Some(20));
         assert_eq!(d.companies[&string_to_token("posto").unwrap()], "Posto");
+    }
+
+    #[test]
+    fn reads_a_map_area_as_a_paved_area() {
+        let text = "# MaxDevMod mapa vivo 1\n\
+            N\t1\t3232.5\t0\t3121.7\t1\t0\t0\t0\n\
+            N\t2\t3134.9\t0\t3149.8\t1\t0\t0\t0\n\
+            N\t3\t3177.4\t0\t3309.1\t1\t0\t0\t0\n\
+            N\t4\t3275.3\t0\t3282.7\t1\t0\t0\t0\n\
+            A\t50\t1,2,3,4\n\
+            A\t51\t1,2\n";
+        let mut d = Definitions::default();
+        let map = parse(text, |_| None, &mut d).unwrap();
+        let areas: Vec<&Item> = map.items.iter().filter(|i| matches!(i.data, ItemData::MapArea { .. })).collect();
+        // The yard; the one of two corners is no polygon.
+        assert_eq!(areas.len(), 1);
+        let ItemData::MapArea { nodes, color, draw_over, flags } = &areas[0].data else { unreachable!() };
+        assert_eq!((nodes.as_slice(), *color, *draw_over, flags.hidden), (&[1, 2, 3, 4][..], 1, false, false));
+        assert_eq!(areas[0].bounds, [3134.9, 3121.7, 3275.3, 3309.1]);
     }
 }
