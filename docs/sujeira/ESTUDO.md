@@ -161,3 +161,7 @@ fase 1 (peças pelo shader, já com os dados da sondagem no log) é a correção
 E ainda: no Scania de mod os **para-lamas de trás** ficam sem sujeira (o da frente pega), e a sujeira **brilha**: o
 reflexo da pintura aparece por cima do barro, porque ela é pintada depois da luz (§2, item 4; correção na fase 3,
 §3.5, ou o plano B de tirar o brilho onde há sujeira).
+Na chuva em estrada de terra: o barro sai como **manchas cinza-escuras espalhadas por igual** na carreta inteira
+(lateral até em cima, porta traseira, tanque), parecendo camuflagem; barro de chuva devia ser marrom (cor do chão),
+concentrado embaixo e atrás das rodas, com escorridos. A frente de uma carreta nova pega a sujeira do cavalo (borda
+reta onde acaba a caixa do cavalo): unidade decidida pela caixa, não pela peça.
