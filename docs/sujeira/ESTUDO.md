@@ -155,3 +155,6 @@ Cada fase é instalada localmente e testada antes da próxima; release só quand
 escorregar), e a sujeira virava neve com sal. Neve desligada por enquanto, a pedido do dono (ele joga nos mapas
 brasileiros): `snow`, `road_snow`, `ice` contam como barro. Ainda a fazer: a cor da sujeira vir do chão da imagem
 (terra vermelha saiu cinza) e o barro bem mais forte nas rodas, para-lamas e embaixo.
+Também visto no teste: a sujeira **some e volta conforme a câmera gira** em volta do caminhão (rodas e parte de baixo
+da carreta ora sujas, ora limpas). É o reconhecimento das peças pela forma (§2, item 1) falhando em alguns ângulos; a
+fase 1 (peças pelo shader, já com os dados da sondagem no log) é a correção.
