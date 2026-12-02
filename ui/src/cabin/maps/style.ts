@@ -635,11 +635,12 @@ function signLayer(): LayerSpecification {
   }
 }
 
-/** The zoom places show from (the tiles have them a little earlier, crates/mapdata area.rs PLACE_ZOOM and
- * TRANSIT_ZOOM). */
-const PLACE_MIN_ZOOM = 12
-const COMPANY_MIN_ZOOM = 13
-const TRANSIT_MIN_ZOOM = 10
+/** The zoom places show from: as soon as the tiles have them (crates/mapdata area.rs PLACE_ZOOM and TRANSIT_ZOOM),
+ * a farm or a station seen with the map drawn back, not only zoomed in on it (owner 2026-12-02: "se você não dá
+ * o zoom, ele não aparece"). The icons that would pile up give way (`symbol-sort-key`, `icon-padding`). */
+const PLACE_MIN_ZOOM = 11
+const COMPANY_MIN_ZOOM = 11
+const TRANSIT_MIN_ZOOM = 9
 
 /** The map's style, drawing `data`'s tiles (`null`: no source, for reading paint properties alone). */
 export function mapStyle(appearance: Appearance, data: MapData | null): StyleSpecification {
