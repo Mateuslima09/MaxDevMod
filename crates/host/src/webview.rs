@@ -844,8 +844,9 @@ fn process_failure(kind: COREWEBVIEW2_PROCESS_FAILED_KIND) -> String {
 
 fn create_environment(user_data: &Path) -> Result<ICoreWebView2Environment, Error> {
     let options = CoreWebView2EnvironmentOptions::default();
-    // Chromium throttles or stops rendering for hidden or occluded windows; ours is never shown.
-    let mut arguments = "--disable-features=CalculateNativeWinOcclusion --disable-background-timer-throttling \
+    // Chromium throttles or stops rendering for hidden or occluded windows; ours is never shown. Nor does its GPU
+    // process take a high priority over the game's (priority.rs).
+    let mut arguments = "--disable-features=CalculateNativeWinOcclusion,GpuProcessHighPriorityWin --disable-background-timer-throttling \
                          --disable-renderer-backgrounding --disable-backgrounding-occluded-windows \
                          --autoplay-policy=no-user-gesture-required"
         .to_string();

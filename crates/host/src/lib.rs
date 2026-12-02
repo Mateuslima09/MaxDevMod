@@ -27,6 +27,7 @@ mod planner;
 mod play_log;
 mod player;
 mod pointer;
+mod priority;
 mod process;
 mod protocol;
 mod services;
