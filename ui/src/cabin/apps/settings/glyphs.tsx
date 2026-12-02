@@ -1,13 +1,13 @@
 import type { ReactNode } from 'react'
 
 /**
- * The Settings app's glyphs, our own drawings: white on each row's coloured tile (Apple's look, not Apple's
+ * The Settings app's glyphs, our own drawings in the current colour: silver on the list's graphite plates (not Apple's
  * symbols), and the list's chevrons.
  */
 
 function TileGlyph({ children }: { children: ReactNode }) {
   return (
-    <svg viewBox="0 0 24 24" width="70%" height="70%" fill="#fff" aria-hidden>
+    <svg viewBox="0 0 24 24" width="70%" height="70%" fill="currentColor" aria-hidden>
       {children}
     </svg>
   )
@@ -63,7 +63,7 @@ export function ScreenFitGlyph() {
       <path
         d="M3.5 7.5v-3h3M20.5 7.5v-3h-3M3.5 16.5v3h3M20.5 16.5v3h-3"
         fill="none"
-        stroke="#fff"
+        stroke="currentColor"
         strokeWidth="1.8"
         strokeLinecap="round"
         strokeLinejoin="round"
@@ -79,7 +79,7 @@ export function SoundGlyph() {
       <path
         d="M15.6 9a4.2 4.2 0 0 1 0 6M18.2 6.6a7.6 7.6 0 0 1 0 10.8"
         fill="none"
-        stroke="#fff"
+        stroke="currentColor"
         strokeWidth="1.8"
         strokeLinecap="round"
       />

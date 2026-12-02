@@ -43,8 +43,9 @@ import {
 } from '../../../shared/host'
 
 /**
- * The Settings app, in iOS 26's Settings look: a large title, inset grouped cards, coloured tiles, chevrons
- * and pill switches, in Apple's colours (shell/apple.css). Only the player's own CarPlay choices live here;
+ * The Settings app, in MaxDevMod's own look (the Launcher's and the site's): graphite, silver glyphs, the logo's
+ * speed stripes, and red only for what's pressed or on. The list is a panel of sections, its items two by two;
+ * each page under it keeps cards of rows. Only the player's own CarPlay choices live here;
  * WestPlay's management (the cab's sound, the companion's options) belongs to the companion window.
  *
  * Appearance (with Text Size), Wallpaper, the Dashboard's widgets, Now Playing's album art and the Equalizer.
@@ -102,60 +103,117 @@ function ListPage() {
   const open = useSettings((state) => state.open)
   const mode = useCabin((state) => state.appearanceMode)
   const wanted = useWantedAppearance()
+  const hub = text.settings.hub
   return (
     <Page title={text.apps.settings} list>
-      <Group>
-        <NavRow
-          tile="var(--apple-blue)"
+      <HubSection title={hub.look}>
+        <HubTile
           icon={<AppearanceGlyph />}
           label={text.settings.appearance}
+          hint={hub.appearanceHint}
           value={mode === 'auto' ? text.settings.automatic : text.settings[wanted]}
           onOpen={() => open('appearance')}
         />
-        <NavRow
-          tile="var(--apple-cyan)"
+        <HubTile
           icon={<WallpaperGlyph />}
           label={text.settings.wallpaper}
+          hint={hub.wallpaperHint}
           onOpen={() => open('wallpaper')}
         />
-      </Group>
-      <Group>
-        <NavRow
-          tile="var(--apple-indigo)"
+      </HubSection>
+      <HubSection title={hub.media}>
+        <HubTile
           icon={<DashboardGlyph />}
           label={text.settings.dashboard}
+          hint={hub.dashboardHint}
           onOpen={() => open('dashboard')}
         />
-        <NavRow
-          tile="var(--apple-pink)"
+        <HubTile
           icon={<NowPlayingGlyph />}
           label={text.nowPlaying}
+          hint={hub.nowPlayingHint}
           onOpen={() => open('nowPlaying')}
         />
-      </Group>
-      <Group>
-        <NavRow
-          tile="var(--apple-red)"
-          icon={<SoundGlyph />}
-          label={text.settings.sound}
-          onOpen={() => open('sound')}
-        />
-        <NavRow
-          tile="var(--apple-orange)"
+      </HubSection>
+      <HubSection title={hub.vehicle}>
+        <HubTile icon={<SoundGlyph />} label={text.settings.sound} hint={hub.soundHint} onOpen={() => open('sound')} />
+        <HubTile
           icon={<ReversingGlyph />}
           label={text.reversing.title}
+          hint={hub.reversingHint}
           onOpen={() => open('reversing')}
         />
-      </Group>
-      <Group>
-        <NavRow
-          tile="var(--apple-gray)"
+      </HubSection>
+      <HubSection title={hub.screen}>
+        <HubTile
           icon={<ScreenFitGlyph />}
           label={text.settings.screenFit}
+          hint={hub.screenFitHint}
           onOpen={() => open('screenFit')}
+          wide
         />
-      </Group>
+      </HubSection>
+      <footer className="settings-signature" aria-hidden>
+        <SpeedStripes />
+        <span>
+          MAXDEV<b>MOD</b>
+        </span>
+        <span className="settings-signature-version">v{__WESTPLAY_VERSION__}</span>
+      </footer>
     </Page>
+  )
+}
+
+/** MaxDevMod's mark: the logo's three speed stripes, tapering. */
+function SpeedStripes() {
+  return (
+    <span className="mdm-stripes" aria-hidden>
+      <i />
+      <i />
+      <i />
+    </span>
+  )
+}
+
+/** A section of the list: its name in small capitals on a rule, and its items two by two. */
+function HubSection({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="settings-hub-section">
+      <h2 className="settings-hub-title">{title}</h2>
+      <div className="settings-hub-grid">{children}</div>
+    </section>
+  )
+}
+
+/** An item of the list: a graphite plate with its glyph in silver, its name, what it holds and, if it has one,
+ * its value; red only while pressed. */
+function HubTile({
+  icon,
+  label,
+  hint,
+  value,
+  wide = false,
+  onOpen,
+}: {
+  icon: ReactNode
+  label: string
+  hint: string
+  value?: string
+  wide?: boolean
+  onOpen: () => void
+}) {
+  return (
+    <button type="button" className={wide ? 'settings-hub-tile wide' : 'settings-hub-tile'} onClick={onOpen}>
+      <span className="settings-hub-plate">{icon}</span>
+      <span className="settings-hub-words">
+        <span className="settings-hub-label">{label}</span>
+        <span className="settings-hub-hint">{hint}</span>
+      </span>
+      {value && <span className="settings-hub-value">{value}</span>}
+      <span className="settings-hub-arrow">
+        <ChevronGlyph />
+      </span>
+    </button>
   )
 }
 
@@ -928,7 +986,12 @@ function Page({ title, list = false, children }: { title: string; list?: boolean
           setLargeTitleGone(top > LARGE_TITLE_HEIGHT)
         }}
       >
-        {list && <h1 className="settings-large-title">{title}</h1>}
+        {list && (
+          <div className="settings-hero">
+            <SpeedStripes />
+            <h1 className="settings-large-title">{title}</h1>
+          </div>
+        )}
         {children}
       </div>
       <header className={scrolled ? 'settings-bar scrolled' : 'settings-bar'}>
@@ -944,7 +1007,7 @@ function Page({ title, list = false, children }: { title: string; list?: boolean
 }
 
 /** How far the list scrolls before its large title is under the bar (settings.css: .settings-large-title). */
-const LARGE_TITLE_HEIGHT = 56
+const LARGE_TITLE_HEIGHT = 64
 
 function Group({ header, footer, children }: { header?: string; footer?: string; children: ReactNode }) {
   return (
