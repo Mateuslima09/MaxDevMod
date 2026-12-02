@@ -44,12 +44,14 @@ use crate::profiles::{Mod, Profile};
 /// that were left out (sectors of 895, environment areas before 901, emptied directories in protected
 /// archives) and older mods' prefabs (from version 22, skipped before); only a map that left a mod out is
 /// built again for it ([`SAME_BUT_LEFT_OUT`]). 16 (2026-11-11): every fuel pump's own point (pumps.json beside the
-/// tiles), for refuelling by hand.
-pub const BUILDER_VERSION: u32 = 16;
+/// tiles), for refuelling by hand. 17 (2026-12-02): the speed cameras (radars.json beside the tiles), for the
+/// cab's radar warnings.
+pub const BUILDER_VERSION: u32 = 17;
 /// The oldest builder whose maps are today's but for the mods they left out: one of those that left none out
 /// is kept (a mod's old prefabs it skipped are drawn once it's built again for another reason).
-/// Today's own number since 16: every earlier map lacks the pumps, so all are built again.
-const SAME_BUT_LEFT_OUT: u32 = 16;
+/// Today's own number since 16: every earlier map lacks the pumps (16) and the speed cameras (17), so all are built
+/// again.
+const SAME_BUT_LEFT_OUT: u32 = 17;
 
 /// The folder of the map `profile` plays, in `maps` (WestPlay's maps folder): one per map and its map mods.
 pub fn folder(maps: &Path, profile: &Profile) -> PathBuf {

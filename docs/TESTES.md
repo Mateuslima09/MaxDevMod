@@ -32,6 +32,7 @@ Jogando (ETS2, Eldorado):
 - [ ] 12b. **Câmera de ré na Scania mod (TCD Scania S)**: dar ré e ver se a imagem acompanha sem travar. Se travar, mandar o `Documents\WestPlay\logs\plugin.log` (as linhas `camera frame` dizem de que espelho veio a imagem).
 - [ ] 13. **Tela flutuante** na cabine.
 - [ ] 14. **Suspensão automática** numa estrada ruim; **fadiga de freio** numa descida longa (som e aviso).
+- [ ] 14b. **Aviso de radar**: perto de um radar, bipe + voz "Radar de 60 quilômetros por hora à frente" e o cartão em cima da tela (Ajustes › Radar).
 - [ ] 15. **Volante pelo celular** (código QR do Volante).
 - [ ] 16. Fechar o jogo: o Launcher fecha junto (se a janela estava escondida).
 
@@ -66,6 +67,7 @@ Se o item 4 falhar (o jogo abrir o app antigo ou nada), volte para o app antigo 
 | Frete (nota fiscal, engate) | 83 | [frete/TESTES.md](frete/TESTES.md) |
 | Tela flutuante | 77 | [tela-flutuante/TESTES.md](tela-flutuante/TESTES.md) |
 | Suspensão e fadiga de freio | 67 | [suspensao/TESTES.md](suspensao/TESTES.md) (fadiga de freio na seção D) |
+| Aviso de radar | 16 | [radar/TESTES.md](radar/TESTES.md) |
 | Volante pelo celular | 49 | [volante/TESTES.md](volante/TESTES.md) |
 | TikTok e LIVE | 37 | [tiktok/TESTES.md](tiktok/TESTES.md) |
 | Notificações no celular do jogo | 24 | [notificacoes/TESTES.md](notificacoes/TESTES.md) |

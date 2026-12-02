@@ -14,6 +14,9 @@
 //! - `E uid city company name nodes` a company, city and company tokens;
 //! - `A uid nodes` a map area's polygon.
 //!
+//! In the raw file beside it (`ultimo-bruto.txt`), among others: `S uid x z r0 r1 r2 r3 texts…` a sign that may be
+//! a speed camera, its node's point and turn and the texts its fields lead to (the cab's radar warnings).
+//!
 //! Only reads (`ReadProcessMemory`), on the probe's own thread; never under TruckersMP (the caller checks).
 
 use std::collections::HashMap;
@@ -219,6 +222,50 @@ pub fn write(nodes: &[usize], index: &HashMap<usize, usize>, items: &HashMap<usi
         }
         let _ = writeln!(raw, "X\t{k}\t{}\t{}\t{}", item_uid(it), uids(&all), hex(&b[..got]));
     }
+    // Signs that may be a speed camera (`S uid x z r0 r1 r2 r3 texts…`, the node's point and turn, then the texts
+    // its fields lead to: its model's name and file), for the cab's radar warnings (mapdata radars.rs decides which
+    // are). A protected mod's signs aren't in any file the app can read. Most signs share their model: what a
+    // pointer leads to is looked up once.
+    let mut looked: HashMap<usize, Vec<String>> = HashMap::new();
+    for &it in sorted.iter().filter(|&&it| kind(it) == 36) {
+        // `items` names nodes by their place in the table.
+        let Some(node) = items.get(&it).and_then(|list| list.first()).and_then(|&i| nodes.get(i)).copied() else { continue };
+        let mut b = vec![0u8; 0x100];
+        let got = safe_read_bytes(it + 0x48, &mut b).unwrap_or(0);
+        let mut texts: Vec<String> = Vec::new();
+        for at in (0..got.saturating_sub(7)).step_by(8) {
+            let q = u64::from_le_bytes(b[at..at + 8].try_into().unwrap()) as usize;
+            if !valid_ptr(q) || index.contains_key(&q) {
+                continue;
+            }
+            let found = looked.entry(q).or_insert_with(|| match text(q, 256) {
+                Some(t) => vec![t.replace(['\t', '\n'], " ")],
+                None => texts_in(q).into_iter().map(|t| t.split_once('=').map_or(t.clone(), |(_, v)| v.to_owned())).collect(),
+            });
+            for t in found.iter() {
+                if !texts.contains(t) {
+                    texts.push(t.clone());
+                }
+            }
+        }
+        if !texts.iter().any(|t| maybe_camera(t)) {
+            continue;
+        }
+        let (Some(p), Some(r)) = (safe_read::<[i32; 3]>(node), safe_read::<[f32; 4]>(node + 0x10)) else { continue };
+        let m = |v: i32| v as f64 / 256.0;
+        let _ = writeln!(
+            raw,
+            "S\t{}\t{:.2}\t{:.2}\t{}\t{}\t{}\t{}\t{}",
+            item_uid(it),
+            m(p[0]),
+            m(p[2]),
+            r[0],
+            r[1],
+            r[2],
+            r[3],
+            texts.join("\t")
+        );
+    }
     let mut seen: std::collections::HashSet<usize> = std::collections::HashSet::new();
     let mut by_index: Vec<(usize, usize)> = models.iter().map(|(p, i)| (*i, *p)).collect();
     by_index.sort_unstable();
@@ -249,6 +296,13 @@ pub fn write(nodes: &[usize], index: &HashMap<usize, usize>, items: &HashMap<usi
         }
     }
     (out, raw, summary)
+}
+
+/// Whether a sign's text may be a speed camera's (mapdata radars.rs decides): broad, the base game's words and a
+/// Brazilian map mod's.
+fn maybe_camera(text: &str) -> bool {
+    let t = text.to_ascii_lowercase();
+    ["camera", "radar", "speedcam", "lombada", "fiscaliza", "pardal", "fotossensor", "velocidade"].iter().any(|w| t.contains(w))
 }
 
 fn hex(bytes: &[u8]) -> String {

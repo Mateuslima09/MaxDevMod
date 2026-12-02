@@ -1,0 +1,157 @@
+/* The radar warning (RadarAlert.tsx): a graphite card at the top of the screen, MaxDevMod's look (the Settings'
+   and the Launcher's), red only while the truck is over the limit. */
+.radar-alert {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  z-index: 40;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 14px;
+  min-width: 300px;
+  max-width: 60%;
+  padding: 12px 16px 16px 12px;
+  border-radius: 20px;
+  background: rgb(22 24 28 / 0.88);
+  backdrop-filter: blur(10px) saturate(130%);
+  border: 1px solid rgb(255 255 255 / 0.12);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.08),
+    0 10px 30px rgb(0 0 0 / 0.45);
+  color: #f2f3f5;
+  overflow: hidden;
+  pointer-events: none;
+  transform: translateX(-50%);
+  animation: radar-in 320ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+}
+
+@keyframes radar-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -24px) scale(0.96);
+  }
+}
+
+.radar-alert-icon {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  background: linear-gradient(160deg, #ffb020, #f08a00);
+  color: #1b1b1b;
+  --radar-lens: #ffd779;
+}
+
+.radar-alert-words {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.radar-alert-title {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: rgb(242 243 245 / 0.7);
+}
+
+.radar-alert-detail {
+  font-size: 26px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+/* The limit as the road's sign shows it: a white disc in a red ring. */
+.radar-alert-limit {
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  background: #fff;
+  border: 6px solid #e0241b;
+  color: #111;
+  font-size: 22px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  box-sizing: border-box;
+}
+
+.radar-alert-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+  background: rgb(255 255 255 / 0.08);
+}
+
+.radar-alert-bar > span {
+  display: block;
+  height: 100%;
+  background: #ffb020;
+  transform-origin: left;
+  transition: transform 250ms linear;
+}
+
+.radar-alert.over {
+  background: rgb(120 14 10 / 0.9);
+  border-color: rgb(255 90 80 / 0.5);
+  animation:
+    radar-in 320ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both,
+    radar-pulse 900ms ease-in-out 320ms infinite;
+}
+
+.radar-alert.over .radar-alert-icon {
+  background: #fff;
+  color: #c4170f;
+  --radar-lens: #ff6a5f;
+}
+
+.radar-alert.over .radar-alert-bar > span {
+  background: #ff5a4f;
+}
+
+@keyframes radar-pulse {
+  50% {
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.08),
+      0 0 0 6px rgb(255 60 50 / 0.28),
+      0 10px 30px rgb(0 0 0 / 0.45);
+  }
+}
+
+.radar-alert.passed {
+  opacity: 0;
+  transition: opacity 600ms ease 700ms;
+}
+
+.radar-alert.passed .radar-alert-icon {
+  background: linear-gradient(160deg, #3ccf6e, #1f9e4a);
+  color: #fff;
+  --radar-lens: #c9f5d6;
+}
+
+/* On the map: a camera's marker (mapMarkers.ts). */
+.radar-marker {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #ffb020;
+  border: 2px solid #fff;
+  color: #1b1b1b;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.4);
+  --radar-lens: #ffd779;
+}
+
+.radar-marker svg {
+  width: 16px;
+  height: 16px;
+}

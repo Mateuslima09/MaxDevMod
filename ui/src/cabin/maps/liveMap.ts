@@ -875,6 +875,11 @@ export function liveRouteProgress(): { spans: Spans; progress: Progress } | null
   return spans && spans.length > 0 && progress ? { spans, progress } : null
 }
 
+/** The live map shown now, if one (radar/mapMarkers.ts places the speed cameras on it). */
+export function liveMapShown(): maplibregl.Map | null {
+  return live?.map ?? null
+}
+
 export function setLiveMapAppearance(appearance: Appearance) {
   if (!live) return
   live.wanted = appearance

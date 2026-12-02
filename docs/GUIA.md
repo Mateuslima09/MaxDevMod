@@ -164,6 +164,7 @@ compatibilidade com instalações existentes se feito sem cuidado.
 | Uma tela de caminhão de mod | `crates/shared/src/screens.rs` (layouts) + `crates/setup` (gera o `westplay.scs`) |
 | Um personagem novo | Siga `docs/personagem/INCLUIR_PERSONAGEM.md` (padrão de 41 ossos, alturas, um Profile por pessoa) |
 | O mapa (Mapa Vivo) | `crates/mapdata` + `launcher/src/mapas.rs` + `launcher/ui/js/11-mapas.js`; estudo em `docs/gps/` |
+| O aviso de radar | Radares do mapa em `crates/mapdata/src/radars.rs` (vira `radars.json`; nos mapas protegidos, linhas `S` do `mapa_vivo_dump.rs`); aviso, voz e Ajustes › Radar em `ui/src/cabin/radar/`; testes em `docs/radar/TESTES.md` |
 | O site | `site/` (ver seção 6.6) |
 
 Para achar código: `graphify query "<pergunta>"` primeiro (regra do `CLAUDE.md`), depois leitura direta.

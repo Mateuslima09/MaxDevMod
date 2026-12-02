@@ -100,6 +100,20 @@ export function ReversingGlyph() {
   )
 }
 
+/** Radar: a speed camera on its post (radar/RadarAlert.tsx's, as a tile's). */
+export function RadarTileGlyph() {
+  return (
+    <TileGlyph>
+      <path
+        d="M5 6.5h10a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2Zm7.5 2a1.6 1.6 0 1 0 0 3.2 1.6 1.6 0 0 0 0-3.2Z"
+        fillRule="evenodd"
+      />
+      <path d="M17.5 8.6 21 7v6l-3.5-1.6Z" />
+      <path d="M7.9 13.5h1.8V20h2.1v1.6H5.8V20h2.1Z" />
+    </TileGlyph>
+  )
+}
+
 /** The chevron after a row that opens a page. */
 export function ChevronGlyph({ back = false }: { back?: boolean }) {
   return (
