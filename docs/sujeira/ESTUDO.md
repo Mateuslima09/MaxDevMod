@@ -1,0 +1,128 @@
+# Sujeira realista: estudo antes de refazer (2026-12-02)
+
+Estudo do sistema de sujeira que já está no plugin e proposta de como refazê-lo para ficar realista, sem bugs e
+funcionando em qualquer caminhão/carreta, inclusive mods trancados (criptografados). Nada foi mudado no código ainda.
+
+## 1. Como funciona hoje
+
+| Parte | Onde | O que faz |
+|---|---|---|
+| Lógica (quanto sujo) | `crates/plugin/src/dirt.rs` | Por unidade (cavalo e 1ª carreta): `dust`, `mud`, `grime`, `wetness`, `tread_clean`. O piso sob cada roda vem do SDK de telemetria (`substances`), classificado por palavra-chave em só 3 tipos: asfalto, poeira, barro. Chuva vem do app (`dirt_config`, bits 8–15 = umidade do clima). Salva em `dirt_state.txt` só cavalo + carreta 0. |
+| Lavagem | `dirt.rs` (`WashGrid` 16×12×32) e `wash_mode.rs` | Grade 3D por unidade com "lavado" e "espuma"; sabão e depois enxágue. |
+| Reconhecer as peças | `brake_smoke/scene_capture.rs` (~linhas 1005–1206) | Para cada desenho do jogo, adivinha pela **geometria** se é carroceria (orientação parecida com a do caminhão, pivô dentro da caixa da unidade) ou roda (eixo horizontal, |x| ≥ 0,40 m, altura até 1,55 m). |
+| Marcar os pixels | `dirt_render.rs` `tag_current_draw` | Redesenha a peça com o shader de vértice do próprio jogo e `DepthFunc = EQUAL`, gravando a posição local da peça e o número da unidade numa textura. Vidro e partículas não gravam profundidade, então ficam de fora sozinhos. |
+| Desenhar a sujeira | `dirt_render.rs` `COMPOSITE_SHADER` (~800 linhas HLSL) | No `Present`, por cima da imagem **já iluminada**: ruído procedural (fbm) em faixas de altura (crosta 0,85–1,5 m, respingo lateral, poeira no teto), paleta ocre fixa, luz estimada pelo brilho da imagem, gotas de chuva. |
+
+O que já é bom e fica: a ideia de marcar cada peça na profundidade do jogo (funciona com qualquer modelo, porque usa a
+própria geometria que a placa de vídeo recebeu), a lavagem com grade 3D, a física das gotas, e a leitura do piso pelo SDK.
+
+## 2. Por que não fica realista (problemas encontrados no código)
+
+1. **Peças reconhecidas só pela forma.** Não há diferença entre lataria, cromado, plástico, borracha, farol, vidro
+   opaco, chassi. Tudo que passa no teste geométrico recebe a mesma sujeira.
+2. **Regras fixas de altura.** "Vidro" é decidido por faixa de altura (`glassGuard`), a "cabine sem marca" é uma caixa
+   fixa (`cabPaintFallback`), e o corpo da chuva é uma máscara por altura. Num cavalo mais alto/baixo, num mod, num
+   bitrem ou numa carreta prancha isso erra: suja vidro, deixa faixa limpa, suja o ar em volta.
+3. **Pneu e roda são a mesma coisa.** Não separa banda de rodagem, flanco do pneu, aro, cubo, para-lama.
+4. **Sujeira desenhada depois da luz.** É "pintada por cima da foto": não recebe a sombra, o reflexo nem o brilho
+   certos. À noite, com farol, em túnel e no pôr do sol a cor fica errada; o verniz brilha por cima do barro.
+5. **Textura procedural.** Ruído matemático com paleta fixa: de perto parece mancha, não barro, respingo ou poeira.
+6. **Onde suja não vem da física.** Faixas de altura fixas em vez de: jato das rodas, vácuo atrás da carreta, chuva
+   lavando o que é de cima, poeira assentando quando parado.
+7. **Terreno pobre.** Só 3 classes, mas o jogo tem 20 materiais (tabela em `exe+0x3674630`, ver
+   `docs/personagem/INVESTIGACAO.md` §7.7): `road`, `road_smooth`, `road_coarse`, `road_dirt`, `dirt`, `gravel`,
+   `grass`, `snow`, `road_snow`, `ice`, `concrete`, `rumble_stripe`... Neve/sal, cascalho e grama sujam muito diferente.
+8. **Clima só pela umidade.** Não distingue chuva caindo agora × pista molhada secando × seco; não há secagem
+   (barro molhado escuro → crosta clara rachada).
+9. **Só o cavalo e a 1ª carreta** são salvos; bitrem/rodotrem perdem a sujeira.
+
+## 3. Proposta
+
+### 3.1 Reconhecer as peças pelo shader do jogo (funciona em mod trancado)
+
+Ponto-chave: **mod de ETS2/ATS não traz shader próprio.** Todo modelo, original ou de mod (trancado ou não), é
+desenhado com os efeitos do próprio jogo (`eut2.truckpaint`, `eut2.glass`, `eut2.dif.spec.add.env` para cromado,
+`eut2.dif.spec` para plástico/borracha, `eut2.lamp` para luzes...). A criptografia do mod é só no arquivo; na placa de
+vídeo tudo chega aberto. Então, olhando **qual shader e quais texturas** cada desenho usa, sabemos o material de
+qualquer caminhão, sem abrir o mod.
+
+Como fazer:
+- Ganchos novos (mesmo mecanismo `Twin` de `mirror_camera_probe.rs`): `CreatePixelShader` (guarda um hash do
+  bytecode de cada shader), `PSSetShader` (sabe o shader do desenho atual). `PSSetShaderResources` e
+  `CreateTexture2D` já têm gancho (sabe formato/tamanho das texturas do desenho, ex.: cubemap de reflexo = metal/pintura).
+- **Catálogo** `hash do shader → classe`: pintura, cromado/metal polido, plástico, borracha/pneu, chassi/metal fosco,
+  vidro, luz/lente, interior, ignorar. Montado numa sessão de sondagem com o jogo (seção 5) e embutido na DLL. Shader
+  que não está no catálogo cai na regra geométrica de hoje (nada piora).
+- A classe vai junto na marca de cada pixel (hoje vai só o número da unidade: sobra espaço no canal).
+- **Pneu × aro × cubo**: dentro da peça "roda", pela distância ao eixo e pela normal: raio externo e superfície
+  cilíndrica = banda de rodagem; face lateral perto da borda = flanco; disco interno = aro; centro = cubo. Medido na
+  própria peça, então serve para qualquer tamanho de roda.
+- Isso elimina a caixa fixa da cabine e o "vidro por altura".
+
+### 3.2 Onde a sujeira cai: física simples por unidade
+
+Trocar as faixas de altura por uma **grade 3D de acúmulo** por unidade (generaliza a `WashGrid` que já existe), com
+camadas: poeira fina, barro molhado, crosta seca, sal/neve, umidade, idade. Fontes:
+- **Jato das rodas**: cada roda joga material num cone para trás e para os lados, mais forte com velocidade,
+  patinagem e pista molhada; para-lama e para-barro seguram parte. A carreta recebe o jato do cavalo na frente.
+- **Vácuo traseiro**: a traseira (porta da carreta, para-choque) junta poeira fina em estrada de terra.
+- **Assentar**: parado ou devagar em pista poeirenta, poeira cai nas superfícies de cima (teto, capô, para-lamas).
+- **Chuva**: lava primeiro o que está para cima e de frente; deixa **escorridos verticais**; barro seco amolece.
+- **Secar**: sem chuva, barro molhado vira crosta mais clara; a água deixa marcas de gota secas na poeira.
+- **Lavagem**: a de hoje continua, agindo na mesma grade.
+
+A regra é física simples (custo de CPU pequeno), testada com testes automáticos sem o jogo.
+
+### 3.3 Terreno e clima
+
+- Usar todos os materiais do jogo: asfalto/concreto (quase só fuligem e água suja), `road_dirt`/cascalho (muita
+  poeira, pedrisco no para-barro), terra (poeira seco, barro molhado), grama (pouca poeira, barro esverdeado, mato),
+  neve/`road_snow`/gelo (lama cinza e **sal branco** que seca em manchas).
+- Clima pelo app (já lê céu e umidade em `crates/host/src/weather.rs`): separar "chovendo agora", "pista molhada" e
+  "seco há X minutos" → molhar, lavar ou secar.
+- **Cor do solo da região** (opcional, a confirmar na sondagem): se o jogo tiver a textura de cor do chão separada,
+  ler a cor do terreno sob as rodas; a terra da Escandinávia, da Espanha e de um mapa brasileiro sai diferente sozinha,
+  inclusive em mapas de mod. Se não der, paleta por país.
+
+### 3.4 Texturas realistas
+
+- Conjunto próprio de texturas que se repetem sem emenda (feitas por nós, sem direitos de terceiros), cada uma com
+  cor, relevo e brilho: poeira fina, respingo de barro (gotas e "estrelinhas"), crosta rachada, escorrido de chuva,
+  marca de gota seca, sal, barro no pneu. Geradas por uma ferramenta nossa e comprimidas (BC7/BC5) dentro da DLL,
+  ~3–6 MB.
+- Aplicadas em 3 direções (triplanar) na posição local da peça: não precisa de UV do modelo, por isso vale para mod.
+- Por material: pintura e cromado perdem o brilho onde há sujeira; plástico escurece; borracha pega barro na banda e
+  poeira clara no flanco; vidro (se marcado) só respingo e escorrido; luz/lente fica embaçada, não opaca.
+- Detalhe some de longe de forma suave (já há cuidado com isso no shader atual).
+
+### 3.5 Desenhar antes da luz (o maior ganho de realismo)
+
+O nome `begin_gbuffer_pass` mostra que o plugin já está dentro da fase em que o jogo grava cor/normal/brilho dos
+objetos antes de iluminar. A proposta é escrever a sujeira **nessas texturas** (cor, brilho, normal) logo depois de cada
+peça do caminhão, em vez de pintar no `Present`. Assim a luz do jogo, sombra, farol, reflexo e neblina tratam a
+sujeira como parte do caminhão. Precisa confirmar na sondagem quantas e quais texturas o jogo usa nessa fase.
+Se não der, plano B: continuar no fim, mas reiluminar usando a normal do jogo e a classe do material (bem melhor que hoje).
+
+### 3.6 Outras correções
+
+- Salvar e carregar **todas** as carretas (bitrem/rodotrem), pela identificação de cada uma.
+- Limitar custo: meta < 0,5 ms por quadro no 1080p; opção "Qualidade" (baixa/média/alta) no celular.
+- Modo de depuração no celular: "Ver peças" pinta cada classe de uma cor, para achar erro em mod sem adivinhar.
+
+## 4. Fases
+
+| Fase | O que entrega | Precisa do jogo? |
+|---|---|---|
+| 0. Sondagem | Registro (sem mudar o visual): hash de shader e texturas de cada peça do caminhão, formato das texturas da fase G-buffer, materiais de piso vistos. | Sim: ~15 min dirigindo 2–3 caminhões, um mod trancado e uma carreta dupla |
+| 1. Peças | Catálogo de materiais, pneu/aro/cubo, modo "Ver peças". Fim da caixa fixa e do vidro por altura. | Sim, para conferir |
+| 2. Física e clima | Grade de acúmulo com jato das rodas, vácuo, chuva, secagem; 6+ terrenos; todas as carretas salvas. | Não (testes automáticos); conferência no jogo |
+| 3. Texturas e desenho | Texturas próprias, triplanar por material, sujeira antes da luz (ou plano B). | Sim |
+| 4. Acabamento | Escorridos, gotas secas, sal, lavagem integrada, qualidade, desempenho. | Sim |
+
+Cada fase é instalada localmente e testada antes da próxima; release só quando o dono pedir.
+
+## 5. Teste da fase 0 (o que o dono faz)
+
+1. Ligar "Sondagem da sujeira" (será uma opção temporária do Administrador).
+2. Dirigir uns minutos com: um caminhão original, um mod trancado, uma carreta dupla; passar por terra e asfalto.
+3. Gerar o relatório para o suporte (já existe) e me mandar o arquivo.
