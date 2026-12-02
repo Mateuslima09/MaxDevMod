@@ -26,6 +26,7 @@ import {
   type LowFront,
   type BrakeFadeLevel,
   type BrakeHudCorner,
+  type BrakeHudLayout,
   type BrakeHudSize,
   type CursorSize,
   type AudioOutput,
@@ -483,6 +484,7 @@ export const useCharacterSwitches = create<{
   brakeHudCorner: BrakeHudCorner
   brakeHudSize: BrakeHudSize
   brakeHudOnFoot: boolean
+  brakeHudLayout: BrakeHudLayout
   brakeSmoke: boolean
   brakeAlarm: number
   /** Whether the auto reset is in the games' options as chosen (`null`: not said yet). */
@@ -513,6 +515,7 @@ export const useCharacterSwitches = create<{
   brakeHudCorner: 'bottomLeft',
   brakeHudSize: 'small',
   brakeHudOnFoot: false,
+  brakeHudLayout: { offsetX: 0, offsetY: 0, scalePct: 100, opacityPct: 100 },
   brakeSmoke: true,
   brakeAlarm: 360,
   suspensionApplied: null,
@@ -920,6 +923,9 @@ function receiveHostMessage(now: () => number): (message: HostMessage) => void {
           brakeHudCorner: message.brakeHudCorner ?? was.brakeHudCorner,
           brakeHudSize: message.brakeHudSize ?? was.brakeHudSize,
           brakeHudOnFoot: message.brakeHudOnFoot ?? was.brakeHudOnFoot,
+          brakeHudLayout: message.brakeHudLayout
+            ? { ...was.brakeHudLayout, ...message.brakeHudLayout }
+            : was.brakeHudLayout,
           brakeSmoke: message.brakeSmoke ?? was.brakeSmoke,
           brakeAlarm: message.brakeAlarm ?? was.brakeAlarm,
           keepScreenOn: message.keepScreenOn ?? was.keepScreenOn,

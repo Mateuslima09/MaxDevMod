@@ -1061,7 +1061,8 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                     | size << 3
                     | u32::from(fade_settings.brake_hud_on_foot) << 5
                     | u32::from(fade_settings.brake_smoke.0 && fade_settings.brake_fade.0) << 6
-                    | level_bits << 9,
+                    | level_bits << 9
+                    | fade_settings.brake_hud_layout.pack(),
                 Ordering::Release,
             );
             // The phone told once as the brake weakens and once as it's gone (owner 2026-11-21), again only once
@@ -1825,6 +1826,7 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                     | PageMessage::BrakeHudCorner { .. }
                     | PageMessage::BrakeHudSize { .. }
                     | PageMessage::BrakeHudOnFoot { .. }
+                    | PageMessage::BrakeHudLayout { .. }
                     | PageMessage::BrakeSmoke { .. }
                     | PageMessage::BrakeAlarm { .. }),
                 ) => {
@@ -1835,6 +1837,22 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                         PageMessage::BrakeWarning { volume: v } => settings.brake_warning_volume = volume(*v),
                         PageMessage::BrakeHud { on } => settings.brake_hud = settings::Shown(*on),
                         PageMessage::BrakeHudOnFoot { on } => settings.brake_hud_on_foot = *on,
+                        PageMessage::BrakeHudLayout { offset_x, offset_y, scale_pct, opacity_pct } => {
+                            let layout = &mut settings.brake_hud_layout;
+                            if let Some(v) = offset_x {
+                                layout.offset_x = *v;
+                            }
+                            if let Some(v) = offset_y {
+                                layout.offset_y = *v;
+                            }
+                            if let Some(v) = scale_pct {
+                                layout.scale_pct = *v;
+                            }
+                            if let Some(v) = opacity_pct {
+                                layout.opacity_pct = *v;
+                            }
+                            *layout = layout.sanitized();
+                        }
                         PageMessage::BrakeSmoke { on } => settings.brake_smoke = settings::Shown(*on),
                         PageMessage::BrakeHudCorner { which } => {
                             if let Ok(corner) = serde_json::from_value(serde_json::Value::String(which.clone())) {
@@ -3545,6 +3563,11 @@ mod tests {
         // The gear HUD and the headlights, checked apart below (one json! for all would pass the macro's depth).
         let fields = message.as_object_mut().unwrap();
         let gear_hud = fields.remove("gearHud").unwrap();
+        let brake_hud_layout = fields.remove("brakeHudLayout").unwrap();
+        assert_eq!(
+            brake_hud_layout,
+            serde_json::json!({ "offsetX": 0, "offsetY": 0, "scalePct": 100, "opacityPct": 100 })
+        );
         let headlights = fields.remove("headlights").unwrap();
         assert_eq!(
             message,

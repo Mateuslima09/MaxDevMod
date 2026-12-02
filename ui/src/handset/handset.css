@@ -7651,3 +7651,88 @@ body,
 .gear-reset-btn:active {
   transform: scale(0.98);
 }
+
+/* The Freios app's brake HUD place and look (owner 2026-12-02): a little screen with the HUD, and arrows. */
+.brake-hud-preview {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 10px;
+  overflow: hidden;
+  background: linear-gradient(180deg, #6f8fb3 0%, #a9bfd6 46%, #59606a 47%, #3b4048 100%);
+  border: 1px solid var(--ios-card-border);
+}
+
+.brake-hud-preview-hud {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  border-radius: 16%/30%;
+  background: rgba(16, 16, 16, 0.72);
+  transition:
+    left 0.15s,
+    top 0.15s,
+    width 0.15s,
+    height 0.15s,
+    opacity 0.15s;
+}
+
+.brake-hud-preview-hud i {
+  display: block;
+  height: 46%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #f5c400;
+}
+
+.brake-hud-preview-hud i + i {
+  background: #2ecc71;
+}
+
+.brake-hud-move {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+}
+
+.brake-hud-pad {
+  display: grid;
+  grid-template-columns: repeat(3, 34px);
+  grid-template-rows: repeat(3, 30px);
+  gap: 4px;
+}
+
+.brake-hud-pad .gear-step-btn {
+  width: 34px;
+  height: 30px;
+  font-size: 12px;
+}
+
+.brake-hud-pad .up {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.brake-hud-pad .left {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.brake-hud-pad .mid {
+  grid-column: 2;
+  grid-row: 2;
+  color: var(--ios-tint);
+}
+
+.brake-hud-pad .right {
+  grid-column: 3;
+  grid-row: 2;
+}
+
+.brake-hud-pad .down {
+  grid-column: 2;
+  grid-row: 3;
+}

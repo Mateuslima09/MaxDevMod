@@ -1,7 +1,9 @@
 //! The brakes' HUD (owner 2026-11-21: "a little HUD of its own, apart from the keys' bar, two brake discs with the
 //! temperature beside them and the colour changing as they heat"): the truck's and the trailer's discs as the app
 //! models them (host brake_fade.rs, `HostBlock::brake_temp_*`), each with its °C under it, in the corner and at the
-//! size the player chose on the phone (`HostBlock::brake_hud`). Pulsing while the brake is weakened.
+//! size the player chose on the phone (`HostBlock::brake_hud`), nudged from it, bigger or smaller and more see-through
+//! as they set it in the Freios app (owner 2026-12-02, [`westplay_shared::BrakeHudLayout`]). Pulsing while the brake
+//! is weakened.
 //!
 //! Painted on the CPU only when what it shows changes (the temperatures to 5 °C), drawn each frame with the HUD's own
 //! quad (`hud::HudQuad`), as the fade is (fade.rs). Shown only driving: the electrics on, the game not paused.
@@ -209,11 +211,15 @@ fn paint(shown: Shown) -> Canvas {
     canvas
 }
 
-/// Where the HUD goes in clip space (left, top, right, bottom), for a corner (`BRAKE_HUD_*`) and its pixel size.
-fn place(screen_w: f32, screen_h: f32, corner: u32, (w, h): (f32, f32)) -> [f32; 4] {
+/// Where the HUD goes in clip space (left, top, right, bottom), for a corner (`BRAKE_HUD_*`), the player's nudge
+/// from it (% of the screen; + right and down) and its pixel size, always whole on the screen.
+fn place(screen_w: f32, screen_h: f32, corner: u32, (dx, dy): (i8, i8), (w, h): (f32, f32)) -> [f32; 4] {
     let margin = screen_h * MARGIN;
-    let left = if corner & 1 == 0 { margin } else { screen_w - margin - w };
-    let top = if corner & 2 == 0 { screen_h - margin - h } else { margin };
+    let base_left = if corner & 1 == 0 { margin } else { screen_w - margin - w };
+    let base_top = if corner & 2 == 0 { screen_h - margin - h } else { margin };
+    let pad = 6.0;
+    let left = (base_left + f32::from(dx) / 100.0 * screen_w).clamp(pad, (screen_w - w - pad).max(pad));
+    let top = (base_top + f32::from(dy) / 100.0 * screen_h).clamp(pad, (screen_h - h - pad).max(pad));
     let x = |px: f32| px / screen_w * 2.0 - 1.0;
     let y = |py: f32| 1.0 - py / screen_h * 2.0;
     [x(left), y(top), x(left + w), y(top + h)]
@@ -241,6 +247,7 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
     }
     let corner = (said >> 1) & 3;
     let size = ((said >> 3) & 3).min(2) as usize;
+    let layout = westplay_shared::unpack_brake_hud_layout(said);
     let five = |c: f32| (c / 5.0).round() as i32 * 5;
     // SAFETY: the caller's contract: the live swap chain on the render thread.
     unsafe {
@@ -250,7 +257,8 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
         let mut desc = D3D11_TEXTURE2D_DESC::default();
         back.GetDesc(&mut desc);
         let (screen_w, screen_h) = (desc.Width as f32, desc.Height as f32);
-        let height = (screen_h * HEIGHTS[size]).round().max(24.0);
+        let fraction = (HEIGHTS[size] * f32::from(layout.scale_pct) / 100.0).clamp(0.045, 0.28);
+        let height = (screen_h * fraction).round().max(24.0);
         let shift = crate::brake_smoke::level_shift(said).round() as i32;
         let shown = Shown {
             truck: five(truck),
@@ -288,12 +296,13 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
         // Coming in over 200 ms; pulsing while the brake is weakened (faster the weaker).
         let started = *STARTED.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Instant::now);
         let since = started.elapsed().as_secs_f32();
-        let mut opacity = (since / 0.2).min(1.0);
+        let mut opacity = (since / 0.2).min(1.0) * f32::from(layout.opacity_pct) / 100.0;
         if strength.is_finite() && strength > 0.0 && strength < 0.999 {
             let rate = 1.0 + 2.0 * (1.0 - strength);
             opacity *= 0.7 + 0.3 * (since * rate * std::f32::consts::TAU).cos().abs();
         }
-        let rect = place(screen_w, screen_h, corner, (shown.width as f32, shown.height as f32));
+        let nudge = (layout.offset_x, layout.offset_y);
+        let rect = place(screen_w, screen_h, corner, nudge, (shown.width as f32, shown.height as f32));
         let Ok(context) = made.device.GetImmediateContext() else { return };
         if let Err(e) = made.quad.draw(&made.device, &context, swapchain, view, rect, opacity, None) {
             log!("brake hud: not drawn: {e}");
@@ -364,9 +373,22 @@ mod tests {
 
     #[test]
     fn it_sits_in_its_corner() {
-        let [left, top, right, bottom] = place(1920.0, 1080.0, 0, (190.0, 100.0));
+        let [left, top, right, bottom] = place(1920.0, 1080.0, 0, (0, 0), (190.0, 100.0));
         assert!(left < -0.9 && bottom < -0.85 && right > left && top > bottom);
-        let [left, top, ..] = place(1920.0, 1080.0, 3, (190.0, 100.0));
+        let [left, top, ..] = place(1920.0, 1080.0, 3, (0, 0), (190.0, 100.0));
         assert!(left > 0.7 && top > 0.9);
+    }
+
+    #[test]
+    fn it_moves_as_nudged_and_stays_on_the_screen() {
+        let [left, top, ..] = place(1920.0, 1080.0, 0, (0, 0), (190.0, 100.0));
+        // 10 % right is 0.2 of clip space; 10 % up, 0.2 higher.
+        let [moved_left, moved_top, ..] = place(1920.0, 1080.0, 0, (10, -10), (190.0, 100.0));
+        assert!((moved_left - left - 0.2).abs() < 1e-3 && (moved_top - top - 0.2).abs() < 1e-3);
+        // Pushed past the edges, it stops whole inside them.
+        let [left, top, right, bottom] = place(1920.0, 1080.0, 0, (-50, 50), (190.0, 100.0));
+        assert!(left >= -1.0 && bottom >= -1.0 && right > left && top > bottom);
+        let [left, top, right, bottom] = place(1920.0, 1080.0, 3, (50, -50), (190.0, 100.0));
+        assert!(right <= 1.0 && top <= 1.0 && right > left && top > bottom);
     }
 }
