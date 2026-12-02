@@ -431,6 +431,7 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
                         in_cab,
                         cab_inv: cab_inv_matrix(cab_pivot, cab_off, cab_rot),
                         units,
+                        layouts: crate::dirt_render::WheelLayout::of_units(),
                     };
                     crate::dirt_render::render_into(sc, &scene);
                 }

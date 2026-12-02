@@ -200,33 +200,161 @@ impl WashGrid {
 }
 
 /// Classified road surface under a wheel from SCS `substances` config names.
+///
+/// The game's own physical materials (`docs/personagem/INVESTIGACAO.md` §7.7) are `road`, `road_smooth`,
+/// `road_coarse`, `concrete`, `rumble_stripe` (paved), `road_dirt`, `gravel`, `dirt`, `grass`, `snow`, `road_snow`,
+/// `ice`, plus non-ground ones (`metal`, `wood`, `glass`...); map mods use their own names, matched by keyword.
+/// Ordered by how much a surface dirties a truck: the worst one under any wheel wins.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum SurfaceKind {
-    /// Clean paved road (asphalt, concrete, tarmac, bridge, metal, wood).
+    /// Asphalt, concrete, bridges, metal, wood: road film and, in the wet, grey spray.
     Paved = 0,
-    /// Dry loose surface (dirt, gravel, sand, grass, terrain, shoulder, offroad).
-    Dusty = 1,
-    /// Heavy wet/muddy surface (mud, clay, swamp, water, puddle, snow, slush).
-    Muddy = 2,
+    /// Grass and fields: little dust, dark green-brown mud when wet.
+    Grass = 1,
+    /// Gravel and unpaved roads: lots of light grey-beige dust, little mud.
+    Gravel = 2,
+    /// Bare earth, sand, offroad: heavy ochre dust when dry, mud when wet.
+    Dirt = 3,
+    /// Snow, slush, ice, winter roads: grey slush and white road salt.
+    Snow = 4,
+    /// Mud, clay, swamp, puddles: the worst.
+    Mud = 5,
+}
+
+/// What one surface does to a truck: dust/mud/grime/salt it builds per unit of `k` (time × speed × intensity), and
+/// the colour its dust and mud have.
+#[derive(Debug, Clone, Copy)]
+struct SurfaceTraits {
+    dust_dry: f32,
+    mud_dry: f32,
+    dust_wet: f32,
+    mud_wet: f32,
+    grime: f32,
+    salt: f32,
+    /// Metres of rolling that clean (> 0) or dirty (< 0) the tyre treads from one end to the other.
+    tread_m: f32,
+    dust_rgb: [f32; 3],
+    mud_rgb: [f32; 3],
 }
 
 impl SurfaceKind {
-    /// Classifies an SCS substance name (e.g. `"asphalt"`, `"dirt"`, `"gravel"`, `"mud"`, `"grass"`).
+    /// Classifies an SCS substance name (e.g. `"road"`, `"road_dirt"`, `"gravel"`, `"grass"`, `"road_snow"`).
     pub fn from_name(name: &str) -> Self {
         let lower = name.to_ascii_lowercase();
-        if ["mud", "clay", "swamp", "water", "puddle", "snow", "slush", "wet_dirt"]
-            .iter()
-            .any(|k| lower.contains(k))
-        {
-            Self::Muddy
-        } else if ["dirt", "gravel", "sand", "soil", "earth", "grass", "terrain", "field", "offroad", "shoulder", "forest"]
-            .iter()
-            .any(|k| lower.contains(k))
-        {
-            Self::Dusty
+        let has = |keys: &[&str]| keys.iter().any(|k| lower.contains(k));
+        if has(&["mud", "clay", "swamp", "water", "puddle", "bog", "wet_dirt"]) {
+            Self::Mud
+        } else if has(&["snow", "slush", "ice"]) {
+            Self::Snow
+        } else if has(&["grass", "field", "meadow", "forest", "lawn"]) {
+            Self::Grass
+        } else if has(&["gravel", "road_dirt", "shoulder", "rock", "stone"]) {
+            Self::Gravel
+        } else if has(&["dirt", "sand", "soil", "earth", "terrain", "offroad", "dust"]) {
+            Self::Dirt
         } else {
             Self::Paved
         }
+    }
+
+    fn traits(self) -> SurfaceTraits {
+        match self {
+            Self::Paved => SurfaceTraits {
+                dust_dry: 0.00018,
+                mud_dry: 0.0,
+                dust_wet: 0.0,
+                mud_wet: 0.0004,
+                grime: 0.00012,
+                salt: 0.0,
+                tread_m: 120.0,
+                dust_rgb: [0.50, 0.46, 0.40],
+                mud_rgb: [0.26, 0.23, 0.20],
+            },
+            Self::Grass => SurfaceTraits {
+                dust_dry: 0.0030,
+                mud_dry: 0.0010,
+                dust_wet: 0.0,
+                mud_wet: 0.012,
+                grime: 0.0008,
+                salt: 0.0,
+                tread_m: -35.0,
+                dust_rgb: [0.52, 0.46, 0.33],
+                mud_rgb: [0.25, 0.22, 0.12],
+            },
+            Self::Gravel => SurfaceTraits {
+                dust_dry: 0.0120,
+                mud_dry: 0.0006,
+                dust_wet: 0.0,
+                mud_wet: 0.0080,
+                grime: 0.0012,
+                salt: 0.0,
+                tread_m: -45.0,
+                dust_rgb: [0.62, 0.58, 0.50],
+                mud_rgb: [0.40, 0.36, 0.30],
+            },
+            Self::Dirt => SurfaceTraits {
+                dust_dry: 0.0110,
+                mud_dry: 0.0012,
+                dust_wet: 0.0,
+                mud_wet: 0.0140,
+                grime: 0.0020,
+                salt: 0.0,
+                tread_m: -30.0,
+                dust_rgb: [0.57, 0.40, 0.245],
+                mud_rgb: [0.38, 0.25, 0.135],
+            },
+            Self::Snow => SurfaceTraits {
+                dust_dry: 0.0,
+                mud_dry: 0.0030,
+                dust_wet: 0.0,
+                mud_wet: 0.0060,
+                grime: 0.0035,
+                salt: 0.0050,
+                tread_m: 60.0,
+                dust_rgb: [0.46, 0.46, 0.45],
+                mud_rgb: [0.30, 0.29, 0.27],
+            },
+            Self::Mud => SurfaceTraits {
+                dust_dry: 0.0,
+                mud_dry: 0.0220,
+                dust_wet: 0.0,
+                mud_wet: 0.0220,
+                grime: 0.0040,
+                salt: 0.0,
+                tread_m: -20.0,
+                dust_rgb: [0.55, 0.40, 0.26],
+                mud_rgb: [0.31, 0.20, 0.11],
+            },
+        }
+    }
+
+    /// Whether it's loose ground that raises a dust cloud behind the wheels when dry.
+    fn raises_dust(self) -> bool {
+        matches!(self, Self::Gravel | Self::Dirt | Self::Grass)
+    }
+}
+
+/// The weather as the dirt sees it: how wet the road is and how hard it's raining right now (both `0..=1`).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Weather {
+    /// The road's wetness (the game's own, it stays after the rain stops and dries off).
+    pub road_wet: f32,
+    /// Rain falling now.
+    pub raining: f32,
+}
+
+/// Base colour of dust and of mud before any trip (the old fixed palette, ochre).
+const DEFAULT_DUST_RGB: [f32; 3] = [0.57, 0.40, 0.245];
+const DEFAULT_MUD_RGB: [f32; 3] = [0.38, 0.25, 0.135];
+
+/// Mixes the colour a layer has toward `added`'s, by how much of it was added on top of `amount`.
+fn mix_colour(colour: &mut [f32; 3], amount: f32, added_amount: f32, added: [f32; 3]) {
+    if added_amount <= 0.0 {
+        return;
+    }
+    let t = (added_amount / (amount + added_amount).max(1e-4)).clamp(0.0, 1.0);
+    for (c, a) in colour.iter_mut().zip(added) {
+        *c += (a - *c) * t;
     }
 }
 
@@ -265,7 +393,7 @@ impl DirtIntensity {
 }
 
 /// Independent dirt layers for a single vehicle unit (tractor or one trailer).
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct UnitDirt {
     /// Dry tan/ochre dust (0.0..=1.0).
     pub dust: f32,
@@ -277,12 +405,33 @@ pub struct UnitDirt {
     pub wetness: f32,
     /// Tire tread cleanliness (0.0 = muddy tread, 1.0 = tread worn clean by rolling on paved asphalt).
     pub tread_clean: f32,
+    /// White road salt from winter roads (0.0..=1.0): shows as the brine dries, rain rinses it slowly.
+    pub salt: f32,
+    /// The dust's colour, from the ground it came from (linear-ish RGB, `0..=1`).
+    pub dust_rgb: [f32; 3],
+    /// The mud's colour, from the ground it came from.
+    pub mud_rgb: [f32; 3],
+}
+
+impl Default for UnitDirt {
+    fn default() -> Self {
+        Self {
+            dust: 0.0,
+            mud: 0.0,
+            grime: 0.0,
+            wetness: 0.0,
+            tread_clean: 0.0,
+            salt: 0.0,
+            dust_rgb: DEFAULT_DUST_RGB,
+            mud_rgb: DEFAULT_MUD_RGB,
+        }
+    }
 }
 
 impl UnitDirt {
     /// Combined visual dirt level in `0.0..=1.0` for HUD/phone percentage display.
     pub fn total(&self) -> f32 {
-        (self.dust * 0.65 + self.mud * 1.0 + self.grime * 0.75).clamp(0.0, 1.0)
+        (self.dust * 0.65 + self.mud * 1.0 + self.grime * 0.75 + self.salt * 0.45).clamp(0.0, 1.0)
     }
 
     pub fn clear(&mut self) {
@@ -290,72 +439,82 @@ impl UnitDirt {
     }
 
     /// Advances dirt simulation for one unit over `dt` seconds.
-    pub fn step(&mut self, dt: f32, speed_mps: f32, rain: f32, surface: SurfaceKind, mult: f32) {
+    ///
+    /// What happens, by surface (see [`SurfaceKind::traits`]): dry loose ground builds dust (and some mud), wet
+    /// ground builds mud and turns the dust already on into mud; wet asphalt sprays grey grime; winter roads leave
+    /// slush and salt. Rain falling (not just a wet road) rinses the loose dust off and, hard and at speed, a
+    /// little of the mud and salt; then the mud dries (its wetness falls) faster with wind.
+    pub fn step(&mut self, dt: f32, speed_mps: f32, weather: Weather, surface: SurfaceKind, mult: f32) {
         if dt <= 0.0 || !dt.is_finite() || mult <= 0.0 {
             return;
         }
         let dt = dt.min(0.5);
         let speed = speed_mps.abs();
-        let rain = rain.clamp(0.0, 1.0);
+        let road_wet = weather.road_wet.clamp(0.0, 1.0);
+        let raining = weather.raining.clamp(0.0, 1.0);
+        let wet_ground = road_wet.max(raining);
 
-        // Wetness tracks rain quickly and dries gradually in dry weather / wind.
-        let target_wet = if surface == SurfaceKind::Muddy {
-            rain.max(0.85)
-        } else {
-            rain
-        };
+        // The dirt's own wetness: soaked fast by rain or a muddy/slushy road, dries slowly, faster with wind.
+        let target_wet = match surface {
+            SurfaceKind::Mud => wet_ground.max(0.85),
+            SurfaceKind::Snow => wet_ground.max(0.70),
+            // Parked, a wet road no longer splashes it: only the rain (and a little damp) keeps it wet.
+            _ if speed < 0.4 => raining.max(0.5 * road_wet),
+            _ => wet_ground,
+        }
+        .clamp(0.0, 1.0);
         let wet_rate = if target_wet > self.wetness { 0.08 } else { 0.012 + (speed / 30.0) * 0.02 };
         self.wetness = (self.wetness + (target_wet - self.wetness) * (wet_rate * dt).min(1.0)).clamp(0.0, 1.0);
 
+        // Rain falling rinses: loose dust first (whether moving or not), mud and salt only hard rain at speed.
+        if raining > 0.10 {
+            let wind = (speed / 22.2).clamp(0.0, 1.4);
+            self.dust = (self.dust - (0.0040 + 0.0030 * wind) * raining * dt).max(0.0);
+            self.salt = (self.salt - 0.0015 * raining * (0.4 + wind) * dt).max(0.0);
+            if raining > 0.5 && wind > 0.6 {
+                self.mud = (self.mud - 0.0006 * raining * wind * dt).max(0.0);
+            }
+        }
+
         // Moving factor: 0 while stopped (< ~1.5 km/h), ramps smoothly up to highway speed (~80 km/h).
         if speed < 0.4 {
-            // Heavy rain while parked gently rinses loose surface dust.
-            if rain > 0.35 && self.dust > 0.0 {
-                self.dust = (self.dust - 0.004 * rain * dt).max(0.0);
-            }
             return;
         }
         let speed_factor = (speed / 22.2).clamp(0.08, 1.4);
         let k = dt * speed_factor * mult;
         let dist_m = speed * dt;
+        let t = surface.traits();
+        let wet = wet_ground > 0.15;
 
-        match surface {
-            SurfaceKind::Paved => {
-                // Rolling on paved asphalt cleans the tire contact tread within ~100 m while sidewalls & chassis stay dirty.
-                let clean_dist = if rain > 0.15 { 70.0 } else { 120.0 };
-                self.tread_clean = (self.tread_clean + dist_m / clean_dist).clamp(0.0, 1.0);
-                if rain > 0.15 {
-                    // Wet asphalt road spray builds dark grime and slightly rinses dry dust.
-                    self.grime = (self.grime + 0.0022 * rain * k).clamp(0.0, 1.0);
-                    self.mud = (self.mud + 0.0004 * rain * k).clamp(0.0, 1.0);
-                    self.dust = (self.dust - 0.0015 * rain * k).max(0.0);
-                } else {
-                    // Dry paved highway: very subtle dust & exhaust grime over long trips.
-                    self.dust = (self.dust + 0.00018 * k).clamp(0.0, 1.0);
-                    self.grime = (self.grime + 0.00012 * k).clamp(0.0, 1.0);
-                }
-            }
-            SurfaceKind::Dusty => {
-                self.tread_clean = (self.tread_clean - dist_m / 30.0).clamp(0.0, 1.0);
-                if rain > 0.15 {
-                    // Wet dirt/gravel turns into mud rapidly and converts existing dust into mud.
-                    let converted = (self.dust * 0.06 * rain * dt).min(self.dust);
-                    self.dust = (self.dust - converted).max(0.0);
-                    self.mud = (self.mud + converted + 0.014 * (0.4 + rain) * k).clamp(0.0, 1.0);
-                    self.grime = (self.grime + 0.002 * rain * k).clamp(0.0, 1.0);
-                } else {
-                    // Dry dirt/gravel road kicks up heavy dust quickly.
-                    self.dust = (self.dust + 0.011 * k).clamp(0.0, 1.0);
-                    self.mud = (self.mud + 0.0012 * k).clamp(0.0, 1.0);
-                }
-            }
-            SurfaceKind::Muddy => {
-                self.tread_clean = (self.tread_clean - dist_m / 20.0).clamp(0.0, 1.0);
-                // Direct mud / swamp / puddle: fastest mud accumulation.
-                self.mud = (self.mud + 0.022 * k).clamp(0.0, 1.0);
-                self.grime = (self.grime + 0.004 * k).clamp(0.0, 1.0);
-            }
+        // Treads: rolling on clean hard ground wipes them (faster in the wet), loose ground fills them.
+        let tread_m = if t.tread_m > 0.0 && wet { t.tread_m * 0.6 } else { t.tread_m };
+        self.tread_clean = (self.tread_clean + dist_m / tread_m).clamp(0.0, 1.0);
+
+        let (mut add_dust, mut add_mud) = if wet {
+            (t.dust_wet * k, t.mud_wet * (0.4 + wet_ground) * k)
+        } else {
+            (t.dust_dry * k, t.mud_dry * k)
+        };
+        let mut add_grime = t.grime * k;
+        if surface == SurfaceKind::Paved && wet {
+            // Wet asphalt: the spray is grey road film, not soil.
+            add_grime = 0.0022 * wet_ground * k;
+            add_mud = 0.0004 * wet_ground * k;
+            self.dust = (self.dust - 0.0015 * wet_ground * k).max(0.0);
         }
+        if wet && surface != SurfaceKind::Paved {
+            // Wet loose ground: the dust already on turns into mud.
+            let converted = (self.dust * 0.06 * wet_ground * dt).min(self.dust);
+            self.dust -= converted;
+            add_mud += converted;
+            add_dust = add_dust.max(0.0);
+        }
+        mix_colour(&mut self.dust_rgb, self.dust, add_dust, t.dust_rgb);
+        mix_colour(&mut self.mud_rgb, self.mud, add_mud, t.mud_rgb);
+        self.dust = (self.dust + add_dust).clamp(0.0, 1.0);
+        self.mud = (self.mud + add_mud).clamp(0.0, 1.0);
+        self.grime = (self.grime + add_grime).clamp(0.0, 1.0);
+        self.salt = (self.salt + t.salt * (0.5 + 0.5 * wet_ground) * k).clamp(0.0, 1.0);
     }
 
     /// Gradually washes the unit over `dt` seconds (for realistic gas-station washing).
@@ -364,8 +523,41 @@ impl UnitDirt {
         self.dust = (self.dust - rate).max(0.0);
         self.mud = (self.mud - rate * 0.85).max(0.0);
         self.grime = (self.grime - rate).max(0.0);
+        self.salt = (self.salt - rate).max(0.0);
         self.wetness = (self.wetness + rate * 1.5).clamp(0.0, 1.0);
         self.total() <= 0.005
+    }
+
+    /// This unit as a line of the saved state (`dust|mud|grime|wet|tread|salt|dust rgb|mud rgb`).
+    fn to_fields(self) -> String {
+        let [dr, dg, db] = self.dust_rgb;
+        let [mr, mg, mb] = self.mud_rgb;
+        format!(
+            "{:.4}|{:.4}|{:.4}|{:.4}|{:.4}|{:.4}|{dr:.3}|{dg:.3}|{db:.3}|{mr:.3}|{mg:.3}|{mb:.3}",
+            self.dust, self.mud, self.grime, self.wetness, self.tread_clean, self.salt
+        )
+    }
+
+    /// The other way round ([`Self::to_fields`]); colours missing (older lines) stay the default.
+    fn from_fields(nums: &[f32]) -> Option<Self> {
+        if nums.len() < 4 {
+            return None;
+        }
+        let at = |i: usize, default: f32| nums.get(i).copied().unwrap_or(default).clamp(0.0, 1.0);
+        let mut unit = Self {
+            dust: at(0, 0.0),
+            mud: at(1, 0.0),
+            grime: at(2, 0.0),
+            wetness: at(3, 0.0),
+            tread_clean: at(4, 0.0),
+            salt: at(5, 0.0),
+            ..Self::default()
+        };
+        if nums.len() >= 12 {
+            unit.dust_rgb = [at(6, 0.5), at(7, 0.4), at(8, 0.3)];
+            unit.mud_rgb = [at(9, 0.3), at(10, 0.2), at(11, 0.1)];
+        }
+        Some(unit)
     }
 }
 
@@ -374,6 +566,8 @@ struct State {
     truck_wheels: [u32; crate::reversing::MOST_WHEELS],
     trailer_wheels: [u32; crate::reversing::MOST_WHEELS],
     truck_id: String,
+    /// Each coupled trailer's key in the saved state ([`trailer_key`]; empty: not known or none coupled).
+    trailer_keys: [String; MAX_TRAILERS],
     truck: UnitDirt,
     trailers: [UnitDirt; MAX_TRAILERS],
     wash_grids: [WashGrid; MAX_UNITS],
@@ -400,6 +594,8 @@ struct State {
     wind_speed: f32,
     /// Monotonic animation time in seconds for water droplet flow (pauses when game pauses).
     rain_time: f32,
+    /// The weather as last read from the app (for the shader: rain rinsing the dust).
+    weather: Weather,
 }
 
 impl Default for State {
@@ -409,6 +605,7 @@ impl Default for State {
             truck_wheels: [0; crate::reversing::MOST_WHEELS],
             trailer_wheels: [0; crate::reversing::MOST_WHEELS],
             truck_id: String::new(),
+            trailer_keys: Default::default(),
             truck: UnitDirt::default(),
             trailers: [UnitDirt::default(); MAX_TRAILERS],
             wash_grids: std::array::from_fn(|_| WashGrid::default()),
@@ -428,6 +625,7 @@ impl Default for State {
             active_rain: 0.0,
             wind_speed: 0.0,
             rain_time: 0.0,
+            weather: Weather { road_wet: 0.0, raining: 0.0 },
         }
     }
 }
@@ -463,23 +661,14 @@ static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| Mutex::new(State::defaul
 pub fn set_substances(entries: &[(u32, String)]) {
     let mut s = STATE.lock().unwrap_or_else(|e| e.into_inner());
     s.substances.clear();
-    let mut dusty = 0usize;
-    let mut muddy = 0usize;
+    // Every name with its class, once a session: the probe for maps (and map mods) whose names aren't the game's.
+    let mut named = Vec::with_capacity(entries.len());
     for (idx, name) in entries {
         let kind = SurfaceKind::from_name(name);
-        if kind == SurfaceKind::Dusty {
-            dusty += 1;
-        } else if kind == SurfaceKind::Muddy {
-            muddy += 1;
-        }
+        named.push(format!("{name}={kind:?}"));
         s.substances.insert(*idx, kind);
     }
-    log!(
-        "dirt: {} substances mapped ({} dusty, {} muddy)",
-        s.substances.len(),
-        dusty,
-        muddy
-    );
+    log!("dirt: {} substances mapped: {}", s.substances.len(), named.join(", "));
 }
 
 /// Updates a single wheel's live substance index from `truck.wheel.substance[i]` or `trailer.wheel.substance[i]`.
@@ -495,71 +684,100 @@ fn state_file_path() -> PathBuf {
     crate::log::game_dir().join("dirt_state.txt")
 }
 
-fn load_saved_dirt(truck_id: &str) -> Option<(UnitDirt, UnitDirt)> {
-    if truck_id.is_empty() {
+/// How many vehicles the saved state remembers (the oldest are forgotten first).
+const SAVED_MOST: usize = 64;
+
+/// One saved vehicle: `T` a truck (by its id), `R` a trailer (by [`trailer_key`]).
+#[derive(Debug, Clone, PartialEq)]
+struct SavedLine {
+    kind: char,
+    key: String,
+    unit: UnitDirt,
+}
+
+/// Reads the saved state's lines: `T|id|fields` and `R|key|fields` ([`UnitDirt::to_fields`]), and the older
+/// `id|truck 4|trailer 4|truck tread|trailer tread` (its truck taken; its trailer, which was any trailer coupled to
+/// that truck, dropped: each trailer now keeps its own).
+fn parse_saved(text: &str) -> Vec<SavedLine> {
+    let mut out = Vec::new();
+    for line in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        let parts: Vec<&str> = line.split('|').map(str::trim).collect();
+        let nums = |from: usize| parts[from..].iter().filter_map(|p| p.parse::<f32>().ok()).collect::<Vec<f32>>();
+        match parts.first() {
+            Some(&kind @ ("T" | "R")) if parts.len() >= 3 => {
+                if let Some(unit) = UnitDirt::from_fields(&nums(2)) {
+                    out.push(SavedLine { kind: kind.chars().next().unwrap_or('T'), key: parts[1].to_owned(), unit });
+                }
+            }
+            Some(id) if parts.len() >= 9 => {
+                let n = nums(1);
+                if n.len() >= 8 {
+                    let truck = [n[0], n[1], n[2], n[3], n.get(8).copied().unwrap_or(0.0)];
+                    if let Some(unit) = UnitDirt::from_fields(&truck) {
+                        out.push(SavedLine { kind: 'T', key: (*id).to_owned(), unit });
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Puts `updates` into the saved lines (replacing each vehicle's own), the newest last, at most [`SAVED_MOST`].
+fn merge_saved(mut lines: Vec<SavedLine>, updates: &[SavedLine]) -> Vec<SavedLine> {
+    for update in updates {
+        lines.retain(|l| !(l.kind == update.kind && l.key == update.key));
+        lines.push(update.clone());
+    }
+    if lines.len() > SAVED_MOST {
+        lines.drain(0..lines.len() - SAVED_MOST);
+    }
+    lines
+}
+
+fn render_saved(lines: &[SavedLine]) -> String {
+    lines.iter().map(|l| format!("{}|{}|{}", l.kind, l.key, l.unit.to_fields())).collect::<Vec<_>>().join("\n")
+}
+
+fn load_saved(kind: char, key: &str) -> Option<UnitDirt> {
+    if key.is_empty() {
         return None;
     }
     let text = fs::read_to_string(state_file_path()).ok()?;
-    for line in text.lines() {
-        let mut parts = line.split('|');
-        let id = parts.next()?.trim();
-        if id != truck_id {
-            continue;
-        }
-        let nums: Vec<f32> = parts.filter_map(|p| p.trim().parse::<f32>().ok()).collect();
-        if nums.len() >= 8 {
-            return Some((
-                UnitDirt {
-                    dust: nums[0].clamp(0.0, 1.0),
-                    mud: nums[1].clamp(0.0, 1.0),
-                    grime: nums[2].clamp(0.0, 1.0),
-                    wetness: nums[3].clamp(0.0, 1.0),
-                    tread_clean: nums.get(8).copied().unwrap_or(0.0).clamp(0.0, 1.0),
-                },
-                UnitDirt {
-                    dust: nums[4].clamp(0.0, 1.0),
-                    mud: nums[5].clamp(0.0, 1.0),
-                    grime: nums[6].clamp(0.0, 1.0),
-                    wetness: nums[7].clamp(0.0, 1.0),
-                    tread_clean: nums.get(9).copied().unwrap_or(0.0).clamp(0.0, 1.0),
-                },
-            ));
-        }
-    }
-    None
+    parse_saved(&text).into_iter().rev().find(|l| l.kind == kind && l.key == key).map(|l| l.unit)
 }
 
-fn save_dirt(truck_id: &str, truck: UnitDirt, trailer: UnitDirt) {
-    if truck_id.is_empty() {
+/// Saves the truck and every trailer that has a key.
+fn save_all(s: &State) {
+    let mut updates = Vec::new();
+    if !s.truck_id.is_empty() {
+        updates.push(SavedLine { kind: 'T', key: s.truck_id.clone(), unit: s.truck });
+    }
+    for (key, unit) in s.trailer_keys.iter().zip(s.trailers.iter()) {
+        if !key.is_empty() {
+            updates.push(SavedLine { kind: 'R', key: key.clone(), unit: *unit });
+        }
+    }
+    if updates.is_empty() {
         return;
     }
     let path = state_file_path();
-    let mut lines: Vec<String> = fs::read_to_string(&path)
-        .ok()
-        .map(|t| {
-            t.lines()
-                .filter(|l| !l.trim().is_empty() && l.split('|').next().map(str::trim) != Some(truck_id))
-                .map(str::to_owned)
-                .collect()
-        })
-        .unwrap_or_default();
-    if lines.len() > 32 {
-        lines.drain(0..(lines.len() - 32));
+    let lines = parse_saved(&fs::read_to_string(&path).unwrap_or_default());
+    let _ = fs::write(&path, render_saved(&merge_saved(lines, &updates)));
+}
+
+/// A trailer's key for the saved state, from its configuration: its plate (and country) when it has one, which is
+/// the one trailer; else its kind (`id`), so a company trailer of a job keeps its dirt while coupled. `|` and line
+/// breaks are dropped (they'd break the file).
+pub fn trailer_key(id: &str, plate: &str, plate_country: &str) -> String {
+    let clean = |s: &str| s.chars().filter(|c| !matches!(c, '|' | '\n' | '\r')).collect::<String>();
+    let (plate, id) = (clean(plate.trim()), clean(id.trim()));
+    if !plate.is_empty() {
+        format!("{}:{plate}", clean(plate_country.trim()))
+    } else {
+        id
     }
-    lines.push(format!(
-        "{truck_id}|{:.4}|{:.4}|{:.4}|{:.4}|{:.4}|{:.4}|{:.4}|{:.4}|{:.4}|{:.4}",
-        truck.dust,
-        truck.mud,
-        truck.grime,
-        truck.wetness,
-        trailer.dust,
-        trailer.mud,
-        trailer.grime,
-        trailer.wetness,
-        truck.tread_clean,
-        trailer.tread_clean,
-    ));
-    let _ = fs::write(&path, lines.join("\n"));
 }
 
 /// Switches persisted dirt state when the player changes trucks.
@@ -571,31 +789,36 @@ pub fn truck_changed(truck_id: &str) {
     if s.truck_id == truck_id {
         return;
     }
-    if !s.truck_id.is_empty() {
-        save_dirt(&s.truck_id, s.truck, s.trailers[0]);
-    }
+    save_all(&s);
     s.truck_id = truck_id.to_owned();
     s.washing = false;
     s.last_frame = None;
     s.last_logged_bucket = 0;
-    for g in &mut s.wash_grids {
-        g.reset();
-    }
-    if let Some((saved_truck, saved_trailer)) = load_saved_dirt(truck_id) {
-        s.truck = saved_truck;
-        for t in &mut s.trailers {
-            *t = saved_trailer;
-        }
-        log!(
-            "dirt: restored saved state for {truck_id} (truck {:.0}%, trailer {:.0}%)",
-            s.truck.total() * 100.0,
-            s.trailers[0].total() * 100.0
-        );
+    s.wash_grids[0].reset();
+    if let Some(saved) = load_saved('T', truck_id) {
+        s.truck = saved;
+        log!("dirt: restored saved state for {truck_id} (truck {:.0}%)", s.truck.total() * 100.0);
     } else {
         s.truck.clear();
-        for t in &mut s.trailers {
-            t.clear();
-        }
+    }
+}
+
+/// Switches a trailer's dirt when another one is coupled in its place (`slot` 0 = the first trailer); an empty
+/// `key` means none is coupled there now. Each trailer keeps its own dirt, saved by [`trailer_key`].
+pub fn trailer_changed(slot: usize, key: &str) {
+    if slot >= MAX_TRAILERS {
+        return;
+    }
+    let mut s = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    if s.trailer_keys[slot] == key {
+        return;
+    }
+    save_all(&s);
+    s.trailer_keys[slot] = key.to_owned();
+    s.wash_grids[slot + 1].reset();
+    s.trailers[slot] = if key.is_empty() { UnitDirt::default() } else { load_saved('R', key).unwrap_or_default() };
+    if !key.is_empty() {
+        log!("dirt: trailer {} is {key} ({:.0}% dirty)", slot + 1, s.trailers[slot].total() * 100.0);
     }
 }
 
@@ -661,6 +884,16 @@ pub fn active_road_dust() -> f32 {
     STATE.lock().unwrap_or_else(|e| e.into_inner()).active_road_dust
 }
 
+/// The weather as the dirt last read it (road wetness, rain falling now).
+pub fn weather() -> Weather {
+    STATE.lock().unwrap_or_else(|e| e.into_inner()).weather
+}
+
+#[cfg(test)]
+pub fn set_weather_for_test(weather: Weather) {
+    STATE.lock().unwrap_or_else(|e| e.into_inner()).weather = weather;
+}
+
 /// Whether the truck is currently parked at a valid washing location (gas station, garage, or workshop),
 /// or station restriction is disabled in settings.
 pub fn can_use_wap() -> bool {
@@ -692,13 +925,10 @@ pub fn spray_at(unit_idx: usize, uvw: [f32; 3], dt: f32, soap_mode: bool) -> (bo
     if !soap_mode && changed && total_before > 0.015 && ratio >= WASH_COMPLETE_THRESHOLD {
         unit.clear();
         s.wash_grids[unit_idx].reset();
-        let truck_id = s.truck_id.clone();
-        let truck = s.truck;
-        let trailer0 = s.trailers[0];
         if unit_idx == 0 {
             s.last_logged_bucket = 0;
         }
-        save_dirt(&truck_id, truck, trailer0);
+        save_all(&s);
         log!("dirt: WAP soap + rinse complete on unit {unit_idx}");
         return (true, 0.0);
     }
@@ -747,7 +977,7 @@ pub fn on_frame_end(speed_mps: f32, paused: bool, trailer_connected: bool) {
     let mut s = STATE.lock().unwrap_or_else(|e| e.into_inner());
     let prev = s.last_frame.replace(now);
 
-    let (rain, at_station, wash_requested, rain_drops_cfg) = if let Some(b) = bridge::get() {
+    let (weather, at_station, wash_requested, rain_drops_cfg) = if let Some(b) = bridge::get() {
         let cfg = b.host.dirt_config.load(Ordering::Acquire);
         if (cfg & (1 << 16)) != 0 {
             s.intensity = DirtIntensity::from_u32(cfg & 0x7);
@@ -764,10 +994,14 @@ pub fn on_frame_end(speed_mps: f32, paused: bool, trailer_connected: bool) {
             s.last_wash_seq = seq;
         }
         let rd_cfg = westplay_shared::unpack_rain_drops_config(b.host.rain_drops_config.load(Ordering::Acquire));
-        (rain_pct, at_site, wash_req, rd_cfg)
+        let raining_now = (cfg & (1 << 17)) != 0;
+        let weather = Weather { road_wet: rain_pct, raining: if raining_now { rain_pct.max(0.65) } else { 0.0 } };
+        (weather, at_site, wash_req, rd_cfg)
     } else {
-        (0.0, false, false, None)
+        (Weather::default(), false, false, None)
     };
+    let rain = weather.road_wet;
+    s.weather = weather;
     if let Some((rd_intensity, rd_test, _)) = rain_drops_cfg {
         s.rain_drops_intensity = rd_intensity;
         s.rain_drops_test = rd_test;
@@ -785,7 +1019,7 @@ pub fn on_frame_end(speed_mps: f32, paused: bool, trailer_connected: bool) {
             }
             s.washing = false;
             s.last_logged_bucket = 0;
-            save_dirt(&s.truck_id, s.truck, s.trailers[0]);
+            save_all(&s);
             log!("dirt: instant wash from phone");
         } else if at_station {
             if crate::character::walking() {
@@ -815,7 +1049,7 @@ pub fn on_frame_end(speed_mps: f32, paused: bool, trailer_connected: bool) {
                 if done_all {
                     s.washing = false;
                     s.last_logged_bucket = 0;
-                    save_dirt(&s.truck_id, s.truck, s.trailers[0]);
+                    save_all(&s);
                     log!("dirt: gas-station wash complete");
                 }
             }
@@ -840,15 +1074,20 @@ pub fn on_frame_end(speed_mps: f32, paused: bool, trailer_connected: bool) {
                 };
 
                 let before_truck = s.truck.total();
-                s.truck.step(dt, speed_mps, rain, truck_surface, mult);
+                s.truck.step(dt, speed_mps, weather, truck_surface, mult);
                 let delta_truck = (s.truck.total() - before_truck).max(0.0);
                 if delta_truck > 0.0 {
                     s.wash_grids[0].decay(delta_truck * 1.4);
                 }
                 if trailer_connected {
+                    // The first trailer and, behind it, those of a double/triple that are coupled now (each its own).
+                    let extras = crate::telemetry::extra_trailers();
                     for i in 0..MAX_TRAILERS {
+                        if i > 0 && !extras.get(i - 1).is_some_and(|e| e.connected) {
+                            continue;
+                        }
                         let before_t = s.trailers[i].total();
-                        s.trailers[i].step(dt, speed_mps, rain, trailer_surface, mult);
+                        s.trailers[i].step(dt, speed_mps, weather, trailer_surface, mult);
                         let dt_val = (s.trailers[i].total() - before_t).max(0.0);
                         if dt_val > 0.0 {
                             s.wash_grids[i + 1].decay(dt_val * 1.4);
@@ -857,7 +1096,7 @@ pub fn on_frame_end(speed_mps: f32, paused: bool, trailer_connected: bool) {
                 }
 
                 // Track whether the game is currently generating a trailing road-dust cloud behind the wheels.
-                let on_loose = truck_surface != SurfaceKind::Paved || trailer_surface != SurfaceKind::Paved;
+                let on_loose = truck_surface.raises_dust() || (trailer_connected && trailer_surface.raises_dust());
                 let dust_target = if on_loose && rain < 0.45 && speed_mps.abs() > 2.0 {
                     ((speed_mps.abs() - 2.0) / 5.5).clamp(0.0, 1.0)
                 } else {
@@ -890,7 +1129,7 @@ pub fn on_frame_end(speed_mps: f32, paused: bool, trailer_connected: bool) {
 
         if now.duration_since(s.last_save) >= Duration::from_secs(30) && !s.truck_id.is_empty() {
             s.last_save = now;
-            save_dirt(&s.truck_id, s.truck, s.trailers[0]);
+            save_all(&s);
         }
 
         // Independent bodywork rain-droplets & wind-drying physics (runs even when 3D dirt is Off!).
@@ -946,15 +1185,40 @@ fn step_rain_drops(s: &mut State, dt: f32, speed_mps: f32, live_rain: f32) {
 mod tests {
     use super::*;
 
+    const DRY: Weather = Weather { road_wet: 0.0, raining: 0.0 };
+
+    fn drive(unit: &mut UnitDirt, secs: u32, speed: f32, weather: Weather, surface: SurfaceKind) {
+        for _ in 0..secs * 2 {
+            unit.step(0.5, speed, weather, surface, 1.0);
+        }
+    }
+
     #[test]
-    fn classifies_scs_substances_accurately() {
-        assert_eq!(SurfaceKind::from_name("asphalt"), SurfaceKind::Paved);
-        assert_eq!(SurfaceKind::from_name("road_concrete"), SurfaceKind::Paved);
-        assert_eq!(SurfaceKind::from_name("dirt"), SurfaceKind::Dusty);
-        assert_eq!(SurfaceKind::from_name("gravel_road"), SurfaceKind::Dusty);
-        assert_eq!(SurfaceKind::from_name("grass"), SurfaceKind::Dusty);
-        assert_eq!(SurfaceKind::from_name("mud_deep"), SurfaceKind::Muddy);
-        assert_eq!(SurfaceKind::from_name("water_puddle"), SurfaceKind::Muddy);
+    fn classifies_the_games_materials_and_map_mod_names() {
+        use SurfaceKind::*;
+        for (name, kind) in [
+            ("road", Paved),
+            ("road_smooth", Paved),
+            ("road_coarse", Paved),
+            ("concrete", Paved),
+            ("rumble_stripe", Paved),
+            ("metal", Paved),
+            ("road_dirt", Gravel),
+            ("gravel", Gravel),
+            ("gravel_road", Gravel),
+            ("dirt", Dirt),
+            ("sand_desert", Dirt),
+            ("grass", Grass),
+            ("snow", Snow),
+            ("road_snow", Snow),
+            ("ice", Snow),
+            ("mud_deep", Mud),
+            ("water_puddle", Mud),
+        ] {
+            assert_eq!(SurfaceKind::from_name(name), kind, "{name}");
+        }
+        // The worst under any wheel wins.
+        assert!(Mud > Snow && Snow > Dirt && Dirt > Gravel && Gravel > Grass && Grass > Paved);
     }
 
     #[test]
@@ -962,12 +1226,9 @@ mod tests {
         let mut paved = UnitDirt::default();
         let mut dusty = UnitDirt::default();
         let mut muddy = UnitDirt::default();
-
-        for _ in 0..60 {
-            paved.step(0.5, 20.0, 0.0, SurfaceKind::Paved, 1.0);
-            dusty.step(0.5, 20.0, 0.0, SurfaceKind::Dusty, 1.0);
-            muddy.step(0.5, 20.0, 0.8, SurfaceKind::Muddy, 1.0);
-        }
+        drive(&mut paved, 30, 20.0, DRY, SurfaceKind::Paved);
+        drive(&mut dusty, 30, 20.0, DRY, SurfaceKind::Dirt);
+        drive(&mut muddy, 30, 20.0, Weather { road_wet: 0.8, raining: 0.0 }, SurfaceKind::Mud);
 
         assert!(paved.total() < 0.05, "paved should stay nearly clean: {}", paved.total());
         assert!(dusty.dust > 0.2, "dusty road should build dust: {}", dusty.dust);
@@ -976,10 +1237,80 @@ mod tests {
     }
 
     #[test]
+    fn each_ground_dirties_its_own_way_and_colours_the_dirt() {
+        let mut gravel = UnitDirt::default();
+        let mut grass = UnitDirt::default();
+        let mut wet_dirt = UnitDirt::default();
+        let mut winter = UnitDirt::default();
+        drive(&mut gravel, 40, 18.0, DRY, SurfaceKind::Gravel);
+        drive(&mut grass, 40, 18.0, DRY, SurfaceKind::Grass);
+        drive(&mut wet_dirt, 40, 18.0, Weather { road_wet: 0.9, raining: 0.0 }, SurfaceKind::Dirt);
+        drive(&mut winter, 40, 18.0, Weather { road_wet: 0.6, raining: 0.0 }, SurfaceKind::Snow);
+
+        assert!(gravel.dust > 3.0 * grass.dust, "gravel raises far more dust than grass");
+        assert!(wet_dirt.mud > 3.0 * wet_dirt.dust, "wet earth is mud, not dust");
+        assert!(winter.salt > 0.1 && gravel.salt == 0.0, "only winter roads leave salt");
+        // Gravel dust is grey-beige (blue close to red), earth dust ochre (far less blue).
+        let blue_ratio = |c: [f32; 3]| c[2] / c[0];
+        let mut earth = UnitDirt::default();
+        drive(&mut earth, 40, 18.0, DRY, SurfaceKind::Dirt);
+        assert!(blue_ratio(gravel.dust_rgb) > blue_ratio(earth.dust_rgb) + 0.2);
+        assert!(gravel.tread_clean == 0.0, "loose ground fills the treads");
+    }
+
+    #[test]
+    fn rain_rinses_dust_but_a_wet_road_alone_does_not_while_parked() {
+        let start = UnitDirt { dust: 0.6, mud: 0.5, ..UnitDirt::default() };
+        let mut rained = start;
+        let mut wet_road = start;
+        drive(&mut rained, 120, 0.0, Weather { road_wet: 0.9, raining: 0.9 }, SurfaceKind::Paved);
+        drive(&mut wet_road, 120, 0.0, Weather { road_wet: 0.9, raining: 0.0 }, SurfaceKind::Paved);
+        assert!(rained.dust < start.dust - 0.3, "rain falling rinses dust: {}", rained.dust);
+        assert!((wet_road.dust - start.dust).abs() < 1e-6, "a wet road doesn't rinse a parked truck");
+        assert!((rained.mud - start.mud).abs() < 1e-6, "parked rain doesn't wash mud off");
+        assert!(rained.wetness > wet_road.wetness, "rain wets it, a wet road under a parked truck barely does");
+    }
+
+    #[test]
+    fn mud_dries_after_the_rain_faster_at_speed() {
+        let wet = UnitDirt { mud: 0.6, wetness: 1.0, ..UnitDirt::default() };
+        let (mut parked, mut driving) = (wet, wet);
+        drive(&mut parked, 60, 0.0, DRY, SurfaceKind::Paved);
+        drive(&mut driving, 60, 25.0, DRY, SurfaceKind::Paved);
+        assert!(parked.wetness < 0.7 && driving.wetness < parked.wetness);
+    }
+
+    #[test]
+    fn saved_state_keeps_each_trailer_and_reads_the_old_lines() {
+        let old = "scania.s_2016|0.5|0.4|0.3|0.2|0.9|0.9|0.9|0.9|0.7|0.1\n";
+        let lines = parse_saved(old);
+        assert_eq!(lines.len(), 1, "the old trailer half isn't kept: {lines:?}");
+        assert_eq!((lines[0].kind, lines[0].key.as_str()), ('T', "scania.s_2016"));
+        assert!((lines[0].unit.dust - 0.5).abs() < 1e-6 && (lines[0].unit.tread_clean - 0.7).abs() < 1e-6);
+
+        let trailer = UnitDirt { mud: 0.8, salt: 0.3, mud_rgb: [0.25, 0.22, 0.12], ..UnitDirt::default() };
+        let key = trailer_key("scs_box", "AB 123|4", "pl");
+        assert_eq!(key, "pl:AB 1234");
+        let merged = merge_saved(lines, &[SavedLine { kind: 'R', key: key.clone(), unit: trailer }]);
+        let back = parse_saved(&render_saved(&merged));
+        assert_eq!(back.len(), 2);
+        let got = back.iter().find(|l| l.kind == 'R').unwrap().unit;
+        assert!((got.mud - 0.8).abs() < 1e-3 && (got.salt - 0.3).abs() < 1e-3);
+        assert!((got.mud_rgb[2] - 0.12).abs() < 1e-3, "the colour is kept");
+        assert_eq!(trailer_key("scs_box", "", ""), "scs_box");
+
+        let many: Vec<SavedLine> =
+            (0..100).map(|i| SavedLine { kind: 'R', key: format!("t{i}"), unit: UnitDirt::default() }).collect();
+        let kept = merge_saved(Vec::new(), &many);
+        assert_eq!(kept.len(), SAVED_MOST);
+        assert_eq!(kept.last().unwrap().key, "t99", "the newest stay");
+    }
+
+    #[test]
     fn stationary_truck_does_not_accumulate_dirt_and_wash_cleans_gradually() {
-        let mut unit = UnitDirt { dust: 0.6, mud: 0.8, grime: 0.4, wetness: 0.2, tread_clean: 0.0 };
+        let mut unit = UnitDirt { dust: 0.6, mud: 0.8, grime: 0.4, wetness: 0.2, ..UnitDirt::default() };
         let before = unit.total();
-        unit.step(1.0, 0.0, 0.0, SurfaceKind::Muddy, 1.0);
+        unit.step(1.0, 0.0, DRY, SurfaceKind::Mud, 1.0);
         assert!((unit.total() - before).abs() < 1e-6);
 
         let mut clean = false;

@@ -1671,6 +1671,7 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                         | (u32::from(dirt_simulate_station) << 3)
                         | (u32::from(at_wash_site) << 4)
                         | ((rain_pct & 0xFF) << 8)
+                        | (u32::from(last_weather.as_ref().is_some_and(|w| w.now == weather::Sky::Rain)) << 17)
                         | (1 << 16);
                     bridge.bridge().host.dirt_config.store(cfg, Ordering::Release);
                     bridge.bridge().host.rain_drops_config.store(
@@ -3108,6 +3109,7 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                 | (u32::from(dirt_simulate_station) << 3)
                 | (u32::from(at_wash_site) << 4)
                 | ((rain_pct & 0xFF) << 8)
+                | (u32::from(last_weather.as_ref().is_some_and(|w| w.now == weather::Sky::Rain)) << 17)
                 | (1 << 16);
             bridge.bridge().host.dirt_config.store(dirt_cfg, Ordering::Release);
             bridge.bridge().host.rain_drops_config.store(

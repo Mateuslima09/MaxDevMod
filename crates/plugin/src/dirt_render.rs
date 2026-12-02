@@ -125,6 +125,8 @@ pub struct DirtScene<'a> {
     /// dirt and raindrops move in locked step with the suspended cab as it pitches, rolls, and bounces.
     pub cab_inv: M4,
     pub units: [Option<DirtUnitInfo>; MAX_UNITS],
+    /// Each unit's axles ([`WheelLayout::of_units`]; none: the old height gradient).
+    pub layouts: [Option<WheelLayout>; MAX_UNITS],
 }
 
 #[repr(C)]
@@ -151,6 +153,73 @@ struct CompositeConstants {
     rain_meta: [f32; 4],                // x = wetness, y = wind, z = time, w = scale
     rain_extra: [f32; 4],               // x = in_cab (0/1), y = active_rain, z = 0, w = 0
     cab_inv: M4,                        // chassis-local -> rest-state cab-local (cancels live cab suspension motion)
+    unit_axles_a: [[f32; 4]; MAX_UNITS], // axle z 0..3 (unused: 999)
+    unit_axles_b: [[f32; 4]; MAX_UNITS], // axle z 4..7
+    unit_wheel: [[f32; 4]; MAX_UNITS],  // x = tyre radius, y = half track, z = hub y, w = axle count (0: unknown)
+    unit_dust_col: [[f32; 4]; MAX_UNITS], // rgb = dust colour, w = salt
+    unit_mud_col: [[f32; 4]; MAX_UNITS], // rgb = mud colour, w = sprayed by a unit ahead (1/0)
+    weather: [f32; 4],                  // x = raining now, y = road wetness
+}
+
+/// A vehicle's axles as the dirt shader takes them: where they are along it (vehicle space, z back), its tyres'
+/// radius, how far out its outer tyres are, and its hubs' height.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WheelLayout {
+    pub axles: [f32; 8],
+    pub count: usize,
+    pub radius: f32,
+    pub half_track: f32,
+    pub hub_y: f32,
+}
+
+impl WheelLayout {
+    /// Groups wheels (`at` = hub positions, `radius` each; ≤ 0 means not said) into axles: wheels within 0.35 m
+    /// along the vehicle are one axle (twin tyres, both sides). `None` without wheels.
+    pub fn from_wheels(at: &[[f32; 3]], radius: &[f32]) -> Option<Self> {
+        let wheels: Vec<[f32; 3]> = at.iter().copied().filter(|w| w.iter().any(|v| v.abs() > 1e-3)).collect();
+        if wheels.is_empty() {
+            return None;
+        }
+        let mut zs: Vec<f32> = wheels.iter().map(|w| w[2]).collect();
+        zs.sort_by(f32::total_cmp);
+        let mut axles = [999.0f32; 8];
+        let mut groups: Vec<(f32, usize)> = Vec::new();
+        for z in zs {
+            match groups.last_mut() {
+                Some((sum, n)) if (z - *sum / *n as f32).abs() < 0.35 => {
+                    *sum += z;
+                    *n += 1;
+                }
+                _ => groups.push((z, 1)),
+            }
+        }
+        let count = groups.len().min(8);
+        for (slot, (sum, n)) in axles.iter_mut().zip(groups.iter()) {
+            *slot = sum / *n as f32;
+        }
+        let said: Vec<f32> = radius.iter().copied().filter(|r| *r > 0.05).collect();
+        let radius = if said.is_empty() { 0.5 } else { said.iter().sum::<f32>() / said.len() as f32 };
+        let half_track = wheels.iter().map(|w| w[0].abs()).fold(0.0, f32::max).max(0.5);
+        let hub_y = wheels.iter().map(|w| w[1]).sum::<f32>() / wheels.len() as f32;
+        Some(Self { axles, count, radius, half_track, hub_y })
+    }
+
+    /// Each unit's (0 = the truck, 1 = first trailer, 2.. = the trailers behind it), as the configurations said.
+    pub fn of_units() -> [Option<Self>; MAX_UNITS] {
+        let vehicles = crate::reversing::VEHICLES.lock().unwrap_or_else(|e| e.into_inner());
+        let mut out = [None; MAX_UNITS];
+        let n = vehicles.truck_wheels.min(crate::reversing::MOST_WHEELS);
+        out[0] = Self::from_wheels(&vehicles.truck_wheel_at[..n], &vehicles.truck_wheel_radius[..n]);
+        let n = vehicles.trailer_wheels.min(crate::reversing::MOST_WHEELS);
+        out[1] = Self::from_wheels(&vehicles.trailer_wheel_at[..n], &vehicles.trailer_wheel_radius[..n]);
+        let trailer_r = out[1].map_or(0.5, |l| l.radius);
+        drop(vehicles);
+        for (slot, extra) in out.iter_mut().skip(2).zip(crate::telemetry::extra_trailers()) {
+            let n = extra.wheel_count.min(crate::reversing::MOST_WHEELS);
+            *slot = Self::from_wheels(&extra.wheel_at[..n], &[trailer_r]);
+        }
+        out
+    }
 }
 
 struct PieceTargets {
@@ -242,6 +311,12 @@ cbuffer CompCB : register(b0) {
     float4 gRainMeta;      // x = wetness, y = wind, z = time, w = scale
     float4 gRainExtra;     // x = in_cab, y = active_rain
     row_major float4x4 gCabInv; // chassis-local -> rest-state cab-local (live cab suspension lock)
+    float4 gUnitAxlesA[5];  // axle z (vehicle space, z back) 0..3 (unused: 999)
+    float4 gUnitAxlesB[5];  // axle z 4..7
+    float4 gUnitWheel[5];   // x = tyre radius, y = half track (outer tyre middle x), z = hub y, w = axle count (0: unknown)
+    float4 gUnitDustCol[5]; // rgb = dust colour (from the ground driven on), w = road salt
+    float4 gUnitMudCol[5];  // rgb = mud colour, w = 1: something ahead sprays its front (a coupled trailer)
+    float4 gWeather;        // x = raining now, y = road wetness
 };
 
 Texture2D<float>  gDepth      : register(t0);
@@ -512,6 +587,54 @@ void computeEdgeSafeBasis(
     meterPerPxOut = clamp(max(minStep, min(maxStep, pxWorldEst * 3.5)), pxWorldEst * 0.5, 0.25);
 }
 
+// Where a unit's own wheels throw mud and water (`0..1`), from the real axles (`gUnitAxles*`, `gUnitWheel`):
+// - round each tyre: the wheel arch, fender and mudflap, up to a little over the tyre;
+// - behind each axle: a spray that rises slowly and spreads sideways as it goes back, fading over a few metres;
+// - in front of a tyre: a short forward fling at its foot;
+// - everything low under the hubs (chassis rails, tank bottoms, steps) gets some.
+// A coupled trailer's front also takes the spray of what pulls it (`gUnitMudCol.w`).
+float sprayExposure(uint u, float3 p, float frontZ) {
+    float4 w = gUnitWheel[u];
+    float r = max(w.x, 0.30);
+    float tyreX = max(w.y - 0.17, 0.30);
+    float y = p.y - w.z;
+    float latDist = abs(abs(p.x) - tyreX);
+    // Unused slots hold z = 999: far from everything, they add nothing.
+    float4 za4 = gUnitAxlesA[u];
+    float4 zb4 = gUnitAxlesB[u];
+    float axleZ[8] = { za4.x, za4.y, za4.z, za4.w, zb4.x, zb4.y, zb4.z, zb4.w };
+    float best = 0.0;
+    [unroll] for (int i = 0; i < 8; i++) {
+        float d = p.z - axleZ[i];
+        float arch = (1.0 - smoothstep(r + 0.15, r + 0.60, abs(d)))
+            * (1.0 - smoothstep(r + 0.25, r + 0.75, y))
+            * (1.0 - smoothstep(0.35, 1.10, latDist));
+        float back = max(d, 0.0);
+        float trail = (d > 0.0)
+            ? exp(-back / 3.2)
+                * (1.0 - smoothstep(r + 0.20 + 0.18 * back, r + 0.80 + 0.30 * back, y))
+                * (1.0 - smoothstep(0.30 + 0.10 * back, 1.20 + 0.28 * back, latDist))
+            : 0.0;
+        float fling = (d < 0.0)
+            ? exp(d / 0.5) * (1.0 - smoothstep(r * 0.6, r + 0.35, y)) * (1.0 - smoothstep(0.25, 0.80, latDist)) * 0.6
+            : 0.0;
+        best = max(best, max(arch, max(trail, fling)));
+    }
+    float low = 1.0 - smoothstep(-0.1 * r, r + 0.25, y);
+    float front = gUnitMudCol[u].w * (1.0 - smoothstep(0.2, 1.8, p.z - frontZ)) * (1.0 - smoothstep(r + 0.6, r + 1.9, y));
+    return saturate(max(max(best, 0.35 * low), 0.65 * front));
+}
+
+// Where fine dust settles (`0..1`): the swirl along the sides grows toward the back and fades with height; the
+// rear faces sit in the low-pressure wake behind a moving truck and take the most; faces into the wind the least.
+float dustExposure(float3 p, float3 n, float frontZ, float rearZ, float h, bool trailer) {
+    float along = saturate((p.z - frontZ) / max(rearZ - frontZ, 1.0));
+    float side = (0.35 + 0.55 * along) * (1.0 - 0.6 * smoothstep(1.0, trailer ? 3.6 : 2.8, h));
+    float rearFace = smoothstep(0.55, 0.85, n.z);
+    float frontFace = smoothstep(0.55, 0.85, -n.z);
+    return saturate(max(side, 0.95 * rearFace) * (1.0 - 0.6 * frontFace));
+}
+
 float4 CompPS(VSOut inp) : SV_Target {
     int2 maxP = int2(int(gPieceInfo.z), int(gPieceInfo.w));
     int2 pPx = clamp(int2(inp.pos.xy * gPieceInfo.xy), int2(0, 0), maxP);
@@ -646,7 +769,7 @@ float4 CompPS(VSOut inp) : SV_Target {
     float foam = wf.g;
 
     bool rainAllowed = (gRainMeta.w > 0.01 && gRainMeta.x > 0.015 && !isWheel && !(cabPaintFallback && gRainExtra.x > 0.5));
-    if (dirt.x + dirt.y + dirt.z <= 0.015 && foam <= 0.025 && !rainAllowed) discard;
+    if (dirt.x + dirt.y + dirt.z + gUnitDustCol[unitIdx].w <= 0.015 && foam <= 0.025 && !rainAllowed) discard;
 
     float h = max(surfPos.y - groundY, 0.0);
     float sideMask = saturate(abs(nrm.x) * 1.15);
@@ -658,6 +781,19 @@ float4 CompPS(VSOut inp) : SV_Target {
     float lowerCrust = saturate(1.0 - smoothstep(0.85, 1.50, h));
     float sideSpray  = saturate(1.0 - smoothstep(1.20, isTrailer ? 3.00 : 2.40, h));
     float topDust    = saturate(1.0 - smoothstep(1.50, isTrailer ? 3.20 : 2.55, h));
+
+    // With the vehicle's real axles known (the SDK's wheel positions), where it gets dirty comes from what throws
+    // the dirt (see `sprayExposure`, `dustExposure`) instead of fixed heights; a little of the old gradient stays as
+    // a floor so nothing goes suddenly clean. Without them (a trailer not configured yet), the old gradient.
+    float sprayZone = lowerCrust;
+    if (gUnitWheel[unitIdx].w > 0.5) {
+        float frontZ = ub.z + 1.20;
+        float rearZ = ub.w - (isTrailer ? 1.20 : 0.80);
+        sprayZone = sprayExposure(unitIdx, chassisPos, frontZ);
+        float dustZone = dustExposure(chassisPos, nrm, frontZ, rearZ, h, isTrailer);
+        lowerCrust = saturate(0.30 * lowerCrust + 0.95 * sprayZone);
+        sideSpray = saturate(0.35 * sideSpray + 0.85 * max(dustZone, 0.8 * sprayZone));
+    }
 
     // Gentle 3D domain warp for natural organic flow (no repetitive tiling).
     float3 warp = float3(
@@ -709,6 +845,17 @@ float4 CompPS(VSOut inp) : SV_Target {
     ));
     // - Wet-asphalt grime concentrates low on chassis, tanks, and rear.
     float grimeAmt = saturate(dirt.z * lowerCrust * coat * (0.60 + 0.40 * grain));
+    // - Winter road salt: where the slush spray reaches, showing white as the brine dries.
+    float saltAmt = saturate(gUnitDustCol[unitIdx].w * sprayZone * coat * (0.55 + 0.45 * grain) * (1.0 - 0.75 * dirt.w));
+
+    // Rain falling now rinses the loose dust off what faces up and into it, and leaves it in streaks on the sides.
+    float raining = gWeather.x;
+    if (raining > 0.01) {
+        float facing = saturate(max(nrm.y, 0.0) + 0.6 * max(-nrm.z, 0.0));
+        float streaks = smoothstep(0.45, 0.62, drips);
+        dustAmt *= 1.0 - raining * (0.75 * facing + 0.45 * sideMask * (1.0 - streaks));
+        saltAmt *= 1.0 - 0.5 * raining * facing;
+    }
 
     // Protect cab upper windows/windshield cleanly (actual door paint runs up to ~1.95 m on high-cab Euro trucks;
     // on untagged fallback pixels keep front windshield & wipers clean above ~1.60 m while side doors dirty up to ~1.95 m).
@@ -735,8 +882,8 @@ float4 CompPS(VSOut inp) : SV_Target {
     float washKeep = saturate(1.0 - washed * 1.15);
     float wetEdge = saturate(washed * (1.0 - washed) * 4.0);
 
-    float rawAlpha = (dirt.x + dirt.y + dirt.z > 0.015)
-        ? ((dustAmt * 0.72 + mudAmt * 0.92 + grimeAmt * 0.55) * glassGuard * treadKeep * washKeep)
+    float rawAlpha = (dirt.x + dirt.y + dirt.z + gUnitDustCol[unitIdx].w > 0.015)
+        ? ((dustAmt * 0.72 + mudAmt * 0.92 + grimeAmt * 0.55 + saltAmt * 0.50) * glassGuard * treadKeep * washKeep)
         : 0.0;
     float alpha = saturate(smoothstep(0.04, 0.94, rawAlpha));
 
@@ -757,15 +904,17 @@ float4 CompPS(VSOut inp) : SV_Target {
 
     if (alpha < 0.018 && foamAlpha < 0.018 && !rainAllowed) discard;
 
-    // Warm Brazilian ochre/terracotta dry dust & rich clay mud palette matching the real truck references.
-    float3 dustCol  = lerp(float3(0.48, 0.33, 0.20), float3(0.66, 0.47, 0.29), grain);
-    float3 mudDry   = lerp(float3(0.30, 0.19, 0.10), float3(0.46, 0.31, 0.17), grain);
-    float3 mudWet   = lerp(float3(0.14, 0.09, 0.05), float3(0.24, 0.15, 0.08), grain);
+    // Dust and mud take the colour of the ground they came from (`dirt.rs` mixes it as they build up: ochre earth,
+    // grey-beige gravel, green-brown grass, grey slush); the grain varies it around that, as the old palette did.
+    float3 dustCol  = gUnitDustCol[unitIdx].rgb * lerp(0.84, 1.16, grain);
+    float3 mudDry   = gUnitMudCol[unitIdx].rgb * lerp(0.80, 1.21, grain);
+    float3 mudWet   = gUnitMudCol[unitIdx].rgb * lerp(0.37, 0.63, grain);
     float3 mudCol   = lerp(mudDry, mudWet, max(dirt.w, rainAllowed ? gRainMeta.x * 0.85 : 0.0));
     float3 grimeCol = lerp(float3(0.11, 0.11, 0.12), float3(0.20, 0.19, 0.20), grain);
+    float3 saltCol  = lerp(float3(0.74, 0.74, 0.72), float3(0.86, 0.86, 0.84), grain);
 
-    float wSum = max(dustAmt + mudAmt + grimeAmt, 1e-4);
-    float3 col = (dustCol * dustAmt + mudCol * mudAmt + grimeCol * grimeAmt) / wSum;
+    float wSum = max(dustAmt + mudAmt + grimeAmt + saltAmt, 1e-4);
+    float3 col = (dustCol * dustAmt + mudCol * mudAmt + grimeCol * grimeAmt + saltCol * saltAmt) / wSum;
     col *= lerp(1.0, 0.76, fineSpeckles * 0.45);
 
     // Match the game's real sunlit vs shadowed pixel luminance so dirt & snow-foam shade naturally and never glow!
@@ -1495,6 +1644,11 @@ impl Renderer {
         let mut unit_dirt = [[0.0f32; 4]; MAX_UNITS];
         let mut unit_meta = [[0.0f32; 4]; MAX_UNITS];
         let mut unit_bounds = [[0.0f32; 4]; MAX_UNITS];
+        let mut unit_axles_a = [[999.0f32; 4]; MAX_UNITS];
+        let mut unit_axles_b = [[999.0f32; 4]; MAX_UNITS];
+        let mut unit_wheel = [[0.0f32; 4]; MAX_UNITS];
+        let mut unit_dust_col = [[0.0f32; 4]; MAX_UNITS];
+        let mut unit_mud_col = [[0.0f32; 4]; MAX_UNITS];
         let mut any_unit = false;
         for (i, u) in scene.units.iter().enumerate() {
             if let Some(info) = u
@@ -1504,9 +1658,19 @@ impl Renderer {
                 unit_dirt[i] = [info.dirt.dust, info.dirt.mud, info.dirt.grime, info.dirt.wetness];
                 unit_meta[i] = [info.ground_y, 1.0, info.dirt.tread_clean, 0.0];
                 unit_bounds[i] = info.bounds;
+                let [dr, dg, db] = info.dirt.dust_rgb;
+                let [mr, mg, mb] = info.dirt.mud_rgb;
+                unit_dust_col[i] = [dr, dg, db, info.dirt.salt];
+                unit_mud_col[i] = [mr, mg, mb, if i > 0 { 1.0 } else { 0.0 }];
+                if let Some(l) = scene.layouts[i] {
+                    unit_axles_a[i].copy_from_slice(&l.axles[..4]);
+                    unit_axles_b[i].copy_from_slice(&l.axles[4..]);
+                    unit_wheel[i] = [l.radius, l.half_track, l.hub_y, l.count as f32];
+                }
                 any_unit = true;
             }
         }
+        let weather = crate::dirt::weather();
         if !any_unit {
             return;
         }
@@ -1570,6 +1734,12 @@ impl Renderer {
                 rain_meta: [scene.rain.wetness, scene.rain.wind, scene.rain.time, scene.rain.scale],
                 rain_extra: [if scene.in_cab { 1.0 } else { 0.0 }, scene.rain.active_rain, 0.0, 0.0],
                 cab_inv: scene.cab_inv,
+                unit_axles_a,
+                unit_axles_b,
+                unit_wheel,
+                unit_dust_col,
+                unit_mud_col,
+                weather: [weather.raining, weather.road_wet, 0.0, 0.0],
             };
             let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
             if context.Map(&self.comp_cb, 0, D3D11_MAP_WRITE_DISCARD, 0, Some(&mut mapped)).is_ok() {
@@ -1725,6 +1895,28 @@ mod tests {
                 assert!((sum - expected).abs() < 1e-4, "cell ({r},{c}) = {sum}");
             }
         }
+    }
+
+    #[test]
+    fn wheels_group_into_axles_for_the_spray() {
+        // A 6x2 tractor: steered axle, drive axle with twin tyres, a tag axle 1.35 m behind (z back).
+        let at = [
+            [-1.02, 0.52, -1.80],
+            [1.02, 0.52, -1.80],
+            [-0.88, 0.52, 1.80],
+            [-1.20, 0.52, 1.80],
+            [0.88, 0.52, 1.80],
+            [1.20, 0.52, 1.80],
+            [-1.02, 0.50, 3.15],
+            [1.02, 0.50, 3.15],
+        ];
+        let l = WheelLayout::from_wheels(&at, &[0.52, 0.52, 0.52, 0.52, 0.52, 0.52, 0.50, 0.50]).unwrap();
+        assert_eq!(l.count, 3);
+        assert!((l.axles[0] + 1.80).abs() < 1e-4 && (l.axles[1] - 1.80).abs() < 1e-4 && (l.axles[2] - 3.15).abs() < 1e-4);
+        assert!(l.axles[3] > 900.0, "unused slots stay far away");
+        assert!((l.half_track - 1.20).abs() < 1e-4 && (l.radius - 0.515).abs() < 1e-3);
+        assert!(WheelLayout::from_wheels(&[], &[]).is_none());
+        assert!(WheelLayout::from_wheels(&[[0.0; 3]; 4], &[]).is_none(), "unconfigured wheels are none");
     }
 
     #[test]
@@ -1918,7 +2110,7 @@ mod tests {
                 mv,
                 ground_y: 0.0,
                 bounds: [-1.5, 1.5, -5.0, 5.0],
-                dirt: UnitDirt { dust: 1.0, mud: 0.9, grime: 0.2, wetness: 0.0, tread_clean: 0.0 },
+                dirt: UnitDirt { dust: 1.0, mud: 0.9, grime: 0.2, ..UnitDirt::default() },
             });
             let scene = DirtScene {
                 proj,
@@ -1934,6 +2126,7 @@ mod tests {
                 in_cab: false,
                 cab_inv: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
                 units,
+                layouts: [None; MAX_UNITS],
             };
             renderer.composite_into_rtv(&context, &color_tex, &color_desc, &rtv, &scene, &inv_proj);
 
@@ -1964,6 +2157,34 @@ mod tests {
             assert_eq!(curb_px[1], 230, "untagged curb must stay 100% clean, got BGRA={curb_px:?}");
             assert_eq!(curb_px[2], 230, "untagged curb must stay 100% clean, got BGRA={curb_px:?}");
 
+            // 3b) The same with the truck's axles known (spray from the wheels, salt, gravel-coloured dust, rain):
+            //     still dirty where tagged, still nothing on the curb.
+            let mut layouts = [None; MAX_UNITS];
+            layouts[0] = WheelLayout::from_wheels(
+                &[[-1.0, 0.5, 3.6], [1.0, 0.5, 3.6], [-1.0, 0.5, 5.4], [1.0, 0.5, 5.4]],
+                &[0.5, 0.5, 0.5, 0.5],
+            );
+            let mut wheeled = scene;
+            wheeled.layouts = layouts;
+            if let Some(u) = wheeled.units[0].as_mut() {
+                u.dirt.salt = 0.6;
+                u.dirt.dust_rgb = [0.62, 0.58, 0.50];
+            }
+            crate::dirt::set_weather_for_test(crate::dirt::Weather { road_wet: 0.5, raining: 0.5 });
+            renderer.composite_into_rtv(&context, &color_tex, &color_desc, &rtv, &wheeled, &inv_proj);
+            crate::dirt::set_weather_for_test(crate::dirt::Weather::default());
+            context.CopyResource(&staging, &color_tex);
+            context.Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut rm)).unwrap();
+            let bytes = std::slice::from_raw_parts(rm.pData as *const u8, pitch * h as usize);
+            let px = |x: usize, y: usize| -> [u8; 4] {
+                let off = y * pitch + x * 4;
+                [bytes[off], bytes[off + 1], bytes[off + 2], bytes[off + 3]]
+            };
+            let (truck_px, curb_px) = (px(20, 32), px(48, 32));
+            context.Unmap(&staging, 0);
+            assert!(truck_px[2] < 195, "with axles, the tagged piece must still be dirty, got BGRA={truck_px:?}");
+            assert_eq!(&curb_px[..3], &[230, 230, 230], "with axles, the curb must stay clean, got BGRA={curb_px:?}");
+
             // 4) Independent Rain-Drops test: zero dirt, active wind-driven raindrops -> alters tagged truck
             //    bodywork pixels cleanly while keeping the untagged curb 100% untouched!
             context.ClearRenderTargetView(&rtv, &[0.8, 0.2, 0.2, 1.0]);
@@ -1993,6 +2214,7 @@ mod tests {
                 in_cab: false,
                 cab_inv: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
                 units,
+                layouts: [None; MAX_UNITS],
             };
             renderer.composite_into_rtv(&context, &color_tex, &color_desc, &rtv, &rain_scene, &inv_proj);
             context.CopyResource(&staging, &color_tex);

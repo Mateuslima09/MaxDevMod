@@ -230,8 +230,9 @@ pub struct HostBlock {
     /// Active width and height of the in-game handheld shared texture (iPhone or vertical iPad).
     pub phone_width: AtomicU32,
     pub phone_height: AtomicU32,
-    /// Live 3D dirt config: bits 0..2 intensity (0=off,1=light,2=realistic,3=intense), bit 2 = simulate
-    /// station wash (1=yes, 0=wash anywhere), bits 8..16 rain pct (0..100), bit 16 = configured.
+    /// Live 3D dirt config: bits 0..2 intensity (0=off,1=light,2=realistic,3=intense,4=test), bit 3 = simulate
+    /// station wash (1=yes, 0=wash anywhere), bit 4 = at a map wash site, bits 8..16 road wetness pct (0..100),
+    /// bit 16 = configured, bit 17 = raining now (the sky's, not just a wet road).
     pub dirt_config: AtomicU32,
     /// Incremented by the host whenever the player taps Wash on the phone.
     pub dirt_wash_seq: AtomicU32,

@@ -1087,9 +1087,30 @@ unsafe fn on_trailer(configuration: &ConfigurationEvent) {
             configured.take(attribute);
         }
         crate::reversing::trailer_configured(&configured);
+        crate::dirt::trailer_changed(0, &trailer_dirt_key(configuration));
     }
 }
 
+/// A trailer's key for its saved dirt ([`crate::dirt::trailer_key`]) from its configuration; empty: no trailer.
+///
+/// # Safety
+/// As [`on_configuration`].
+unsafe fn trailer_dirt_key(configuration: &ConfigurationEvent) -> String {
+    // SAFETY: the attributes' names and string values are the SDK's, alive through the call.
+    unsafe {
+        let (mut id, mut plate, mut country) = (String::new(), String::new(), String::new());
+        for attribute in configuration.attributes() {
+            let Some(value) = attribute.value.string() else { continue };
+            match CStr::from_ptr(attribute.name).to_bytes() {
+                b"id" => id = value,
+                b"license.plate" => plate = value,
+                b"license.plate.country.id" => country = value,
+                _ => {}
+            }
+        }
+        crate::dirt::trailer_key(&id, &plate, &country)
+    }
+}
 /// Additional coupled trailer's wheel hub positions (`trailer.1`..=`trailer.3`), for multi-trailer brake smoke.
 ///
 /// # Safety
@@ -1101,6 +1122,7 @@ unsafe fn on_extra_trailer(slot: usize, configuration: &ConfigurationEvent) {
         for attribute in configuration.attributes() {
             configured.take(attribute);
         }
+        crate::dirt::trailer_changed(slot + 1, &trailer_dirt_key(configuration));
         let mut extras = EXTRA_TRAILERS.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(t) = extras.get_mut(slot) {
             t.hook_z = configured.hook[2];
