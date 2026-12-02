@@ -274,6 +274,13 @@ export type BrakeFadeLevel = 'light' | 'realistic' | 'hard'
 /** Where the brakes' HUD sits, and how big. */
 export type BrakeHudCorner = 'bottomLeft' | 'bottomRight' | 'topLeft' | 'topRight'
 export type BrakeHudSize = 'small' | 'medium' | 'large'
+/** The brakes' HUD's fine place (% of the screen from its corner; + right and down), size % and opacity %. */
+export interface BrakeHudLayout {
+  offsetX: number
+  offsetY: number
+  scalePct: number
+  opacityPct: number
+}
 export type ShifterKind = 'arcade' | 'automatic' | 'sequential' | 'hshifter'
 
 export interface GearHudSettings {

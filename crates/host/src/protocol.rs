@@ -235,6 +235,7 @@ pub(crate) fn settings_message(settings: &settings::Settings) -> String {
         "brakeHudCorner": settings.brake_hud_corner,
         "brakeHudSize": settings.brake_hud_size,
         "brakeHudOnFoot": settings.brake_hud_on_foot,
+        "brakeHudLayout": settings.brake_hud_layout,
         "brakeSmoke": settings.brake_smoke.0,
         "brakeAlarm": settings::brake_alarm_c(settings),
         "audioOutput": settings.audio_output,
@@ -373,6 +374,9 @@ pub(crate) enum PageMessage {
     BrakeHudCorner { which: String },
     BrakeHudSize { which: String },
     BrakeHudOnFoot { on: bool },
+    /// The brakes' HUD's fine place, size and transparency (owner 2026-12-02); only what changed.
+    #[serde(rename_all = "camelCase")]
+    BrakeHudLayout { offset_x: Option<i8>, offset_y: Option<i8>, scale_pct: Option<u8>, opacity_pct: Option<u8> },
     BrakeSmoke { on: bool },
     /// When the brake alarm comes (°C on the realistic level).
     BrakeAlarm { celsius: f64 },

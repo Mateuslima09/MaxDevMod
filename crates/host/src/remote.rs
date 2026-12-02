@@ -99,6 +99,7 @@ const PAGE_MESSAGES: &[&str] = &[
     "brakeHudCorner",
     "brakeHudSize",
     "brakeHudOnFoot",
+    "brakeHudLayout",
     "brakeSmoke",
     "brakeAlarm",
     // The reversing camera moved by hand, from the phones too (owner 2026-11-20).

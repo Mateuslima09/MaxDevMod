@@ -163,7 +163,7 @@ function updateGearHud(patch: Partial<GearHudSettings>) {
   postToHost({ type: 'gearHud', ...patch })
 }
 
-function StepSlider({
+export function StepSlider({
   label,
   valueText,
   value,

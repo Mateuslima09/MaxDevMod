@@ -6,6 +6,7 @@ import type {
   AudioOutput,
   BrakeFadeLevel,
   BrakeHudCorner,
+  BrakeHudLayout,
   BrakeHudSize,
   CameraNudge,
   CursorSize,
@@ -161,6 +162,7 @@ export type HostMessage =
       brakeHudCorner?: BrakeHudCorner
       brakeHudSize?: BrakeHudSize
       brakeHudOnFoot?: boolean
+      brakeHudLayout?: BrakeHudLayout
       brakeSmoke?: boolean
       brakeAlarm?: number
       /** How low the front may go (the Suspensão app). */
@@ -472,6 +474,8 @@ export type PageMessage =
   | { type: 'brakeHudCorner'; which: BrakeHudCorner }
   | { type: 'brakeHudSize'; which: BrakeHudSize }
   | { type: 'brakeHudOnFoot'; on: boolean }
+  /** The brakes' HUD's fine place, size and transparency (only what changed). */
+  | ({ type: 'brakeHudLayout' } & Partial<BrakeHudLayout>)
   | { type: 'brakeSmoke'; on: boolean }
   /** When the brake alarm comes (°C on the realistic level). */
   | { type: 'brakeAlarm'; celsius: number }

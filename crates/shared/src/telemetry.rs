@@ -253,6 +253,55 @@ pub const BRAKE_HUD_BOTTOM_RIGHT: u32 = 1;
 pub const BRAKE_HUD_TOP_LEFT: u32 = 2;
 pub const BRAKE_HUD_TOP_RIGHT: u32 = 3;
 
+/// The brakes' HUD's fine layout (owner 2026-12-02: "edit the HUD more: position, size, transparency, move it to the
+/// side, up"), packed in [`crate::HostBlock::brake_hud`]'s free bits 11..32 so the bridge's shape stays as it is:
+/// bits 11..17 the X nudge and 17..23 the Y nudge (6-bit signed, steps of 2 % of the screen, ±50 %; + is right and
+/// down), bits 23..28 the size (5-bit signed, steps of 5 % from 100 %, 60..175 %), bits 28..32 the transparency
+/// (steps of 5 % below 100 % opacity, down to 35 %). All 0 is the HUD as it always was, so an older app's word
+/// still draws it right.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BrakeHudLayout {
+    /// % of the screen's width from its corner, -50..=50 (even).
+    pub offset_x: i8,
+    /// % of the screen's height from its corner, -50..=50 (even; + is down).
+    pub offset_y: i8,
+    /// % of the chosen size, 60..=175.
+    pub scale_pct: u8,
+    /// % opacity, 35..=100.
+    pub opacity_pct: u8,
+}
+
+impl Default for BrakeHudLayout {
+    fn default() -> Self {
+        Self { offset_x: 0, offset_y: 0, scale_pct: 100, opacity_pct: 100 }
+    }
+}
+
+/// [`BrakeHudLayout`] as [`crate::HostBlock::brake_hud`]'s bits 11..32 (to OR with the rest).
+pub fn pack_brake_hud_layout(l: BrakeHudLayout) -> u32 {
+    let signed = |v: i32, bits: u32| (v as u32) & ((1 << bits) - 1);
+    let ox = (f32::from(l.offset_x.clamp(-50, 50)) / 2.0).round() as i32;
+    let oy = (f32::from(l.offset_y.clamp(-50, 50)) / 2.0).round() as i32;
+    let sc = ((f32::from(l.scale_pct.clamp(60, 175)) - 100.0) / 5.0).round() as i32;
+    let op = ((100.0 - f32::from(l.opacity_pct.clamp(35, 100))) / 5.0).round() as u32;
+    signed(ox, 6) << 11 | signed(oy, 6) << 17 | signed(sc, 5) << 23 | (op & 0xF) << 28
+}
+
+/// [`crate::HostBlock::brake_hud`]'s bits 11..32 as a [`BrakeHudLayout`].
+pub fn unpack_brake_hud_layout(flags: u32) -> BrakeHudLayout {
+    let signed = |v: u32, bits: u32| ((v << (32 - bits)) as i32) >> (32 - bits);
+    let ox = signed((flags >> 11) & 0x3F, 6);
+    let oy = signed((flags >> 17) & 0x3F, 6);
+    let sc = signed((flags >> 23) & 0x1F, 5);
+    let op = (flags >> 28) & 0xF;
+    BrakeHudLayout {
+        offset_x: (ox * 2).clamp(-50, 50) as i8,
+        offset_y: (oy * 2).clamp(-50, 50) as i8,
+        scale_pct: (100 + sc * 5).clamp(60, 175) as u8,
+        opacity_pct: (100 - op as i32 * 5).clamp(35, 100) as u8,
+    }
+}
+
 /// [`crate::HostBlock::float_screen`]'s presses: on or off, moved (in the truck's axes: forward, back, up, down, left,
 /// right), turned (yaw left or right, tilted up or down, rolled left or right), or as it was.
 pub const FLOAT_TOGGLE: u32 = 1;
@@ -511,3 +560,32 @@ unsafe impl Plain for TruckInfo {}
 unsafe impl Plain for JobInfo {}
 // SAFETY: integers and floats only (see `Plain`); a count read torn is bounded by `Nearby::players`.
 unsafe impl Plain for Nearby {}
+
+#[cfg(test)]
+mod brake_hud_layout_tests {
+    use super::*;
+
+    #[test]
+    fn nothing_said_is_the_hud_as_it_was() {
+        assert_eq!(unpack_brake_hud_layout(0), BrakeHudLayout::default());
+        assert_eq!(unpack_brake_hud_layout(0x100 | 0x7FF), BrakeHudLayout::default());
+        assert_eq!(pack_brake_hud_layout(BrakeHudLayout::default()), 0);
+    }
+
+    #[test]
+    fn it_comes_back_as_it_went_and_leaves_the_low_bits_alone() {
+        for layout in [
+            BrakeHudLayout { offset_x: -50, offset_y: 50, scale_pct: 60, opacity_pct: 35 },
+            BrakeHudLayout { offset_x: 50, offset_y: -50, scale_pct: 175, opacity_pct: 100 },
+            BrakeHudLayout { offset_x: 14, offset_y: -6, scale_pct: 125, opacity_pct: 70 },
+        ] {
+            let bits = pack_brake_hud_layout(layout);
+            assert_eq!(bits & 0x7FF, 0);
+            assert_eq!(unpack_brake_hud_layout(bits | 0x7FF), layout);
+        }
+        // Out of range is held to it.
+        let wild = BrakeHudLayout { offset_x: 120, offset_y: -120, scale_pct: 255, opacity_pct: 0 };
+        let back = unpack_brake_hud_layout(pack_brake_hud_layout(wild));
+        assert_eq!(back, BrakeHudLayout { offset_x: 50, offset_y: -50, scale_pct: 175, opacity_pct: 35 });
+    }
+}

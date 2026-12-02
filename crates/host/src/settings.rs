@@ -91,6 +91,9 @@ pub struct Settings {
     pub brake_hud_size: BrakeHudSize,
     #[serde(deserialize_with = "lenient")]
     pub brake_hud_on_foot: bool,
+    /// The brakes' HUD's fine place, size and transparency (owner 2026-12-02: "move it to the side, up").
+    #[serde(deserialize_with = "lenient")]
+    pub brake_hud_layout: BrakeHudLayout,
     /// 3D smoke rising from overheated brake hubs (owner 2026-11-23; separate truck and trailer wheels). On at first.
     #[serde(deserialize_with = "lenient")]
     pub brake_smoke: Shown,
@@ -125,6 +128,52 @@ pub struct Settings {
     /// opacity %, RPM bar toggle, and on-foot visibility.
     #[serde(deserialize_with = "lenient")]
     pub gear_hud: GearHudSettings,
+}
+
+/// The brakes' HUD's nudge from its corner (% of the screen; + right and down), its size (% of the chosen one) and
+/// its opacity (%), as `westplay_shared::BrakeHudLayout` takes them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BrakeHudLayout {
+    #[serde(deserialize_with = "lenient")]
+    pub offset_x: i8,
+    #[serde(deserialize_with = "lenient")]
+    pub offset_y: i8,
+    #[serde(deserialize_with = "lenient")]
+    pub scale_pct: u8,
+    #[serde(deserialize_with = "lenient")]
+    pub opacity_pct: u8,
+}
+
+impl Default for BrakeHudLayout {
+    fn default() -> Self {
+        Self { offset_x: 0, offset_y: 0, scale_pct: 100, opacity_pct: 100 }
+    }
+}
+
+impl BrakeHudLayout {
+    /// Held to what the HUD can take (offsets even, as the bridge carries them).
+    pub fn sanitized(self) -> Self {
+        let even = |v: i8| ((f32::from(v.clamp(-50, 50)) / 2.0).round() * 2.0) as i8;
+        let fives = |v: u8, lo: u8, hi: u8| ((f32::from(v.clamp(lo, hi)) / 5.0).round() * 5.0) as u8;
+        Self {
+            offset_x: even(self.offset_x),
+            offset_y: even(self.offset_y),
+            scale_pct: fives(self.scale_pct, 60, 175),
+            opacity_pct: fives(self.opacity_pct, 35, 100),
+        }
+    }
+
+    /// `HostBlock::brake_hud`'s bits 11..32.
+    pub fn pack(self) -> u32 {
+        let s = self.sanitized();
+        westplay_shared::pack_brake_hud_layout(westplay_shared::BrakeHudLayout {
+            offset_x: s.offset_x,
+            offset_y: s.offset_y,
+            scale_pct: s.scale_pct,
+            opacity_pct: s.opacity_pct,
+        })
+    }
 }
 
 /// Saved settings for the in-game Gearbox HUD (`plugin/src/gear_hud.rs`).

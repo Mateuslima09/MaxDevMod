@@ -1,5 +1,12 @@
 import { useBrakes, useCharacterSwitches } from '../cabin/state/store'
-import { type BrakeFadeLevel, type BrakeHudCorner, type BrakeHudSize, postToHost } from '../shared/host'
+import {
+  type BrakeFadeLevel,
+  type BrakeHudCorner,
+  type BrakeHudLayout,
+  type BrakeHudSize,
+  postToHost,
+} from '../shared/host'
+import { StepSlider } from './GearsApp'
 import { List, Row, Segmented } from './ios'
 
 /**
@@ -49,6 +56,20 @@ export const BRAKES_WORDS = {
     small: 'S',
     medium: 'M',
     large: 'L',
+    layout: 'Brake HUD: place and look',
+    layoutNote:
+      'Use the arrows to move the HUD from its corner, 2 % of the screen a tap (● puts it back in the corner). It changes live in the game and never leaves the screen.',
+    move: 'Move',
+    left: 'Left',
+    right: 'Right',
+    up: 'Up',
+    down: 'Down',
+    recenter: 'Back to the corner',
+    across: 'Sideways',
+    upDown: 'Up / down',
+    scale: 'Fine size',
+    transparency: 'Transparency',
+    reset: 'Reset place and look',
   },
   pt: {
     noGame: 'O jogo não está aberto',
@@ -90,6 +111,20 @@ export const BRAKES_WORDS = {
     small: 'P',
     medium: 'M',
     large: 'G',
+    layout: 'HUD dos freios: posição e aparência',
+    layoutNote:
+      'Use as setas para mover o HUD a partir do canto, 2 % da tela por toque (● volta para o canto). Muda na hora no jogo e nunca sai da tela.',
+    move: 'Mover',
+    left: 'Esquerda',
+    right: 'Direita',
+    up: 'Para cima',
+    down: 'Para baixo',
+    recenter: 'Voltar para o canto',
+    across: 'Para os lados',
+    upDown: 'Para cima / baixo',
+    scale: 'Tamanho fino',
+    transparency: 'Transparência',
+    reset: 'Restaurar posição e aparência',
   },
 }
 
@@ -118,6 +153,88 @@ const VOLUMES: [string, number][] = [
 /** A volume as the nearest of the four steps. */
 function step(volume: number): string {
   return VOLUMES.reduce((best, [key, v]) => (Math.abs(v - volume) < Math.abs(Number(best) - volume) ? key : best), '70')
+}
+
+const DEFAULT_LAYOUT: BrakeHudLayout = { offsetX: 0, offsetY: 0, scalePct: 100, opacityPct: 100 }
+/** The HUD's height of the screen's by size and its width to height, as the game draws it (plugin brake_hud.rs). */
+const HUD_HEIGHTS: Record<BrakeHudSize, number> = { small: 0.085, medium: 0.115, large: 0.15 }
+const HUD_ASPECT = 1.9
+
+/** Changes the HUD's place, size or transparency: here at once, and in the game. */
+function updateLayout(patch: Partial<BrakeHudLayout>) {
+  useCharacterSwitches.setState((s) => ({ brakeHudLayout: { ...s.brakeHudLayout, ...patch } }))
+  postToHost({ type: 'brakeHudLayout', ...patch })
+}
+
+const clampOffset = (v: number) => Math.max(-50, Math.min(50, v))
+const signed = (v: number) => `${v > 0 ? '+' : ''}${v}%`
+
+/** A little 16:9 screen with the HUD where it will be in the game (as plugin brake_hud.rs `place`). */
+function HudPreview({ corner, size, layout }: { corner: BrakeHudCorner; size: BrakeHudSize; layout: BrakeHudLayout }) {
+  const aspect = 16 / 9
+  const h = Math.max(0.045, Math.min(0.28, (HUD_HEIGHTS[size] * layout.scalePct) / 100))
+  const w = (h * HUD_ASPECT) / aspect
+  const marginY = 0.025
+  const marginX = marginY / aspect
+  const right = corner === 'bottomRight' || corner === 'topRight'
+  const top = corner === 'topLeft' || corner === 'topRight'
+  const baseLeft = right ? 1 - marginX - w : marginX
+  const baseTop = top ? marginY : 1 - marginY - h
+  const left = Math.max(0.005, Math.min(1 - w - 0.005, baseLeft + layout.offsetX / 100))
+  const topAt = Math.max(0.005, Math.min(1 - h - 0.005, baseTop + layout.offsetY / 100))
+  return (
+    <div className="brake-hud-preview" aria-hidden>
+      <div
+        className="brake-hud-preview-hud"
+        style={{
+          left: `${left * 100}%`,
+          top: `${topAt * 100}%`,
+          width: `${w * 100}%`,
+          height: `${h * 100}%`,
+          opacity: layout.opacityPct / 100,
+        }}
+      >
+        <i />
+        <i />
+      </div>
+    </div>
+  )
+}
+
+/** Arrows that nudge the HUD 2 % a tap, the middle back to its corner. */
+function MovePad({ words, layout }: { words: BrakesWords; layout: BrakeHudLayout }) {
+  const nudge = (dx: number, dy: number) =>
+    updateLayout({ offsetX: clampOffset(layout.offsetX + dx), offsetY: clampOffset(layout.offsetY + dy) })
+  return (
+    <div className="brake-hud-move">
+      <span className="gear-slider-label">{words.move}</span>
+      <div className="brake-hud-pad">
+        <button type="button" className="gear-step-btn up" aria-label={words.up} onClick={() => nudge(0, -2)}>
+          ▲
+        </button>
+        <button type="button" className="gear-step-btn left" aria-label={words.left} onClick={() => nudge(-2, 0)}>
+          ◀
+        </button>
+        <button
+          type="button"
+          className="gear-step-btn mid"
+          aria-label={words.recenter}
+          onClick={() => updateLayout({ offsetX: 0, offsetY: 0 })}
+        >
+          ●
+        </button>
+        <button type="button" className="gear-step-btn right" aria-label={words.right} onClick={() => nudge(2, 0)}>
+          ▶
+        </button>
+        <button type="button" className="gear-step-btn down" aria-label={words.down} onClick={() => nudge(0, 2)}>
+          ▼
+        </button>
+      </div>
+      <span className="gear-slider-val">
+        X {signed(layout.offsetX)} · Y {signed(-layout.offsetY)}
+      </span>
+    </div>
+  )
 }
 
 function Disc({ name, celsius, shift }: { name: string; celsius: number | null; shift: number }) {
@@ -293,7 +410,10 @@ export function BrakesApp({ words }: { words: BrakesWords }) {
               ['bottomRight', words.bottomRight],
             ]}
             chosen={o.brakeHudCorner}
-            choose={(which) => postToHost({ type: 'brakeHudCorner', which })}
+            choose={(which) => {
+              postToHost({ type: 'brakeHudCorner', which })
+              updateLayout({ offsetX: 0, offsetY: 0 })
+            }}
           />
         </Row>
         <Row label={words.size}>
@@ -307,6 +427,69 @@ export function BrakesApp({ words }: { words: BrakesWords }) {
             choose={(which) => postToHost({ type: 'brakeHudSize', which })}
           />
         </Row>
+      </List>
+      <List header={words.layout} footer={words.layoutNote}>
+        <Row label={<HudPreview corner={o.brakeHudCorner} size={o.brakeHudSize} layout={o.brakeHudLayout} />} />
+        <Row label={<MovePad words={words} layout={o.brakeHudLayout} />} />
+        <Row
+          label={
+            <StepSlider
+              label={words.across}
+              valueText={signed(o.brakeHudLayout.offsetX)}
+              value={o.brakeHudLayout.offsetX}
+              min={-50}
+              max={50}
+              step={2}
+              onChange={(offsetX) => updateLayout({ offsetX: Math.round(offsetX / 2) * 2 })}
+            />
+          }
+        />
+        <Row
+          label={
+            <StepSlider
+              label={words.upDown}
+              valueText={signed(-o.brakeHudLayout.offsetY)}
+              value={-o.brakeHudLayout.offsetY}
+              min={-50}
+              max={50}
+              step={2}
+              onChange={(up) => updateLayout({ offsetY: -Math.round(up / 2) * 2 })}
+            />
+          }
+        />
+        <Row
+          label={
+            <StepSlider
+              label={words.scale}
+              valueText={`${o.brakeHudLayout.scalePct}%`}
+              value={o.brakeHudLayout.scalePct}
+              min={60}
+              max={175}
+              step={5}
+              onChange={(scalePct) => updateLayout({ scalePct: Math.round(scalePct / 5) * 5 })}
+            />
+          }
+        />
+        <Row
+          label={
+            <StepSlider
+              label={words.transparency}
+              valueText={`${100 - o.brakeHudLayout.opacityPct}%`}
+              value={100 - o.brakeHudLayout.opacityPct}
+              min={0}
+              max={65}
+              step={5}
+              onChange={(clear) => updateLayout({ opacityPct: 100 - Math.round(clear / 5) * 5 })}
+            />
+          }
+        />
+        <Row
+          label={
+            <button type="button" className="gear-reset-btn" onClick={() => updateLayout(DEFAULT_LAYOUT)}>
+              {words.reset}
+            </button>
+          }
+        />
       </List>
     </>
   )
