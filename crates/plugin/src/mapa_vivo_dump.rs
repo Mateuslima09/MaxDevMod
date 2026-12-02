@@ -227,9 +227,14 @@ pub fn write(nodes: &[usize], index: &HashMap<usize, usize>, items: &HashMap<usi
     // are). A protected mod's signs aren't in any file the app can read. Most signs share their model: what a
     // pointer leads to is looked up once.
     let mut looked: HashMap<usize, Vec<String>> = HashMap::new();
+    // How many signs, with a node, with texts, written: in the log, for a session that wrote none (owner
+    // 2026-12-02: 1586 at 17:45, none at 18:47).
+    let mut seen = [0usize; 4];
     for &it in sorted.iter().filter(|&&it| kind(it) == 36) {
+        seen[0] += 1;
         // `items` names nodes by their place in the table.
         let Some(node) = items.get(&it).and_then(|list| list.first()).and_then(|&i| nodes.get(i)).copied() else { continue };
+        seen[1] += 1;
         let mut b = vec![0u8; 0x100];
         let got = safe_read_bytes(it + 0x48, &mut b).unwrap_or(0);
         let mut texts: Vec<String> = Vec::new();
@@ -248,9 +253,13 @@ pub fn write(nodes: &[usize], index: &HashMap<usize, usize>, items: &HashMap<usi
                 }
             }
         }
+        if !texts.is_empty() {
+            seen[2] += 1;
+        }
         if !texts.iter().any(|t| maybe_camera(t)) {
             continue;
         }
+        seen[3] += 1;
         let (Some(p), Some(r)) = (safe_read::<[i32; 3]>(node), safe_read::<[f32; 4]>(node + 0x10)) else { continue };
         let m = |v: i32| v as f64 / 256.0;
         let _ = writeln!(
@@ -266,6 +275,10 @@ pub fn write(nodes: &[usize], index: &HashMap<usize, usize>, items: &HashMap<usi
             texts.join("\t")
         );
     }
+    crate::log::write(&format!(
+        "mapa vivo: placas {} (com nó {}, com textos {}), possíveis radares {}",
+        seen[0], seen[1], seen[2], seen[3]
+    ));
     let mut seen: std::collections::HashSet<usize> = std::collections::HashSet::new();
     let mut by_index: Vec<(usize, usize)> = models.iter().map(|(p, i)| (*i, *p)).collect();
     by_index.sort_unstable();

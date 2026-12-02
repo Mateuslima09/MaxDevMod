@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { facing, headingOf, radarOnRoute, radarStraightAhead, routeAheadOf } from './ahead'
-import { knownRadar, learnedRadars, radarsOf, type Radar } from './radars'
+import { knownRadar, learnedRadars, radarsOf, type Radar, withLimits } from './radars'
 import { shortVoiceName } from './sound'
 import { keptRadarSettings, RADAR_DEFAULTS, reachFor } from './settings'
 import { START, watch, type Seen, type WatchState } from './watch'
@@ -198,6 +198,17 @@ describe('what is said and shown', () => {
       'Francisca Online (Natural)',
     )
     expect(shortVoiceName('Microsoft Maria - Portuguese(Brazil)')).toBe('Maria')
+  })
+})
+
+describe("a radar's limit", () => {
+  it('keeps the limit seen at a radar the map gives none', () => {
+    const radars: Radar[] = [
+      { id: 'a', x: 0, z: 0, limit: 0 },
+      { id: 'b', x: 9, z: 9, limit: 40 },
+    ]
+    expect(withLimits(radars, { a: 60, b: 80 }).map((r) => r.limit)).toEqual([60, 40])
+    expect(learnedRadars([[1, 2, 0.5, 60]])[0].limit).toBe(60)
   })
 })
 

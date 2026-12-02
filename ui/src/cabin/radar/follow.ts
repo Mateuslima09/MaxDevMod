@@ -6,7 +6,7 @@ import { languageOf } from '../state/strings'
 import { useCabin, useLive } from '../state/store'
 import { radarOnRoute, radarStraightAhead, routeAheadOf } from './ahead'
 import { duckMusic } from './duck'
-import { currentRadars, followMapRadars, learnRadarHere } from './radars'
+import { currentRadars, followMapRadars, learnRadarHere, rememberRadarLimit } from './radars'
 import { RADAR_VOLUMES, reachFor, useRadarSettings } from './settings'
 import { type Chime, playChime, say } from './sound'
 import { isOver, type RadarEvent, START, watch, type WatchState } from './watch'
@@ -97,7 +97,9 @@ function learnFromFines(): () => void {
       if (seen.has(key)) continue
       seen.add(key)
       const truck = live.telemetry
-      if (fine.detail === 'speeding_camera' && truck) learnRadarHere(truck.x, truck.z, truck.heading)
+      if (fine.detail === 'speeding_camera' && truck) {
+        learnRadarHere(truck.x, truck.z, truck.heading, speedKmh(truck.navigationSpeedLimit))
+      }
     }
   }
   check()
@@ -155,6 +157,9 @@ export function followRadars(players: readonly MusicPlayer[]): () => void {
           },
         })
       } else if (event.kind === 'passed' || event.kind === 'gone') {
+        // Passing it, the game's limit is the radar's own (a radar the map gives none: the road's where it was
+        // warned of, which may be another).
+        if (event.kind === 'passed') rememberRadarLimit(event.id, speedKmh(telemetry.navigationSpeedLimit))
         const shown = useRadarAlert.getState().shown
         if (shown?.id === event.id) {
           useRadarAlert.setState({ shown: { ...shown, distance: 0, passed: true } })

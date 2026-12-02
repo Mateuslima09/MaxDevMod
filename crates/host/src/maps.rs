@@ -539,7 +539,21 @@ fn adopt_live_map(wants: &mut [Want]) {
     // the builder to read as they are worked out.
     let raw = written.with_file_name("ultimo-bruto.txt");
     if raw.exists() {
-        let _ = std::fs::copy(&raw, want.folder.join(map::LIVE_RAW_FILE)).and_then(|_| std::fs::remove_file(&raw));
+        let kept = want.folder.join(map::LIVE_RAW_FILE);
+        // A session whose read found no camera among the signs (owner 2026-12-02, Minas Gerais: 1586 signs read at
+        // 17:45, none at 18:47 with the same plugin) keeps the radars read before, not a map without them.
+        let with_signs = match (std::fs::read_to_string(&raw), std::fs::read_to_string(&kept)) {
+            (Ok(new), Ok(old)) => keep_signs(&new, &old),
+            _ => None,
+        };
+        let saved = match with_signs {
+            Some(text) => {
+                log!("maps: mapa vivo sem placas de radar nesta sessão; mantidas as lidas antes");
+                std::fs::write(&kept, text).and_then(|()| std::fs::remove_file(&raw))
+            }
+            None => std::fs::copy(&raw, &kept).and_then(|_| std::fs::remove_file(&raw)),
+        };
+        let _ = saved;
     }
     match moved {
         Ok(()) => {
@@ -548,6 +562,26 @@ fn adopt_live_map(wants: &mut [Want]) {
         }
         Err(error) => log!("maps: mapa vivo não guardado: {error}"),
     }
+}
+
+/// `new` raw part with `old`'s sign lines (`S …`, the cameras: live.rs add_radars) when `new` has none and `old`
+/// has: `None` otherwise (`new` kept as it is).
+fn keep_signs(new: &str, old: &str) -> Option<String> {
+    let signs = |text: &str| text.lines().filter(|line| line.starts_with("S\t")).map(str::to_owned).collect::<Vec<_>>();
+    if !signs(new).is_empty() {
+        return None;
+    }
+    let old = signs(old);
+    if old.is_empty() {
+        return None;
+    }
+    let mut text = new.trim_end_matches('\n').to_owned();
+    for line in old {
+        text.push('\n');
+        text.push_str(&line);
+    }
+    text.push('\n');
+    Some(text)
 }
 
 /// Whether two files hold the same bytes (either missing: no).
@@ -939,6 +973,16 @@ pub fn map_message(folder: Option<&str>, built: Option<u64>) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_session_that_read_no_camera_keeps_the_ones_read_before() {
+        let old = "# bruto\nX\t7\t1\nS\t9\t1\t2\tSpeedcamera hw pl\n";
+        let new = "# bruto\nX\t7\t2\n";
+        let kept = "# bruto\nX\t7\t2\nS\t9\t1\t2\tSpeedcamera hw pl\n";
+        assert_eq!(super::keep_signs(new, old).as_deref(), Some(kept));
+        assert_eq!(super::keep_signs(old, new), None);
+        assert_eq!(super::keep_signs(new, new), None);
+    }
+
     use super::*;
 
     #[test]
