@@ -158,3 +158,6 @@ brasileiros): `snow`, `road_snow`, `ice` contam como barro. Ainda a fazer: a cor
 Também visto no teste: a sujeira **some e volta conforme a câmera gira** em volta do caminhão (rodas e parte de baixo
 da carreta ora sujas, ora limpas). É o reconhecimento das peças pela forma (§2, item 1) falhando em alguns ângulos; a
 fase 1 (peças pelo shader, já com os dados da sondagem no log) é a correção.
+E ainda: no Scania de mod os **para-lamas de trás** ficam sem sujeira (o da frente pega), e a sujeira **brilha**: o
+reflexo da pintura aparece por cima do barro, porque ela é pintada depois da luz (§2, item 4; correção na fase 3,
+§3.5, ou o plano B de tirar o brilho onde há sujeira).
