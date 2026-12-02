@@ -183,7 +183,11 @@ window.westplayCabSound = (media, say) => {
     // to come through, a tone to give it, or its spectrum to measure.
     if (!video || (!audio && !(speakers && head) && !outside && flat() && !spectrumWanted)) return
     if (!audio) {
-      audio = { context: new AudioContext(), video: null, source: null, nodes: [], meters: null, muffle: null, wired: undefined }
+      // 'playback': a bigger buffer for the sound card (tens of ms more, unnoticed in music), so the sound keeps
+      // playing through a hitch of the game's: with the default ('interactive', ~10 ms) the speakers' HRTF and
+      // filters ran out of time whenever the PC was busy for a moment, and the music broke up with the game
+      // (owner 2026-12-01: "quando dá uma pesadinha, a música trava").
+      audio = { context: new AudioContext({ latencyHint: 'playback' }), video: null, source: null, nodes: [], meters: null, muffle: null, wired: undefined }
     }
     const { context } = audio
     if (audio.video !== video) {
