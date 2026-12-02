@@ -535,6 +535,20 @@ export interface Strings {
     high: string
     resetEqualizer: string
     back: string
+    /** The list's own layout (MaxDevMod's look): its sections' names, and under each item what it holds. */
+    hub: {
+      look: string
+      media: string
+      vehicle: string
+      screen: string
+      appearanceHint: string
+      wallpaperHint: string
+      dashboardHint: string
+      nowPlayingHint: string
+      soundHint: string
+      reversingHint: string
+      screenFitHint: string
+    }
   }
   /** Apps. */
   apps: Record<AppId, string>
@@ -1078,6 +1092,19 @@ export const STRINGS: Record<Language, Strings> = {
       high: 'High',
       resetEqualizer: 'Reset',
       back: 'Back',
+      hub: {
+        look: 'Look',
+        media: 'Media',
+        vehicle: 'Vehicle',
+        screen: 'Screen',
+        appearanceHint: 'Theme, brightness and text',
+        wallpaperHint: "The screen's background",
+        dashboardHint: 'Widgets and map',
+        nowPlayingHint: 'Album art',
+        soundHint: 'Equalizer',
+        reversingHint: 'Beeps and guide lines',
+        screenFitHint: 'Edges, shape and resolution',
+      },
     },
     apps: {
       maps: 'Maps',
@@ -1630,6 +1657,19 @@ export const STRINGS: Record<Language, Strings> = {
       high: 'Agudos',
       resetEqualizer: 'Redefinir',
       back: 'Voltar',
+      hub: {
+        look: 'Visual',
+        media: 'Mídia',
+        vehicle: 'Veículo',
+        screen: 'Tela',
+        appearanceHint: 'Tema, brilho e texto',
+        wallpaperHint: 'Fundo da tela',
+        dashboardHint: 'Widgets e mapa',
+        nowPlayingHint: 'Capa do álbum',
+        soundHint: 'Equalizador',
+        reversingHint: 'Bipes e linhas-guia',
+        screenFitHint: 'Bordas, formato e resolução',
+      },
     },
     apps: {
       maps: 'Mapas',
@@ -2180,6 +2220,19 @@ export const STRINGS: Record<Language, Strings> = {
       high: 'Yüksek',
       resetEqualizer: 'Sıfırla',
       back: 'Geri',
+      hub: {
+        look: 'Görünüm',
+        media: 'Medya',
+        vehicle: 'Araç',
+        screen: 'Ekran',
+        appearanceHint: 'Tema, parlaklık ve metin',
+        wallpaperHint: 'Ekran arka planı',
+        dashboardHint: "Widget'lar ve harita",
+        nowPlayingHint: 'Albüm kapağı',
+        soundHint: 'Ekolayzır',
+        reversingHint: 'Bip sesleri ve kılavuz çizgileri',
+        screenFitHint: 'Kenarlar, biçim ve çözünürlük',
+      },
     },
     apps: {
       maps: 'Haritalar',
