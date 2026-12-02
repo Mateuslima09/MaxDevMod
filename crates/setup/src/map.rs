@@ -93,8 +93,9 @@ pub fn source(game: &Game, profile: &Profile, language: Option<&str>) -> serde_j
 pub const LIVE_FILE: &str = "mapa-vivo.txt";
 /// How the Mapa Vivo builds a map: raised, only the maps built from one are built again. 2: the places in a
 /// protected mod's prefabs (fuel, service, garages, dealers, recruitment, rest areas) from its raw part.
-/// 3: rest areas by their size and flags (Minas Gerais marks them 0xC), not 0xD alone.
-pub const LIVE_VERSION: u32 = 3;
+/// 3: rest areas by their size and flags (Minas Gerais marks them 0xC), not 0xD alone. 4: map areas (`A`
+/// lines: a yard drawn over a prefab, the Posto Formigão's).
+pub const LIVE_VERSION: u32 = 4;
 /// Its raw part (`ultimo-bruto.txt` as the plugin writes it): what the Mapa Vivo doesn't read yet.
 pub const LIVE_RAW_FILE: &str = "mapa-vivo-bruto.txt";
 

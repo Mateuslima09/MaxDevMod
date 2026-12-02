@@ -191,7 +191,7 @@ pub fn write(nodes: &[usize], index: &HashMap<usize, usize>, items: &HashMap<usi
         counts[4]
     );
     // Raw, for the fields not worked out yet (the app decodes them as they are): the items that place services,
-    // garages, rest areas and icons (`X kind uid nodes hex`), and each prefab model with what it points to, two
+    // garages, rest areas, icons and map areas (`X kind uid nodes hex`), and each prefab model with what it points to, two
     // pointers deep (`Y model path address hex`): the prefab's own descriptor as the game holds it (its spawn
     // points: fuel, garage, parking), for a protected mod's, whose file can't be read.
     let mut raw = String::with_capacity(16 << 20);
@@ -199,7 +199,8 @@ pub fn write(nodes: &[usize], index: &HashMap<usize, usize>, items: &HashMap<usi
     for &it in &sorted {
         let k = kind(it);
         let len = match k {
-            7 | 18 | 22 | 34 | 35 => 0x100,
+            // 42 a map area: its colour, not worked out yet.
+            7 | 18 | 22 | 34 | 35 | 42 => 0x100,
             40 => 0x200,
             _ => continue,
         };

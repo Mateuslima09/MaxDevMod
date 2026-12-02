@@ -213,3 +213,15 @@ Como funciona:
 - Medido com os mapas deste PC: as prévias saem em 15 a 80 ms. MG tem 1.909 linhas no mapa montado e 20.813 no Mapa Vivo; Eldorado tem 5.784 e 53.862; Europa tem 9.547.
 
 Instalado pela Etapa 4 (backup 2026-12-01-1359-etapa-4). Testado na prévia do navegador. Ainda não foi visto na janela real do Launcher nem com o jogo.
+
+## Pátio do Posto Formigão (MG, 02/12/2026)
+
+Foto do dono: o mapa do jogo mostra o pátio do Posto Formigão (BR-354), o nosso só os ícones. Lido do Mapa Vivo do
+MG: o posto é o prefab `custom_depot_base_un_1-1.ppd`, cujo desenho tem só um retângulo de 10 m; o pátio
+(~100 × 160 m) é uma **área de mapa** (linha `A`, 4 nós) que o autor do mapa desenhou por cima. O MG tem 499 dessas
+áreas e o construtor ignorava todas.
+
+- `live.rs::parse`: cada linha `A` com 3 nós ou mais vira uma área de mapa, por baixo das ruas, na cor de chão
+  calçado (1), porque a cor ainda não é lida da memória (`AREA_COLOR`). `LIVE_VERSION` 4 remonta os mapas vivos.
+- Plugin: as áreas de mapa (tipo 42) também vão cruas para o arquivo bruto (`X 42 …`), para decifrar a cor
+  (grama, escura) numa próxima sessão. Até lá, uma área verde do mod aparece como calçada.
