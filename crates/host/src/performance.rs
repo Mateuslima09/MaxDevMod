@@ -69,6 +69,8 @@ pub struct Meter {
     /// What Chromium draws the cab with (WebGL's renderer), once the page has said.
     renderer: Rc<RefCell<Option<String>>>,
     renderer_asked: bool,
+    /// Chromium's processes, put behind the game as they start (priority.rs).
+    behind: crate::priority::BehindTheGame,
 }
 
 /// A minute being measured: where each count stood at its start.
@@ -85,7 +87,14 @@ struct Window {
 
 impl Meter {
     pub fn new(cab_host: String) -> Self {
-        Self { cab_host, window: None, parts: Rc::default(), renderer: Rc::default(), renderer_asked: false }
+        Self {
+            cab_host,
+            window: None,
+            parts: Rc::default(),
+            renderer: Rc::default(),
+            renderer_asked: false,
+            behind: Default::default(),
+        }
     }
 
     /// Called each second: `sample` while the game runs (`None`: it doesn't, and nothing is measured).
@@ -130,6 +139,7 @@ impl Meter {
     }
 
     fn begin(&mut self, now: Instant, sample: &Sample, profiles: &[(Profile, &ICoreWebView2Environment)]) {
+        let pids = processes();
         self.window = Some(Window {
             started: now,
             game_frames: sample.game_frames,
@@ -138,8 +148,9 @@ impl Meter {
             waited: sample.waited,
             seconds: 0,
             in_view: 0,
-            cpu: processor_times(&processes()),
+            cpu: processor_times(&pids),
         });
+        self.behind.put(&pids);
         self.parts.borrow_mut().clear();
         for &(profile, environment) in profiles {
             self.ask_parts(profile, environment);
