@@ -21,6 +21,7 @@ Jogando (ETS2, Eldorado):
       `MaxDevMod.exe` (antes da Etapa 5, `maxdev-launcher.exe`) e **não** `westplay.exe`.
 - [ ] 5. **Tela do caminhão** liga; tocar uma música no **YouTube** e no **Spotify**.
 - [ ] 6. **Maps** mostra o mapa do Eldorado (Mapa Vivo), com a inclinação e as cores novas.
+- [ ] 6b. **GPS fora da estrada**: com uma rota, sair um pouco da estrada (pátio, gramado): a rota continua no Maps.
 - [ ] 7. **Celular do jogo** (Alt+4) abre; chega uma **notificação** (Nupay, frete ou caminhão).
 - [ ] 8. No Launcher, com o jogo aberto: **trocar o papel de parede** (Multimídia) muda a tela na hora; **Contas** deixa
       entrar e sair sem fechar nada.
@@ -60,6 +61,7 @@ Se o item 4 falhar (o jogo abrir o app antigo ou nada), volte para o app antigo 
 | TikTok e LIVE | 37 | [tiktok/TESTES.md](tiktok/TESTES.md) |
 | Notificações no celular do jogo | 24 | [notificacoes/TESTES.md](notificacoes/TESTES.md) |
 | Tela do caminhão (mapa escondido) | 6 | [tela-do-caminhao/TESTES.md](tela-do-caminhao/TESTES.md) |
+| GPS do Maps (rota fora da estrada) | 5 | [gps/TESTES.md](gps/TESTES.md) |
 | Janela do app antigo (Contas/Mapa) | 5 | [app-janela/TESTES.md](app-janela/TESTES.md) — deixa de importar quando o app antigo sair |
 | GPS do jogo no Mapas | — | [gps-mods-pagos/TESTES.md](gps-mods-pagos/TESTES.md) — recurso retirado em 12/11 (o Mapa Vivo ocupa o lugar) |
 | Fadiga de freio (detalhado) | — | [fadiga-freio/TESTES.md](fadiga-freio/TESTES.md) — testes numerados (A1, A2…), sem caixinhas |
