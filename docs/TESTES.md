@@ -70,7 +70,7 @@ Se o item 4 falhar (o jogo abrir o app antigo ou nada), volte para o app antigo 
 | TikTok e LIVE | 37 | [tiktok/TESTES.md](tiktok/TESTES.md) |
 | Notificações no celular do jogo | 24 | [notificacoes/TESTES.md](notificacoes/TESTES.md) |
 | Tela do caminhão (mapa escondido) | 6 | [tela-do-caminhao/TESTES.md](tela-do-caminhao/TESTES.md) |
-| GPS do Maps (rota fora da estrada) | 5 | [gps/TESTES.md](gps/TESTES.md) |
+| GPS do Maps (rota fora da estrada, estradas do Mapa Vivo) | 7 | [gps/TESTES.md](gps/TESTES.md) |
 | Janela do app antigo (Contas/Mapa) | 5 | [app-janela/TESTES.md](app-janela/TESTES.md) — deixa de importar quando o app antigo sair |
 | GPS do jogo no Mapas | — | [gps-mods-pagos/TESTES.md](gps-mods-pagos/TESTES.md) — recurso retirado em 12/11 (o Mapa Vivo ocupa o lugar) |
 | Fadiga de freio (detalhado) | — | [fadiga-freio/TESTES.md](fadiga-freio/TESTES.md) — testes numerados (A1, A2…), sem caixinhas |
