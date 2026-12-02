@@ -1,6 +1,7 @@
 //! D3D11/DXGI hooks.
 //!
-//! Hooks `ID3D11Device::CreateTexture2D` (texture inventory for diagnostics), `CreateShaderResourceView` (the
+//! Hooks `ID3D11Device::CreateTexture2D` (texture inventory for diagnostics), `CreatePixelShader` (the dirt
+//! probe's shader catalogue, see `dirt_probe`), `CreateShaderResourceView` (the
 //! tablet's screen texture as the game makes its view: see `screens`),
 //! `ID3D11DeviceContext::OMSetRenderTargets*` and `PSSetShaderResources` (screen takeover, see `screens`)
 //! and `IDXGISwapChain::Present`/`Present1` (frame clock, heartbeat, renderer info).
@@ -37,6 +38,7 @@ use crate::{bridge, log, screens};
 // vtable slots (IUnknown = 0..2)
 const VTBL_DEVICE_CREATE_TEXTURE2D: usize = 5;
 const VTBL_DEVICE_CREATE_SHADER_RESOURCE_VIEW: usize = 7;
+const VTBL_DEVICE_CREATE_PIXEL_SHADER: usize = 15;
 const VTBL_CONTEXT_PS_SET_SHADER_RESOURCES: usize = 8;
 const VTBL_SWAPCHAIN_PRESENT: usize = 8;
 const VTBL_SWAPCHAIN1_PRESENT1: usize = 22;
@@ -51,6 +53,8 @@ type CreateTexture2DFn = unsafe extern "system" fn(
 ) -> HRESULT;
 type CreateShaderResourceViewFn =
     unsafe extern "system" fn(*mut c_void, *mut c_void, *const c_void, *mut *mut c_void) -> HRESULT;
+type CreatePixelShaderFn =
+    unsafe extern "system" fn(*mut c_void, *const c_void, usize, *mut c_void, *mut *mut c_void) -> HRESULT;
 type PSSetShaderResourcesFn = unsafe extern "system" fn(*mut c_void, u32, u32, *const *mut c_void);
 type PresentFn = unsafe extern "system" fn(*mut c_void, u32, u32) -> HRESULT;
 type Present1Fn = unsafe extern "system" fn(*mut c_void, u32, u32, *const DXGI_PRESENT_PARAMETERS) -> HRESULT;
@@ -68,6 +72,7 @@ type OMSetRenderTargetsAndUavsFn = unsafe extern "system" fn(
 
 static ORIG_CREATE_TEXTURE2D: AtomicUsize = AtomicUsize::new(0);
 static ORIG_CREATE_SHADER_RESOURCE_VIEW: AtomicUsize = AtomicUsize::new(0);
+static ORIG_CREATE_PIXEL_SHADER: AtomicUsize = AtomicUsize::new(0);
 static ORIG_PS_SET_SHADER_RESOURCES: AtomicUsize = AtomicUsize::new(0);
 static ORIG_PRESENT: AtomicUsize = AtomicUsize::new(0);
 static ORIG_PRESENT1: AtomicUsize = AtomicUsize::new(0);
@@ -130,6 +135,12 @@ pub unsafe fn install() -> Result<(), String> {
             create_shader_resource_view_hook as *mut c_void,
             &ORIG_CREATE_SHADER_RESOURCE_VIEW,
             "CreateShaderResourceView",
+        )?;
+        hook(
+            *device_vtbl.add(VTBL_DEVICE_CREATE_PIXEL_SHADER),
+            create_pixel_shader_hook as *mut c_void,
+            &ORIG_CREATE_PIXEL_SHADER,
+            "CreatePixelShader",
         )?;
         hook(
             *context_vtbl.add(VTBL_CONTEXT_PS_SET_SHADER_RESOURCES),
@@ -306,6 +317,29 @@ unsafe extern "system" fn create_shader_resource_view_hook(
     }
 }
 
+/// # Safety
+/// Called in place of `ID3D11Device::CreatePixelShader`, with its arguments.
+unsafe extern "system" fn create_pixel_shader_hook(
+    this: *mut c_void,
+    bytecode: *const c_void,
+    length: usize,
+    linkage: *mut c_void,
+    shader: *mut *mut c_void,
+) -> HRESULT {
+    // SAFETY: the trampoline was stored before the hooks were switched on (`install`, then `enable_all`), so it's
+    // the original function, called with the game's arguments as they came; the bytecode (`length` bytes, the
+    // game's) is read only when a shader was made from it.
+    unsafe {
+        let original: CreatePixelShaderFn = std::mem::transmute(ORIG_CREATE_PIXEL_SHADER.load(Ordering::Acquire));
+        let result = original(this, bytecode, length, linkage, shader);
+        if result.is_ok() && !bytecode.is_null() && length > 0 && !shader.is_null() && !(*shader).is_null() {
+            let made = *shader as usize;
+            let bytes = std::slice::from_raw_parts(bytecode as *const u8, length);
+            guarded(|| crate::dirt_probe::on_pixel_shader_created(bytes, made));
+        }
+        result
+    }
+}
 /// # Safety
 /// Called in place of `ID3D11DeviceContext::PSSetShaderResources`, with its arguments.
 unsafe extern "system" fn ps_set_shader_resources_hook(

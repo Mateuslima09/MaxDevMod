@@ -57,6 +57,7 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
         }
     }
     let _dirt_guard = DirtFrameGuard;
+    crate::dirt_probe::on_present();
     let presents = PRESENTS.fetch_add(1, Ordering::Relaxed) + 1;
     MAIN_GBUFFER_DSV_RAW.store(0, Ordering::Relaxed);
     GBUFFER_POSES_REFRESHED.store(false, Ordering::Release);

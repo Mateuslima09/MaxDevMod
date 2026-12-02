@@ -16,6 +16,7 @@ mod commands;
 mod core;
 mod d3d;
 mod dirt;
+mod dirt_probe;
 mod dirt_render;
 mod fade;
 mod fleet;

@@ -47,7 +47,12 @@ const MIN_VIEW_VOTES: u32 = 3;
 pub(super) static ACTIVE: AtomicBool = AtomicBool::new(false);
 /// Re-entrancy guard lives in `renderer::IN_DRAW` (imported above).
 /// Whether the main 3D G-buffer pass is currently bound on the immediate context.
-static IN_MAIN_GBUFFER: AtomicBool = AtomicBool::new(false);
+pub(super) static IN_MAIN_GBUFFER: AtomicBool = AtomicBool::new(false);
+
+/// Whether the game is drawing its main 3D G-buffer pass now (tracked while the brake smoke / dirt capture is on).
+pub(crate) fn in_main_gbuffer() -> bool {
+    IN_MAIN_GBUFFER.load(Ordering::Relaxed)
+}
 /// Constant-buffer blocks read this frame for the main view.
 pub(super) static READS: AtomicU32 = AtomicU32::new(0);
 /// Valid world 3D blocks seen in the current G-buffer pass (to distinguish real 3D passes from clears).

@@ -630,6 +630,21 @@ unsafe extern "system" fn vs_cb1(
     }
 }
 
+/// The dirt probe's whole-scene count, one frame in many (`dirt_probe::sampling`), main G-buffer pass only.
+///
+/// # Safety
+/// `this` is the game's live context, inside its draw call.
+unsafe fn sample_scene_draw(this: *mut c_void) {
+    if crate::dirt_probe::sampling() && !crate::hooks::in_westplay() && crate::brake_smoke::scene_capture::in_main_gbuffer() {
+        // SAFETY: as this function's contract says.
+        unsafe {
+            if let Some(context) = ID3D11DeviceContext::from_raw_borrowed(&this) {
+                guarded(|| crate::dirt_probe::on_scene_draw(context));
+            }
+        }
+    }
+}
+
 unsafe extern "system" fn draw_indexed(this: *mut c_void, count: u32, start: u32, base: i32) {
     // SAFETY: see above.
     unsafe {
@@ -644,6 +659,7 @@ unsafe extern "system" fn draw_indexed(this: *mut c_void, count: u32, start: u32
             guarded(|| on_draw(this, "DrawIndexed", count, start, base));
         }
         original(this, count, start, base);
+        sample_scene_draw(this);
         if !crate::hooks::in_westplay() && crate::dirt_render::has_active_piece() {
             guarded(|| crate::dirt_render::tag_current_draw(this, || original(this, count, start, base)));
         }
@@ -685,6 +701,7 @@ unsafe extern "system" fn draw_indexed_instanced(
             guarded(|| on_draw(this, "DrawIndexedInstanced", count, start, base));
         }
         original(this, count, instances, start, base, first_instance);
+        sample_scene_draw(this);
         if !crate::hooks::in_westplay() && crate::dirt_render::has_active_piece() {
             guarded(|| {
                 crate::dirt_render::tag_current_draw(this, || {

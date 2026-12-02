@@ -100,7 +100,9 @@ A regra é física simples (custo de CPU pequeno), testada com testes automátic
 O nome `begin_gbuffer_pass` mostra que o plugin já está dentro da fase em que o jogo grava cor/normal/brilho dos
 objetos antes de iluminar. A proposta é escrever a sujeira **nessas texturas** (cor, brilho, normal) logo depois de cada
 peça do caminhão, em vez de pintar no `Present`. Assim a luz do jogo, sombra, farol, reflexo e neblina tratam a
-sujeira como parte do caminhão. Precisa confirmar na sondagem quantas e quais texturas o jogo usa nessa fase.
+sujeira como parte do caminhão. Achado depois: a lanterna do Modo Personagem já lê as três texturas dessa fase (cor, normal e brilho:
+`SAVED_ALBEDO`, `SAVED_GBUF_NORMAL`, `SAVED_GBUF_SPEC` em `brake_smoke/scene_capture.rs`), então o jogo é mesmo
+"deferred" e o caminho existe; a sondagem confirma os formatos.
 Se não der, plano B: continuar no fim, mas reiluminar usando a normal do jogo e a classe do material (bem melhor que hoje).
 
 ### 3.6 Outras correções
@@ -126,3 +128,25 @@ Cada fase é instalada localmente e testada antes da próxima; release só quand
 1. Ligar "Sondagem da sujeira" (será uma opção temporária do Administrador).
 2. Dirigir uns minutos com: um caminhão original, um mod trancado, uma carreta dupla; passar por terra e asfalto.
 3. Gerar o relatório para o suporte (já existe) e me mandar o arquivo.
+
+(Na prática a sondagem ficou ligada sempre, por ser leve: não há opção para ligar. Ver a seção 6.)
+
+## 6. Andamento
+
+**Feito em 2026-12-02 (instalado no PC, falta ver no jogo):**
+- Fase 2: 6 tipos de chão, cada um sujando do seu jeito e dando a sua cor à poeira/barro; chuva caindo agora
+  separada de pista molhada (o app manda o bit 17 do `dirt_config`); sal de inverno; secagem; cada carreta com a sua
+  sujeira, pela placa (bitrem incluído). No desenho: onde suja vem dos eixos de verdade (jato atrás das rodas,
+  para-lama, frente da carreta), poeira mais para trás e na traseira, chuva lavando o que fica para cima.
+- Fase 0: sondagem ligada sempre (leve, sem mudar a imagem): registra no log do plugin (`dirt probe: ...`) os
+  shaders de cada peça do caminhão, as texturas deles e os formatos do G-buffer; e os nomes dos pisos
+  (`dirt: N substances mapped: ...`).
+
+**Para o dono testar (com a sujeira ligada no celular):**
+1. Terra seca: a poeira deve ficar atrás das rodas, nas laterais crescendo para trás e na traseira; menos na frente.
+2. Cascalho: poeira mais clara/acinzentada; grama: pouca poeira.
+3. Chuva: a poeira de cima (teto, capô) some primeiro e ficam escorridos nas laterais; parado com a pista molhada
+   e sem chuva, não deve lavar.
+4. Trocar de carreta: a nova começa com a sujeira dela (limpa se nunca usada); voltando para a antiga, a dela volta.
+5. Dirigir ~15 min com um caminhão original, um mod trancado e uma carreta dupla, depois gerar o relatório para o
+   suporte (Configurações) e me mandar: ele leva as linhas `dirt probe` para a fase 1.

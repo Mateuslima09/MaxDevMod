@@ -1583,6 +1583,7 @@ pub unsafe fn tag_current_draw(context_raw: *mut c_void, draw_fn: impl FnOnce())
 
         let mut prev_ps: Option<ID3D11PixelShader> = None;
         context.PSGetShader(&mut prev_ps, None, None);
+        crate::dirt_probe::on_vehicle_draw(context, prev_ps.as_ref(), usize::from(piece.unit_idx), piece.is_wheel, &prev_rtvs);
         let mut prev_cb0: [Option<ID3D11Buffer>; 1] = [None];
         context.PSGetConstantBuffers(0, Some(&mut prev_cb0));
 
