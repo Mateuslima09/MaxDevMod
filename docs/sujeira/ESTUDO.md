@@ -165,3 +165,8 @@ Na chuva em estrada de terra: o barro sai como **manchas cinza-escuras espalhada
 (lateral até em cima, porta traseira, tanque), parecendo camuflagem; barro de chuva devia ser marrom (cor do chão),
 concentrado embaixo e atrás das rodas, com escorridos. A frente de uma carreta nova pega a sujeira do cavalo (borda
 reta onde acaba a caixa do cavalo): unidade decidida pela caixa, não pela peça.
+Chuva no asfalto, andando, no modo Teste: a carreta foi de 71 % a 100 % em vez de limpar. Causas no `step`: (1) a
+chuva só tira poeira; barro só com chuva forte **e** vento, e parado nunca; (2) o asfalto molhado soma fuligem e barro
+multiplicados pela intensidade (Teste = 3×), mas a lavagem da chuva não é multiplicada, então no Teste sujar sempre
+ganha. A fazer: a chuva amolece e tira o barro aos poucos (também parado), a lavagem na mesma escala da intensidade,
+e a fuligem do asfalto molhado só embaixo e sem segurar o total em 100 %.
