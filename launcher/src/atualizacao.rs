@@ -97,6 +97,46 @@ pub struct Oferta {
     pub notas: String,
     pub tamanho: u64,
     pub jogos_testados: String,
+    /// O que a release troca nesta instalação (preenchido por [`mudancas`], que lê os arquivos do PC).
+    pub mudancas: Option<Mudancas>,
+}
+
+/// O que uma release troca na pasta do Launcher, para a tela dizer antes de instalar.
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Mudancas {
+    /// O executável do Launcher (`MaxDevMod.exe`).
+    pub launcher: bool,
+    /// O plugin (`maxdevmod.dll`): depois, ele precisa ser instalado no jogo.
+    pub plugin: bool,
+    /// Arquivos das telas da cabine (`ui/`).
+    pub telas: u32,
+    /// Outros arquivos (licenças, notas).
+    pub outros: u32,
+}
+
+/// Compara cada arquivo do manifesto com o da pasta (tamanho, depois SHA-256). Só lê.
+pub fn mudancas(m: &Manifesto, pasta: &std::path::Path) -> Mudancas {
+    let mut r = Mudancas::default();
+    for a in &m.arquivos {
+        let local = pasta.join(a.caminho.replace('/', "\\"));
+        let igual = std::fs::metadata(&local).is_ok_and(|md| md.len() == a.tamanho)
+            && instalador::sha256_arquivo(&local).is_ok_and(|h| h.eq_ignore_ascii_case(&a.sha256));
+        if igual {
+            continue;
+        }
+        let caminho = a.caminho.to_ascii_lowercase();
+        if caminho == crate::deteccao::EXE_LAUNCHER.to_ascii_lowercase() {
+            r.launcher = true;
+        } else if caminho == westplay_setup::plugin::FILE_NAME.to_ascii_lowercase() {
+            r.plugin = true;
+        } else if caminho.starts_with("ui/") {
+            r.telas += 1;
+        } else {
+            r.outros += 1;
+        }
+    }
+    r
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -145,6 +185,7 @@ pub async fn procurar(instalada: Option<&str>) -> Result<(Manifesto, Busca), Fal
             notas: m.notas.clone(),
             tamanho: m.pacote.tamanho,
             jogos_testados: m.jogos_testados.clone(),
+            mudancas: None,
         })
     } else {
         Busca::EmDia { versao: m.versao.clone() }

@@ -278,11 +278,13 @@ fn urlencode_decode(texto: &str) -> Result<String, ()> {
 pub struct Preferencias {
     /// Procurar versão nova sozinho (ao abrir e a cada 6 horas) e avisar.
     pub avisar_versao_nova: bool,
+    /// Com uma versão nova encontrada e o jogo fechado, baixar e instalar sem perguntar (vale na próxima abertura).
+    pub atualizar_sozinho: bool,
 }
 
 impl Default for Preferencias {
     fn default() -> Self {
-        Self { avisar_versao_nova: true }
+        Self { avisar_versao_nova: true, atualizar_sozinho: true }
     }
 }
 

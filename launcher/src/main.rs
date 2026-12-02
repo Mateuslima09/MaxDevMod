@@ -70,7 +70,12 @@ async fn situacao(app: AppHandle) -> deteccao::Situacao {
 async fn procurar_atualizacao(estado: State<'_, Atualizador>) -> Result<Busca, FalhaParaTela> {
     let _livre = ocupar(&estado)?;
     let instalada = versao_instalada();
-    let (manifesto, busca) = atualizacao::procurar(instalada.as_deref()).await?;
+    let (manifesto, mut busca) = atualizacao::procurar(instalada.as_deref()).await?;
+    if let (Busca::Disponivel(oferta), Some(pastas)) = (&mut busca, deteccao::pastas()) {
+        let m = manifesto.clone();
+        oferta.mudancas =
+            tauri::async_runtime::spawn_blocking(move || atualizacao::mudancas(&m, &pastas.app)).await.ok();
+    }
     *estado.encontrado.lock().expect("trava") = matches!(busca, Busca::Disponivel(_)).then_some(manifesto);
     Ok(busca)
 }

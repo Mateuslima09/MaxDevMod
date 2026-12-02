@@ -55,6 +55,16 @@ Regras que o Launcher exige (`launcher/src/manifesto.rs`), senão recusa sem bai
 | 7 Verificar | Confere o SHA-256 de cada arquivo instalado | Tudo confere |
 | 8 Confirmar | Apaga a transação e o preparo; mantém os 3 backups mais novos; anota a versão em "Aplicativos instalados" | — |
 
+**Antes de instalar, a tela diz o que muda.** Depois de conferir a assinatura, o Launcher compara cada arquivo do
+manifesto com o da pasta (tamanho, depois SHA-256) e mostra: se troca o Launcher, o plugin (aí avisa para instalar o
+plugin no jogo pela tela Instalação, com o jogo fechado), quantos arquivos das telas da cabine e outros.
+
+**Instalar sozinho** (Configurações → Atualizações, ligado por padrão; só vale com "Procurar versão nova sozinho"
+ligado): na busca ao abrir e a cada 6 horas, achou versão nova, o jogo está fechado e não há atualização interrompida,
+o Launcher instala sem perguntar, pelas mesmas 8 etapas, e mostra "instalado sozinho" com o botão de reiniciar (a
+versão nova abre também na próxima vez). Jogo aberto ou arquivo em uso: fica a oferta e ele tenta de novo depois.
+Desligado, ele só avisa. Preferência `atualizarSozinho` em `config.json` da pasta de dados do Launcher.
+
 **O executável em uso.** O Windows não deixa sobrescrever um `.exe` que está rodando, mas deixa renomeá-lo. Na troca do
 `MaxDevMod.exe` (e no rollback), o atual vira `MaxDevMod.exe.maxdev-velho` e o novo entra no lugar; o Launcher que está
 aberto continua rodando do arquivo renomeado. No fim, a tela oferece "Reiniciar o Launcher": ele abre o novo com

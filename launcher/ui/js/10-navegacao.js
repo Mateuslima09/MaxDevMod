@@ -66,15 +66,22 @@ async function procurar() {
   desenhar();
 }
 
-async function instalar() {
-  Object.assign(estado.atu, { fase: "instalando", falha: null, cancelando: false, progresso: { etapa: 3, feitos: 0, total: estado.atu.oferta.tamanho } });
+async function instalar(automatica = false) {
+  Object.assign(estado.atu, { fase: "instalando", automatica, falhaAuto: null, falha: null, cancelando: false, progresso: { etapa: 3, feitos: 0, total: estado.atu.oferta.tamanho } });
   desenhar();
   try {
     await chamar("instalar_atualizacao");
     estado.atu.fase = "concluido";
   } catch (e) {
-    Object.assign(estado.atu, { fase: "erro", falha: comoFalha(e) });
+    const falha = comoFalha(e);
+    // Na automática, o que só pede para tentar depois (jogo ou arquivo em uso) volta a ser a oferta, sem tela de erro.
+    if (automatica && (falha.codigo === "jogoAberto" || falha.codigo === "arquivoEmUso")) {
+      Object.assign(estado.atu, { fase: "disponivel", falhaAuto: falha });
+    } else {
+      Object.assign(estado.atu, { fase: "erro", falha });
+    }
   }
+  if (automatica && estado.atu.fase === "concluido" && !previa) tauri.window.getCurrentWindow().requestUserAttention(2).catch(() => {});
   estado.atu.cancelando = false;
   marcarNovidade();
   // A versão instalada (ou uma transação interrompida) mudou: lê o PC de novo, sem sair desta tela.
@@ -373,8 +380,10 @@ document.addEventListener("change", (ev) => {
 });
 
 document.addEventListener("change", async (ev) => {
-  if (ev.target.id !== "avisar-versao") return;
-  estado.preferencias = { ...estado.preferencias, avisarVersaoNova: ev.target.checked };
+  if (ev.target.id !== "avisar-versao" && ev.target.id !== "atualizar-sozinho") return;
+  const campo = ev.target.id === "avisar-versao" ? "avisarVersaoNova" : "atualizarSozinho";
+  estado.preferencias = { ...estado.preferencias, [campo]: ev.target.checked };
+  desenhar();
   await chamar("salvar_preferencias", { preferencias: estado.preferencias }).catch(() => {});
   if (!CAPTURA?.has("captura")) agendarAviso();
 });
@@ -383,6 +392,7 @@ document.addEventListener("change", async (ev) => {
   estado.preferencias = (await chamar("preferencias").catch(() => null)) ?? estado.preferencias;
   await carregar();
   if (!CAPTURA?.has("captura")) agendarAviso();
+  else if (CAPTURA.has("procurar")) procurar(); // captura de tela da oferta de atualização
 })();
 
 // A tela do caminhão toca a mesma abertura do Launcher (dono 2026-12-01: "se eu mudar no Launcher muda na tela do

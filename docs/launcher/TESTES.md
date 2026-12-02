@@ -50,6 +50,9 @@ Executável: `target\release\maxdev-launcher.exe` (branch `launcher/prototipo`, 
 - [ ] Configurações (ou Histórico, ou Administrador) → Gerar relatório: a pasta abre com o
       `MaxDevMod-Diagnostico-….txt` selecionado; dentro, o registro do Launcher, os logs do plugin/app/jogo, e nenhum
       `C:\Users\<seu nome>` (vira `%USERPROFILE%`).
+- [ ] Configurações → Atualizações: "Instalar sozinho" liga e desliga (e fica cinza com "Procurar versão nova
+      sozinho" desligado). Com ele ligado e o jogo fechado, a próxima versão se instala sozinha ao abrir o Launcher.
+- [ ] A oferta de atualização mostra "O que esta versão troca no seu PC" (Launcher, plugin, telas).
 - [ ] Na 0.4.0, Procurar atualizações mostra que precisa do Launcher novo (baixar pelo site uma vez).
 - [ ] Atualizar com o jogo aberto: aparece o aviso para fechar o jogo e nada muda.
 - [ ] Cancelar durante o download: "Atualização cancelada", nada muda.

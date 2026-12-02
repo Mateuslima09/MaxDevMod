@@ -313,3 +313,32 @@ fn executavel_do_launcher_trancado_recusa_antes_de_mexer() {
     let erro = instalador::conferir_em_uso(&pastas, &manifesto).unwrap_err();
     assert!(matches!(erro, ErroInstalacao::ArquivoEmUso(_)), "{erro:?}");
 }
+#[test]
+fn mudancas_dizem_o_que_a_release_troca_nesta_pasta() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (app, fonte, release) = (tmp.path().join("app"), tmp.path().join("fonte"), tmp.path().join("release"));
+    let comum = [("MaxDevMod.exe", "launcher 0.4.2"), ("ui/index.html", "index"), ("LICENSE.txt", "licença")];
+    escrever(&fonte, &comum);
+    escrever(&fonte, &[("maxdevmod.dll", "plugin novo"), ("ui/assets/novo.js", "js novo")]);
+    escrever(&app, &comum);
+    escrever(&app, &[("maxdevmod.dll", "plugin velho")]);
+    let dados = Dados {
+        versao: "0.4.2".into(),
+        canal: "estavel".into(),
+        data: "2026-12-02".into(),
+        notas: String::new(),
+        launcher_minimo: "0.4.1".into(),
+        jogos_testados: "1.62.*".into(),
+        tag: "launcher-v0.4.2".into(),
+    };
+    let manifesto = publicacao::montar(&fonte, &release, &dados, ORIGEM).unwrap();
+    let m = maxdev_launcher::atualizacao::mudancas(&manifesto, &app);
+    // O Launcher e a licença são iguais; o plugin mudou; uma tela é nova.
+    assert!(!m.launcher);
+    assert!(m.plugin);
+    assert_eq!((m.telas, m.outros), (1, 0));
+    // Numa pasta vazia, tudo muda.
+    let vazia = maxdev_launcher::atualizacao::mudancas(&manifesto, &tmp.path().join("nada"));
+    assert!(vazia.launcher && vazia.plugin);
+    assert_eq!((vazia.telas, vazia.outros), (2, 1));
+}

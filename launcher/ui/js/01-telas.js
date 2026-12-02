@@ -194,7 +194,25 @@ function notasHtml(texto) {
   return `<ul class="notas">${linhas.map((l) => `<li>${esc(l.replace(/^[-*]\s*/, ""))}</li>`).join("")}</ul>`;
 }
 
+// O que a versão troca neste PC (o Launcher compara cada arquivo antes de oferecer).
+function blocoMudancas(m) {
+  if (!m) return "";
+  const itens = [];
+  if (m.launcher) itens.push(["O Launcher", "o programa em si: ele reinicia no fim."]);
+  if (m.plugin) itens.push(["O plugin do jogo", "depois de atualizar, instale o plugin novo no jogo pela tela Instalação, com o jogo fechado."]);
+  if (m.telas) itens.push(["As telas da cabine", `${m.telas} ${m.telas === 1 ? "arquivo" : "arquivos"} da tela do caminhão, do celular e do volante.`]);
+  if (m.outros) itens.push(["Outros arquivos", `${m.outros} (licenças e notas).`]);
+  if (!itens.length) itens.push(["Nada muda nos arquivos", "os arquivos deste PC já são os desta versão."]);
+  return `<div class="mudancas"><h4>O que esta versão troca no seu PC</h4><ul class="lista-simples">${itens.map(([t, d]) => `<li><b>${t}</b>: ${d}</li>`).join("")}</ul>
+    ${m.plugin ? "" : `<p class="miudo">O plugin do jogo não muda: não precisa mexer no jogo.</p>`}</div>`;
+}
+
 function cartaoOferta(o, rodape) {
+  const falhaAuto = estado.atu.falhaAuto
+    ? nota("aviso", "A atualização automática ficou para depois", estado.atu.falhaAuto.codigo === "jogoAberto"
+      ? "O jogo estava aberto. Ela tenta de novo na próxima busca, ou instale agora com o jogo fechado."
+      : "Um arquivo do Launcher estava em uso. Ela tenta de novo na próxima busca, ou instale agora.")
+    : "";
   return `<article class="cartao destaque">
     <div class="cartao-topo"><h3>MaxDevMod ${esc(o.versao)} disponível</h3>${etiqueta("marca", o.canal === "beta" ? "Beta" : "Estável")}</div>
     <dl class="dados">
@@ -202,7 +220,9 @@ function cartaoOferta(o, rodape) {
       <div><dt>Download</dt><dd>${mb(o.tamanho)}</dd></div>
       <div><dt>Jogo testado</dt><dd>${esc(o.jogosTestados)}</dd></div>
     </dl>
-    ${notasHtml(o.notas)}
+    ${falhaAuto}
+    ${o.notas ? `<h4>Novidades</h4>${notasHtml(o.notas)}` : ""}
+    ${blocoMudancas(o.mudancas)}
     ${rodape}
   </article>`;
 }
@@ -237,7 +257,7 @@ function telaAtualizacoes() {
     principal = blocoProgresso();
   } else if (a.fase === "confirmar") {
     principal = cartaoOferta(a.oferta, `
-      ${nota("aviso", "Antes de instalar", `O Launcher vai baixar ${mb(a.oferta.tamanho)}, conferir tudo, guardar um backup da versão ${esc(instalada ?? "atual")} e trocar os arquivos dele. Feche o jogo antes. No fim ele reinicia sozinho, e o plugin novo entra no jogo na próxima vez que você jogar.`)}
+      ${nota("aviso", "Antes de instalar", `O Launcher vai baixar ${mb(a.oferta.tamanho)}, conferir tudo, guardar um backup da versão ${esc(instalada ?? "atual")} e trocar os arquivos dele. Feche o jogo antes. No fim, é só reiniciar o Launcher.`)}
       <div class="linha-botoes">
         <button type="button" class="botao principal" data-acao="instalar">Instalar agora</button>
         <button type="button" class="botao" data-acao="naoAgora">Agora não</button>
@@ -248,9 +268,9 @@ function telaAtualizacoes() {
       <button type="button" class="botao" data-link="${RELEASES}">${ICONES.externo}Ver na página</button></div>`);
   } else if (a.fase === "concluido") {
     principal = `<article class="cartao destaque">
-      <div class="cartao-topo"><h3>Launcher ${esc(a.oferta?.versao ?? "")} instalado</h3>${etiqueta("ok", "Concluído")}</div>
+      <div class="cartao-topo"><h3>Launcher ${esc(a.oferta?.versao ?? "")} instalado${a.automatica ? " sozinho" : ""}</h3>${etiqueta("ok", "Concluído")}</div>
       ${listaEtapas(9)}
-      <p class="suave">Tudo conferido, e o backup da versão anterior foi guardado. Reinicie o Launcher para usar a versão nova; o plugin novo entra no jogo na próxima vez que você jogar.</p>
+      <p class="suave">Tudo conferido, e o backup da versão anterior foi guardado. Reinicie o Launcher para usar a versão nova (ou ela abre na próxima vez que você abrir o Launcher).${a.oferta?.mudancas?.plugin ? " Esta versão trouxe um plugin novo: instale no jogo pela tela Instalação, com o jogo fechado." : ""}</p>
       <div class="linha-botoes"><button type="button" class="botao principal" data-acao="reiniciar">${ICONES.girar}Reiniciar o Launcher</button></div>
     </article>`;
   } else {
@@ -281,7 +301,7 @@ function telaAtualizacoes() {
       <p class="miudo">A release só é aceita com a assinatura do MaxDevMod e o SHA-256 de cada arquivo. Se algo falhar depois de começar a troca, o Launcher devolve a versão anterior do backup.</p>
     </article>`;
   return `<section class="tela">
-    <div class="titulo-tela"><h1>Atualizações</h1><p>Você decide quando atualizar. Nada é instalado sem você pedir.</p></div>
+    <div class="titulo-tela"><h1>Atualizações</h1><p>${estado.preferencias.avisarVersaoNova && estado.preferencias.atualizarSozinho ? "Versões novas são instaladas sozinhas, com o jogo fechado. Dá para desligar em Configurações." : "Você decide quando atualizar. Nada é instalado sem você pedir."}</p></div>
     ${principal}${explicacao}
   </section>`;
 }
@@ -377,9 +397,11 @@ function telaConfig() {
         <span>Som na abertura Ignição<small>Partida do motor, ronco e o clarão, junto com a animação.</small></span></label>
     </article>
     <article class="cartao">
-      <div class="cartao-topo"><h3>Avisos</h3></div>
+      <div class="cartao-topo"><h3>Atualizações</h3></div>
       <label class="opcao"><input type="checkbox" id="avisar-versao" ${estado.preferencias.avisarVersaoNova ? "checked" : ""} />
-        <span>Avisar quando houver versão nova<small>O Launcher procura ao abrir e a cada 6 horas. Só avisa: nada é instalado sem você pedir.</small></span></label>
+        <span>Procurar versão nova sozinho<small>O Launcher procura ao abrir e a cada 6 horas, e avisa quando houver.</small></span></label>
+      <label class="opcao"><input type="checkbox" id="atualizar-sozinho" ${estado.preferencias.atualizarSozinho ? "checked" : ""} ${estado.preferencias.avisarVersaoNova ? "" : "disabled"} />
+        <span>Instalar sozinho<small>Encontrou versão nova e o jogo está fechado: baixa, confere e instala, com backup. Desligado, ele só avisa e você decide.</small></span></label>
     </article>
     ${cartaoDiagnostico()}
     <article class="cartao">

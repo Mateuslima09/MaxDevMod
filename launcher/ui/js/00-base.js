@@ -84,6 +84,7 @@ async function chamar(comando, args) {
       if (!escolhido.temChave) throw { codigo: "semChave", detalhe: "sem chave pública" };
       return {
         tipo: "disponivel", versao: "0.4.2", canal: "estavel", data: "2026-12-10", tamanho: 31_457_280, jogosTestados: "1.62.*",
+        mudancas: { launcher: true, plugin: true, telas: 12, outros: 1 },
         notas: "- O Launcher se atualiza sozinho\n- Correções na Tela Flutuante\n- HUD de câmbio mais leve",
       };
     case "instalar_atualizacao":
@@ -225,7 +226,7 @@ let previaPapeis = [
   { id: "custom:Noite", name: "Noite", light: null, dark: null },
 ];
 let previaEscolhido = "custom:Estrada";
-let previaPreferencias = { avisarVersaoNova: true };
+let previaPreferencias = { avisarVersaoNova: true, atualizarSozinho: true };
 let previaConfig = {
   launchWithGame: true,
   interaction: { key: 164, mode: "hold", sensitivity: 1.0 },

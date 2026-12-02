@@ -287,6 +287,9 @@ main::-webkit-scrollbar-thumb { background: var(--superficie-3); border-radius: 
 .miudo { margin: 0; color: var(--texto-3); font-size: 12.5px; }
 .linha-botoes { display: flex; gap: 10px; flex-wrap: wrap; }
 .lista-simples { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.cartao h4 { margin: 14px 0 6px; font-size: 13px; font-weight: 600; }
+.mudancas { margin-top: 12px; padding: 4px 14px 12px; border-radius: 10px; background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.06); }
+.mudancas .miudo { margin: 8px 0 0; }
 
 /* ---------- atualização ---------- */
 .etapas li.feita { color: var(--texto-2); }
