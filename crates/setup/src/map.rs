@@ -98,8 +98,9 @@ pub const LIVE_FILE: &str = "mapa-vivo.txt";
 /// 3: rest areas by their size and flags (Minas Gerais marks them 0xC), not 0xD alone. 4: map areas (`A`
 /// lines: a yard drawn over a prefab, the Posto Formigão's). 5: roads the way their nodes point (some maps list
 /// them end first: their curves bulged the wrong way). 6: places down dirt tracks, or past a site of junctions, routed
-/// (Eldorado 40 without a route to 0, Minas Gerais 29 to 2).
-pub const LIVE_VERSION: u32 = 6;
+/// (Eldorado 40 without a route to 0, Minas Gerais 29 to 2). 7: tracks no vehicle drives routed as a last stretch, and
+/// a farm's place routed down its track, not to the nearest road (owner 2026-12-02: Extração de Madeira, Faz Pedra Grande).
+pub const LIVE_VERSION: u32 = 7;
 /// Its raw part (`ultimo-bruto.txt` as the plugin writes it): what the Mapa Vivo doesn't read yet.
 pub const LIVE_RAW_FILE: &str = "mapa-vivo-bruto.txt";
 

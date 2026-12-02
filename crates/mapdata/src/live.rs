@@ -42,6 +42,7 @@ pub const HEADER: &str = "# MaxDevMod mapa vivo 1";
 /// Reads the live map at `path`; `files` the game mounted (for the prefabs it shares with the game).
 pub fn load(path: &Path, files: &GameFiles, definitions: &mut Definitions) -> std::io::Result<Map> {
     let text = std::fs::read_to_string(path)?;
+    definitions.tracks_to_places = true;
     // Its raw part beside it, if there's one (`mapa-vivo-bruto.txt`): the places in a protected mod's prefabs, and
     // the prefabs' descriptors as the game held them.
     let raw = std::fs::read_to_string(path.with_file_name(RAW_FILE)).ok();

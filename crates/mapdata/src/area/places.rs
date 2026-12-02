@@ -384,6 +384,27 @@ impl NodeGrid {
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(node, _)| node)
     }
+
+    /// [`Self::nearest`], with how far it is.
+    pub(super) fn nearest_at(&self, at: Point, reach: f32) -> Option<(u64, f32)> {
+        let (x, z) = Self::cell(at);
+        let cells = (reach / NODE_CELL).ceil() as i32;
+        (x - cells..=x + cells)
+            .flat_map(|x| (z - cells..=z + cells).map(move |z| (x, z)))
+            .filter_map(|cell| self.cells.get(&cell))
+            .flatten()
+            .map(|&(node, there)| (node, distance(at, there)))
+            .filter(|&(_, d)| d <= reach)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+    }
+}
+
+/// The nearest end within `reach` of either grid: a road's or a track's, whichever is nearer.
+pub(super) fn nearest_of(roads: &NodeGrid, tracks: &NodeGrid, at: Point, reach: f32) -> Option<u64> {
+    match (roads.nearest_at(at, reach), tracks.nearest_at(at, reach)) {
+        (Some(road), Some(track)) => Some(if track.1 < road.1 { track.0 } else { road.0 }),
+        (road, track) => road.or(track).map(|(node, _)| node),
+    }
 }
 
 /// How near two marks of one kind of place may be and be the same place, metres.

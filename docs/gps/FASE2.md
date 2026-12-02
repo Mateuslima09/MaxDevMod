@@ -243,3 +243,14 @@ Pedido do dono (etapa 6, "os mapas protegidos ficarem completos mais rápido"):
   `minim dirt`, onde nenhum veículo anda e por onde a rota não vai). Eldorado: de 40 para **0** sem rota (1.289
   destinos); Minas Gerais: de 29 para **2** (831 destinos; os 2 ficam a mais de 3 km de estrada). `LIVE_VERSION` 6
   remonta os mapas vivos.
+## Fazendas e empresas no fim de trilhas (02/12/2026, teste do dono no MG)
+No teste, "Faz Pedra Grande", "Faz Boa Vista" e "Extração de Madeira" puseram o pino na estrada asfaltada mais perto
+(Mateus Leme, Bambuí), não na fazenda. O mapa do jogo desenha e o GPS do jogo usa as trilhas até elas, mas o modelo
+delas (`blkw road 1 minim dirt center`, `balt road 1 dirt minim`, `un 1-1 minim dirt`) tem as faixas
+`no_vehicles`, que a rota nunca pegava (decisão de 22/10, para o jogo base).
+- Só num Mapa Vivo (`Definitions::tracks_to_places`, ligado por `live::load`): essas trilhas entram na rota como
+  **último trecho**, custando 10 vezes o tempo (`routing::TRACK_COST`, `Way::track`, bit 6 do byte do tipo no
+  `route-graph.bin`); e os lugares vão para a ponta de trilha mais perto. Uma cidade-fazenda vai à ponta de estrada ou
+  trilha mais perto (`places::nearest_of`). O jogo base e mapas de mods abertos seguem como antes.
+- MG: sem rota de 2 para **0**. Pedra Grande: pino na fazenda, rota de estrada até ~4 km e trilha no fim; Extração de
+  Madeira: trilha só nos 3 km finais (`setup/examples/rota_destino.rs`). `LIVE_VERSION` 7.

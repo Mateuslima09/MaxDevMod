@@ -365,11 +365,16 @@ pub fn export(
                             road_ends.add(*end_node, [end.position[0], end.position[2]]);
                         }
                         // Dirt tracks a truck may drive (routed: routing.rs), for a place none of those reach:
-                        // a protected map's farms and depots down a dirt road (owner 2026-12-02, Eldorado).
-                        let track = definitions
-                            .road_looks
-                            .get(look)
-                            .is_some_and(|look| look.class == RoadClass::Minor && !look.no_vehicles);
+                        // a protected map's farms and depots down a dirt road (owner 2026-12-02, Eldorado); on a
+                        // Mapa Vivo, those no vehicle drives too (Minas Gerais's `minim dirt`: the game routes to the
+                        // farms at their ends, and so does the route, for its last stretch).
+                        let track = definitions.road_looks.get(look).is_some_and(|look| {
+                            if look.no_vehicles {
+                                definitions.tracks_to_places && look.class != RoadClass::Rail
+                            } else {
+                                look.class == RoadClass::Minor
+                            }
+                        });
                         if track && !flags.hidden && !flags.secret {
                             track_ends.add(*start_node, [start.position[0], start.position[2]]);
                             track_ends.add(*end_node, [end.position[0], end.position[2]]);
@@ -793,7 +798,7 @@ pub fn export(
             .or_else(|| road_ends.nearest(at, PLACE_ROAD_REACH))
             .or_else(|| track_ends.nearest(at, PLACE_ROAD_REACH))
             // A site of junctions joined to one another, its road farther (a protected map's): the nearest road.
-            .or_else(|| road_ends.nearest(at, PLACE_FAR_REACH).or_else(|| track_ends.nearest(at, PLACE_FAR_REACH)));
+            .or_else(|| nearest_of(&road_ends, &track_ends, at, PLACE_FAR_REACH));
         match node {
             Some(node) => destinations.push(Destination {
                 kind: place.name(),
@@ -807,7 +812,14 @@ pub fn export(
         }
     }
     for (city, label) in &routed_cities {
-        match road_ends.nearest(label.at, CITY_ROAD_REACH).or_else(|| track_ends.nearest(label.at, CITY_ROAD_REACH)) {
+        // A road at the city, else the nearest end of a road or a track (a farm a protected map names a city: Faz
+        // Boa Vista, its farm down a track).
+        let node = if definitions.tracks_to_places {
+            road_ends.nearest(label.at, PLACE_ROAD_REACH).or_else(|| nearest_of(&road_ends, &track_ends, label.at, CITY_ROAD_REACH))
+        } else {
+            road_ends.nearest(label.at, CITY_ROAD_REACH).or_else(|| track_ends.nearest(label.at, CITY_ROAD_REACH))
+        };
+        match node {
             Some(node) => destinations.push(Destination {
                 kind: "city",
                 name: Some(label.name.clone()),

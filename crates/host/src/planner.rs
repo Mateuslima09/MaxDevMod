@@ -336,6 +336,7 @@ mod tests {
             kind: Kind::Road,
             minutes: 0.0,
             invisible: false,
+            track: false,
         };
         let graph = Graph::new(nodes, vec![road(0, 1, 0), road(1, 0, 0), road(1, 2, 1), road(2, 1, 1)]);
         // East: heading 0.75 turns (0 north, counter-clockwise).
@@ -378,6 +379,7 @@ mod tests {
             kind: Kind::Road,
             minutes: 0.0,
             invisible: false,
+            track: false,
         };
         let ways = vec![
             road(0, 1, 0, 400.0),

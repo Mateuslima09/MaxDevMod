@@ -89,6 +89,10 @@ pub struct City {
 #[derive(Default)]
 pub struct Definitions {
     pub road_looks: HashMap<u64, RoadLook>,
+    /// The map is a Mapa Vivo (live.rs): a protected map's farms and depots sit at the end of tracks its looks mark
+    /// `no_vehicles` (Minas Gerais's `minim dirt`), which the game draws and routes to (owner 2026-12-02: Extração de
+    /// Madeira, Faz Pedra Grande). Those are then a route's last stretch, never a shortcut (routing.rs `TRACK_COST`).
+    pub tracks_to_places: bool,
     /// Road look names (`name: "balt road 1 tmpl"`) → their tokens: the Mapa Vivo knows a road's look by name (live.rs).
     pub road_look_names: HashMap<String, u64>,
     /// Prefab model token → its descriptor's path.

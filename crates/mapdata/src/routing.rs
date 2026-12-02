@@ -62,6 +62,9 @@ pub struct Way {
     /// Not a road piece the player sees: a road the game doesn't show (its look's `invisible`) or a join to a
     /// ferry's boarding point made here. Routes may go along it; a waypoint never goes on it.
     pub invisible: bool,
+    /// A track no vehicle drives (its look's `no_vehicles`), on a Mapa Vivo only: a route's last stretch to a farm or a
+    /// depot, costing [`TRACK_COST`] times its time, never a shortcut.
+    pub track: bool,
 }
 
 pub struct Graph {
@@ -181,8 +184,9 @@ pub fn build_telling(
                 let length = line_length(&geometry::road_curve(start, end));
                 let look = definitions.road_looks.get(look);
                 let class = look.map_or(RoadClass::Local, |look| look.class);
-                // Rails, and roads no vehicle may drive: never a route's.
-                if class == RoadClass::Rail || look.is_some_and(|look| look.no_vehicles) {
+                // Rails, and roads no vehicle may drive: never a route's (but a Mapa Vivo's tracks to its places).
+                let track = look.is_some_and(|look| look.no_vehicles);
+                if class == RoadClass::Rail || (track && !definitions.tracks_to_places) {
                     continue;
                 }
                 let invisible = look.is_some_and(|look| look.invisible);
@@ -197,6 +201,7 @@ pub fn build_telling(
                         kind: Kind::Road,
                         minutes: 0.0,
                         invisible,
+                        track,
                     });
                 }
             }
@@ -229,6 +234,7 @@ pub fn build_telling(
                         kind: Kind::Junction,
                         minutes: 0.0,
                         invisible: false,
+                        track: false,
                     });
                 }
             }
@@ -268,6 +274,7 @@ pub fn build_telling(
                     kind: Kind::Road,
                     minutes: 0.0,
                     invisible: true,
+                    track: false,
                 });
             }
             item += 1;
@@ -286,6 +293,7 @@ pub fn build_telling(
                 kind: Kind::Ferry,
                 minutes,
                 invisible: false,
+                track: false,
             });
         }
     }
@@ -349,7 +357,9 @@ impl Graph {
             out.write_all(&way.length.to_le_bytes())?;
             out.write_all(&way.minutes.to_le_bytes())?;
             // A way the player doesn't see in the kind byte's top bit: a graph written before reads as all seen.
-            out.write_all(&[class_byte(way.class), kind_byte(way.kind) | (u8::from(way.invisible) << 7)])?;
+            // A track (a Mapa Vivo's last stretch) in the bit below it.
+            let marks = (u8::from(way.invisible) << 7) | (u8::from(way.track) << 6);
+            out.write_all(&[class_byte(way.class), kind_byte(way.kind) | marks])?;
         }
         Ok(())
     }
@@ -385,8 +395,9 @@ impl Graph {
                 length,
                 minutes,
                 class: byte_class(bytes[0]),
-                kind: byte_kind(bytes[1] & 0x7f),
+                kind: byte_kind(bytes[1] & 0x3f),
                 invisible: bytes[1] & 0x80 != 0,
+                track: bytes[1] & 0x40 != 0,
             });
         }
         Ok(Self::new(nodes, ways))
@@ -474,6 +485,10 @@ fn speed(way: &Way) -> f32 {
     kmh / 3.6
 }
 
+/// How many times dearer a track no vehicle drives is (a Mapa Vivo's, [`Way::track`]): a route takes it only to reach
+/// a place at its end, not to save a few minutes.
+const TRACK_COST: f32 = 10.0;
+
 /// The fastest any way is driven: what a route's time can't beat in a straight line.
 const TOP_SPEED: f32 = 85.0 / 3.6;
 
@@ -492,7 +507,8 @@ fn seconds(way: &Way) -> f32 {
 
 impl Plan {
     fn cost(self, way: &Way) -> f32 {
-        match self {
+        let track = if way.track { TRACK_COST } else { 1.0 };
+        track * match self {
             Plan::Fastest | Plan::Other => seconds(way),
             Plan::Shortest if way.kind == Kind::Ferry => crossing_seconds(way) * TOP_SPEED,
             Plan::Shortest => way.length,
@@ -766,7 +782,7 @@ mod tests {
     }
 
     fn road(from: u32, to: u32, item: u32, length: f32, class: RoadClass) -> [Way; 2] {
-        let way = |from, to| Way { from, to, item, length, class, kind: Kind::Road, minutes: 0.0, invisible: false };
+        let way = |from, to| Way { from, to, item, length, class, kind: Kind::Road, minutes: 0.0, invisible: false, track: false };
         [way(from, to), way(to, from)]
     }
 
@@ -780,6 +796,7 @@ mod tests {
             kind: Kind::Junction,
             minutes: 0.0,
             invisible: false,
+            track: false,
         }
     }
 
@@ -805,6 +822,34 @@ mod tests {
         // Offered: the fastest first, then the other (shortest and small roads are one route).
         let offered = graph.routes(0, 2, 3);
         assert_eq!(offered.iter().map(|(plan, _)| *plan).collect::<Vec<_>>(), [Plan::Fastest, Plan::Shortest]);
+    }
+
+    /// A Mapa Vivo's track (no vehicle drives it) is a last stretch, never a shortcut: between two roads a much
+    /// longer road wins over it, yet a place only it reaches is reached; it reads back as a track.
+    #[test]
+    fn a_track_is_only_a_last_stretch() {
+        let nodes = vec![node(10, 0.0, 0.0), node(11, 1000.0, 0.0), node(12, 2000.0, 0.0), node(13, 2000.0, 300.0)];
+        let mut ways = Vec::new();
+        // 0 —track, 1 km— 1, and 0 —road round, 4 km— 1; 1 —track, 300 m— 3, the farm.
+        let mut track = |from, to, item, length| {
+            let mut pair = road(from, to, item, length, RoadClass::Minor);
+            pair.iter_mut().for_each(|way| way.track = true);
+            ways.extend(pair);
+        };
+        track(0, 1, 0, 1000.0);
+        track(1, 3, 1, 300.0);
+        ways.extend(road(0, 2, 2, 2000.0, RoadClass::Local));
+        ways.extend(road(2, 1, 3, 2000.0, RoadClass::Local));
+        let graph = Graph::new(nodes, ways);
+        let none = HashMap::new();
+        let items = |route: Route| route.ways.iter().map(|&w| graph.ways[w as usize].item).collect::<Vec<_>>();
+        assert_eq!(items(graph.route(0, 1, Plan::Fastest, &none).unwrap()), [2, 3]);
+        assert_eq!(items(graph.route(0, 3, Plan::Fastest, &none).unwrap()), [2, 3, 1]);
+        let mut bytes = Vec::new();
+        graph.write(&mut bytes).unwrap();
+        let read = Graph::read(&mut bytes.as_slice()).unwrap();
+        assert_eq!(read.ways.iter().filter(|w| w.track).count(), 4);
+        assert!(read.ways.iter().all(|w| w.kind == Kind::Road));
     }
 
     #[test]
@@ -879,6 +924,7 @@ mod tests {
             kind: Kind::Ferry,
             minutes: 90.0,
             invisible: false,
+            track: false,
         });
         ways.extend(road(3, 2, 1, 1000.0, RoadClass::Local));
         let graph = Graph::new(nodes, ways);
