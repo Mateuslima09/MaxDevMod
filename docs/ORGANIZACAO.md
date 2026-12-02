@@ -4,6 +4,8 @@ Data: 01/12/2026. Só análise: nada foi movido, renomeado ou apagado para escre
 
 ## Andamento
 
+- **Fase B feita em 01/12/2026:** `Documents\ATS-CarPlay` -> `Documents\MaxDevMod`, `westplay-base` -> `codigo`.
+
 - **Fase A feita em 01/12/2026:** sobras da pasta de cima movidas para `arquivo` (com um LEIA.md) e `pesquisa`;
   endereço do GitHub neste PC trocado para `MaxDevMod.git`; links de Suporte (motor, manual e 42 arquivos de idioma) para
   `github.com/Mateuslima09/MaxDevMod`; pacote npm `maxdevmod` e `npm run build` consertado; apagadas as branches
@@ -40,7 +42,7 @@ pequenas, cada uma com volta.
 | Onde | Hoje | Deveria ser | Risco de mudar |
 |---|---|---|---|
 | Pasta de cima no PC | `Documents\ATS-CarPlay` | `Documents\MaxDevMod` | Médio: as conversas do Claude e a memória dele estão ligadas a esse caminho (ver Fase B) |
-| Pasta do código | `ATS-CarPlay\westplay-base` | `MaxDevMod\codigo` (ou `maxdevmod`) | Médio: mesmo motivo |
+| Pasta do código | `MaxDevMod\codigo` | `MaxDevMod\codigo` (ou `maxdevmod`) | Médio: mesmo motivo |
 | Repositório no GitHub | **já se chama `MaxDevMod`** | — | Nenhum |
 | Endereço do GitHub neste PC (`origin`) | `ETS-ATS-CarPlay.git` (funciona por redirecionamento) | `MaxDevMod.git` | Baixo, mas precisa da sua permissão (o sistema bloqueou para mim) |
 | Link "Suporte" no motor e no manual | `github.com/Mateuslima09/ETS-ATS-CarPlay` | `github.com/Mateuslima09/MaxDevMod` | Baixo: troca de texto (crates/motor/src/comandos.rs, docs/MANUAL.md, 42 arquivos de idioma da interface antiga) |

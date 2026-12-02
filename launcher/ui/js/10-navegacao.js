@@ -17,7 +17,12 @@ async function desenhar() {
   // A entrada animada só quando a tela muda; redesenhos da mesma tela (progresso) não piscam.
   main.classList.toggle("parado", main.dataset.tela === estado.tela && !estado.carregando);
   main.dataset.tela = estado.carregando ? "" : estado.tela;
+  // Num redesenho da mesma tela (o motor redesenha Mapas a cada segundo) o que está sob o mouse nasce de novo: sem
+  // transições nesse quadro, o card não anima de novo como se fosse clicado (dono 2026-12-01: "fica clicando sozinho").
+  const mesmaTela = main.classList.contains("parado");
+  if (mesmaTela) main.classList.add("sem-transicao");
   main.innerHTML = html;
+  if (mesmaTela) requestAnimationFrame(() => requestAnimationFrame(() => { if (meu === desenho) main.classList.remove("sem-transicao"); }));
   // A política de segurança não deixa estilo no HTML; a largura da barra é posta aqui.
   main.querySelectorAll("[data-p]").forEach((el) => el.style.setProperty("--p", el.dataset.p));
 }
@@ -167,6 +172,7 @@ document.addEventListener("click", async (ev) => {
     restaurar();
   } else if (alvo.dataset.acao === "abertura") {
     localStorage.setItem("maxdev.abertura", alvo.dataset.valor);
+    levarAberturaParaTela(alvo.dataset.valor);
     desenhar();
   } else if (alvo.dataset.acao === "verAbertura") {
     abertura(true);
@@ -373,3 +379,18 @@ document.addEventListener("change", async (ev) => {
   await carregar();
   if (!CAPTURA?.has("captura")) agendarAviso();
 })();
+
+// A tela do caminhão toca a mesma abertura do Launcher (dono 2026-12-01: "se eu mudar no Launcher muda na tela do
+// caminhão também"): a escolha vai para as configurações do MaxDevMod (look.intro), que o motor manda para a tela.
+function levarAberturaParaTela(abertura) {
+  if (previa) return;
+  chamar("salvar_config_app", { mudancas: { look: { intro: abertura } } }).catch(() => {});
+}
+// Ao abrir: se a tela do caminhão ficou com outra (escolhida antes desta versão), acerta uma vez.
+if (!previa) {
+  setTimeout(() => {
+    chamar("config_app")
+      .then((r) => { if (r?.config?.look && r.config.look.intro !== aberturaEscolhida()) levarAberturaParaTela(aberturaEscolhida()); })
+      .catch(() => {});
+  }, 3000);
+}

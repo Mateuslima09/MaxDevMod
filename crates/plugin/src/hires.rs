@@ -508,7 +508,18 @@ float4 ps(Vertex v) : SV_Target {
 }
 ";
 
+/// Compiled once on this PC and kept (shaders.rs): from then on handed over without compiling on the game's
+/// render thread (owner 2026-12-01: the game hitched entering the cab).
 fn compile(entry: PCSTR, target: PCSTR) -> windows::core::Result<ID3DBlob> {
+    if let Some(blob) = crate::shaders::cached(SHADERS.as_bytes(), entry, target) {
+        return Ok(blob);
+    }
+    let blob = compile_uncached(entry, target)?;
+    crate::shaders::keep(SHADERS.as_bytes(), entry, target, &blob);
+    Ok(blob)
+}
+
+fn compile_uncached(entry: PCSTR, target: PCSTR) -> windows::core::Result<ID3DBlob> {
     let mut code = None;
     let mut errors = None;
     // SAFETY: `SHADERS`, `entry`, and `target` are valid static strings.

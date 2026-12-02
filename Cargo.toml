@@ -22,6 +22,9 @@ debug = "line-tables-only"
 # get none at all.
 [profile.dev]
 debug = "line-tables-only"
+# No incremental cache: it took 43 GB of target/debug (owner 2026-12-01, disk 95% full). Rebuilds of a changed
+# crate are a little slower; nothing else changes.
+incremental = false
 
 [profile.dev.package."*"]
 debug = false

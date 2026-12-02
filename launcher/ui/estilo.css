@@ -313,6 +313,7 @@ main::-webkit-scrollbar-thumb { background: var(--superficie-3); border-radius: 
 }
 .erro-texto { color: var(--erro) !important; max-width: 260px; text-align: right; }
 main.parado .tela { animation: none; }
+main.sem-transicao *, main.sem-transicao *::before, main.sem-transicao *::after { transition: none !important; }
 
 /* ---------- contas ---------- */
 .titulo-com-logo { display: flex; align-items: center; gap: 10px; }

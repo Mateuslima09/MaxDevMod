@@ -31,6 +31,19 @@ export type PowerEvent =
 export const SPLASH_MS = 2400
 export const CONNECTING_MS = 2600
 
+/** Whether the truck's brand logo shows before the opening. Off (owner 2026-12-01: "no need for both, only the
+ * one that follows the Launcher"): the screen powers straight into the Launcher's opening. */
+let brandSplash = false
+export function setBrandSplash(on: boolean) {
+  brandSplash = on
+}
+
+/** How long `connecting` lasts now: as long as the opening the player chose in the Launcher (boot/abertura). */
+let connectingMs = CONNECTING_MS
+export function setConnectingMs(ms: number) {
+  connectingMs = Math.max(0, ms)
+}
+
 export const INITIAL_POWER: PowerState = { phase: 'off', since: 0, observed: false }
 
 export function power(state: PowerState, event: PowerEvent): PowerState {
@@ -40,7 +53,7 @@ export function power(state: PowerState, event: PowerEvent): PowerState {
         return state.phase === 'off' && state.observed ? state : { phase: 'off', since: event.at, observed: true }
       }
       if (state.phase !== 'off') return state.observed ? state : { ...state, observed: true }
-      const splash = state.observed && event.truckScreen !== false
+      const splash = brandSplash && state.observed && event.truckScreen !== false
       return { phase: splash ? 'splash' : 'connecting', since: event.at, observed: true }
     }
     case 'tick': {
@@ -56,6 +69,6 @@ export function power(state: PowerState, event: PowerEvent): PowerState {
 /** When (on the caller's clock) the current phase advances by itself, or `null` if it doesn't. */
 export function nextPhaseAt(state: PowerState): number | null {
   if (state.phase === 'splash') return state.since + SPLASH_MS
-  if (state.phase === 'connecting') return state.since + CONNECTING_MS
+  if (state.phase === 'connecting') return state.since + connectingMs
   return null
 }

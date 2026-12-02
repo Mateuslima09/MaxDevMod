@@ -1,4 +1,5 @@
 import { useContext, useEffect, useRef, useState } from 'react'
+import { aberturaTotalMs } from '../../cabin/boot/abertura/escolha'
 import { hvtMapMessage } from '../../cabin/maps/blockedMap'
 import {
   checkGame,
@@ -97,9 +98,9 @@ const POSES: Record<StepId, Pose> = {
 
 /** How long the words take to leave before the next step's arrive. */
 const LEAVE_MS = 240
-/** The WestPlay intro on the screen, from power on to Home (cabin/state/power.ts CONNECTING_MS, and a
- * beat). */
-const BOOT_MS = 2900
+/** The opening on the screen, from power on to Home (the demo screen plays the Launcher's default one,
+ * cabin/boot/abertura), and a beat. */
+const BOOT_MS = aberturaTotalMs('ignicao') + 300
 /** How long the screen takes to move to another place (onboarding.css `.ts` transform). */
 const POSE_MS = 1300
 /** What's on the screen changes this long before its move ends (the move's last stretch hardly moves). */

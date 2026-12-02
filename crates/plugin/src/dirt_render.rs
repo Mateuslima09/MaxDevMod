@@ -1009,7 +1009,18 @@ float4 CompPS(VSOut inp) : SV_Target {
 }
 "#;
 
+/// Compiled once on this PC and kept (shaders.rs): from then on handed over without compiling on the game's
+/// render thread (owner 2026-12-01: the game hitched entering the cab).
 fn compile_shader(src: &str, entry: PCSTR, target: PCSTR) -> Result<ID3DBlob, String> {
+    if let Some(blob) = crate::shaders::cached(src.as_bytes(), entry, target) {
+        return Ok(blob);
+    }
+    let blob = compile_shader_uncached(src, entry, target)?;
+    crate::shaders::keep(src.as_bytes(), entry, target, &blob);
+    Ok(blob)
+}
+
+fn compile_shader_uncached(src: &str, entry: PCSTR, target: PCSTR) -> Result<ID3DBlob, String> {
     let mut blob = None;
     let mut errors = None;
     // SAFETY: valid static HLSL source slice and null-terminated entry/target strings.

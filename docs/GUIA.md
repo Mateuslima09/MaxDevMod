@@ -71,7 +71,7 @@ No PC do dono **não há Python**: scripts auxiliares em **Node** ou **PowerShel
 
 ## 3. Mapa do repositório
 
-A pasta do código hoje é `Documents\ATS-CarPlay\westplay-base` (vai virar `Documents\MaxDevMod\codigo`, ver seção 9).
+A pasta do código hoje é `Documents\MaxDevMod\codigo` (vai virar `Documents\MaxDevMod\codigo`, ver seção 9).
 
 | Caminho | O que é | Tamanho aprox. |
 |---|---|---|
