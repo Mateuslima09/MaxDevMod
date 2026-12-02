@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { facing, radarOnRoute, radarStraightAhead, routeAheadOf } from './ahead'
-import { radarsOf, type Radar } from './radars'
+import { facing, headingOf, radarOnRoute, radarStraightAhead, routeAheadOf } from './ahead'
+import { knownRadar, learnedRadars, radarsOf, type Radar } from './radars'
 import { shortVoiceName } from './sound'
 import { keptRadarSettings, RADAR_DEFAULTS, reachFor } from './settings'
 import { START, watch, type Seen, type WatchState } from './watch'
@@ -9,19 +9,42 @@ import { RADAR_WORDS, roundedMetres } from './words'
 const radar = (x: number, z: number, limit = 0): Radar => ({ id: `${x},${z}`, x, z, limit })
 
 describe('radars.json', () => {
-  it('makes the cameras on both sides of a road one, the highest limit kept', () => {
+  it('makes the cameras close together facing the same way one, the highest limit kept', () => {
     const radars = radarsOf([
       [1850.4, -3642.4, 21, 0],
-      [1859.3, -3621.2, 200, 60],
+      [1859.3, -3621.2, 30, 60],
       [3192, -501, 90, 0],
       ['bad'],
       [Number.NaN, 1, 0, 0],
     ])
-    expect(radars).toEqual([
-      { id: '1850,-3642', x: 1850.4, z: -3642.4, limit: 60 },
-      { id: '3192,-501', x: 3192, z: -501, limit: 0 },
+    expect(radars.map(({ id, limit }) => ({ id, limit }))).toEqual([
+      { id: '1850,-3642', limit: 60 },
+      { id: '3192,-501', limit: 0 },
     ])
+    expect(radars[1].facing).toBeCloseTo(0.25)
     expect(radarsOf(null)).toEqual([])
+  })
+
+  it('keeps the two cameras of a road, one for each way, apart', () => {
+    // Minas Gerais: a camera each side of the road, 18 m apart, facing west and east.
+    const radars = radarsOf([
+      [988.8, 1708.5, 87, 0],
+      [991.9, 1726.0, 261, 0],
+    ])
+    expect(radars).toHaveLength(2)
+  })
+
+  it('learns a radar where a fine was, unless the map has it already', () => {
+    const map = radarsOf([[100, 100, 90, 60]])
+    expect(knownRadar(map, 110, 100, 0.25)).toBe(true)
+    // The same place, the other way: the map's camera doesn't measure it.
+    expect(knownRadar(map, 110, 100, 0.75)).toBe(false)
+    expect(
+      learnedRadars([
+        [5, 6, 0.5],
+        [Number.NaN, 1, 0],
+      ]),
+    ).toEqual([{ id: 'fine 5,6', x: 5, z: 6, limit: 0, facing: 0.5 }])
   })
 })
 
@@ -175,5 +198,35 @@ describe('what is said and shown', () => {
       'Francisca Online (Natural)',
     )
     expect(shortVoiceName('Microsoft Maria - Portuguese(Brazil)')).toBe('Maria')
+  })
+})
+
+describe('the side of the road', () => {
+  const west = 0.25
+  // A road along x; westbound traffic keeps to the north (−z) side, eastbound to the south.
+  const westbound: Radar = { id: 'w', x: -300, z: -6, limit: 60, facing: 0.24 }
+  const eastbound: Radar = { id: 'e', x: -300, z: 6, limit: 60, facing: 0.74 }
+
+  it("warns of the camera facing the truck's way, not the one across the road", () => {
+    const truck = { x: 0, z: -2, heading: west }
+    expect(radarStraightAhead([eastbound, westbound], truck, 1000)?.radar.id).toBe('w')
+    expect(radarStraightAhead([eastbound], truck, 1000)).toBeNull()
+    expect(radarStraightAhead([westbound], { x: -600, z: 2, heading: 0.75 }, 1000)).toBeNull()
+  })
+
+  it('on a route, by the way the route passes it', () => {
+    const route: [number, number][] = [
+      [0, -2],
+      [-500, -2],
+    ]
+    expect(radarOnRoute([eastbound, westbound], route, 1000)?.radar.id).toBe('w')
+    expect(radarOnRoute([eastbound], route, 1000)).toBeNull()
+    expect(headingOf(0, 0, -1, 0)).toBeCloseTo(west)
+    expect(headingOf(0, 0, 0, -1)).toBeCloseTo(0)
+  })
+
+  it("warns of a camera of either way when its way isn't known", () => {
+    const either: Radar = { id: 'x', x: -300, z: 6, limit: 60 }
+    expect(radarStraightAhead([either], { x: 0, z: -2, heading: west }, 1000)?.radar.id).toBe('x')
   })
 })

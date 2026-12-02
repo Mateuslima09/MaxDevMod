@@ -6,7 +6,7 @@ import { languageOf } from '../state/strings'
 import { useCabin, useLive } from '../state/store'
 import { radarOnRoute, radarStraightAhead, routeAheadOf } from './ahead'
 import { duckMusic } from './duck'
-import { currentRadars, followMapRadars } from './radars'
+import { currentRadars, followMapRadars, learnRadarHere } from './radars'
 import { RADAR_VOLUMES, reachFor, useRadarSettings } from './settings'
 import { type Chime, playChime, say } from './sound'
 import { isOver, type RadarEvent, START, watch, type WatchState } from './watch'
@@ -78,10 +78,39 @@ function lookAhead(reach: number) {
   return radarStraightAhead(radars, { x: truck.x, z: truck.z, heading: truck.heading }, reach)
 }
 
+/** Learns a radar where the game fines the player for speeding at a camera (radars.ts): each new such fine in the
+ * wallet's list, the truck where it is then. Returns the function that stops it. */
+function learnFromFines(): () => void {
+  let seen: Set<string> | null = null
+  const keyOf = (entry: { at: number; amount: number; detail: string }) => `${entry.at}:${entry.amount}:${entry.detail}`
+  const check = () => {
+    const live = useLive.getState()
+    const fines = (live.wallet?.entries ?? []).filter((entry) => entry.kind === 'fined')
+    if (!live.wallet) return
+    if (seen === null) {
+      // The fines from before: where they were isn't known.
+      seen = new Set(fines.map(keyOf))
+      return
+    }
+    for (const fine of fines) {
+      const key = keyOf(fine)
+      if (seen.has(key)) continue
+      seen.add(key)
+      const truck = live.telemetry
+      if (fine.detail === 'speeding_camera' && truck) learnRadarHere(truck.x, truck.z, truck.heading)
+    }
+  }
+  check()
+  return useLive.subscribe((state, before) => {
+    if (state.wallet !== before.wallet) check()
+  })
+}
+
 /** Watches for radars from now, `players` the cab's music (turned down as the voice speaks). Returns the function
  * that stops it. */
 export function followRadars(players: readonly MusicPlayer[]): () => void {
   const stopRadars = followMapRadars()
+  const stopLearning = learnFromFines()
   let state: WatchState = START
   let hideTimer: ReturnType<typeof setTimeout> | undefined
   const tick = () => {
@@ -155,5 +184,6 @@ export function followRadars(players: readonly MusicPlayer[]): () => void {
     clearInterval(timer)
     clearTimeout(hideTimer)
     stopRadars()
+    stopLearning()
   }
 }

@@ -455,7 +455,11 @@ pub fn add_radars(map: &mut Map, raw: &str, definitions: &mut Definitions) {
         if f.first() != Some(&"S") || f.len() < 8 {
             continue;
         }
-        let Some(limit) = crate::radars::camera_in_texts(&f[8..]) else { continue };
+        // The sign's own texts: its name, folder and model file, up to that file. The pointers after its model's
+        // lead to other things' texts (a lamp beside it, a bus stop), which once made a lamp or a bin a camera.
+        let texts = &f[8..];
+        let own = &texts[..texts.iter().position(|t| t.ends_with(".pmd")).map_or(texts.len(), |i| i + 1)];
+        let Some(limit) = crate::radars::camera_in_texts(own) else { continue };
         let number = |i: usize| f[i].parse::<f32>().ok().filter(|v| v.is_finite());
         let (Some(x), Some(z)) = (number(2), number(3)) else { continue };
         let rotation =
@@ -466,7 +470,7 @@ pub fn add_radars(map: &mut Map, raw: &str, definitions: &mut Definitions) {
             node,
             Node { uid: node, position: [x, 0.0, z], rotation, backward_item: 0, forward_item: 0, flags: 0 },
         );
-        let model = made_token(&f[8..].join(" "));
+        let model = made_token(&own.join(" "));
         definitions.speed_cameras.insert(model, limit);
         map.items.push(Item {
             uid: made_token(&format!("item {key}")),
@@ -647,7 +651,8 @@ mod tests {
         let raw = "# MaxDevMod mapa vivo bruto 1\n\
             S\t7\t100.50\t-20.25\t1\t0\t0\t0\tradar fixo 60\t/mapa/br/radar_fixo.pmd\n\
             S\t8\t300\t40\t1\t0\t0\t0\tplaca radar\t/mapa/br/placa_radar.pmd\n\
-            S\t9\tx\t40\t1\t0\t0\t0\tradar\n";
+            S\t9\tx\t40\t1\t0\t0\t0\tradar\n\
+            S\t10\t5\t5\t1\t0\t0\t0\tlamp 06 scan\t/model2/lamp/lamp_06_sc.pmd\tSpeedcamera hw pl\t/model/speedcamera/speedcamera_hw_pl.pmd\n";
         let mut map = Map {
             items: Vec::new(),
             nodes: HashMap::new(),
