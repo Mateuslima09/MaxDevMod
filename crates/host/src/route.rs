@@ -42,6 +42,17 @@ use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_INFORMATION, 
 /// How often the route is read.
 const READ_EVERY: Duration = Duration::from_millis(500);
 
+/// How long the route shown is kept while the game's own can't be read but the game still says it's navigating
+/// (its distance to go, from the SDK): off the road network (a yard, a lay-by, a short cut over the grass) the game
+/// re-plans, and the route it holds meanwhile may not read (owner 2026-12-02: "I leave the road a little and the GPS
+/// drops the route"). A new route read ends it at once; the game no longer navigating, or this long, sends none.
+const HOLD_WHILE_NAVIGATING: Duration = Duration::from_secs(90);
+
+/// The most nodes of neither kind (map node, junction point) at either end of a route that are left out of it: the
+/// leg the game draws from a truck off the road network to the road it's routed from, or from the road to a
+/// destination off it. More, or any between, and the route doesn't read (a layout that isn't what it was).
+const MAX_OFF_ROAD_ENDS: usize = 2;
+
 const NAVIGATOR_ROUTE_ID: usize = 0x10;
 const NAVIGATOR_HOLDER: usize = 0x28;
 const HOLDER_ROUTE: usize = 0x78;
@@ -177,6 +188,10 @@ impl RouteWatch {
                         failed = game.is_none().then(|| (pid, Instant::now()));
                     }
                 }
+                // The game still has somewhere to go (the SDK's distance left): a route that can't be read is
+                // held a while rather than dropped (`HOLD_WHILE_NAVIGATING`).
+                let telemetry = bridge.bridge().plugin.telemetry.read();
+                reader.navigating = telemetry.is_some_and(|telemetry| telemetry.navigation_distance > 0.0);
                 let updates = match &game {
                     Some(game) => reader.poll(
                         &game.process,
@@ -228,6 +243,12 @@ struct RouteReader {
     /// The host's number for the route last sent.
     number: u32,
     sent_next: Option<usize>,
+    /// Whether the game says it's navigating (set before each poll): a route that can't be read is then held.
+    navigating: bool,
+    /// Since when the route followed couldn't be read while the game was navigating (`HOLD_WHILE_NAVIGATING`).
+    missing_since: Option<Instant>,
+    /// The route last noted as not reading, so it's logged once.
+    unread_noted: Option<RouteKey>,
 }
 
 /// Which route the game's memory holds: its id, where its nodes are and how many.
@@ -239,7 +260,7 @@ impl RouteReader {
     /// version's fields, from its code).
     fn poll(&mut self, memory: &impl Memory, global: usize, navigator: usize, version: Fields) -> Vec<RouteUpdate> {
         let fields = self.fields.unwrap_or(version);
-        let Some(header) = read_header(memory, global, navigator, fields) else { return self.lost() };
+        let Some(header) = read_header(memory, global, navigator, fields) else { return self.missing() };
         let key = (header.id, header.array, header.count);
         let mut updates = Vec::new();
         if self.route.as_ref().map(|(seen, _, _)| *seen) != Some(key) {
@@ -263,11 +284,16 @@ impl RouteReader {
             // A new route that doesn't read (it doesn't add up): no route. One that reads differently twice
             // (still being written): looked at again next time.
             let (Some(first), Some(again)) = (first, again) else {
-                return self.lost();
+                if self.unread_noted != Some(key) {
+                    self.unread_noted = Some(key);
+                    note_unread(memory, &header);
+                }
+                return self.missing();
             };
             if first != again {
                 return updates;
             }
+            self.missing_since = None;
             let (nodes, after) = first;
             self.number = self.number.wrapping_add(1);
             self.sent_next = None;
@@ -277,6 +303,7 @@ impl RouteReader {
             self.route = Some((key, nodes, after));
             note_junction_points(memory, &header);
         }
+        self.missing_since = None;
         let Some((_, nodes, after)) = &self.route else { return updates };
         let next = after.get(header.next_index).copied().unwrap_or(nodes.len() - 1);
         if self.sent_next != Some(next) {
@@ -292,8 +319,26 @@ impl RouteReader {
         self.detected_for = None;
     }
 
+    /// The game's route can't be read: the one followed is kept a while if the game is still navigating (off the
+    /// road network, it re-plans), or else it's lost.
+    fn missing(&mut self) -> Vec<RouteUpdate> {
+        self.missing_at(Instant::now())
+    }
+
+    fn missing_at(&mut self, now: Instant) -> Vec<RouteUpdate> {
+        if self.route.is_some() && self.navigating {
+            let since = *self.missing_since.get_or_insert(now);
+            if now.duration_since(since) < HOLD_WHILE_NAVIGATING {
+                return Vec::new();
+            }
+            log!("route: the game's route unread for {}s while navigating: dropped", HOLD_WHILE_NAVIGATING.as_secs());
+        }
+        self.lost()
+    }
+
     /// No route (or no game): says so once.
     fn lost(&mut self) -> Vec<RouteUpdate> {
+        self.missing_since = None;
         self.sent_next = None;
         match self.route.take() {
             Some(_) => vec![RouteUpdate::None],
@@ -399,14 +444,12 @@ fn nodes_add_up(memory: &impl Memory, array: usize, count: usize, size: usize) -
     if !memory.read(array, &mut raw) {
         return false;
     }
-    let kind = |node: &[u8]| u32::from_le_bytes(node[0..4].try_into().unwrap());
+    let kinds: Vec<u32> = raw.chunks_exact(size).map(kind_of).collect();
     // The kinds first (one read of the whole route): most wrong sizes go here.
-    if !raw.chunks_exact(size).all(|node| matches!(kind(node), 0 | 1)) {
-        return false;
-    }
+    let Some(known) = known_span(&kinds) else { return false };
     let mut map_nodes = 0;
     let mut left = f32::INFINITY;
-    for node in raw.chunks_exact(size).filter(|node| kind(node) == 0) {
+    for node in raw.chunks_exact(size).skip(known.start).take(known.len()).filter(|node| kind_of(node) == 0) {
         let distance = f32::from_le_bytes(node[ROUTE_NODE_DISTANCE..ROUTE_NODE_DISTANCE + 4].try_into().unwrap());
         // Never growing along the route (a metre's leeway: the game's own rounding).
         if !distance.is_finite() || distance < 0.0 || distance > left + 1.0 {
@@ -500,12 +543,19 @@ fn read_nodes(memory: &impl Memory, header: &Header) -> Option<(Vec<RouteNode>, 
     if !memory.read(header.array, &mut raw) {
         return None;
     }
+    let kinds: Vec<u32> = raw.chunks_exact(header.node_size).map(kind_of).collect();
+    // An off-road leg at either end (`MAX_OFF_ROAD_ENDS`) is left out; a node of neither kind anywhere else, and the
+    // layout isn't what it was.
+    let known = known_span(&kinds)?;
     let mut nodes = Vec::new();
     // For each node in memory, the map node before which it lies.
     let mut before = Vec::with_capacity(header.count);
-    for node in raw.chunks_exact(header.node_size) {
+    for (index, node) in raw.chunks_exact(header.node_size).enumerate() {
         before.push(nodes.len());
-        match u32::from_le_bytes(node[0..4].try_into().unwrap()) {
+        if !known.contains(&index) {
+            continue;
+        }
+        match kinds[index] {
             0 => {
                 let pointer = u64::from_le_bytes(node[8..16].try_into().unwrap()) as usize;
                 let mut map_node = [0u8; MAP_NODE_SIZE];
@@ -527,6 +577,42 @@ fn read_nodes(memory: &impl Memory, header: &Header) -> Option<(Vec<RouteNode>, 
     let last = nodes.len() - 1;
     let after = before.into_iter().map(|index| index.min(last)).collect();
     Some((nodes, after))
+}
+
+/// A route node's kind: 0 a map node, 1 a point inside a junction (anything else isn't either).
+fn kind_of(node: &[u8]) -> u32 {
+    u32::from_le_bytes(node[0..4].try_into().unwrap())
+}
+
+/// The span of a route's nodes (by their `kinds`) that are map nodes or junction points, past up to
+/// [`MAX_OFF_ROAD_ENDS`] of neither kind at either end (the way off the road network to or from it); `None` if
+/// there's none, or a node of neither kind lies inside it.
+fn known_span(kinds: &[u32]) -> Option<std::ops::Range<usize>> {
+    let known = |kind: &u32| matches!(kind, 0 | 1);
+    let start = kinds.iter().position(known)?;
+    let end = kinds.iter().rposition(known)? + 1;
+    let ends_ok = start <= MAX_OFF_ROAD_ENDS && kinds.len() - end <= MAX_OFF_ROAD_ENDS;
+    (ends_ok && kinds[start..end].iter().all(known)).then_some(start..end)
+}
+
+/// A route that doesn't read, noted in the log once (owner 2026-12-02, off the road the route was dropped): how many
+/// nodes, and the kinds of its first and last few, to tell what the game keeps there.
+fn note_unread(memory: &impl Memory, header: &Header) {
+    const SHOWN: usize = 6;
+    let mut raw = vec![0u8; header.count * header.node_size];
+    if !memory.read(header.array, &mut raw) {
+        log!("route: the game's route ({} nodes) couldn't be read from its memory", header.count);
+        return;
+    }
+    let kinds: Vec<u32> = raw.chunks_exact(header.node_size).map(kind_of).collect();
+    let head = &kinds[..kinds.len().min(SHOWN)];
+    let tail = &kinds[kinds.len().saturating_sub(SHOWN)..];
+    let odd = kinds.iter().filter(|kind| !matches!(kind, 0 | 1)).count();
+    log!(
+        "route: the game's route doesn't read ({} nodes of {:#x} bytes, {odd} of neither kind; first {head:?}, last {tail:?})",
+        header.count,
+        header.node_size
+    );
 }
 
 /// Resolves the ways through each route's junctions as routes come (only the latest, when several wait),
@@ -958,9 +1044,12 @@ mod tests {
     fn what_does_not_add_up_reads_as_no_route() {
         let mut reader = RouteReader::default();
         assert_eq!(summary(&poll(&mut reader, &navigator(3, &[0, 0], 0, 3))), ["route 1: 2 nodes", "next 0"]);
-        // A new route with a node of neither kind (a new game version's layout): no route, said once.
-        assert_eq!(summary(&poll(&mut reader, &navigator(4, &[0, 7], 0, 4))), ["none"]);
-        assert!(poll(&mut reader, &navigator(4, &[0, 7], 0, 4)).is_empty());
+        // A new route with a node of neither kind among its own (a new game version's layout): no route, said once.
+        assert_eq!(summary(&poll(&mut reader, &navigator(4, &[0, 7, 0], 0, 4))), ["none"]);
+        assert!(poll(&mut reader, &navigator(4, &[0, 7, 0], 0, 4)).is_empty());
+        // More of neither kind at an end than an off-road leg has.
+        let long_leg = navigator(4, &[7, 7, 7, 0, 0], 0, 4);
+        assert!(read_nodes(&long_leg, &header_of(&long_leg)).is_none());
         // Only junction points: nothing to draw.
         assert!(poll(&mut reader, &navigator(4, &[1, 1], 0, 4)).is_empty());
         // No navigator object.
@@ -972,6 +1061,45 @@ mod tests {
         let holder = memory.blocks.get_mut(&HOLDER).unwrap();
         holder[HOLDER_ROUTE + 0x10..HOLDER_ROUTE + 0x18].copy_from_slice(&((MAX_NODES + 1) as u64).to_le_bytes());
         assert!(read_header(&memory, GLOBAL, NAVIGATOR, Fields::V1_61).is_none());
+    }
+
+    fn header_of(memory: &FakeMemory) -> Header {
+        read_header(memory, GLOBAL, NAVIGATOR, Fields::V1_61).unwrap()
+    }
+
+    #[test]
+    fn a_truck_off_the_road_keeps_its_route() {
+        // The leg from the truck off the road network to the road (and from it to a destination off it): nodes of
+        // neither kind at the ends, left out; the truck heading for the first, the route's first map node next.
+        let mut reader = RouteReader::default();
+        let memory = navigator(8, &[2, 0, 1, 0, 2], 0, 8);
+        assert_eq!(summary(&poll(&mut reader, &memory)), ["route 1: 2 nodes", "next 0"]);
+        let (nodes, after) = read_nodes(&memory, &header_of(&memory)).unwrap();
+        assert_eq!(nodes.iter().map(|node| node.uid).collect::<Vec<_>>(), [2, 4]);
+        assert_eq!(after, [0, 0, 1, 1, 1]);
+    }
+
+    #[test]
+    fn a_route_that_cant_be_read_is_held_while_the_game_navigates() {
+        let mut reader = RouteReader::default();
+        let route = navigator(3, &[0, 0, 0], 1, 3);
+        let mut gone = navigator(3, &[0, 0, 0], 1, 3);
+        gone.blocks.get_mut(&HOLDER).unwrap()[HOLDER_ROUTE + 0x10..HOLDER_ROUTE + 0x18].fill(0);
+        assert_eq!(summary(&poll(&mut reader, &route)), ["route 1: 3 nodes", "next 1"]);
+        // Off the road, the game re-planning: nothing read, the route kept (nothing sent), and back as it was.
+        reader.navigating = true;
+        let start = Instant::now();
+        assert!(reader.missing_at(start).is_empty());
+        assert!(poll(&mut reader, &gone).is_empty());
+        assert!(poll(&mut reader, &route).is_empty());
+        assert_eq!(reader.missing_since, None);
+        // Unread for too long: dropped.
+        assert!(reader.missing_at(start).is_empty());
+        assert_eq!(summary(&reader.missing_at(start + HOLD_WHILE_NAVIGATING)), ["none"]);
+        // The game no longer navigating (the route cancelled): dropped at once.
+        assert_eq!(summary(&poll(&mut reader, &route)), ["route 2: 3 nodes", "next 1"]);
+        reader.navigating = false;
+        assert_eq!(summary(&poll(&mut reader, &gone)), ["none"]);
     }
 
     #[test]
