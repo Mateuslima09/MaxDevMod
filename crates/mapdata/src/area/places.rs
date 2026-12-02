@@ -312,6 +312,11 @@ pub(super) const CITY_REACH: f32 = 3000.0;
 /// city's centre, to be routed to that road, metres.
 pub(super) const PLACE_ROAD_REACH: f32 = 500.0;
 pub(super) const CITY_ROAD_REACH: f32 = 3000.0;
+/// The farthest a place is routed to a road when none is within [PLACE_ROAD_REACH], as far as a city's: a site of
+/// junctions joined to one another (Eldorado's, 2026-12-02: 500 to 650 m from a road), a farm down tracks no vehicle
+/// may drive (Minas Gerais's minim dirt, never routed along): the route ends at the road nearest it, the place
+/// shown beyond.
+pub(super) const PLACE_FAR_REACH: f32 = CITY_ROAD_REACH;
 
 /// Places of one kind and name this close together are one place (a filling station's pump islands, each a
 /// junction of its own), metres.

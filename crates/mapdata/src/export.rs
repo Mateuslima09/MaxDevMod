@@ -36,6 +36,21 @@ const WHOLE_MAP_SEA_CELL: f32 = 20.0;
 /// How long an export's tiles are kept after the next export, seconds: a day.
 const KEEP_TILES_SECONDS: u64 = 24 * 60 * 60;
 
+/// Builds go gently: a Mapa Vivo built while the game runs (owner 2026-12-02: the map in the same session) uses
+/// a few of the PC's cores, not all of them, so the game keeps its frames.
+static GENTLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Makes the builds that follow gentle ([`GENTLE`]) or not.
+pub fn set_gentle(gentle: bool) {
+    GENTLE.store(gentle, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The threads a build's parallel parts use: every core, or a quarter of them (at most 2) when gentle.
+pub fn worker_threads() -> usize {
+    let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
+    if GENTLE.load(std::sync::atomic::Ordering::Relaxed) { (cores / 4).clamp(1, 2) } else { cores }
+}
+
 /// What to export.
 #[derive(Clone, Debug, Default)]
 pub struct Options {

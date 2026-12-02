@@ -117,7 +117,7 @@ pub fn write_tiles(
     let tasks = Mutex::new(tasks);
     let written = Mutex::new(written);
     let failure = Mutex::new(None);
-    let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let threads = crate::export::worker_threads();
     // Threads still working: each counts itself out when it ends, however it ends (a panic too).
     let working = AtomicUsize::new(threads);
     std::thread::scope(|scope| {

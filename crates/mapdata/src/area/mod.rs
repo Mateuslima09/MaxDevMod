@@ -248,6 +248,7 @@ pub fn export(
     let mut to_route: Vec<(Place, Option<String>, Point, Option<u64>)> = Vec::new();
     let mut joined_ends: HashMap<u64, Vec<(u64, Point)>> = HashMap::new();
     let mut road_ends = NodeGrid::default();
+    let mut track_ends = NodeGrid::default();
     // Land goes straight onto the sea's grid (a whole map's terrain is millions of quads). Painted water is
     // read first, and the land over it kept as the land is read: the water is painted on the grid and drawn
     // once all land is there, where no land hides it.
@@ -362,6 +363,16 @@ pub fn export(
                         if driven && !flags.hidden && !flags.secret {
                             road_ends.add(*start_node, [start.position[0], start.position[2]]);
                             road_ends.add(*end_node, [end.position[0], end.position[2]]);
+                        }
+                        // Dirt tracks a truck may drive (routed: routing.rs), for a place none of those reach:
+                        // a protected map's farms and depots down a dirt road (owner 2026-12-02, Eldorado).
+                        let track = definitions
+                            .road_looks
+                            .get(look)
+                            .is_some_and(|look| look.class == RoadClass::Minor && !look.no_vehicles);
+                        if track && !flags.hidden && !flags.secret {
+                            track_ends.add(*start_node, [start.position[0], start.position[2]]);
+                            track_ends.add(*end_node, [end.position[0], end.position[2]]);
                         }
                         for runs in &road.outline {
                             grid.fill(runs, Cell::Land);
@@ -779,7 +790,10 @@ pub fn export(
         let node = junction
             .and_then(|uid| joined_ends.get(&uid))
             .and_then(|ends| nearest_end(ends, at))
-            .or_else(|| road_ends.nearest(at, PLACE_ROAD_REACH));
+            .or_else(|| road_ends.nearest(at, PLACE_ROAD_REACH))
+            .or_else(|| track_ends.nearest(at, PLACE_ROAD_REACH))
+            // A site of junctions joined to one another, its road farther (a protected map's): the nearest road.
+            .or_else(|| road_ends.nearest(at, PLACE_FAR_REACH).or_else(|| track_ends.nearest(at, PLACE_FAR_REACH)));
         match node {
             Some(node) => destinations.push(Destination {
                 kind: place.name(),
@@ -793,7 +807,7 @@ pub fn export(
         }
     }
     for (city, label) in &routed_cities {
-        match road_ends.nearest(label.at, CITY_ROAD_REACH) {
+        match road_ends.nearest(label.at, CITY_ROAD_REACH).or_else(|| track_ends.nearest(label.at, CITY_ROAD_REACH)) {
             Some(node) => destinations.push(Destination {
                 kind: "city",
                 name: Some(label.name.clone()),

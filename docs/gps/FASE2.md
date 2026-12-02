@@ -225,3 +225,21 @@ MG: o posto é o prefab `custom_depot_base_un_1-1.ppd`, cujo desenho tem só um 
   calçado (1), porque a cor ainda não é lida da memória (`AREA_COLOR`). `LIVE_VERSION` 4 remonta os mapas vivos.
 - Plugin: as áreas de mapa (tipo 42) também vão cruas para o arquivo bruto (`X 42 …`), para decifrar a cor
   (grama, escura) numa próxima sessão. Até lá, uma área verde do mod aparece como calçada.
+
+## Mapa Vivo na mesma sessão e destinos sem rota (02/12/2026)
+Pedido do dono (etapa 6, "os mapas protegidos ficarem completos mais rápido"):
+- **Montado com o jogo aberto.** Antes, o mapa de um perfil protegido só era montado com o jogo fechado e aparecia na
+  sessão seguinte. Agora o Mapa Vivo de um mapa protegido é montado assim que o plugin grava (uns 30 s depois de
+  carregar o jogo), com o jogo aberto, de leve: no máximo 2 núcleos do processador (`mapdata::export::set_gentle`,
+  `worker_threads`) e 1 GB livre (`LIVE_MEMORY_NEEDED`; o Eldorado inteiro pegou 0,32 GB, 13 s). O Maps troca para
+  o mapa novo sozinho. Só vale para mapa protegido (`setup::map::builds_while_playing`: o último build não achou
+  estradas nos arquivos, ou, nunca montado, não é o mapa do jogo base e algum mod do perfil não abre). O mapa do jogo
+  base e os mapas de mods abertos continuam esperando o jogo fechar (pegam gigabytes).
+- **Mesmo arquivo, nada a montar.** O plugin grava o Mapa Vivo toda sessão; se veio igual ao guardado, é descartado
+  (`maps.rs::same_file`).
+- **Destinos sem rota.** Os lugares só ligados por estrada de terra (fazendas, madeireiras do mod) não tinham rota:
+  só as estradas asfaltadas contavam. Agora, sem asfalto a 500 m, vale estrada de terra que caminhão pode usar; e, por
+  último, a estrada mais perto até 3 km (sítios de cruzamentos colados uns nos outros; fazendas no fim de trilhas
+  `minim dirt`, onde nenhum veículo anda e por onde a rota não vai). Eldorado: de 40 para **0** sem rota (1.289
+  destinos); Minas Gerais: de 29 para **2** (831 destinos; os 2 ficam a mais de 3 km de estrada). `LIVE_VERSION` 6
+  remonta os mapas vivos.

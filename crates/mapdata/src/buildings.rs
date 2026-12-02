@@ -1166,7 +1166,7 @@ fn on_every_core<J: Sync, K: Eq + std::hash::Hash + Send, V: Send>(
     work: impl Fn(&J) -> Vec<(K, V)> + Sync,
 ) -> HashMap<K, V> {
     let next = AtomicUsize::new(0);
-    let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let threads = crate::export::worker_threads();
     std::thread::scope(|scope| {
         let workers: Vec<_> = (0..threads)
             .map(|_| {

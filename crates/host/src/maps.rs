@@ -45,6 +45,9 @@ const RECHECK_MODS: Duration = Duration::from_secs(5 * 60);
 /// The memory a build wants free, bytes: the base game's whole map peaked at 2.93 GB (2026-10-17, measured
 /// as it was built), and a margin for the rest of the PC.
 pub const MEMORY_NEEDED: u64 = 3_500_000_000;
+/// The memory a protected map's Mapa Vivo wants free to be built while the game runs, bytes: the Eldorado's whole
+/// Mapa Vivo peaked at 0.32 GB (2026-12-02), and a margin.
+const LIVE_MEMORY_NEEDED: u64 = 1_000_000_000;
 
 /// The most memory a build may take ([`memory_ceiling`]) on any PC, bytes: twice what the biggest map known
 /// takes (ProMods with its Middle East, 2.25 GB peak; 2026-10-19).
@@ -522,6 +525,13 @@ fn adopt_live_map(wants: &mut [Want]) {
         return;
     }
     let target = want.folder.join(map::LIVE_FILE);
+    // The same map as the one kept (the plugin writes it every session): dropped, the map not built again for it.
+    if same_file(&written, &target) {
+        let _ = std::fs::remove_file(&written);
+        let _ = std::fs::remove_file(written.with_file_name("ultimo-bruto.txt"));
+        log!("maps: mapa vivo igual ao guardado para o perfil {}", want.profile.name);
+        return;
+    }
     let moved = std::fs::create_dir_all(&want.folder)
         .and_then(|()| std::fs::copy(&written, &target))
         .and_then(|_| std::fs::remove_file(&written));
@@ -537,6 +547,15 @@ fn adopt_live_map(wants: &mut [Want]) {
             want.source = map::with_live(want.source.clone(), &want.folder);
         }
         Err(error) => log!("maps: mapa vivo não guardado: {error}"),
+    }
+}
+
+/// Whether two files hold the same bytes (either missing: no).
+fn same_file(a: &Path, b: &Path) -> bool {
+    let size = |path: &Path| std::fs::metadata(path).map(|m| m.len()).ok();
+    match (size(a), size(b)) {
+        (Some(x), Some(y)) if x == y => matches!((std::fs::read(a), std::fs::read(b)), (Ok(x), Ok(y)) if x == y),
+        _ => false,
     }
 }
 
@@ -711,15 +730,24 @@ fn carry_out(
     let Some(next) = states.iter().position(|state| *state == MapStatus::Queued) else {
         return (update(&states), false);
     };
-    if game::running() {
+    let want = &wants[next];
+    // With the game running, only a protected map's Mapa Vivo is built (owner 2026-12-02: in the same session),
+    // gently: a few cores, and the little memory it takes.
+    let playing = game::running();
+    let gentle = playing && map::builds_while_playing(&want.folder, &want.profile);
+    if playing && !gentle {
         states[next] = MapStatus::WaitingForGame;
         return (update(&states), false);
     }
-    if let Some(free) = memory_short(memory()) {
-        states[next] = MapStatus::WaitingForMemory { needed: MEMORY_NEEDED, free };
+    let needed = if gentle { LIVE_MEMORY_NEEDED } else { MEMORY_NEEDED };
+    if let Some(free) = memory_short(memory(), needed) {
+        states[next] = MapStatus::WaitingForMemory { needed, free };
         return (update(&states), false);
     }
-    let want = &wants[next];
+    westplay_mapdata::export::set_gentle(gentle);
+    if gentle {
+        log!("map {}: Mapa Vivo built with the game running, gently", want.folder.display());
+    }
     BUSY.store(true, Ordering::Relaxed);
     let mut during = states.clone();
     let mut last_told = -1.0f32;
@@ -892,9 +920,9 @@ fn memory() -> Option<(u64, u64)> {
 
 /// What's free, when a build has to wait for more: the PC has enough memory in all but not free now. One that
 /// hasn't enough in all doesn't wait (it never would have): it builds, slower.
-fn memory_short(memory: Option<(u64, u64)>) -> Option<u64> {
+fn memory_short(memory: Option<(u64, u64)>, needed: u64) -> Option<u64> {
     let (free, total) = memory?;
-    (total >= MEMORY_NEEDED && free < MEMORY_NEEDED).then_some(free)
+    (total >= needed && free < needed).then_some(free)
 }
 
 /// When the map in `folder` was built (its manifest written), if it has been.
@@ -1098,10 +1126,13 @@ mod tests {
     #[test]
     fn waits_for_memory_only_when_it_will_come() {
         const GB: u64 = 1_000_000_000;
-        assert_eq!(memory_short(Some((10 * GB, 32 * GB))), None);
-        assert_eq!(memory_short(Some((2 * GB, 32 * GB))), Some(2 * GB));
-        assert_eq!(memory_short(Some((GB, 3 * GB))), None);
-        assert_eq!(memory_short(None), None);
+        assert_eq!(memory_short(Some((10 * GB, 32 * GB)), MEMORY_NEEDED), None);
+        assert_eq!(memory_short(Some((2 * GB, 32 * GB)), MEMORY_NEEDED), Some(2 * GB));
+        assert_eq!(memory_short(Some((GB, 3 * GB)), MEMORY_NEEDED), None);
+        assert_eq!(memory_short(None, MEMORY_NEEDED), None);
+        // A Mapa Vivo built with the game running wants far less.
+        assert_eq!(memory_short(Some((2 * GB, 32 * GB)), LIVE_MEMORY_NEEDED), None);
+        assert_eq!(memory_short(Some((GB / 2, 32 * GB)), LIVE_MEMORY_NEEDED), Some(GB / 2));
         let (free, total) = memory().expect("Windows says");
         assert!(free > 0 && total >= free);
     }

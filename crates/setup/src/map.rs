@@ -97,8 +97,9 @@ pub const LIVE_FILE: &str = "mapa-vivo.txt";
 /// protected mod's prefabs (fuel, service, garages, dealers, recruitment, rest areas) from its raw part.
 /// 3: rest areas by their size and flags (Minas Gerais marks them 0xC), not 0xD alone. 4: map areas (`A`
 /// lines: a yard drawn over a prefab, the Posto Formigão's). 5: roads the way their nodes point (some maps list
-/// them end first: their curves bulged the wrong way).
-pub const LIVE_VERSION: u32 = 5;
+/// them end first: their curves bulged the wrong way). 6: places down dirt tracks, or past a site of junctions, routed
+/// (Eldorado 40 without a route to 0, Minas Gerais 29 to 2).
+pub const LIVE_VERSION: u32 = 6;
 /// Its raw part (`ultimo-bruto.txt` as the plugin writes it): what the Mapa Vivo doesn't read yet.
 pub const LIVE_RAW_FILE: &str = "mapa-vivo-bruto.txt";
 
@@ -163,6 +164,29 @@ pub fn with_live(mut source: serde_json::Value, folder: &Path) -> serde_json::Va
         source["fonte"] = json!(chosen.name());
     }
     source
+}
+
+/// The base games' own maps: never protected, and big (gigabytes to build).
+const BASE_MAPS: [&str; 2] = ["europe", "usa"];
+
+/// Whether the map `profile` plays (its folder `folder`) may be built while the game runs (owner 2026-12-02: the
+/// Mapa Vivo shown in the same session, not the next): built from the Mapa Vivo alone, a few hundred MB and seconds,
+/// not from the game's files (gigabytes). So: a Mapa Vivo is there, the player didn't choose the game's files, and the
+/// map is a protected one: its last build found no roads in its files (`filesRoads`), or, never built, it isn't a
+/// base game's map and some of the profile's mods can't be read (as the companion tells a protected map).
+pub fn builds_while_playing(folder: &Path, profile: &Profile) -> bool {
+    if !folder.join(LIVE_FILE).exists() || chosen_source(folder) == MapSource::Files {
+        return false;
+    }
+    let manifest: Option<serde_json::Value> =
+        std::fs::read(folder.join("map.json")).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok());
+    match manifest.as_ref().and_then(|m| m.get("filesRoads")).and_then(serde_json::Value::as_bool) {
+        Some(files_roads) => !files_roads,
+        None => {
+            !BASE_MAPS.contains(&profile.map.as_str())
+                && profile.mods.iter().any(|m| m.files.is_some() && m.problem.is_some())
+        }
+    }
 }
 
 /// Whether the map in `folder` isn't (yet) what `source` would build.
@@ -284,10 +308,10 @@ pub fn build(
     stop: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     progress: &mut dyn FnMut(Progress),
 ) -> Result<Built, BuildError> {
-    if game::running() {
+    let out = folder(maps, profile);
+    if game::running() && !builds_while_playing(&out, profile) {
         return Err(BuildError::GameRunning);
     }
-    let out = folder(maps, profile);
     let options = Options {
         map: profile.map.clone(),
         language: language.map(str::to_owned),
@@ -364,6 +388,32 @@ mod tests {
         assert_eq!(chosen_source(&folder), MapSource::Auto);
         assert!(with_live(json!({}), &folder).get("fonte").is_none());
         choose_source(&folder, MapSource::Auto).unwrap();
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    /// Only a protected map's Mapa Vivo is built with the game running: not the base game's map, not one whose
+    /// files have roads, not with the game's files chosen, not without a Mapa Vivo.
+    #[test]
+    fn only_a_protected_maps_mapa_vivo_is_built_while_playing() {
+        let folder = std::env::temp_dir().join(format!("westplay-ao-vivo-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut locked = a_mod("eldorado", &[], false);
+        locked.files = Some(PathBuf::from("eldorado.scs"));
+        locked.problem = Some("protected".into());
+        let eldorado = profile("eldorado", vec![locked.clone()]);
+        assert!(!builds_while_playing(&folder, &eldorado), "no Mapa Vivo yet");
+        std::fs::write(folder.join(LIVE_FILE), "N 1").unwrap();
+        assert!(builds_while_playing(&folder, &eldorado), "never built, a mod unread");
+        assert!(!builds_while_playing(&folder, &profile("europe", vec![locked])), "the base game's map");
+        assert!(!builds_while_playing(&folder, &profile("eldorado", vec![])), "nothing says it's protected");
+        std::fs::write(folder.join("map.json"), r#"{"filesRoads":false}"#).unwrap();
+        assert!(builds_while_playing(&folder, &profile("eldorado", vec![])), "its last build found no roads");
+        choose_source(&folder, MapSource::Files).unwrap();
+        assert!(!builds_while_playing(&folder, &eldorado), "the game's files chosen");
+        choose_source(&folder, MapSource::Auto).unwrap();
+        std::fs::write(folder.join("map.json"), r#"{"filesRoads":true}"#).unwrap();
+        assert!(!builds_while_playing(&folder, &eldorado), "its files have roads");
         let _ = std::fs::remove_dir_all(&folder);
     }
 
