@@ -16,3 +16,13 @@ sem conseguir lê-la, e aceita a "perninha" que o jogo desenha entre o caminhão
 - [ ] 4. Cancelar a rota no GPS do jogo: ela **some** do Maps na hora (não fica presa).
 - [ ] 5. Se a rota ainda sumir fora da estrada: mandar o `app.log` do MaxDevMod (pasta de logs em Documentos) (procurar a linha
       `route: the game's route doesn't read`, ela diz o que o jogo guardou na rota).
+
+## Estradas cinzas tortas no Mapa Vivo (02/12/2026)
+
+No mapa de Minas Gerais (Mapa Vivo), as estradas cinzas cruzavam a rota vermelha nas curvas (perto do Posto Xavante):
+o arquivo lido do jogo lista as estradas de trás para frente, e a curva saía para o lado errado. Agora cada estrada é
+virada para o lado que os nós dela apontam. O Mapa Vivo é montado de novo sozinho na primeira vez (versão 5).
+
+- [ ] 6. No Maps em MG, perto do Posto Xavante (MG-050): as estradas cinzas ficam **por baixo** da linha vermelha nas
+      curvas, sem cruzar nem sair para o lado.
+- [ ] 7. Olhar outras estradas de MG longe da rota: as curvas seguem o desenho do mapa do jogo.

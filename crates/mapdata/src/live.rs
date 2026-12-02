@@ -57,6 +57,17 @@ pub fn load(path: &Path, files: &GameFiles, definitions: &mut Definitions) -> st
     Ok(map)
 }
 
+/// Whether a road from `start` to `end` runs against both its nodes' directions (it's the other way round).
+fn points_backwards(start: &Node, end: &Node) -> bool {
+    let (a, b) = (node_point(start), node_point(end));
+    let along = [b[0] - a[0], b[1] - a[1]];
+    let against = |node: &Node| {
+        let forward = node_forward(node);
+        forward[0] * along[0] + forward[1] * along[1] < 0.0
+    };
+    against(start) && against(end)
+}
+
 /// A token no game token can be (above 38^12, the largest), for a name: what the map knows a thing by when the
 /// game's own token for it isn't in the file.
 fn made_token(name: &str) -> u64 {
@@ -300,6 +311,19 @@ pub fn parse(text: &str, prefab_of: impl Fn(&str) -> Option<Prefab>, definitions
             bounds: [0.0; 4],
             data: ItemData::Company { dlc_guard: 0, company, prefab, node },
         });
+    }
+
+    // Each road the way its nodes point (owner 2026-12-02, Minas Gerais: the gray roads crossed the route around
+    // Posto Xavante): the file's start is read from the nodes' item ahead, which reads the other way round for
+    // some maps, and a road drawn from its end leaves and arrives against its nodes' directions, bulging to the
+    // wrong side of every curve. Turned only where both its nodes point back along it.
+    for item in &mut items {
+        if let ItemData::Road { start_node, end_node, .. } = &mut item.data
+            && let (Some(a), Some(b)) = (nodes.get(start_node), nodes.get(end_node))
+            && points_backwards(a, b)
+        {
+            std::mem::swap(start_node, end_node);
+        }
     }
 
     // Each node's items ahead and behind, as the sector files give them: a road ahead of its start node and
@@ -604,5 +628,29 @@ mod tests {
         let company = map.items.iter().find_map(|i| match i.data { ItemData::Company { prefab, .. } => Some(prefab), _ => None });
         assert_eq!(company, Some(20));
         assert_eq!(d.companies[&string_to_token("posto").unwrap()], "Posto");
+    }
+
+    #[test]
+    fn a_road_listed_end_first_runs_the_way_its_nodes_point() {
+        // Posto Xavante (Minas Gerais), as the file has it: the road from node 1 to node 2 runs north (z down) while
+        // both its nodes point south; and one from 3 to 4 the right way round.
+        let text = "# MaxDevMod mapa vivo 1\n\
+            N\t1\t16975.285\t-16.199\t-11763.680\t0.03522431\t-0.00010382061\t0.99937516\t0.0029239939\n\
+            N\t2\t17004.570\t-16.199\t-11857.996\t0.16787782\t-0.0000014460254\t0.9858079\t0.000003913426\n\
+            N\t3\t0\t0\t0\t1\t0\t0\t0\n\
+            N\t4\t0\t0\t-100\t1\t0\t0\t0\n\
+            L\t0\tmmg road balt acost\t/road_template/mapamg/mmg_road_balt_a.pmd\n\
+            R\t10\t0\t1\t2\n\
+            R\t11\t0\t3\t4\n";
+        let map = parse(text, |_| None, &mut Definitions::default()).unwrap();
+        let ends = |uid: u64| {
+            map.items.iter().find(|i| i.uid == uid).and_then(|i| match i.data {
+                ItemData::Road { start_node, end_node, .. } => Some((start_node, end_node)),
+                _ => None,
+            })
+        };
+        assert_eq!(ends(10), Some((2, 1)));
+        assert_eq!(ends(11), Some((3, 4)));
+        assert_eq!((map.nodes[&2].forward_item, map.nodes[&1].backward_item), (10, 10));
     }
 }
