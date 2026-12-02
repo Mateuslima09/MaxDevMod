@@ -14,6 +14,8 @@ const PASTA_APP: &str = "MaxDevMod";
 const PASTA_APP_LEGADO: &str = "WestPlay";
 /// Executável do app (nome herdado; o Launcher o reconhece como está).
 pub const EXE_APP: &str = "westplay.exe";
+/// Executável do Launcher instalado (o instalador renomeia o `maxdev-launcher.exe` da compilação para este nome).
+pub const EXE_LAUNCHER: &str = "MaxDevMod.exe";
 
 /// Tudo o que a tela inicial precisa.
 #[derive(Serialize)]
@@ -32,6 +34,9 @@ pub struct Situacao {
     pub transacao_pendente: Option<Pendente>,
     /// Se este Launcher tem a chave pública do MaxDevMod (sem ela, não atualiza).
     pub tem_chave: bool,
+    /// Se este Launcher está instalado (pasta `Programs\MaxDevMod` ou com desinstalador): só assim ele se atualiza.
+    /// Uma cópia solta (a compilação em `target\`, por exemplo) nunca se troca sozinha.
+    pub launcher_instalado: bool,
     /// Se o MaxDevMod está aberto agora (contas e papel escolhido só com ele fechado).
     pub app_aberto: bool,
     /// Onde está o motor (a tela do caminhão): `launcher` (dentro deste), `appAntigo` ou `desligado`. Quem preenche é
@@ -46,9 +51,24 @@ pub struct Pendente {
     pub versao_anterior: Option<String>,
 }
 
-/// As pastas de uma atualização: a do app e a do Launcher.
+/// As pastas de uma atualização: a do Launcher instalado (que recebe os arquivos novos) e a de dados do Launcher
+/// (preparo, backups, transação). Desde a 0.4.1 a atualização troca o próprio Launcher, não o app antigo.
 pub fn pastas() -> Option<crate::instalador::Pastas> {
-    Some(crate::instalador::Pastas { app: pasta_app()?, dados: crate::pasta_dados()? })
+    Some(crate::instalador::Pastas { app: pasta_launcher()?, dados: crate::pasta_dados()? })
+}
+
+/// A pasta do Launcher instalado, a que a atualização troca: a deste executável, se ele estiver em
+/// `%LOCALAPPDATA%\Programs\MaxDevMod` (onde o instalador e o `etapa.ps1` o põem) ou ao lado de um desinstalador.
+/// Em build de desenvolvimento, `MAXDEV_PASTA_APP_TESTE` a troca por uma cópia, para testar sem tocar na real.
+pub fn pasta_launcher() -> Option<PathBuf> {
+    #[cfg(debug_assertions)]
+    if let Some(dir) = std::env::var_os("MAXDEV_PASTA_APP_TESTE") {
+        return Some(PathBuf::from(dir));
+    }
+    let dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+    let padrao = local_app_data().map(|d| d.join("Programs").join(PASTA_APP));
+    let no_lugar = padrao.is_some_and(|p| p.as_os_str().eq_ignore_ascii_case(dir.as_os_str()));
+    (dir.join(EXE_LAUNCHER).is_file() && (no_lugar || dir.join("uninstall.exe").is_file())).then_some(dir)
 }
 
 fn pendente() -> Option<Pendente> {
@@ -170,6 +190,7 @@ pub fn situacao() -> Situacao {
         app_legado: local_app_data().and_then(|d| app_em(d.join(PASTA_APP_LEGADO))),
         transacao_pendente: pendente(),
         tem_chave: crate::confianca::chave_publica().is_some(),
+        launcher_instalado: pasta_launcher().is_some(),
         app_aberto: app_aberto(),
         motor: "desligado",
         jogos,

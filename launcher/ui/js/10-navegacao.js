@@ -140,6 +140,9 @@ document.addEventListener("click", async (ev) => {
   } else if (alvo.dataset.acao === "pedirInstalar") {
     estado.atu.fase = "confirmar";
     desenhar();
+  } else if (alvo.dataset.acao === "reiniciar") {
+    alvo.disabled = true;
+    chamar("reiniciar_launcher").catch((e) => { alvo.disabled = false; Object.assign(estado.atu, { fase: "erro", falha: comoFalha(e) }); desenhar(); });
   } else if (alvo.dataset.acao === "naoAgora") {
     estado.atu.fase = "disponivel";
     desenhar();

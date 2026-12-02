@@ -4,11 +4,18 @@
 
 | Arquivo | O que é |
 |---|---|
-| `maxdevmod-<versao>.zip` | Os arquivos da pasta do app (`%LOCALAPPDATA%\MaxDevMod`), sem o `uninstall.exe` |
+| `MaxDevMod Launcher_<versao>_x64-setup.exe` | O instalador (para quem ainda não tem o Launcher; é o que o site oferece) |
+| `maxdevmod-<versao>.zip` | Os arquivos da pasta do Launcher (`%LOCALAPPDATA%\Programs\MaxDevMod`), sem o `uninstall.exe` |
 | `maxdevmod-manifesto.json` | O manifesto (abaixo) |
 | `maxdevmod-manifesto.json.sig` | Assinatura do manifesto com a chave privada do MaxDevMod (`tauri signer sign`) |
 
-O Launcher lê sempre `releases/latest/download/maxdevmod-manifesto.json` (e o `.sig` ao lado).
+O Launcher lê sempre `releases/latest/download/maxdevmod-manifesto.json` (e o `.sig` ao lado): a release do Launcher
+precisa ser a **Latest**. A versão do manifesto é a do Launcher (`launcher/Cargo.toml`), e a tag é `launcher-v<versao>`.
+
+**Desde a 0.4.1 a atualização troca o próprio Launcher** (antes trocava a pasta do app antigo `westplay.exe`, que o
+Launcher já substituiu). Só um Launcher instalado se atualiza: o que roda de `%LOCALAPPDATA%\Programs\MaxDevMod` ou de
+uma pasta com `uninstall.exe`; uma cópia solta (a compilação em `target\`) mostra "Launcher não instalado". A 0.4.0
+não sabe se trocar: as releases levam `launcherMinimo` 0.4.1, e quem está na 0.4.0 vê "baixe o Launcher novo" uma vez.
 
 ## Manifesto (formato 1)
 
@@ -16,14 +23,14 @@ O Launcher lê sempre `releases/latest/download/maxdevmod-manifesto.json` (e o `
 {
   "formato": 1,
   "produto": "maxdevmod",
-  "versao": "2.5.4",
+  "versao": "0.4.2",
   "canal": "estavel",
-  "data": "2026-12-01",
+  "data": "2026-12-20",
   "notas": "- O que mudou",
-  "launcherMinimo": "0.2.0",
+  "launcherMinimo": "0.4.1",
   "jogosTestados": "1.62.*",
-  "pacote": { "url": "https://github.com/Mateuslima09/MaxDevMod/releases/download/v2.5.4/maxdevmod-2.5.4.zip", "tamanho": 38512640, "sha256": "…" },
-  "arquivos": [ { "caminho": "westplay.exe", "tamanho": 123, "sha256": "…" } ]
+  "pacote": { "url": "https://github.com/Mateuslima09/MaxDevMod/releases/download/launcher-v0.4.2/maxdevmod-0.4.2.zip", "tamanho": 38512640, "sha256": "…" },
+  "arquivos": [ { "caminho": "MaxDevMod.exe", "tamanho": 123, "sha256": "…" } ]
 }
 ```
 
@@ -41,38 +48,46 @@ Regras que o Launcher exige (`launcher/src/manifesto.rs`), senão recusa sem bai
 |---|---|---|
 | 1 Consultar | Baixa manifesto (até 4 MB) e assinatura (até 16 KB) | Assinatura confere, manifesto válido |
 | 2 Comparar | Versão nova > instalada; `launcherMinimo` ≤ este Launcher | Compatível |
-| 3 Preparar | Confere espaço e se o MaxDevMod está fechado; baixa o .zip para `%LOCALAPPDATA%\MaxDevMod Launcher\preparo` | Tamanho e SHA-256 do pacote conferem |
+| 3 Preparar | Confere espaço, jogo fechado e se cada arquivo pode ser trocado; baixa o .zip para `%LOCALAPPDATA%\MaxDevMod Launcher\preparo` | Tamanho e SHA-256 do pacote conferem |
 | 4 Validar | Extrai e confere cada arquivo (tamanho + SHA-256); nada fora do manifesto, nada faltando | Tudo confere |
 | 5 Backup | Copia cada arquivo que será substituído para `backups\<versão>-<hora>` e confere o SHA-256 da cópia | Backup íntegro |
 | 6 Aplicar | Grava `transacao.json`; troca arquivo por arquivo (escreve ao lado e renomeia por cima) | Todas as trocas feitas |
 | 7 Verificar | Confere o SHA-256 de cada arquivo instalado | Tudo confere |
-| 8 Confirmar | Apaga a transação e o preparo; mantém os 3 backups mais novos | — |
+| 8 Confirmar | Apaga a transação e o preparo; mantém os 3 backups mais novos; anota a versão em "Aplicativos instalados" | — |
+
+**O executável em uso.** O Windows não deixa sobrescrever um `.exe` que está rodando, mas deixa renomeá-lo. Na troca do
+`MaxDevMod.exe` (e no rollback), o atual vira `MaxDevMod.exe.maxdev-velho` e o novo entra no lugar; o Launcher que está
+aberto continua rodando do arquivo renomeado. No fim, a tela oferece "Reiniciar o Launcher": ele abre o novo com
+`--depois-de-atualizar` (que espera até 20 s o velho fechar, em vez de recusar por "já está aberto") e fecha. Ao abrir,
+o Launcher apaga os `*.maxdev-velho` da pasta. Com o jogo aberto a atualização nem começa (a ponte está em uso).
 
 Até a etapa 4 dá para cancelar sem efeito nenhum. Falha na 6 ou 7: rollback automático a partir do backup.
 Launcher fechado no meio (queda de energia): `transacao.json` fica; a próxima abertura mostra
 "Uma atualização foi interrompida" com o botão de restaurar. Nada é reinstalado sozinho. Se a restauração falhar,
 o backup e a transação ficam guardados.
 
-O plugin dentro do jogo **não** é trocado pelo Launcher: o próprio MaxDevMod coloca o plugin novo quando abre
-(como já faz hoje). Arquivos antigos que a nova versão não usa ficam na pasta (não são apagados).
+O plugin dentro do jogo **não** é trocado pela atualização: ela troca o `maxdevmod.dll` da pasta do Launcher, e a tela
+inicial passa a mostrar o plugin do jogo como diferente, com o botão de instalar. Arquivos antigos que a nova versão não usa ficam na pasta (não são apagados).
 
 ## Publicar uma release
 
-1. Montar a pasta do app (o mesmo conteúdo que o instalador põe em `%LOCALAPPDATA%\MaxDevMod`).
-2. Gerar pacote e manifesto:
-   ```powershell
-   cargo run --release -p maxdev-launcher --bin maxdev-publicar -- --app <pasta> --versao 2.5.4 --data 2026-12-01 --notas notas.md --saida release
-   ```
-3. Assinar (pede a senha da chave):
-   ```powershell
-   npx.cmd @tauri-apps/cli signer sign -f "$HOME\.tauri\maxdevmod.key" release\maxdevmod-manifesto.json
-   ```
-4. Subir os três arquivos na release `v2.5.4`.
+Só quando o dono pedir. Suba a versão em `launcher/Cargo.toml`, `launcher/tauri.conf.json` (e na prévia,
+`launcher/ui/js/00-base.js`), escreva as notas em `launcher/notas/<versao>.md` e rode, no `main` já enviado:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File launcher\tools\publicar-launcher.ps1 -Notas launcher\notas\0.4.2.md
+```
+
+O roteiro compila tudo e monta o instalador, monta a pasta do Launcher como o instalador a deixa, gera o pacote e o
+manifesto (`maxdev-publicar`, tag `launcher-v<versao>`, `launcherMinimo` 0.4.1), assina (a ferramenta pede a senha
+da chave `%USERPROFILE%\.tauri\maxdevmod.key`, que só o dono digita), pergunta e cria a release como **Latest** com os
+quatro arquivos. Com `-SoPreparar` ele para antes de assinar (os arquivos ficam em `target\release\publicar\`).
 
 ## Testes
 
 - `cargo test -p maxdev-launcher`: manifesto, assinatura, URLs, e a troca de arquivos (sucesso, falha no meio,
   queda no meio + restauração, hash errado, arquivo fora do manifesto/faltando, zip com `../`, arquivo em uso,
   backup adulterado).
-- `launcher\tools\testar-atualizacao.ps1`: ponta a ponta com rede, numa cópia do app instalado, com release e
-  chave de teste: sucesso, MaxDevMod aberto, pacote adulterado, manifesto adulterado.
+- `launcher\tools\testar-atualizacao.ps1`: ponta a ponta com rede, numa cópia do Launcher instalado, com release e
+  chave de teste: sucesso, Launcher rodando (um processo de verdade no `MaxDevMod.exe`), arquivo trancado, pacote
+  adulterado, manifesto adulterado.

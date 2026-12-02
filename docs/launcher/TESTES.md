@@ -25,6 +25,10 @@ Executável: `target\release\maxdev-launcher.exe` (branch `launcher/prototipo`, 
       Personagem F8), arquivo intacto; captura de tecla e salvar conferidos na prévia; 23 testes passando.
 - [x] Abertura animada conferida na prévia.
 
+- [x] 0.4.1 Launcher se atualiza: 10 testes da troca (inclui trocar o executável em uso e recusar antes de mexer se
+      ele estiver trancado); ponta a ponta numa cópia do Launcher instalado com 5 cenários: sucesso, Launcher
+      rodando (processo de verdade no `MaxDevMod.exe`), arquivo trancado, pacote adulterado, manifesto adulterado.
+
 ## Para você testar
 
 - [ ] Controles → mudar um atalho, Salvar (MaxDevMod fechado), abrir o jogo: o atalho novo funciona.
@@ -39,9 +43,11 @@ Executável: `target\release\maxdev-launcher.exe` (branch `launcher/prototipo`, 
 - [ ] Multimídia → Adicionar imagens → Usar: com o MaxDevMod fechado; ao abrir o jogo, a tela usa o papel novo.
 - [ ] Configurações → Avisos: desligar e religar "Avisar quando houver versão nova".
 
-- [ ] Depois que a chave pública estiver em `launcher/chave.pub`: publicar uma release de teste com o
-      `maxdev-publicar`, assinar, e atualizar pelo Launcher de verdade.
-- [ ] Atualizar com o MaxDevMod aberto: aparece "Feche o MaxDevMod primeiro" e nada muda.
+- [ ] Primeira atualização de verdade: com a 0.4.1 instalada, publicar a 0.4.2 (`tools\publicar-launcher.ps1`) e,
+      em Atualizações → Procurar, atualizar: as 8 etapas passam, "Reiniciar o Launcher" abre a 0.4.2, e em
+      Aplicativos instalados do Windows a versão aparece 0.4.2.
+- [ ] Na 0.4.0, Procurar atualizações mostra que precisa do Launcher novo (baixar pelo site uma vez).
+- [ ] Atualizar com o jogo aberto: aparece o aviso para fechar o jogo e nada muda.
 - [ ] Cancelar durante o download: "Atualização cancelada", nada muda.
 
 - [ ] A janela abre com a barra de título própria; arrastar, minimizar, maximizar e fechar funcionam.

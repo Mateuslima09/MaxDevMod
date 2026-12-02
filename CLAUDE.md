@@ -32,3 +32,4 @@ Sempre que compilar e subir uma nova versão/release do **MaxDevMod**:
      *(Ou `npm.cmd run build:release` na raiz do projeto.)*
      Isso garante que o instalador inclua o `westplay.dll`, os hooks (`app/installer/hooks.nsh`), o ícone de release e os arquivos de licença (~36,6 MB). Sem essa config, o `westplay.dll` e os hooks ficam de fora.
 3. Publique a release sempre no repositório **`Mateuslima09/MaxDevMod`** (`gh release create ... -R Mateuslima09/MaxDevMod`), nunca no `upstream`.
+4. A release **Latest** é sempre a do Launcher (`launcher\tools\publicar-launcher.ps1`, tag `launcher-v<versão>`): os Launchers instalados leem a atualização dela. Release do app antigo vai com `--latest=false`.

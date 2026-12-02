@@ -18,7 +18,7 @@ fn atualizacao_de_ponta_a_ponta() {
     let pastas = deteccao::pastas().expect("pastas de teste");
     let etapas = Arc::new(Mutex::new(Vec::<u8>::new()));
     let resultado = tauri::async_runtime::block_on(async {
-        let (manifesto, busca) = atualizacao::procurar(Some("2.5.3")).await?;
+        let (manifesto, busca) = atualizacao::procurar(Some("0.4.1")).await?;
         assert!(matches!(busca, Busca::Disponivel(_)), "devia oferecer a versão nova");
         let e = etapas.clone();
         let avisar: Arc<dyn Fn(Progresso) + Send + Sync> = Arc::new(move |p| {
@@ -27,7 +27,7 @@ fn atualizacao_de_ponta_a_ponta() {
                 e.push(p.etapa);
             }
         });
-        atualizacao::instalar(manifesto, pastas.clone(), Some("2.5.3".into()), Arc::new(AtomicBool::new(false)), avisar).await
+        atualizacao::instalar(manifesto, pastas.clone(), Some("0.4.1".into()), Arc::new(AtomicBool::new(false)), avisar).await
     });
     let etapas = etapas.lock().unwrap().clone();
     println!("etapas percorridas: {etapas:?}");

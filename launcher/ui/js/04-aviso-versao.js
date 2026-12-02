@@ -10,7 +10,7 @@ let relogioAviso = 0;
 
 async function procurarEmSilencio() {
   const s = estado.situacao;
-  if (!estado.preferencias.avisarVersaoNova || !s?.temChave || !s?.app || estado.atu.fase === "instalando") return;
+  if (!estado.preferencias.avisarVersaoNova || !s?.temChave || !s?.launcherInstalado || estado.atu.fase === "instalando") return;
   try {
     const r = await chamar("procurar_atualizacao");
     if (r.tipo === "disponivel" && estado.atu.fase !== "instalando") {

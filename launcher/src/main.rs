@@ -18,7 +18,7 @@ use maxdev_launcher::{dados, deteccao, desinstalar, instalador, registro};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewWindow, WindowEvent};
-use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
+use windows::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError};
 use windows::Win32::System::Threading::CreateMutexW;
 use windows_core::w;
 
@@ -48,8 +48,9 @@ fn ocupar(a: &Atualizador) -> Result<Livre<'_>, FalhaParaTela> {
     Ok(Livre(&a.ocupado))
 }
 
+/// A versão que a atualização substitui: a deste Launcher, quando ele está instalado (só assim ele se atualiza).
 fn versao_instalada() -> Option<String> {
-    deteccao::exe_do_app().and_then(|exe| maxdev_launcher::versao::do_arquivo(&exe))
+    deteccao::pasta_launcher().map(|_| env!("CARGO_PKG_VERSION").to_owned())
 }
 
 #[tauri::command]
@@ -82,6 +83,10 @@ async fn instalar_atualizacao(app: AppHandle, estado: State<'_, Atualizador>) ->
         detalhe: "procure atualizações primeiro".into(),
     })?;
     let pastas = deteccao::pastas().ok_or(Falha::AppAusente)?;
+    // O jogo usa a tela e o plugin que vêm desta pasta: a troca só com ele fechado.
+    if westplay_setup::game::running_game().is_some() {
+        return Err(FalhaParaTela { codigo: "jogoAberto", detalhe: "feche o ETS2/ATS antes de atualizar".into() });
+    }
     estado.cancelar.store(false, Ordering::SeqCst);
     // No máximo ~10 avisos por segundo (o download avisa a cada pedaço), mas sempre a troca de etapa e o fim.
     let ultimo = Mutex::new((std::time::Instant::now(), 0u8));
@@ -92,10 +97,41 @@ async fn instalar_atualizacao(app: AppHandle, estado: State<'_, Atualizador>) ->
             let _ = app.emit("progresso", p);
         }
     });
+    let versao = manifesto.versao.clone();
     atualizacao::instalar(manifesto, pastas, versao_instalada(), estado.cancelar.clone(), avisar).await?;
     *estado.encontrado.lock().expect("trava") = None;
+    anotar_versao_no_windows(&versao);
     Ok(())
 }
+
+/// Depois de uma atualização, "Aplicativos instalados" do Windows passa a mostrar a versão nova (a entrada é do
+/// instalador; sem ela, como numa instalação feita pelo `etapa.ps1`, nada a fazer). Uma falha aqui não importa.
+fn anotar_versao_no_windows(versao: &str) {
+    use std::os::windows::process::CommandExt;
+    const SEM_JANELA: u32 = 0x0800_0000;
+    const CHAVE: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\MaxDevMod Launcher";
+    let existe = std::process::Command::new("reg").args(["query", CHAVE, "/v", "DisplayVersion"]).creation_flags(SEM_JANELA).output();
+    if existe.is_ok_and(|s| s.status.success()) {
+        let _ = std::process::Command::new("reg")
+            .args(["add", CHAVE, "/v", "DisplayVersion", "/d", versao, "/f"])
+            .creation_flags(SEM_JANELA)
+            .output();
+    }
+}
+
+/// Depois da atualização: abre o Launcher novo (que espera este fechar, por causa da trava de uma cópia só) e
+/// fecha este. O motor para junto e liga de novo no Launcher novo.
+#[tauri::command]
+fn reiniciar_launcher(app: AppHandle) -> Result<(), String> {
+    let exe = deteccao::pasta_launcher().ok_or("Launcher não instalado")?.join(deteccao::EXE_LAUNCHER);
+    std::process::Command::new(&exe).arg(DEPOIS_DE_ATUALIZAR).spawn().map_err(|e| e.to_string())?;
+    registro::linha("reiniciando no Launcher atualizado");
+    app.exit(0);
+    Ok(())
+}
+
+/// Argumento do Launcher aberto por [`reiniciar_launcher`]: espera o anterior fechar antes de desistir.
+const DEPOIS_DE_ATUALIZAR: &str = "--depois-de-atualizar";
 
 /// Pede o cancelamento (vale até a etapa 4; depois disso a troca termina ou é desfeita).
 #[tauri::command]
@@ -334,10 +370,27 @@ fn mudar_pastas_de_dados() {
     }
 }
 
-/// Só um Launcher por vez (duas instalações ao mesmo tempo disputariam os mesmos arquivos).
-fn ja_esta_aberto() -> bool {
-    // SAFETY: cria (ou abre) um mutex com nome fixo; o handle fica aberto até o processo terminar, de propósito.
-    unsafe { CreateMutexW(None, false, w!("Local\\MaxDevModLauncher")).is_ok() && GetLastError() == ERROR_ALREADY_EXISTS }
+/// Só um Launcher por vez (duas instalações ao mesmo tempo disputariam os mesmos arquivos). Com `esperar` (o
+/// Launcher novo, logo depois de uma atualização), tenta por até 20 s, enquanto o anterior termina de fechar.
+fn ja_esta_aberto(esperar: bool) -> bool {
+    let limite = std::time::Instant::now() + std::time::Duration::from_secs(if esperar { 20 } else { 0 });
+    loop {
+        // SAFETY: cria (ou abre) um mutex com nome fixo. Se este processo é o dono, o handle fica aberto até ele
+        // terminar, de propósito; se outro já tinha, o handle é fechado logo abaixo, para não segurar a trava dele.
+        let aberto = unsafe {
+            match CreateMutexW(None, false, w!("Local\\MaxDevModLauncher")) {
+                Ok(h) if GetLastError() == ERROR_ALREADY_EXISTS => {
+                    let _ = CloseHandle(h);
+                    true
+                }
+                _ => false,
+            }
+        };
+        if !aberto || std::time::Instant::now() >= limite {
+            return aberto;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
 }
 
 fn main() {
@@ -349,10 +402,14 @@ fn main() {
     }
     // Aberto pelo plugin, junto com o jogo: fica na bandeja, sem roubar o foco do jogo.
     let do_jogo = args.iter().any(|a| a == "--from-game");
-    if ja_esta_aberto() {
+    if ja_esta_aberto(args.iter().any(|a| a == DEPOIS_DE_ATUALIZAR)) {
         return;
     }
     registro::linha(&format!("launcher {} iniciado{}", env!("CARGO_PKG_VERSION"), if do_jogo { " pelo jogo" } else { "" }));
+    // O executável da versão anterior, posto de lado na última atualização, já pode sair.
+    if let Some(pasta) = deteccao::pasta_launcher() {
+        instalador::limpar_velhos(&pasta);
+    }
     let app = tauri::Builder::default()
         .manage(Atualizador::default())
         .manage(motor_aqui::Situacao::default())
@@ -430,6 +487,7 @@ fn main() {
             instalar_atualizacao,
             cancelar_atualizacao,
             restaurar_versao_anterior,
+            reiniciar_launcher,
             escolher_pasta,
             abrir_maxdevmod,
             jogar,

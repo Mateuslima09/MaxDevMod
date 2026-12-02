@@ -30,10 +30,10 @@ const jogoAts = {
   versao: "1.61.1.9", testado: true, encontradoPor: "steam", plugin: "igual", conflitos: [],
 };
 const base = {
-  launcher: "0.4.0",
+  launcher: "0.4.1",
   app: { pasta: "%USERPROFILE%\\AppData\\Local\\MaxDevMod", versao: "2.5.3", temPlugin: true },
   appLegado: null, jogos: [jogoEts2, jogoAts], jogoAberto: null, versoesTestadas: "1.61.*",
-  transacaoPendente: null, temChave: true, appAberto: false, motor: "launcher",
+  transacaoPendente: null, temChave: true, launcherInstalado: true, appAberto: false, motor: "launcher",
 };
 const SIMULADOS = {
   "Tudo pronto": base,
@@ -76,13 +76,16 @@ async function chamar(comando, args) {
     case "procurar_atualizacao":
       if (!escolhido.temChave) throw { codigo: "semChave", detalhe: "sem chave pública" };
       return {
-        tipo: "disponivel", versao: "2.5.4", canal: "estavel", data: "2026-12-01", tamanho: 38_512_640, jogosTestados: "1.62.*",
-        notas: "- Launcher próprio com atualização assinada\n- Correções na Tela Flutuante\n- HUD de câmbio mais leve",
+        tipo: "disponivel", versao: "0.4.2", canal: "estavel", data: "2026-12-10", tamanho: 31_457_280, jogosTestados: "1.62.*",
+        notas: "- O Launcher se atualiza sozinho\n- Correções na Tela Flutuante\n- HUD de câmbio mais leve",
       };
     case "instalar_atualizacao":
       return simularInstalacao(escolhido.falhaSimulada);
     case "cancelar_atualizacao":
       previaCancelar = true;
+      return null;
+    case "reiniciar_launcher":
+      location.reload();
       return null;
     case "contas":
       return previaContas.map((c) => ({ ...c, entrou: escolhido.appAberto ? null : c.entrou }));
@@ -279,14 +282,15 @@ const FALHAS = {
   manifestoInvalido: ["Release recusada", "O manifesto não segue as regras de segurança do Launcher. Nada foi baixado."],
   origemNaoPermitida: ["Release recusada", "O pacote apontava para fora das releases oficiais. Nada foi baixado."],
   launcherAntigo: ["Este Launcher é antigo para essa versão", "Baixe o Launcher mais novo na página de releases. Nada foi alterado."],
-  appAusente: ["MaxDevMod não encontrado", "Instale o MaxDevMod pelo instalador oficial primeiro."],
+  appAusente: ["Esta cópia do Launcher não se atualiza", "Só o Launcher instalado pelo instalador oficial se atualiza sozinho. Baixe o instalador em maxdevmod.com.br."],
+  jogoAberto: ["Feche o jogo primeiro", "O ETS2 ou o ATS está aberto e usa os arquivos do Launcher. Nada foi alterado; feche o jogo e tente de novo."],
   espacoInsuficiente: ["Pouco espaço em disco", "A atualização parou antes de mexer em qualquer coisa. Libere espaço e tente de novo."],
   tamanhoErrado: ["O download chegou com tamanho diferente", "O pacote foi descartado e nada foi instalado. Tente de novo."],
   hashIncorreto: ["O download não confere com o publicado", "O pacote foi descartado (SHA-256 diferente) e nada foi instalado. Tente de novo."],
   pacoteInvalido: ["Pacote danificado", "O pacote foi descartado e nada foi instalado. Tente de novo."],
   arquivoInesperado: ["Pacote recusado", "Ele tinha um arquivo fora do manifesto. Por segurança, nada foi instalado."],
   arquivoFaltando: ["Pacote incompleto", "Faltava um arquivo do manifesto. Nada foi instalado."],
-  arquivoEmUso: ["Feche o MaxDevMod primeiro", "Ele está aberto (veja também o ícone perto do relógio). Nada foi alterado; feche e tente de novo."],
+  arquivoEmUso: ["Um arquivo do Launcher está em uso", "Outro programa está com ele aberto (o MaxDevMod antigo, um antivírus). Nada foi alterado; feche-o e tente de novo."],
   semPermissao: ["Sem permissão para trocar os arquivos", "Nada foi alterado. Confira se a pasta do MaxDevMod não está protegida pelo antivírus."],
   backupInvalido: ["Não deu para fazer um backup confiável", "A atualização parou antes da troca. Nada foi alterado."],
   disco: ["Erro de disco", "A atualização parou. Se ela já tinha começado a troca, a versão anterior foi devolvida."],

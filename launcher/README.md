@@ -15,14 +15,14 @@ A porta de entrada do MaxDevMod. É um programa separado do app: ele **não alte
 | Abrir o MaxDevMod | pronto |
 | Histórico e registros (sem nome de usuário, nada enviado) | pronto |
 | Uma instância por vez | pronto |
-| Atualizar o app pelas releases assinadas (manifesto, SHA-256, backup, rollback, cancelar) | pronto e testado; **desligado até a chave pública ir para `chave.pub`** |
+| O Launcher se atualiza pelas releases assinadas (manifesto, SHA-256, backup, rollback, cancelar; troca o próprio executável e reinicia) | 0.4.1; testado ponta a ponta numa cópia, falta a primeira release de verdade |
 | Restaurar atualização interrompida | pronto |
 | Contas (YouTube/YouTube Music, Spotify, TikTok, Apple Music): entrar e sair no mesmo perfil que o jogo usa | pronto; só com o MaxDevMod fechado |
 | Aviso de versão nova (ao abrir e a cada 6 h, pode desligar) | pronto (depende da chave) |
 | Multimídia: papel de parede (adicionar, usar, remover), com o código do próprio app | pronto; escolher só com o MaxDevMod fechado |
 | Controles: abrir/fechar com o jogo, tecla da tela, atalhos, Modo Personagem, recursos (com o código do app) | pronto; salvar só com o MaxDevMod fechado |
 | Abertura animada "Ignição" (estrada com rastros de luz, clarão, logo montado por partículas com as cores reais; ~3 s, 60 fps; clique pula). Opções: Caminhão, Velocímetro, Desligada | pronta |
-| Ferramenta de publicação (`maxdev-publicar`) | pronta |
+| Ferramenta de publicação (`maxdev-publicar`) e roteiro `tools/publicar-launcher.ps1` | prontos |
 | Primeira instalação pelo Launcher (atalhos, desinstalador) | Etapa 8: `tools/instalador.ps1` monta o instalador (`tauri.instalador.conf.json`, `instalador/hooks.nsh`); falta o teste do zero |
 | Reparar pelo manifesto | ainda não |
 
@@ -52,7 +52,8 @@ erro).
 - `src/main.rs`: janela, comandos e bloqueio de segunda instância.
 - `src/atualizacao.rs`: o fluxo das 8 etapas. `src/manifesto.rs`, `src/confianca.rs`, `src/pacote.rs`,
   `src/instalador.rs`: regras, assinatura, download e troca com rollback. Ver docs/launcher/UPDATE-PROTOCOL.md.
-- `src/bin/publicar.rs`: monta pacote e manifesto de uma release.
+- `src/bin/publicar.rs`: monta pacote e manifesto de uma release; `tools/publicar-launcher.ps1` faz a release
+  inteira (compila, monta, assina com a senha do dono, publica como Latest). Notas em `notas/<versao>.md`.
 - `chave.pub`: chave **pública** do MaxDevMod (vazia = atualizações desligadas).
 - `src/contas.rs` + `src/janelas.rs`: contas (perfis do app, login, cookies), papel de parede, preferências.
 - `src/config_app.rs`: configurações do app que o Launcher pode mudar (lista `PERMITIDAS`) e a marca de abrir com o jogo.

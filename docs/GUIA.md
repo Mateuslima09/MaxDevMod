@@ -4,7 +4,7 @@ Documento de entrada para quem vai mexer no projeto: uma pessoa nova ou uma IA (
 arquivo inteiro antes da primeira mudança. Ele explica **o que é**, **como funciona**, **onde fica cada coisa**,
 **como compilar, testar e publicar** e **as regras que não podem ser quebradas**.
 
-Atualizado em 02/12/2026 (versão 2.5.3 do app, Launcher 0.4.0, branch de trabalho `main`).
+Atualizado em 02/12/2026 (versão 2.5.3 do app, Launcher 0.4.1, branch de trabalho `main`).
 Quando algo aqui ficar desatualizado, corrija este arquivo no mesmo commit da mudança.
 
 ---
@@ -83,7 +83,7 @@ A pasta do código hoje é `Documents\MaxDevMod\codigo` (vai virar `Documents\Ma
 | `crates/mapdata` | Ler arquivos do jogo (HashFS, ZIP, SII, saves criptografados) e gerar o mapa (base do **Mapa Vivo**) | 19 mil |
 | `launcher` | **MaxDevMod Launcher** (compila como `maxdev-launcher.exe`, instalado como `MaxDevMod.exe` desde a Etapa 5; Tauri 2): a porta de entrada e, desde a Etapa 4, quem roda o motor | 5 mil Rust + `ui/` |
 | `launcher/ui` | Interface do Launcher: `index.html`, `estilo.css`, `mapas.css` e `js/NN-nome.js` (uma parte por arquivo, carregadas em ordem) | — |
-| `launcher/tools` | `etapa.ps1` (instalar/voltar com backup), `servir.mjs` (prévia no navegador), `testar-atualizacao.ps1` | — |
+| `launcher/tools` | `etapa.ps1` (instalar/voltar com backup), `servir.mjs` (prévia no navegador), `testar-atualizacao.ps1`, `instalador.ps1`, `publicar-launcher.ps1` | — |
 | `app` | **App antigo** `westplay.exe` (janela "companion", bandeja, atualizador). Em saída: hoje só janela + bandeja, o resto está no `motor` | 0,4 mil |
 | `ui` | Páginas React desenhadas dentro do jogo: `cabin` (central), `handset` (celular/iPad), `phone` (celular real), `wheel` (volante), `companion` (janela do app antigo, em saída), `shared` (protocolo) | 83 mil |
 | `site` | Site maxdevmod.com.br (lê as releases do GitHub para o botão de download) | — |
@@ -232,9 +232,13 @@ essencial, entra no **roteiro rápido** de `docs/TESTES.md`. Diga ao dono, em um
 
 - **Release do app**: `npx.cmd @tauri-apps/cli build --config app/tauri.release.conf.json` (ou
   `npm.cmd run build:release`) — sempre com essa config, senão o instalador sai sem `westplay.dll` e sem os hooks.
-  Publique em `gh release create … -R Mateuslima09/MaxDevMod`, **nunca** no `upstream` (WestPlay).
-- **Launcher**: o atualizador assinado está pronto, mas desligado até a chave pública ir para `launcher/chave.pub`
-  (ver `docs/launcher/UPDATE-PROTOCOL.md`). O site escolhe sozinho um `.exe` com "launcher" no nome na última release.
+  Publique em `gh release create … -R Mateuslima09/MaxDevMod --latest=false`, **nunca** no `upstream` (WestPlay).
+  A "Latest" fica com o Launcher: uma release do app como Latest deixa os Launchers sem achar o manifesto.
+- **Launcher** (desde a 0.4.1 ele se atualiza sozinho): suba a versão, escreva `launcher/notas/<versao>.md` e rode
+  `powershell -ExecutionPolicy Bypass -File launcher\tools\publicar-launcher.ps1 -Notas launcher\notas\<versao>.md`.
+  Ele compila, monta instalador + pacote + manifesto, **o dono digita a senha da chave** para assinar, e publica a tag
+  `launcher-v<versao>` como **Latest** (é dela que os Launchers instalados leem a atualização e o site tira o
+  instalador). Detalhes em `docs/launcher/UPDATE-PROTOCOL.md`.
 - **Site**: `cd site; npx.cmd vercel deploy --prod` (projeto Vercel `maxdevmod-launcher`). O `.vercelignore` deixa de
   fora `.env*` e `servir.mjs`.
 

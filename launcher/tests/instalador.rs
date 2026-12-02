@@ -233,3 +233,83 @@ fn backup_adulterado_nao_e_usado_e_a_transacao_fica() {
     assert!(instalador::transacao_pendente(&c.pastas).is_some());
     assert!(pendente.backup.exists());
 }
+
+
+/// O Launcher troca a si mesmo: o `MaxDevMod.exe` rodando não pode ser sobrescrito, mas é posto de lado
+/// (`.maxdev-velho`) e o novo entra no lugar. O processo continua rodando até reiniciar, e a próxima abertura
+/// apaga o velho.
+#[test]
+fn troca_o_executavel_do_launcher_em_uso() {
+    let tmp = tempfile::tempdir().unwrap();
+    let app = tmp.path().join("Programs").join("MaxDevMod");
+    let dados = tmp.path().join("Launcher");
+    let fonte = tmp.path().join("fonte");
+    let release = tmp.path().join("release");
+    // Um executável de verdade, para o Windows segurar a imagem dele enquanto roda.
+    let ping = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join(r"System32\PING.EXE");
+    fs::create_dir_all(&app).unwrap();
+    fs::copy(&ping, app.join("MaxDevMod.exe")).unwrap();
+    escrever(&app, &[("ui/cabin.html", "cabine 0.4.1")]);
+    escrever(&fonte, &[("MaxDevMod.exe", "launcher 0.4.2"), ("ui/cabin.html", "cabine 0.4.2")]);
+    let dados_release = Dados {
+        versao: "0.4.2".into(),
+        canal: "estavel".into(),
+        data: "2026-12-02".into(),
+        notas: "- teste".into(),
+        launcher_minimo: "0.4.1".into(),
+        jogos_testados: "1.62.*".into(),
+        tag: "launcher-v0.4.2".into(),
+    };
+    let manifesto = publicacao::montar(&fonte, &release, &dados_release, ORIGEM).unwrap();
+    let pastas = Pastas { app: app.clone(), dados };
+    let preparado = pastas.preparo().join("0.4.2").join("arquivos");
+    instalador::extrair_e_conferir(&release.join("maxdevmod-0.4.2.zip"), &manifesto, &preparado).unwrap();
+
+    let mut rodando = std::process::Command::new(app.join("MaxDevMod.exe"))
+        .args(["-n", "30", "127.0.0.1"])
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    // Sobrescrever direto falha (é isso que a troca por renomeação resolve).
+    assert!(fs::OpenOptions::new().write(true).open(app.join("MaxDevMod.exe")).is_err(), "o exe devia estar em uso");
+
+    let resultado = instalador::aplicar(&pastas, &manifesto, &preparado, Some("0.4.1"), &mut sem_progresso());
+    let ainda_rodando = rodando.try_wait().unwrap().is_none();
+    let _ = rodando.kill();
+    let _ = rodando.wait();
+    resultado.unwrap();
+    assert!(ainda_rodando, "o Launcher em uso continua rodando até reiniciar");
+    assert_eq!(fs::read_to_string(app.join("MaxDevMod.exe")).unwrap(), "launcher 0.4.2");
+    assert_eq!(fs::read_to_string(app.join("ui/cabin.html")).unwrap(), "cabine 0.4.2");
+    assert!(app.join("MaxDevMod.exe.maxdev-velho").is_file(), "o velho fica de lado até a próxima abertura");
+    assert!(instalador::transacao_pendente(&pastas).is_none());
+
+    instalador::limpar_velhos(&app);
+    assert!(!app.join("MaxDevMod.exe.maxdev-velho").exists());
+}
+
+/// Trancado por outro programa (sem deixar renomear), o executável do Launcher é recusado antes de qualquer troca.
+#[test]
+fn executavel_do_launcher_trancado_recusa_antes_de_mexer() {
+    let tmp = tempfile::tempdir().unwrap();
+    let app = tmp.path().join("MaxDevMod");
+    let fonte = tmp.path().join("fonte");
+    let release = tmp.path().join("release");
+    escrever(&app, &[("MaxDevMod.exe", "launcher 0.4.1")]);
+    escrever(&fonte, &[("MaxDevMod.exe", "launcher 0.4.2")]);
+    let dados_release = Dados {
+        versao: "0.4.2".into(),
+        canal: "estavel".into(),
+        data: "2026-12-02".into(),
+        notas: String::new(),
+        launcher_minimo: "0.4.1".into(),
+        jogos_testados: "1.62.*".into(),
+        tag: "launcher-v0.4.2".into(),
+    };
+    let manifesto = publicacao::montar(&fonte, &release, &dados_release, ORIGEM).unwrap();
+    let pastas = Pastas { app: app.clone(), dados: tmp.path().join("Launcher") };
+    let _trava = fs::OpenOptions::new().read(true).share_mode(0).open(app.join("MaxDevMod.exe")).unwrap();
+    let erro = instalador::conferir_em_uso(&pastas, &manifesto).unwrap_err();
+    assert!(matches!(erro, ErroInstalacao::ArquivoEmUso(_)), "{erro:?}");
+}

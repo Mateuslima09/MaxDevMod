@@ -65,7 +65,7 @@ impl Falha {
         match self {
             Falha::SemChave => "sem chave pública".into(),
             Falha::AssinaturaInvalida(e) | Falha::ManifestoInvalido(e) | Falha::LauncherAntigo(e) => e.clone(),
-            Falha::AppAusente => "MaxDevMod não instalado".into(),
+            Falha::AppAusente => "Launcher não instalado (cópia solta)".into(),
             Falha::Rede(e) => e.to_string(),
             Falha::Instalacao(e) => e.to_string(),
         }
@@ -160,7 +160,8 @@ pub async fn instalar(
     cancelar: Arc<AtomicBool>,
     avisar: Arc<dyn Fn(Progresso) + Send + Sync>,
 ) -> Result<(), Falha> {
-    if !pastas.app.join(crate::deteccao::EXE_APP).is_file() {
+    // A pasta é a do Launcher instalado (o executável dele precisa estar lá): é ele que a release troca.
+    if !pastas.app.join(crate::deteccao::EXE_LAUNCHER).is_file() {
         return Err(Falha::AppAusente);
     }
     if instalador::transacao_pendente(&pastas).is_some() {

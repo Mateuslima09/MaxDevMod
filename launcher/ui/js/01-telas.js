@@ -230,13 +230,14 @@ function blocoProgresso() {
 function telaAtualizacoes() {
   const s = estado.situacao;
   const a = estado.atu;
-  const instalada = s.app?.versao;
+  // Desde a 0.4.1 a atualização troca o próprio Launcher (com a tela da cabine e o plugin que vêm com ele).
+  const instalada = s.launcher;
   let principal;
   if (a.fase === "instalando") {
     principal = blocoProgresso();
   } else if (a.fase === "confirmar") {
     principal = cartaoOferta(a.oferta, `
-      ${nota("aviso", "Antes de instalar", `O Launcher vai baixar ${mb(a.oferta.tamanho)}, conferir tudo, guardar um backup da versão ${esc(instalada ?? "atual")} e trocar os arquivos do app. Feche o MaxDevMod antes. O plugin no jogo é atualizado pelo próprio MaxDevMod quando você abrir.`)}
+      ${nota("aviso", "Antes de instalar", `O Launcher vai baixar ${mb(a.oferta.tamanho)}, conferir tudo, guardar um backup da versão ${esc(instalada ?? "atual")} e trocar os arquivos dele. Feche o jogo antes. No fim ele reinicia sozinho, e o plugin novo entra no jogo na próxima vez que você jogar.`)}
       <div class="linha-botoes">
         <button type="button" class="botao principal" data-acao="instalar">Instalar agora</button>
         <button type="button" class="botao" data-acao="naoAgora">Agora não</button>
@@ -247,27 +248,29 @@ function telaAtualizacoes() {
       <button type="button" class="botao" data-link="${RELEASES}">${ICONES.externo}Ver na página</button></div>`);
   } else if (a.fase === "concluido") {
     principal = `<article class="cartao destaque">
-      <div class="cartao-topo"><h3>MaxDevMod ${esc(a.oferta?.versao ?? "")} instalado</h3>${etiqueta("ok", "Concluído")}</div>
+      <div class="cartao-topo"><h3>Launcher ${esc(a.oferta?.versao ?? "")} instalado</h3>${etiqueta("ok", "Concluído")}</div>
       ${listaEtapas(9)}
-      <p class="suave">Tudo conferido. Abra o MaxDevMod: ele atualiza o plugin no jogo sozinho. O backup da versão anterior foi guardado.</p>
-      <div class="linha-botoes"><button type="button" class="botao principal" data-acao="abrir">${ICONES.play}Abrir MaxDevMod</button></div>
+      <p class="suave">Tudo conferido, e o backup da versão anterior foi guardado. Reinicie o Launcher para usar a versão nova; o plugin novo entra no jogo na próxima vez que você jogar.</p>
+      <div class="linha-botoes"><button type="button" class="botao principal" data-acao="reiniciar">${ICONES.girar}Reiniciar o Launcher</button></div>
     </article>`;
   } else {
     const [titulo, texto] = a.falha ? (FALHAS[a.falha.codigo] ?? ["Algo deu errado", "Nada foi alterado."]) : [];
     const resultado = a.fase === "procurando"
       ? `<p class="suave">Consultando as releases oficiais…</p>`
       : a.fase === "emDia"
-        ? nota("info", "Você está na versão mais recente", `MaxDevMod ${esc(instalada ?? "")} é a última versão publicada no canal estável.`)
+        ? nota("info", "Você está na versão mais recente", `O Launcher ${esc(instalada ?? "")} é a última versão publicada no canal estável.`)
         : a.fase === "erro"
           ? nota(a.falha.codigo === "cancelado" ? "info" : "erro", titulo, `${esc(texto)}${a.falha.detalhe ? `<br><span class="miudo">Detalhe: ${esc(a.falha.detalhe)}</span>` : ""}`)
           : !s.temChave
             ? nota("info", "Atualizações ainda desligadas", "Este Launcher ainda não tem a chave de assinatura do MaxDevMod. Sem ela, ele não confia em nenhuma atualização.")
-            : "";
+            : !s.launcherInstalado
+              ? nota("info", "Esta cópia não se atualiza", "Só o Launcher instalado pelo instalador oficial se atualiza sozinho. Baixe o instalador em maxdevmod.com.br.")
+              : "";
     principal = `<article class="cartao">
-      <div class="cartao-topo"><h3>MaxDevMod ${esc(instalada ?? "não instalado")}</h3>${etiqueta("", "Canal estável")}</div>
+      <div class="cartao-topo"><h3>MaxDevMod Launcher ${esc(instalada ?? "")}</h3>${etiqueta("", "Canal estável")}</div>
       ${resultado}
       <div class="linha-botoes">
-        <button type="button" class="botao principal" data-acao="procurar" ${a.fase === "procurando" || !s.app ? "disabled" : ""}>${ICONES.girar}Procurar atualizações</button>
+        <button type="button" class="botao principal" data-acao="procurar" ${a.fase === "procurando" || !s.launcherInstalado ? "disabled" : ""}>${ICONES.girar}Procurar atualizações</button>
         <button type="button" class="botao" data-link="${RELEASES}">${ICONES.externo}Ver releases</button>
       </div>
     </article>`;

@@ -11,6 +11,10 @@
 //!
 //! Só arquivos listados no manifesto são escritos, e só dentro da pasta do app. Nada fora dela (jogo, perfis,
 //! saves, outros mods) é tocado. Arquivos antigos que a nova versão não usa ficam onde estão.
+//!
+//! O Launcher troca a si mesmo: o Windows não deixa escrever por cima de um executável em uso, mas deixa
+//! renomeá-lo. Então o `MaxDevMod.exe` aberto vira `MaxDevMod.exe.maxdev-velho` e o novo entra no lugar; o Launcher
+//! reinicia com o novo, e o velho é apagado na próxima abertura ([`limpar_velhos`]).
 
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
@@ -28,6 +32,50 @@ const BACKUPS_MANTIDOS: usize = 3;
 const FOLGA: u64 = 64 * 1024 * 1024;
 const SUFIXO_NOVO: &str = ".maxdev-novo";
 const SUFIXO_VOLTA: &str = ".maxdev-volta";
+/// O executável em uso, posto de lado durante a troca (apagado na próxima abertura).
+const SUFIXO_VELHO: &str = ".maxdev-velho";
+
+/// Se `caminho` (do manifesto) é o executável do Launcher, o único arquivo que pode estar em uso durante a troca
+/// (o Launcher que atualiza é ele mesmo) e é trocado por renomeação.
+fn e_o_launcher(caminho: &str) -> bool {
+    caminho.eq_ignore_ascii_case(crate::deteccao::EXE_LAUNCHER)
+}
+
+/// Põe `novo` no lugar de `destino`. Se `destino` não puder ser sobrescrito (o Launcher em uso) e for renomeável,
+/// ele vira `.maxdev-velho` primeiro; se a segunda troca falhar, o velho volta ao nome dele.
+fn trocar(novo: &Path, destino: &Path, renomeavel: bool) -> io::Result<()> {
+    match fs::rename(novo, destino) {
+        Ok(()) => Ok(()),
+        Err(_) if renomeavel && destino.exists() => {
+            let velho = com_sufixo(destino, SUFIXO_VELHO);
+            let _ = fs::remove_file(&velho);
+            fs::rename(destino, &velho)?;
+            fs::rename(novo, destino).inspect_err(|_| {
+                let _ = fs::rename(&velho, destino);
+            })
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// Se dá para renomear `destino` agora (abre só com o direito de renomear, deixando os outros ler, escrever e
+/// renomear também): um executável rodando passa; um arquivo trancado por outro programa, não. Não altera nada.
+fn pode_renomear(destino: &Path) -> io::Result<()> {
+    use std::os::windows::fs::OpenOptionsExt;
+    const DELETE: u32 = 0x0001_0000;
+    const COMPARTILHAR_TUDO: u32 = 0x1 | 0x2 | 0x4;
+    fs::OpenOptions::new().access_mode(DELETE).share_mode(COMPARTILHAR_TUDO).open(destino).map(drop)
+}
+
+/// Apaga o que uma troca anterior deixou de lado (o executável velho, que não podia ser apagado enquanto rodava).
+pub fn limpar_velhos(pasta_app: &Path) {
+    let Ok(lidos) = fs::read_dir(pasta_app) else { return };
+    for e in lidos.flatten() {
+        if e.file_name().to_string_lossy().ends_with(SUFIXO_VELHO) {
+            let _ = fs::remove_file(e.path());
+        }
+    }
+}
 
 /// As pastas envolvidas: a do app (onde os arquivos vão) e a do Launcher (preparo, backups, transação).
 #[derive(Clone, Debug)]
@@ -289,14 +337,21 @@ fn em_uso(caminho: &str, e: &io::Error) -> ErroInstalacao {
     }
 }
 
-/// Confere que nenhum arquivo que será trocado está aberto por outro programa (o MaxDevMod aberto segura o
-/// executável dele). Abrir para escrita sem truncar não altera nada.
+/// Confere que nenhum arquivo que será trocado está aberto por outro programa. Abrir para escrita sem truncar não
+/// altera nada. O executável do Launcher é a exceção: ele roda durante a troca (é quem atualiza), então basta
+/// poder renomeá-lo.
 pub fn conferir_em_uso(pastas: &Pastas, manifesto: &Manifesto) -> Result<(), ErroInstalacao> {
     for a in &manifesto.arquivos {
         let destino = juntar(&pastas.app, &a.caminho);
-        if destino.exists()
-            && let Err(e) = fs::OpenOptions::new().write(true).open(&destino)
-        {
+        if !destino.exists() {
+            continue;
+        }
+        let teste = if e_o_launcher(&a.caminho) {
+            pode_renomear(&destino)
+        } else {
+            fs::OpenOptions::new().write(true).open(&destino).map(drop)
+        };
+        if let Err(e) = teste {
             return Err(em_uso(&a.caminho, &e));
         }
     }
@@ -378,7 +433,7 @@ pub fn aplicar_com(
                 fs::create_dir_all(pai)?;
             }
             fs::copy(juntar(preparado, &a.caminho), &novo)?;
-            fs::rename(&novo, &destino)
+            trocar(&novo, &destino, e_o_launcher(&a.caminho))
         })();
         if let Err(e) = troca {
             let _ = fs::remove_file(&novo);
@@ -428,7 +483,8 @@ pub fn restaurar(pastas: &Pastas) -> Result<(), String> {
                 }
                 let volta = com_sufixo(&destino, SUFIXO_VOLTA);
                 fs::copy(&copia, &volta).map_err(|e| e.to_string())?;
-                fs::rename(&volta, &destino).map_err(|e| e.to_string())?;
+                // Restaurando na abertura seguinte, o executável em uso pode ser o novo: ele também sai por renomeação.
+                trocar(&volta, &destino, e_o_launcher(&e.caminho)).map_err(|e| e.to_string())?;
                 if sha256_arquivo(&destino).map_err(|e| e.to_string())? != item.sha256 {
                     return Err("restaurado não confere".into());
                 }

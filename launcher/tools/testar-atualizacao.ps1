@@ -1,6 +1,6 @@
 ﻿# Teste de ponta a ponta da atualização, sem tocar na instalação real do MaxDevMod.
 #
-# Monta numa pasta temporária: uma CÓPIA da pasta do app instalado, uma release 2.5.4 de teste (feita pela
+# Monta numa pasta temporária: uma CÓPIA da pasta do Launcher instalado, uma release 0.4.2 de teste (feita pela
 # ferramenta de publicação real), uma chave de teste descartável que assina o manifesto, e um servidor local.
 # Roda o fluxo real (tests/ponta_a_ponta.rs) em quatro cenários: sucesso, pacote adulterado, manifesto adulterado
 # e MaxDevMod aberto (arquivo em uso). No fim confere que a cópia do app está byte a byte onde devia.
@@ -20,16 +20,18 @@ function Hash-Pasta($pasta) {
   }
 }
 
-# 1. Cópia do app instalado (a original nunca é usada).
-$appReal = Join-Path $env:LOCALAPPDATA "MaxDevMod"
-if (-not (Test-Path (Join-Path $appReal "westplay.exe"))) { throw "MaxDevMod não instalado em $appReal" }
-$fonte = Join-Path $tmp "fonte-2.5.4"
+# 1. Cópia do Launcher instalado (a original nunca é usada). Desde a 0.4.1 a atualização troca o próprio Launcher.
+$appReal = Join-Path $env:LOCALAPPDATA "Programs\MaxDevMod"
+if (-not (Test-Path (Join-Path $appReal "MaxDevMod.exe"))) { throw "MaxDevMod Launcher não instalado em $appReal" }
+$fonte = Join-Path $tmp "fonte-0.4.2"
 Copy-Item $appReal $fonte -Recurse
 Remove-Item (Join-Path $fonte "uninstall.exe") -ErrorAction SilentlyContinue
-# A "versão nova": um arquivo mudado e um arquivo novo.
-Set-Content (Join-Path $fonte "THIRD_PARTY_NOTICES.md") -Value "versão de teste 2.5.4" -Encoding utf8
+# A "versão nova": um arquivo mudado, um arquivo novo e o executável do Launcher diferente (um byte a mais no fim:
+# o Windows ignora, o SHA-256 muda, então ele também é trocado, como numa release de verdade).
+Set-Content (Join-Path $fonte "THIRD_PARTY_NOTICES.md") -Value "versão de teste 0.4.2" -Encoding utf8
 New-Item -ItemType Directory -Force (Join-Path $fonte "ui\teste") | Out-Null
-Set-Content (Join-Path $fonte "ui\teste\novo.txt") -Value "arquivo novo da 2.5.4" -Encoding utf8
+Set-Content (Join-Path $fonte "ui\teste\novo.txt") -Value "arquivo novo da 0.4.2" -Encoding utf8
+[IO.File]::AppendAllText((Join-Path $fonte "MaxDevMod.exe"), "0")
 
 # 2. Ferramentas.
 Push-Location $raiz
@@ -42,9 +44,9 @@ $publicar = Join-Path $raiz "target\debug\maxdev-publicar.exe"
 
 # 3. Release de teste + chave de teste (descartável, só nesta pasta).
 $servidor = Join-Path $tmp "servidor"
-& $publicar --app $fonte --versao 2.5.4 --data 2026-12-01 --saida (Join-Path $servidor "v2.5.4") --origem "http://127.0.0.1:$porta/" --launcher-minimo 0.2.0 | Out-Null
+& $publicar --app $fonte --versao 0.4.2 --data 2026-12-02 --tag launcher-v0.4.2 --saida (Join-Path $servidor "launcher-v0.4.2") --origem "http://127.0.0.1:$porta/" --launcher-minimo 0.4.1 | Out-Null
 if ($LASTEXITCODE) { throw "publicação falhou" }
-Move-Item (Join-Path $servidor "v2.5.4\maxdevmod-manifesto.json") (Join-Path $servidor "maxdevmod-manifesto.json")
+Move-Item (Join-Path $servidor "launcher-v0.4.2\maxdevmod-manifesto.json") (Join-Path $servidor "maxdevmod-manifesto.json")
 $chave = Join-Path $tmp "teste.key"
 Push-Location $raiz; npx.cmd @tauri-apps/cli signer generate --ci -p "teste" -w $chave -f *> $null; Pop-Location
 $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = "teste"
@@ -97,9 +99,25 @@ function Cenario($nome, $esperado, [scriptblock]$antes, [scriptblock]$depois) {
 
 try {
   Cenario "sucesso" "sucesso" $null $null
-  Cenario "app-aberto" "arquivoEmUso" { param($app) [IO.File]::Open((Join-Path $app "westplay.exe"), "Open", "Read", "None") } { param($f) $f.Close() }
+  # O Launcher rodando (o caso normal: é ele que se atualiza). Um executável em execução pode ser renomeado, mas
+  # não sobrescrito; a troca põe o velho de lado (*.maxdev-velho) e o novo no lugar. Para ter um processo de verdade
+  # rodando daquele arquivo sem abrir o Launcher, a cópia do MaxDevMod.exe vira o ping do Windows por um minuto.
+  Cenario "launcher-rodando" "sucesso" {
+    param($app)
+    $exe = Join-Path $app "MaxDevMod.exe"
+    Copy-Item (Join-Path $env:WINDIR "System32\PING.EXE") $exe -Force
+    $p = Start-Process $exe -ArgumentList "-n", "60", "127.0.0.1" -PassThru -WindowStyle Hidden
+    Start-Sleep -Milliseconds 300
+    $p
+  } {
+    param($p) Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; $p.WaitForExit(5000) | Out-Null
+    $velho = Join-Path $env:MAXDEV_PASTA_APP_TESTE "MaxDevMod.exe.maxdev-velho"
+    if (-not (Test-Path $velho)) { throw "o executável velho não foi posto de lado" }
+    Remove-Item $velho
+  }
+  Cenario "app-aberto" "arquivoEmUso" { param($app) [IO.File]::Open((Join-Path $app "MaxDevMod.exe"), "Open", "Read", "None") } { param($f) $f.Close() }
   # Pacote trocado no servidor depois de publicado: o SHA-256 não bate.
-  $zip = Join-Path $servidor "v2.5.4\maxdevmod-2.5.4.zip"
+  $zip = Join-Path $servidor "launcher-v0.4.2\maxdevmod-0.4.2.zip"
   Copy-Item $zip "$zip.bom"
   $bytes = [IO.File]::ReadAllBytes($zip); $bytes[$bytes.Length - 100] = $bytes[$bytes.Length - 100] -bxor 0xFF; [IO.File]::WriteAllBytes($zip, $bytes)
   Cenario "pacote-adulterado" "hashIncorreto" $null $null
