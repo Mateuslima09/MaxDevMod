@@ -167,16 +167,16 @@ export function knownRadar(radars: readonly Radar[], x: number, z: number, facin
 
 /** The game fined the player for speeding at a camera, the truck at (x, z) heading `heading` (turns), the
  * game's limit there `limit` (km/h, 0 not known): a radar there from now, if the map doesn't have it (if it does,
- * its limit is that). The truck is just past the camera by then. */
-export function learnRadarHere(x: number, z: number, heading: number, limit: number): void {
+ * its limit is that). The truck is just past the camera by then. Whether it's a new one (the cab says so). */
+export function learnRadarHere(x: number, z: number, heading: number, limit: number): boolean {
   const map = mapOf(loadedFrom)
-  if (!map) return
+  if (!map) return false
   const known = current.find(
     (radar) => Math.hypot(radar.x - x, radar.z - z) < SAME_RADAR && sameWay(radar.facing, heading),
   )
   if (known) {
     rememberRadarLimit(known.id, limit)
-    return
+    return false
   }
   const learned = readLearned()
   const rows = [
@@ -190,6 +190,7 @@ export function learnRadarHere(x: number, z: number, heading: number, limit: num
     // Full or off: it's warned of this drive only.
   }
   show(map)
+  return true
 }
 
 async function reload(): Promise<void> {

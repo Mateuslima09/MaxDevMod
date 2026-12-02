@@ -28,6 +28,8 @@ export interface RadarAlertShown {
   from: number
   over: boolean
   passed: boolean
+  /** A radar just learned from a fine ("Radar gravado"), not one ahead. */
+  saved?: boolean
 }
 
 export const useRadarAlert = create<{ shown: RadarAlertShown | null }>()(() => ({ shown: null }))
@@ -58,6 +60,30 @@ export function announce(event: RadarEvent, players: readonly MusicPlayer[]): vo
   }, chimeMs * 0.6)
 }
 
+/** How long "Radar gravado" stays on the screen (ms). */
+const SAVED_SHOWN_MS = 3500
+
+/** Tells the player a radar was learned from the fine just given (owner 2026-12-02: "Radar gravado", short so
+ * it isn't a bother): the card a moment, and the chime and voice by their choices. */
+function savedNotice(limit: number, players: readonly MusicPlayer[]): void {
+  const shown = useRadarAlert.getState().shown
+  if (shown && !shown.passed) return
+  useRadarAlert.setState({
+    shown: { id: 'saved', limit, distance: 0, from: 0, over: false, passed: true, saved: true },
+  })
+  setTimeout(() => useRadarAlert.setState((s) => (s.shown?.id === 'saved' ? { shown: null } : s)), SAVED_SHOWN_MS)
+  const settings = useRadarSettings.getState()
+  if (settings.mode === 'screen') return
+  const volume = RADAR_VOLUMES[settings.volume] ?? 1
+  const chimeMs = playChime('passed', volume)
+  if (settings.mode !== 'voice') return
+  const words = RADAR_WORDS[languageOf(useLive.getState().gameLanguage)]
+  const backUp = settings.duck ? duckMusic(players) : () => {}
+  setTimeout(() => {
+    if (!say(words.saySaved, words.voiceLanguages, settings.voice, volume, backUp)) backUp()
+  }, chimeMs * 0.6)
+}
+
 /** The radar ahead of the truck now: on the route the map follows, else straight ahead. */
 function lookAhead(reach: number) {
   const live = useLive.getState()
@@ -80,7 +106,7 @@ function lookAhead(reach: number) {
 
 /** Learns a radar where the game fines the player for speeding at a camera (radars.ts): each new such fine in the
  * wallet's list, the truck where it is then. Returns the function that stops it. */
-function learnFromFines(): () => void {
+function learnFromFines(players: readonly MusicPlayer[]): () => void {
   let seen: Set<string> | null = null
   const keyOf = (entry: { at: number; amount: number; detail: string }) => `${entry.at}:${entry.amount}:${entry.detail}`
   const check = () => {
@@ -97,9 +123,9 @@ function learnFromFines(): () => void {
       if (seen.has(key)) continue
       seen.add(key)
       const truck = live.telemetry
-      if (fine.detail === 'speeding_camera' && truck) {
-        learnRadarHere(truck.x, truck.z, truck.heading, speedKmh(truck.navigationSpeedLimit))
-      }
+      if (fine.detail !== 'speeding_camera' || !truck) continue
+      const limit = speedKmh(truck.navigationSpeedLimit)
+      if (learnRadarHere(truck.x, truck.z, truck.heading, limit)) savedNotice(limit, players)
     }
   }
   check()
@@ -112,7 +138,7 @@ function learnFromFines(): () => void {
  * that stops it. */
 export function followRadars(players: readonly MusicPlayer[]): () => void {
   const stopRadars = followMapRadars()
-  const stopLearning = learnFromFines()
+  const stopLearning = learnFromFines(players)
   let state: WatchState = START
   let hideTimer: ReturnType<typeof setTimeout> | undefined
   const tick = () => {

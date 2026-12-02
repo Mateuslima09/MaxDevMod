@@ -34,6 +34,10 @@ export interface RadarWords {
   radar: string
   ahead: string
   slowDown: string
+  /** A radar learned from a fine (radars.ts learnRadarHere): on the screen, and what the voice says. */
+  saved: string
+  savedNote: string
+  saySaved: string
   /** The voice. */
   sayWarn: (limit: number) => string
   sayOver: string
@@ -69,6 +73,9 @@ const PT: RadarWords = {
   radar: 'Radar',
   ahead: 'à frente',
   slowDown: 'Reduza a velocidade',
+  saved: 'Radar gravado',
+  savedNote: 'Aviso na próxima vez',
+  saySaved: 'Radar gravado.',
   sayWarn: (limit) => (limit > 0 ? `Radar de ${limit} quilômetros por hora à frente.` : 'Radar à frente.'),
   sayOver: 'Reduza a velocidade.',
   sayUrge: (limit) =>
@@ -102,6 +109,9 @@ const EN: RadarWords = {
   radar: 'Speed camera',
   ahead: 'ahead',
   slowDown: 'Slow down',
+  saved: 'Speed camera saved',
+  savedNote: 'Warned of next time',
+  saySaved: 'Speed camera saved.',
   sayWarn: (limit) => (limit > 0 ? `Speed camera ahead. ${limit} kilometres per hour.` : 'Speed camera ahead.'),
   sayOver: 'Slow down.',
   sayUrge: (limit) => (limit > 0 ? `Warning! ${limit} camera. Slow down.` : 'Warning! Slow down.'),
@@ -129,6 +139,9 @@ const TR: RadarWords = {
   radar: 'Hız kamerası',
   ahead: 'ileride',
   slowDown: 'Yavaşlayın',
+  saved: 'Radar kaydedildi',
+  savedNote: 'Bir dahaki sefere uyarılır',
+  saySaved: 'Radar kaydedildi.',
   sayWarn: (limit) => (limit > 0 ? `İleride hız kamerası. Saatte ${limit} kilometre.` : 'İleride hız kamerası.'),
   sayOver: 'Yavaşlayın.',
   sayUrge: (limit) => (limit > 0 ? `Dikkat! ${limit} kamerası. Yavaşlayın.` : 'Dikkat! Yavaşlayın.'),

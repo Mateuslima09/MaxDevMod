@@ -22,11 +22,17 @@ export function RadarAlert() {
       </span>
       <span className="radar-alert-words">
         <span className="radar-alert-title">
-          {words.radar} {shown.passed ? '' : words.ahead}
+          {shown.saved ? words.saved : `${words.radar} ${shown.passed ? '' : words.ahead}`}
           {shown.over && !shown.passed && ` · ${roundedMetres(shown.distance)} m`}
         </span>
         <span className="radar-alert-detail">
-          {shown.passed ? '✓' : shown.over ? words.slowDown : `${roundedMetres(shown.distance)} m`}
+          {shown.saved
+            ? words.savedNote
+            : shown.passed
+              ? '✓'
+              : shown.over
+                ? words.slowDown
+                : `${roundedMetres(shown.distance)} m`}
         </span>
       </span>
       {shown.limit > 0 && (
