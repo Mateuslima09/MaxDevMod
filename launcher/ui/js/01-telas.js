@@ -335,6 +335,8 @@ function telaConfig() {
           <div class="segmento">${ABERTURAS.map(([v, n]) => `<button type="button" data-acao="abertura" data-valor="${v}" class="${aberturaEscolhida() === v ? "ativo" : ""}">${n}</button>`).join("")}</div>
           <button type="button" class="botao pequeno" data-acao="verAbertura" ${aberturaEscolhida() === "nenhuma" ? "disabled" : ""}>Ver agora</button>
         </div></div>
+      <label class="opcao"><input type="checkbox" id="abertura-som" ${aberturaSomLigado() ? "checked" : ""} ${aberturaEscolhida() === "ignicao" ? "" : "disabled"} />
+        <span>Som na abertura Ignição<small>Partida do motor, ronco e o clarão, junto com a animação.</small></span></label>
     </article>
     <article class="cartao">
       <div class="cartao-topo"><h3>Avisos</h3></div>

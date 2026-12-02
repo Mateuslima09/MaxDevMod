@@ -192,6 +192,143 @@ function ignicao(el) {
   };
   requestAnimationFrame(quadro);
 }
+// ---------------- som da abertura "Ignição" ----------------
+// Feito ao vivo com o Web Audio (nenhum arquivo de som), no tempo da animação: a partida do motor (0 a 0,5 s), o
+// motor pega e acelera com a estrada (até 1,15 s), o vento sobe até o clarão (1,28 s: um baque grave), as
+// partículas brilham enquanto montam o logo, e um acorde fecha quando o logo assume (2,2 s), com estalos das faíscas.
+const aberturaSomLigado = () => localStorage.getItem("maxdev.aberturaSom") !== "desligado";
+
+function somIgnicao() {
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return;
+  let ac;
+  try { ac = new Ctx(); } catch { return; }
+  ac.resume?.().catch(() => {});
+  const t0 = ac.currentTime + 0.05;
+  const mestre = ac.createGain();
+  mestre.gain.value = 0.55;
+  const comp = ac.createDynamicsCompressor();
+  mestre.connect(comp).connect(ac.destination);
+
+  // Ruído branco (2 s), reaproveitado por todos os sons de "ar".
+  const ruido = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
+  const dadosRuido = ruido.getChannelData(0);
+  for (let i = 0; i < dadosRuido.length; i++) dadosRuido[i] = Math.random() * 2 - 1;
+  const fonteRuido = (inicio, dur) => {
+    const f = ac.createBufferSource();
+    f.buffer = ruido; f.loop = true;
+    f.start(inicio); f.stop(inicio + dur);
+    return f;
+  };
+  const envelope = (g, pontos) => {
+    g.gain.setValueAtTime(0.0001, pontos[0][0]);
+    for (const [t, v] of pontos) g.gain.exponentialRampToValueAtTime(Math.max(v, 0.0001), t);
+  };
+
+  // 1. Partida: o motor de arranque gira em pulsos (≈ 9 por segundo), grave e abafado.
+  for (let i = 0; i < 5; i++) {
+    const t = t0 + i * 0.105;
+    const o = ac.createOscillator();
+    o.type = "square";
+    o.frequency.setValueAtTime(70 + i * 6, t);
+    o.frequency.exponentialRampToValueAtTime(45, t + 0.09);
+    const lp = ac.createBiquadFilter();
+    lp.type = "lowpass"; lp.frequency.value = 380;
+    const g = ac.createGain();
+    envelope(g, [[t, 0.0001], [t + 0.012, 0.32], [t + 0.095, 0.0001]]);
+    o.connect(lp).connect(g).connect(mestre);
+    o.start(t); o.stop(t + 0.1);
+  }
+
+  // 2. O motor pega (0,5 s) e acelera com a estrada até o clarão: dente de serra grave, filtro abrindo.
+  const motor = ac.createOscillator();
+  motor.type = "sawtooth";
+  motor.frequency.setValueAtTime(38, t0 + 0.5);
+  motor.frequency.exponentialRampToValueAtTime(52, t0 + 0.7);
+  motor.frequency.exponentialRampToValueAtTime(118, t0 + 1.25);
+  const sub = ac.createOscillator();
+  sub.type = "sine";
+  sub.frequency.setValueAtTime(19, t0 + 0.5);
+  sub.frequency.exponentialRampToValueAtTime(59, t0 + 1.25);
+  const lpMotor = ac.createBiquadFilter();
+  lpMotor.type = "lowpass"; lpMotor.Q.value = 4;
+  lpMotor.frequency.setValueAtTime(220, t0 + 0.5);
+  lpMotor.frequency.exponentialRampToValueAtTime(1400, t0 + 1.25);
+  const gMotor = ac.createGain();
+  envelope(gMotor, [[t0 + 0.5, 0.0001], [t0 + 0.56, 0.38], [t0 + 1.2, 0.3], [t0 + 1.9, 0.0001]]);
+  motor.connect(lpMotor); sub.connect(lpMotor);
+  lpMotor.connect(gMotor).connect(mestre);
+  motor.start(t0 + 0.5); sub.start(t0 + 0.5);
+  motor.stop(t0 + 2); sub.stop(t0 + 2);
+
+  // 3. Vento: ruído num filtro que sobe junto com a velocidade dos rastros.
+  const vento = fonteRuido(t0 + 0.2, 1.6);
+  const bp = ac.createBiquadFilter();
+  bp.type = "bandpass"; bp.Q.value = 1.2;
+  bp.frequency.setValueAtTime(300, t0 + 0.2);
+  bp.frequency.exponentialRampToValueAtTime(3800, t0 + 1.28);
+  const gVento = ac.createGain();
+  envelope(gVento, [[t0 + 0.2, 0.0001], [t0 + 1.22, 0.22], [t0 + 1.75, 0.0001]]);
+  vento.connect(bp).connect(gVento).connect(mestre);
+
+  // 4. Clarão (1,28 s): baque grave e um estouro de ar.
+  const baque = ac.createOscillator();
+  baque.type = "sine";
+  baque.frequency.setValueAtTime(95, t0 + 1.28);
+  baque.frequency.exponentialRampToValueAtTime(32, t0 + 2.1);
+  const gBaque = ac.createGain();
+  envelope(gBaque, [[t0 + 1.28, 0.0001], [t0 + 1.3, 0.85], [t0 + 2.3, 0.0001]]);
+  baque.connect(gBaque).connect(mestre);
+  baque.start(t0 + 1.28); baque.stop(t0 + 2.35);
+  const estouro = fonteRuido(t0 + 1.28, 0.7);
+  const lpEstouro = ac.createBiquadFilter();
+  lpEstouro.type = "lowpass";
+  lpEstouro.frequency.setValueAtTime(6000, t0 + 1.28);
+  lpEstouro.frequency.exponentialRampToValueAtTime(400, t0 + 1.95);
+  const gEstouro = ac.createGain();
+  envelope(gEstouro, [[t0 + 1.28, 0.0001], [t0 + 1.29, 0.35], [t0 + 1.95, 0.0001]]);
+  estouro.connect(lpEstouro).connect(gEstouro).connect(mestre);
+
+  // 5. Partículas montando o logo (1,3 a 2,2 s): brilhos agudos subindo, um a um.
+  const notas = [880, 1046.5, 1318.5, 1568, 1760, 2093, 2637];
+  for (let i = 0; i < 14; i++) {
+    const t = t0 + 1.32 + i * 0.062 + Math.random() * 0.02;
+    const o = ac.createOscillator();
+    o.type = "triangle";
+    o.frequency.value = notas[i % notas.length] * (i >= notas.length ? 2 : 1);
+    const g = ac.createGain();
+    envelope(g, [[t, 0.0001], [t + 0.008, 0.045], [t + 0.35, 0.0001]]);
+    o.connect(g).connect(mestre);
+    o.start(t); o.stop(t + 0.4);
+  }
+
+  // 6. O logo assume (2,2 s): acorde cheio (Lá: lá, mi, lá, dó#) que some até o fim da abertura.
+  for (const [f, v] of [[110, 0.2], [164.8, 0.12], [220, 0.12], [277.2, 0.08], [440, 0.05]]) {
+    const o = ac.createOscillator();
+    o.type = f < 200 ? "sawtooth" : "sine";
+    const lp = ac.createBiquadFilter();
+    lp.type = "lowpass"; lp.frequency.value = 1800;
+    const g = ac.createGain();
+    envelope(g, [[t0 + 2.18, 0.0001], [t0 + 2.24, v], [t0 + 3.6, 0.0001]]);
+    o.frequency.value = f;
+    o.connect(lp).connect(g).connect(mestre);
+    o.start(t0 + 2.18); o.stop(t0 + 3.65);
+  }
+
+  // 7. Estalos das faíscas (2,2 a 3,2 s).
+  for (let i = 0; i < 10; i++) {
+    const t = t0 + 2.25 + Math.random() * 0.95;
+    const e = fonteRuido(t, 0.03);
+    const hp = ac.createBiquadFilter();
+    hp.type = "highpass"; hp.frequency.value = 5000;
+    const g = ac.createGain();
+    envelope(g, [[t, 0.0001], [t + 0.002, 0.09 * Math.random() + 0.03], [t + 0.03, 0.0001]]);
+    e.connect(hp).connect(g).connect(mestre);
+  }
+
+  setTimeout(() => ac.close().catch(() => {}), 4200);
+  return ac;
+}
 // Qual abertura: "ignicao" (padrão), "caminhao", "velocimetro" ou "nenhuma". Guardada no próprio Launcher.
 const ABERTURAS = [["ignicao", "Ignição"], ["caminhao", "Caminhão"], ["velocimetro", "Velocímetro"], ["nenhuma", "Desligada"]];
 const aberturaEscolhida = () => localStorage.getItem("maxdev.abertura") ?? "ignicao";
@@ -207,7 +344,11 @@ function abertura(forcar) {
   const tipo = aberturaEscolhida();
   if (tipo === "nenhuma" || (!forcar && matchMedia("(prefers-reduced-motion: reduce)").matches)) { el.remove(); return; }
   el.classList.add({ velocimetro: "v-velocimetro", caminhao: "v-caminhao" }[tipo] ?? "v-ignicao");
-  if (tipo !== "velocimetro" && tipo !== "caminhao") ignicao(el);
+  if (tipo !== "velocimetro" && tipo !== "caminhao") {
+    ignicao(el);
+    // Só com a janela à vista: aberto pelo jogo, o Launcher começa escondido e não toca nada.
+    if (aberturaSomLigado() && !document.hidden) somIgnicao();
+  }
   // As marcas do mostrador, de -135° a +135°.
   const marcas = el.querySelector(".marcas");
   marcas.replaceChildren();

@@ -19,7 +19,8 @@
         "decorations": false,
         "center": true,
         "visible": false,
-        "backgroundColor": "#0d0e11"
+        "backgroundColor": "#0d0e11",
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required"
       }
     ],
     "security": {

@@ -356,6 +356,11 @@ document.addEventListener("input", (ev) => {
   if (valor) valor.textContent = ev.target.value;
 });
 
+document.addEventListener("change", (ev) => {
+  if (ev.target.id !== "abertura-som") return;
+  localStorage.setItem("maxdev.aberturaSom", ev.target.checked ? "ligado" : "desligado");
+});
+
 document.addEventListener("change", async (ev) => {
   if (ev.target.id !== "avisar-versao") return;
   estado.preferencias = { ...estado.preferencias, avisarVersaoNova: ev.target.checked };
