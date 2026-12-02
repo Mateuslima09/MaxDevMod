@@ -1,224 +1,269 @@
-<p align="center"><img src="ui/public/maxdevmod-logo.png" width="320" alt="MaxDevMod"></p>
-
-<h1 align="center">MaxDevMod</h1>
-
 <p align="center">
-  <b>Central multimídia estilo CarPlay, celular/iPad interativo, câmera de ré, freios com fumaça 3D e Modo Personagem
-  para o Euro Truck Simulator 2 e American Truck Simulator.</b>
+  <img src="docs/readme/hero.jpg" width="100%" alt="MaxDevMod: o Launcher no Windows, a central multimídia na tela da cabine e o celular dentro do jogo">
 </p>
 
 <p align="center">
-  <a href="https://github.com/Mateuslima09/MaxDevMod/releases/latest"><img alt="Baixar v2.5.3 para Windows" src="https://img.shields.io/badge/baixar-v2.5.3%20Windows-e53935?style=for-the-badge"></a>
-  <img alt="Windows 10 e 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-1f232a?style=for-the-badge">
-  <img alt="Euro Truck Simulator 2 1.62" src="https://img.shields.io/badge/ETS2-1.62-1f232a?style=for-the-badge">
-  <img alt="American Truck Simulator 1.62" src="https://img.shields.io/badge/ATS-1.62-1f232a?style=for-the-badge">
-  <a href="LICENSE"><img alt="Licença: GPL-3.0-or-later" src="https://img.shields.io/badge/licen%C3%A7a-GPL--3.0-1f232a?style=for-the-badge"></a>
+  <a href="https://github.com/Mateuslima09/MaxDevMod/releases/tag/launcher-v0.4.0"><img alt="Baixar o Launcher 0.4.0" src="https://img.shields.io/badge/baixar-Launcher%200.4.0-e2242b?style=for-the-badge&logo=windows&logoColor=white"></a>
+  <a href="https://maxdevmod.com.br"><img alt="Site oficial" src="https://img.shields.io/badge/site-maxdevmod.com.br-16191e?style=for-the-badge"></a>
+  <img alt="ETS2 e ATS 1.62" src="https://img.shields.io/badge/ETS2%20%C2%B7%20ATS-1.62-16191e?style=for-the-badge">
+  <img alt="Windows 10 e 11, 64 bits" src="https://img.shields.io/badge/Windows-10%20%C2%B7%2011-16191e?style=for-the-badge">
+  <a href="LICENSE"><img alt="Licença GPL-3.0" src="https://img.shields.io/badge/licen%C3%A7a-GPL--3.0-16191e?style=for-the-badge"></a>
 </p>
 
 <p align="center">
-  <a href="#novidades-da-v253">Novidades</a> ·
-  <a href="#central-multimídia-e-tela-flutuante">Central e Tela Flutuante</a> ·
-  <a href="#o-celular-e-modo-ipad">Celular e iPad</a> ·
-  <a href="#bolsa-de-fretes-garagem-e-nupay-ao-vivo">Empresa ao Vivo</a> ·
-  <a href="#freios-fumaça-3d-e-suspensão">Freios e Suspensão</a> ·
-  <a href="#câmera-de-ré">Câmera de Ré</a> ·
-  <a href="#modo-personagem-beta">Modo Personagem</a> ·
-  <a href="#instalação-e-suporte">Instalação</a>
+  <a href="#-comece-em-3-passos">Começar</a> ·
+  <a href="#-como-funciona">Como funciona</a> ·
+  <a href="#-o-launcher">O Launcher</a> ·
+  <a href="#-na-cabine">Na cabine</a> ·
+  <a href="#-novidades-do-launcher-040">Novidades</a> ·
+  <a href="#-caminhões-compatíveis">Caminhões</a> ·
+  <a href="#-perguntas-frequentes">Perguntas</a> ·
+  <a href="#-para-desenvolvedores">Desenvolvedores</a>
 </p>
 
 <br>
 
-<p align="center">
-  <img alt="MaxDevMod na cabine do caminhão: central multimídia estilo CarPlay e iPad/celular integrado" src="docs/images/hero-banner.jpg" width="100%">
-</p>
+O **MaxDevMod** coloca uma central multimídia de verdade na tela da cabine do **Euro Truck Simulator 2** e do
+**American Truck Simulator**: GPS com o mapa do seu próprio jogo, música, YouTube, um celular dentro do jogo que
+também abre no seu celular real, gestão da empresa ao vivo, câmera de ré, freios que esquentam e o **Modo Personagem**
+para descer do caminhão e andar a pé.
 
-O **MaxDevMod** transforma a cabine do seu caminhão no **Euro Truck Simulator 2 (1.62)** e no **American Truck Simulator
-(1.62)** com uma central multimídia completa no painel, um **celular / iPad interativo dentro do jogo** (e no seu
-celular real pelo QR Code), gerenciamento ao vivo de fretes, garagens e empréstimos, simulação de aquecimento de freios
-com fumaça 3D, câmera de ré com sensores e o **Modo Personagem** para descer do caminhão.
+Tudo começa pelo **MaxDevMod Launcher**: um programa só, que encontra os seus jogos, instala o plugin, abre o jogo com
+um clique e mantém tudo em dia.
 
-Instalado nos dois jogos, o MaxDevMod detecta e troca automaticamente para o jogo que você abrir.
+> [!TIP]
+> **Novo aqui?** Baixe o Launcher em **[maxdevmod.com.br](https://maxdevmod.com.br)**. Ele cuida do resto.
 
----
+<br>
 
-## Novidades da v2.5.3
-
-- **Sujeira 3D completa + Lavagem com WAP + Gotas de chuva na lataria**: renderização estável sem piscadas em movimento ou nos postos, lavagem interativa em 1ª pessoa com espuma e jato d'água, e controle direto pelo celular.
-- **HUD de Câmbio / Marchas**: exibe marcha atual, caixa baixa/alta, reduzida/normal, barra de RPM e modo do câmbio, com ajuste completo de canto, posição X/Y, tamanho, escala e opacidade no app **Câmbio**.
-- **Lanterna tática 3D PBR (`F`) e Faróis ao vivo**: feixe volumétrico PBR preservando a cor e o verniz da pintura sem lavar tons vermelhos, 3 modos de foco no botão direito do mouse e ajuste em tempo real de farol baixo/alto.
-- **Engate manual independente**: opção própria **Engate manual** (separada da **Nota fiscal**) que bloqueia teclado, volante/joystick, gamepad, mouse e comandos do celular dentro da cabine, exigindo descer para engatar/desengatar na quinta roda.
-- **Celular aprimorado (3ª tela + Personagem + YouTube / YT Music)**: nova 3ª página de apps, tela de **Personagem** redesenhada em grade simétrica, **YouTube** mantendo fila contínua de Mix musical ao tocar músicas e rolagem lateral no **YT Music** (arrastar com o mouse, setinhas `‹` / `›` e roda do mouse).
-
----
-
-## Central Multimídia e Tela Flutuante
+## 🚀 Comece em 3 passos
 
 <table>
   <tr>
-    <td width="50%" valign="top">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/images/maps-dark.png">
-        <source media="(prefers-color-scheme: light)" srcset="docs/images/maps-light.png">
-        <img alt="Mapas gerados a partir do seu próprio jogo" src="docs/images/maps-dark.png" width="100%">
-      </picture>
-      <h3>Mapas do seu próprio jogo</h3>
-      Desenhado a partir do mapa instalado no seu PC, incluindo DLCs e mods de mapa (ProMods, Minas Gerais, etc.), com
-      rota curva a curva e busca de destinos enviada direto para o GPS do jogo. Em mods de mapa protegidos (como Mapa
-      Eldorado), a grade acompanha o caminhão junto da rota original.
+    <td width="33%" valign="top">
+      <h3>1 · Baixe</h3>
+      Pegue o <b>MaxDevMod Launcher</b> no <a href="https://maxdevmod.com.br">site</a> ou na
+      <a href="https://github.com/Mateuslima09/MaxDevMod/releases/tag/launcher-v0.4.0">página da versão 0.4.0</a>
+      (<code>MaxDevMod-Launcher_0.4.0_x64-setup.exe</code>, 45 MB).
     </td>
-    <td width="50%" valign="top">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/images/dashboard-dark.png">
-        <source media="(prefers-color-scheme: light)" srcset="docs/images/dashboard-light.png">
-        <img alt="Painel principal: mapa, música tocando agora e clima" src="docs/images/dashboard-dark.png" width="100%">
-      </picture>
-      <h3>Painel e Mapa Original</h3>
-      Mapa ao lado da música, destino e clima da viagem em uma única tela, com alternância rápida para o mapa original
-      do caminhão e visual <b>Light Glassmorphism</b> ou modo escuro automático com os faróis.
+    <td width="33%" valign="top">
+      <h3>2 · Instale</h3>
+      Com o ETS2 e o ATS <b>fechados</b>, rode o instalador. Ele não pede administrador e cria o atalho
+      <b>MaxDevMod Launcher</b>.
     </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <img alt="Tela flutuante virtual na cabine" src="docs/tela-flutuante/previa-moldura.png" width="100%">
-      <h3>Tela Flutuante e Ajustar Tela</h3>
-      Posicione uma tela virtual configurável direto pelo celular ou ajuste bordas, proporção e tamanho do painel em
-      cada caminhão de mod (salvo por veículo).
-    </td>
-    <td width="50%" valign="top">
-      <img alt="YouTube Music, Spotify e Apple Music no painel" src="docs/images/youtube-music.png" width="100%">
-      <h3>Música e YouTube na cabine</h3>
-      YouTube, YouTube Music, Spotify e Apple Music com letras, playlists, legendas, qualidade e opção de escolher se o
-      áudio sai nos <b>alto-falantes da cabine</b> ou no dispositivo.
+    <td width="33%" valign="top">
+      <h3>3 · Jogue</h3>
+      Abra o Launcher, confira se o plugin está <b>Em dia</b> e clique em <b>Jogar ETS2</b> ou <b>Jogar ATS</b>. A tela
+      do caminhão liga junto.
     </td>
   </tr>
 </table>
 
-**App no PC:** acha o jogo, instala o plugin e o mod de telas, monta seus mapas e permite escolher a nitidez da tela
-(**Alta Definição 1536p** ou **Ultra 2048p**).
+> [!NOTE]
+> O instalador ainda não tem assinatura digital. Se o Windows SmartScreen avisar, clique em **Mais informações →
+> Executar assim mesmo**. O código de tudo o que ele instala está neste repositório.
+
+<br>
+
+## 🧩 Como funciona
 
 <p align="center">
-  <img alt="App do MaxDevMod no PC" src="docs/images/companion-games.png" width="80%">
+  <img src="docs/readme/arquitetura.jpg" width="100%" alt="Launcher no Windows, plugin dentro do jogo e as telas da cabine, do celular e do volante">
 </p>
 
----
+| Peça | Onde fica | O que faz |
+|---|---|---|
+| **Launcher** (`MaxDevMod.exe`) | `%LOCALAPPDATA%\Programs\MaxDevMod` | Acha os jogos, instala e confere o plugin, roda o motor que alimenta as telas, guarda suas contas e configurações e cuida das atualizações. |
+| **Plugin** (`maxdevmod.dll`) | `bin\win_x64\plugins` de cada jogo | Carregado pelo próprio jogo. Lê o caminhão ao vivo e desenha o MaxDevMod na tela real da cabine. |
+| **Telas** | Cabine, celular do jogo, seu celular, volante | Onde você usa tudo: a central no painel, o celular com <kbd>Alt</kbd>+<kbd>4</kbd> e o celular de verdade pelo QR Code. |
 
-## O Celular e Modo iPad
+O Launcher e o plugin conversam só dentro do seu PC. O celular real usa a sua rede Wi-Fi local. Nada passa por
+servidores do MaxDevMod, porque eles não existem.
 
-Abra e guarde a qualquer momento com **Alt+4** (segure **Alt** para usar com o mouse) ou espelhe no seu celular de
-verdade escaneando o QR Code no app do PC. Escolha entre **iPhone** ou **iPad** nos Ajustes!
+<br>
 
-<table>
-  <tr>
-    <td width="42%" valign="top" align="center">
-      <img alt="Modo iPad no MaxDevMod com widgets Liquid Glass e todos os apps" src="docs/images/ipad-home.jpg" width="100%"><br>
-      <b>Modo iPad (iPadOS)</b><br>
-      Relógio, clima, entrega ativa, <b>widget de música interativo</b> (play/pause, avançar/voltar e abrir app) e todos os apps em grade ampla.
-    </td>
-    <td width="58%" valign="top">
-      <h3>Principais apps do celular / iPad</h3>
-      <ul>
-        <li><b>Tutorial interativo de primeiro uso:</b> ensina teclas, navegação e apps na primeira abertura, com opção de rever em <i>Ajustes → Ver tutorial novamente</i>.</li>
-        <li><b>YouTube completo com controle de volume:</b> pesquise vídeos, canais e playlists com barra de volume sempre acessível (<code>−</code> / <code>+</code>, slider e mudo).</li>
-        <li><b>Comandos do caminhão:</b> vidros, suspensão a ar, giroflex, pisca-alerta, eixo, luz da cabine, buzinas, freio de mão e carreta.</li>
-        <li><b>TikTok e notificações da LIVE:</b> feed oficial + avisos com som no topo da tela quando alguém segue, envia presente ou compartilha sua LIVE.</li>
-        <li><b>Frete, Caminhão, Serviços, Personagem, Câmera e Tela Flutuante:</b> tudo acessível sem sair da estrada.</li>
-      </ul>
-      <br>
-      <img alt="Painel do caminhão espelhado no celular real" src="docs/images/phone-panel.png" width="100%">
-    </td>
-  </tr>
-</table>
-
----
-
-## Bolsa de Fretes, Garagem e Nupay (ao vivo)
-
-Tudo sincronizado diretamente com a memória do jogo — **sem precisar pausar ou reiniciar** (desativado automaticamente
-no TruckersMP):
+## 🖥️ O Launcher
 
 <table>
   <tr>
-    <td width="33%" valign="top" align="center">
-      <img alt="Bolsa de Fretes com fotos de cargas" src="ui/public/cargo/grains.jpg" width="100%"><br>
-      <b>Bolsa de Fretes</b><br>
-      Mercado de Fretes, Mercado de Cargas e Trabalho Rápido ao vivo com busca, filtros, fotos temáticas e tela de transição suave ao aceitar Trabalho Rápido.
+    <td width="50%" valign="top">
+      <img src="docs/readme/launcher-visao-geral.jpg" width="100%" alt="Visão geral do Launcher: tudo pronto para jogar">
+      <h3>Visão geral</h3>
+      O estado de tudo em um olhar: tela do caminhão ligada, plugin em dia nos dois jogos, versão instalada e os botões
+      <b>Jogar ETS2</b> e <b>Jogar ATS</b>.
     </td>
-    <td width="33%" valign="top" align="center">
-      <img alt="Minha Empresa — Caminhões e Carretas com fotos e Detalhes" src="ui/public/fleet/truck_euro.jpg" width="100%"><br>
-      <b>Minha Empresa & Detalhes</b><br>
-      Banners fotográficos para caminhões e carretas, ficha técnica completa (motor, chassi, placa, odômetro, conservação) e troca de caminhão ou engate de carreta na hora.
-    </td>
-    <td width="33%" valign="top" align="center">
-      <img alt="Garagens e Nupay ao vivo" src="ui/public/fleet/garage_hq.jpg" width="100%"><br>
-      <b>Garagens & Nupay ao vivo</b><br>
-      Visualize vagas ocupadas, faça upgrade de garagens (1 → 3 → 5 vagas) com preços reais e acompanhe saldo, extrato e empréstimos instantâneos no Nupay.
+    <td width="50%" valign="top">
+      <img src="docs/readme/launcher-tela.jpg" width="100%" alt="Tela do caminhão: motor, jogo e tela ao vivo">
+      <h3>Tela do caminhão</h3>
+      Veja ao vivo se o jogo está conectado e a tela desenhando (60 quadros/s). Divida com o mapa do jogo, escolha a
+      resolução (até Ultra) e o que fazer com a faixa lateral de cada caminhão.
     </td>
   </tr>
-</table>
-
----
-
-## Freios, Fumaça 3D e Suspensão
-
-<table>
   <tr>
-    <td width="52%" valign="top">
-      <img alt="HUD de temperatura dos freios do caminhão e carreta" src="docs/fadiga-freio/hud-previa.png" width="100%">
+    <td width="50%" valign="top">
+      <img src="docs/readme/launcher-mapas.jpg" width="100%" alt="Mapas: mapa do jogo ou Mapa Vivo, por perfil">
+      <h3>Mapas e Mapa Vivo</h3>
+      Escolha, por perfil, de onde vem o mapa do GPS. Em mapas protegidos (como os da ModFy), o <b>Mapa Vivo</b> monta
+      as estradas a partir da memória do jogo enquanto você dirige.
     </td>
-    <td width="48%" valign="top">
-      <ul>
-        <li><b>Fadiga e temperatura dos freios (Brake Fade):</b> simulação realista e independente dos discos de freio do cavalo mecânico e das carretas, com avisos sonoros e chiar de freio nas descidas de serra.</li>
-        <li><b>Fumaça 3D nas rodas:</b> fumaça dinâmica saindo das rodas do caminhão e de cada carreta (incluindo bitrem e rodotrem) conforme a temperatura sobe (Laranja → Vermelho → Superaquecido), reagindo à velocidade e ao vento.</li>
-        <li><b>Suspensão a ar automática:</b> controle manual ou retorno automático calibrado direto pelo app Suspensão no celular.</li>
-      </ul>
+    <td width="50%" valign="top">
+      <img src="docs/readme/launcher-celular.jpg" width="100%" alt="Celular e volante: três QR Codes">
+      <h3>Celular e volante</h3>
+      Três QR Codes: o painel do caminhão no seu celular, o celular do jogo e o <b>volante pelo giroscópio</b>, com
+      acelerador e freio na tela.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/readme/launcher-personagem.jpg" width="100%" alt="Personagem: escolha quem desce do caminhão">
+      <h3>Personagem</h3>
+      Ligue o Modo Personagem, ajuste a sensibilidade do mouse a pé e escolha quem desce do caminhão.
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/readme/launcher-atualizacoes.jpg" width="100%" alt="Atualizações em 8 etapas, com assinatura e backup">
+      <h3>Atualizações seguras</h3>
+      Você decide quando atualizar. Cada versão passa por 8 etapas: assinatura do MaxDevMod, SHA-256 de cada arquivo,
+      backup e volta automática se algo falhar no meio.
     </td>
   </tr>
 </table>
-
----
-
-## Câmera de Ré
-
-Engate a ré e o painel muda automaticamente para a **câmera de ré** (na traseira da carreta, se engatada, ou na do
-caminhão):
-
-- **Linhas guia dinâmicas** (vermelha 1 m, amarela 2 m, verde 3 m) que curvam com o volante (e invertem com carreta).
-- **Sensores de estacionamento** com bipe progressivo e distância em metros ao lado da imagem.
-- Renderizada a partir do mapa do jogo (ruas reais, prédios 3D e caminhões de outros jogadores no TruckersMP).
-
----
-
-## Modo Personagem (beta)
-
-Pare o caminhão, aperte **F8** e desça para andar pelo mundo em 1ª ou 3ª pessoa (single player, completo no ETS2):
-
-- Andar, correr (`Shift`), pular (`Espaço`), agachar (`Ctrl`), porta do motorista animada e **motorista sentado oculto automaticamente na cabine** enquanto você está fora.
-- **HUD Liquid Glass** na base da tela mostrando os comandos disponíveis no momento.
-- **Nota fiscal e engate manual:** assine a nota com o conferente (`E`) e acople/desacople a quinta roda manualmente.
-- **Abastecimento manual com frentista:** abasteça no tanque (`E`) e pague o frentista pelo **balão 3D Liquid Glass** na frente do caminhão.
-
----
-
-## Veículos e Detecção de Telas
-
-O MaxDevMod funciona **na própria tela do caminhão** ou **no tablet do MaxDevMod** (comprado na oficina):
-
-| American Truck Simulator (1.62) | Euro Truck Simulator 2 (1.62) |
-|---|---|
-| Freightliner Cascadia (2019 e 2024) | DAF XF e XG/XG+ 2021, XF Electric e XD (e DAF 2021 do Jasper) |
-| Kenworth T680 (2022) | Scania S e R (tela 7" ou Smart Dash) e S BEV |
-| Volvo VNL (2018 e 2025) e VNR Electric | Iveco S-Way · Renault T (2024) · Volvo FH (2021 e 2024) |
-| Western Star 5700XE e 57X | MAN TGX (2020) |
-| **Carros:** Ford Bronco (2024) e F-150 (2023) | Ônibus Oyuncuyusbis: Travego 16 SHD, MAN Lion's Coach, Setra S 531 DT e S 516 HD/2 |
-
-- **Mods de caminhão com tela de GPS:** scanner automático de interiores, acessórios de cabine e scripts `ui::map` (até 48 slots de mod) **+ detector ao vivo no DirectX 11** que identifica a tela de GPS mesmo em mods trancados/criptografados!
-- **Todos os outros caminhões:** compatíveis via **Tablet do MaxDevMod** na oficina ou pela **Tela Flutuante**.
 
 <details>
-<summary><b>O som nos alto-falantes do caminhão (ETS2)</b></summary>
+<summary><b>Mais telas do Launcher</b>: Contas e Controles</summary>
+<br>
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/readme/launcher-contas.jpg" width="100%" alt="Contas: YouTube, Spotify, TikTok e Apple Music">
+      <b>Contas.</b> Entre no YouTube, YouTube Music, Spotify, TikTok e Apple Music pelos sites oficiais, no mesmo
+      perfil que a cabine usa.
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/readme/launcher-controles.jpg" width="100%" alt="Controles: atalhos, abrir com o jogo e recursos">
+      <b>Controles.</b> Abrir e fechar junto com o jogo, tecla da tela, atalhos do volante ou do controle, Modo
+      Personagem e cada recurso ligado ou desligado.
+    </td>
+  </tr>
+</table>
+
+Ainda no Launcher: **Multimídia** (papel de parede da tela), **Instalação** (plugin em cada jogo), **Reparar**,
+**Histórico** de operações (sem dados pessoais) e **Desinstalar**, que tira tudo o que o MaxDevMod pôs no PC.
+</details>
+
 <br>
 
-A música sai dos alto-falantes reais da cabine onde eles existem nos caminhões abaixo (os demais tocam em estéreo):
+## 🚛 Na cabine
+
+### Central multimídia
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/images/maps-dark.png" width="100%" alt="GPS com o mapa do próprio jogo">
+      <b>GPS com o seu mapa.</b> Desenhado a partir do mapa instalado no seu PC, com DLCs e mods de mapa (ProMods, Minas
+      Gerais e outros), rota curva a curva e destino enviado direto para o GPS do jogo.
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/images/dashboard-dark.png" width="100%" alt="Painel com mapa, música e clima">
+      <b>Painel.</b> Mapa, música tocando e clima da viagem na mesma tela, com modo escuro automático quando você
+      acende os faróis.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/images/youtube-music.png" width="100%" alt="YouTube Music, Spotify e Apple Music na cabine">
+      <b>Música e vídeo.</b> YouTube, YouTube Music, Spotify e Apple Music, com o som saindo nos <b>alto-falantes da
+      cabine</b>, onde o caminhão tem.
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/tela-flutuante/previa-moldura.png" width="100%" alt="Tela flutuante na cabine">
+      <b>Tela flutuante.</b> Caminhão sem tela de GPS? Ponha uma tela virtual onde quiser, ou use o tablet do MaxDevMod
+      comprado na oficina.
+    </td>
+  </tr>
+</table>
+
+### Celular e iPad dentro do jogo
+
+<table>
+  <tr>
+    <td width="34%" valign="top" align="center">
+      <img src="docs/images/ipad-home.jpg" width="100%" alt="Modo iPad">
+    </td>
+    <td width="66%" valign="top">
+      Abra com <kbd>Alt</kbd>+<kbd>4</kbd> (segure <kbd>Alt</kbd> para usar o mouse) ou espelhe no seu celular pelo QR
+      Code. Escolha <b>iPhone</b> ou <b>iPad</b> nos Ajustes.
+      <ul>
+        <li><b>Comandos do caminhão:</b> vidros, suspensão a ar, giroflex, pisca-alerta, eixo, luz da cabine, buzinas, freio de mão e carreta.</li>
+        <li><b>Empresa ao vivo:</b> Bolsa de Fretes, Minha Empresa, garagens e o banco Nupay com extrato e empréstimos, sem pausar o jogo.</li>
+        <li><b>TikTok e LIVE:</b> feed e avisos com som quando alguém segue, envia presente ou compartilha a sua LIVE.</li>
+        <li><b>Tutorial de primeiro uso</b>, YouTube com controle de volume e uma tela de Ajustes com a identidade do MaxDevMod.</li>
+      </ul>
+      <img src="docs/images/phone-panel.png" width="100%" alt="Painel do caminhão no celular real">
+    </td>
+  </tr>
+</table>
+
+### Segurança na estrada
+
+<table>
+  <tr>
+    <td width="45%" valign="top">
+      <img src="docs/fadiga-freio/hud-previa.png" width="100%" alt="HUD de temperatura dos freios">
+    </td>
+    <td width="55%" valign="top">
+      <ul>
+        <li><b>Freios que esquentam:</b> temperatura de cada eixo do cavalo e das carretas, avisos sonoros, chiado nas descidas de serra e <b>fumaça 3D</b> nas rodas. O HUD pode ser movido, redimensionado e ficar transparente.</li>
+        <li><b>Aviso de radar:</b> voz, bipe e alerta na tela antes das câmeras de velocidade do mapa, inclusive nos mapas protegidos. Ajuste em <i>Ajustes › Radar</i>.</li>
+        <li><b>Câmera de ré:</b> engatou a ré, o painel mostra a câmera com linhas-guia que curvam com o volante e sensores com bipe e distância em metros.</li>
+        <li><b>Suspensão a ar automática:</b> ajusta sozinha pela velocidade, estrada ruim, carga e frenagem.</li>
+      </ul>
+    </td>
+  </tr>
+</table>
+
+### Modo Personagem (beta)
+
+Pare o caminhão, aperte <kbd>F8</kbd> e desça para andar a pé em 1ª ou 3ª pessoa (single player). Ande, corra
+(<kbd>Shift</kbd>), pule (<kbd>Espaço</kbd>) e agache (<kbd>Ctrl</kbd>). Assine a **nota fiscal** com o conferente,
+engate a carreta **na mão** na quinta roda e **abasteça** pagando o frentista. Um HUD na base da tela mostra as teclas
+de cada momento.
+
+<br>
+
+## ✨ Novidades do Launcher 0.4.0
+
+- **Instalador próprio do Launcher**, que já leva o plugin `maxdevmod.dll` e as telas da cabine.
+- **Tudo com o nome MaxDevMod:** plugin `maxdevmod.dll` e pasta de dados em `Documentos\MaxDevMod`.
+- **Abertura "Ignição" com som**, e a tela do caminhão acompanha a abertura escolhida.
+- **Aviso de radar** com voz, bipe e alerta na tela.
+- **GPS:** a rota se mantém quando você sai um pouco da estrada, e os pátios e estradas do Mapa Vivo saem no lugar certo.
+- **HUD dos freios:** mover, redimensionar e deixar transparente.
+- **Menos travadas:** o navegador do motor fica atrás do jogo na placa de vídeo, e o som não engasga quando o jogo pesa.
+
+Histórico completo: [CHANGELOG.md](CHANGELOG.md) e a [página de releases](https://github.com/Mateuslima09/MaxDevMod/releases).
+
+<br>
+
+## 🚚 Caminhões compatíveis
+
+O MaxDevMod aparece **na própria tela do caminhão** nos modelos abaixo e, em qualquer outro, pelo **tablet do
+MaxDevMod** (comprado na oficina) ou pela **tela flutuante**.
+
+| Euro Truck Simulator 2 (1.62) | American Truck Simulator (1.62) |
+|---|---|
+| DAF XF e XG/XG+ 2021, XF Electric e XD | Freightliner Cascadia (2019 e 2024) |
+| Scania S e R (tela 7" ou Smart Dash) e S BEV | Kenworth T680 (2022) |
+| Iveco S-Way · Renault T (2024) · Volvo FH (2021 e 2024) | Volvo VNL (2018 e 2025) e VNR Electric |
+| MAN TGX (2020) | Western Star 5700XE e 57X |
+| Ônibus: Travego 16 SHD, MAN Lion's Coach, Setra S 531 DT e S 516 HD/2 | Carros: Ford Bronco (2024) e F-150 (2023) |
+
+**Mods de caminhão:** um scanner acha a tela de GPS nos interiores e acessórios de cabine, e um detector ao vivo no
+DirectX 11 encontra a tela mesmo em mods trancados.
+
+<details>
+<summary><b>Som nos alto-falantes da cabine (ETS2)</b></summary>
+<br>
 
 - **Scania S e R (2016), S BEV:** woofers nas portas, tweeters nas colunas, grave no teto
 - **Scania R (2009), Streamline:** woofers nas portas, tweeters nas colunas
@@ -228,61 +273,104 @@ A música sai dos alto-falantes reais da cabine onde eles existem nos caminhões
 - **Volvo FH (2021, 2024), FH16 (2009 e 2012):** portas e grave na parede traseira
 - **Iveco Stralis, Hi-Way e S-Way:** portas, colunas e console superior
 - **Renault Magnum, Premium, T e E-Tech T:** portas, colunas, teto e parede traseira
-- **Scania PGR do JuseeTV:** acompanha os alto-falantes das peças instaladas
 
+Os outros caminhões tocam em estéreo.
 </details>
 
----
-
-## Instalação e Suporte
-
-1. Baixe o instalador na [última versão (v2.5.3)](https://github.com/Mateuslima09/MaxDevMod/releases/latest) e execute com o ETS2 e o ATS **fechados**.
-2. O app abre e guia você automaticamente: encontra o jogo, instala o plugin (`westplay.dll`) e o mod de telas (`westplay.scs`) e monta seu mapa.
-3. Para instalar também no outro jogo, vá em **Configuração → Outros jogos → Instalar**.
-4. Abra o jogo em **DirectX 11** e entre no caminhão.
-
-> **Aviso do Windows:** o instalador não possui assinatura digital. Se o Windows SmartScreen exibir um aviso, clique em **Mais informações → Executar assim mesmo**.
-
-**Precisa de ajuda com algum erro?** Abra o app do MaxDevMod, vá em **Sobre → Diagnóstico** e clique em **Gerar relatório completo (.txt)**. Ele verifica automaticamente a DLL, o mod, o DirectX 11 e possíveis crashes do jogo, salva um arquivo `.txt` (sem dados pessoais) e abre a pasta pronto para envio.
-
-**Requisitos:** Windows 10 ou 11 (64 bits), **ETS2 1.62** e/ou **ATS 1.62** em DirectX 11 (outras versões podem funcionar) e Microsoft Edge WebView2 (já incluso no Windows 11; instalado automaticamente se faltar).
-
-## Privacidade
-
-O MaxDevMod não possui servidores próprios, contas próprias nem coleta de dados:
-
-- Logins em Apple Music, Spotify, YouTube e TikTok acontecem diretamente nos sites oficiais dentro do seu PC.
-- Seu mapa é gerado localmente a partir do seu próprio jogo.
-- O celular pelo QR Code comunica-se apenas com o seu PC na rede Wi-Fi local.
-
-<details>
-<summary><b>Compilar a partir do código</b></summary>
 <br>
 
-Requisitos no Windows: [Rust](https://rustup.rs) (stable) e [Node.js](https://nodejs.org) 24.
+## 🔒 Privacidade e TruckersMP
+
+- **Sem servidores, sem conta MaxDevMod, sem coleta de dados.** Os logins de música e vídeo acontecem nos sites oficiais, dentro do seu PC.
+- **O mapa é montado no seu PC**, a partir do seu próprio jogo.
+- **O celular fala só com o seu PC**, pela rede Wi-Fi local.
+- **TruckersMP:** a empresa ao vivo e o Modo Personagem se desligam sozinhos no multiplayer, e a tela continua funcionando.
+
+<br>
+
+## ❓ Perguntas frequentes
+
+<details>
+<summary><b>Preciso instalar o MaxDevMod 2.5.3 antes do Launcher?</b></summary>
+<br>
+Não. O Launcher 0.4.0 já traz o plugin e as telas da cabine. Se você tem o app antigo, o Launcher reconhece essa
+instalação.
+</details>
+
+<details>
+<summary><b>O Launcher atualiza sozinho?</b></summary>
+<br>
+Ele avisa quando sai uma versão nova, ao abrir e a cada 6 horas (dá para desligar). Nada é instalado sem você pedir.
+</details>
+
+<details>
+<summary><b>A tela do caminhão ficou preta ou não aparece.</b></summary>
+<br>
+Confira em <b>Tela do caminhão</b> se o jogo aparece como <i>conectado</i> e o jogo está em <b>DirectX 11</b>. Se o
+plugin aparecer como diferente em <b>Instalação</b>, feche o jogo, abra o Launcher de novo e depois o jogo. Persistindo,
+use <b>Reparar</b>.
+</details>
+
+<details>
+<summary><b>Funciona com o meu mapa de mod?</b></summary>
+<br>
+Sim. Mapas comuns são lidos dos arquivos. Mapas protegidos usam o <b>Mapa Vivo</b>, que monta as estradas enquanto você
+dirige, ficando mais completo a cada viagem.
+</details>
+
+<details>
+<summary><b>Como desinstalo?</b></summary>
+<br>
+Launcher → <b>Desinstalar</b>. Ele tira o plugin dos jogos, as pastas do MaxDevMod e os atalhos. Seus saves do jogo não
+são tocados.
+</details>
+
+<br>
+
+## 🛠️ Para desenvolvedores
+
+<details>
+<summary><b>Estrutura e compilação</b></summary>
+<br>
+
+O MaxDevMod é escrito em **Rust** (plugin, motor e Launcher, com Tauri 2) e **TypeScript/React** (telas da cabine). O
+código do Launcher está no branch [`launcher/v0.4.0`](https://github.com/Mateuslima09/MaxDevMod/tree/launcher/v0.4.0).
+
+| Pasta | O que é |
+|---|---|
+| `launcher/` | MaxDevMod Launcher (Tauri 2, interface em HTML/CSS/JS puros) |
+| `crates/plugin` | O plugin do jogo (`maxdevmod.dll`) |
+| `crates/motor` | O motor que roda dentro do Launcher e alimenta as telas |
+| `crates/mapdata` | Leitura dos mapas, Mapa Vivo e radares |
+| `crates/host`, `crates/setup`, `crates/shared` | Serviços, detecção dos jogos e tipos comuns |
+| `ui/` | Telas da cabine e do celular (React + Vite) |
+| `site/` | O site [maxdevmod.com.br](https://maxdevmod.com.br) |
+
+Requisitos no Windows: [Rust](https://rustup.rs) stable e [Node.js](https://nodejs.org) 24.
 
 ```powershell
 npm install
-cargo build --release -p westplay-plugin
-npm run build:release
+powershell -ExecutionPolicy Bypass -File launcher\tools\instalador.ps1   # plugin + telas + instalador do Launcher
+cargo test -p maxdev-launcher                                            # testes do Launcher
 ```
 
+O instalador sai em `target\release\bundle\nsis`. O protocolo de atualização está em
+`docs/launcher/UPDATE-PROTOCOL.md`.
 </details>
 
-## Créditos
+<br>
 
-O MaxDevMod é baseado no [WestPlay](https://github.com/enes-less/WestPlay), de enes-less, criado para o Euro Truck
-Simulator 2. Para apoiar o autor do WestPlay original, veja o [Kreosus dele](https://kreosus.com/enes-less).
+## 🙏 Créditos
 
-Gostou do MaxDevMod? Deixe uma estrela no repositório:
+O MaxDevMod nasceu do [WestPlay](https://github.com/enes-less/WestPlay), de enes-less, para o Euro Truck Simulator 2.
+Para apoiar o autor original, veja o [Kreosus dele](https://kreosus.com/enes-less).
 
-<p>
-  <a href="https://github.com/Mateuslima09/MaxDevMod"><img alt="Deixe uma estrela no GitHub" src="https://img.shields.io/badge/GitHub-MaxDevMod-e53935?style=for-the-badge"></a>
-</p>
+Gostou? Deixe uma ⭐ no repositório. Isso ajuda mais gente a encontrar o MaxDevMod.
 
-## Licença
+## 📄 Licença
 
-Distribuído sob a licença **GNU General Public License v3.0 ou posterior (GPL-3.0-or-later)**. Veja [LICENSE](LICENSE),
+**GNU General Public License v3.0 ou posterior (GPL-3.0-or-later).** Veja [LICENSE](LICENSE),
 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) e [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-<sub>O MaxDevMod é um projeto independente, sem ligação ou endosso da Apple, SCS Software, Spotify, Google, TikTok, Nubank ou montadoras. Marcas citadas pertencem aos seus respectivos proprietários.</sub>
+<sub>O MaxDevMod é um projeto independente, sem ligação ou endosso da SCS Software, Apple, Spotify, Google, TikTok,
+Nubank ou das montadoras. As marcas citadas pertencem aos seus donos.</sub>
