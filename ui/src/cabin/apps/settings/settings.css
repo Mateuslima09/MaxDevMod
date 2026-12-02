@@ -1,11 +1,25 @@
-/* The Settings app (SettingsApp.tsx): iOS 26's Settings, sized for the cab (about 1.35 px per iPhone point:
-   52 pt rows are 70 px, 17 pt text is 24 px), in Apple's colours (shell/apple.css). */
+/* The Settings app (SettingsApp.tsx), in MaxDevMod's own look (the Launcher's and the site's): graphite plates,
+   silver glyphs, the logo's speed stripes and red only for what's pressed or on. Rows are 70 px, text 24 px. */
 
 .settings-app {
+  /* The plates under the list's glyphs: brushed graphite in the dark, light steel in the light. */
+  --hub-plate: linear-gradient(160deg, #2a2f37 0%, #181b21 100%);
+  --hub-plate-rim: rgb(255 255 255 / 0.14);
+  --hub-glyph: #d9dde3;
+  --hub-tile: linear-gradient(180deg, rgb(28 32 38 / 0.92), rgb(20 23 28 / 0.92));
+  --hub-rule: rgb(255 255 255 / 0.08);
   border-radius: var(--panel-radius);
   background: var(--apple-background);
   color: var(--apple-label);
   overflow: hidden;
+}
+
+.shell.appearance-light .settings-app {
+  --hub-plate: linear-gradient(160deg, #ffffff 0%, #e4e7ec 100%);
+  --hub-plate-rim: rgb(20 22 26 / 0.12);
+  --hub-glyph: #3a404a;
+  --hub-tile: #fff;
+  --hub-rule: rgb(20 22 26 / 0.1);
 }
 
 .settings-page {
@@ -49,17 +63,244 @@
 }
 
 .settings-scroll.list {
-  padding-top: 26px;
+  gap: 20px;
+  padding: 24px 30px 28px;
 }
 
 /* The list's large title (its height is LARGE_TITLE_HEIGHT in SettingsApp.tsx). */
 .settings-large-title {
+  margin: 0;
+  font-size: calc(40px * var(--text-scale, 1));
+  line-height: 1.2;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* The list's head: the speed stripes, then its name in capitals (its height is LARGE_TITLE_HEIGHT). */
+.settings-hero {
   flex: none;
-  margin: 0 0 -14px 6px;
-  font-size: calc(46px * var(--text-scale, 1));
-  line-height: 1.22;
-  font-weight: 750;
-  letter-spacing: -0.01em;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 0 0 -4px 4px;
+}
+
+.mdm-stripes {
+  flex: none;
+  display: grid;
+  gap: 5px;
+  width: 38px;
+}
+
+.mdm-stripes i {
+  display: block;
+  height: 4px;
+  border-radius: 4px;
+  background: var(--mdm-red);
+  justify-self: end;
+}
+
+.mdm-stripes i:nth-child(1) {
+  width: 100%;
+}
+
+.mdm-stripes i:nth-child(2) {
+  width: 72%;
+  opacity: 0.8;
+}
+
+.mdm-stripes i:nth-child(3) {
+  width: 46%;
+  opacity: 0.6;
+}
+
+/* A section: its name in small spaced capitals, on a rule that runs to the edge. */
+.settings-hub-section {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.settings-hub-title {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 0 4px;
+  font-size: calc(16px * var(--text-scale, 1));
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--apple-label-secondary);
+}
+
+.settings-hub-title::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--hub-rule);
+}
+
+.settings-hub-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+/* An item: a graphite tile, its glyph on a plate, its name and what it holds; red edge and glow when pressed. */
+.shell .settings-hub-tile {
+  position: relative;
+  min-height: 86px;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 0 18px 0 16px;
+  border-radius: 16px;
+  background: var(--hub-tile);
+  border: 1px solid var(--mdm-border);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.05),
+    0 6px 18px rgb(0 0 0 / 0.22);
+  color: var(--apple-label);
+  text-align: left;
+  overflow: hidden;
+  transition:
+    border-color 160ms var(--motion-ease),
+    background 160ms var(--motion-ease),
+    transform 160ms var(--motion-ease);
+}
+
+.shell .settings-hub-tile.wide {
+  grid-column: 1 / -1;
+}
+
+/* The red edge, hidden until pressed. */
+.shell .settings-hub-tile::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 18px;
+  bottom: 18px;
+  width: 4px;
+  border-radius: 0 4px 4px 0;
+  background: var(--mdm-red);
+  opacity: 0;
+  transition: opacity 160ms var(--motion-ease);
+}
+
+.shell .settings-hub-tile:active {
+  border-color: var(--mdm-red-border);
+  background: var(--mdm-red-soft);
+  transform: scale(0.985);
+}
+
+.shell .settings-hub-tile:active::before {
+  opacity: 1;
+}
+
+.settings-hub-plate {
+  flex: none;
+  width: 58px;
+  height: 58px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  background: var(--hub-plate);
+  border: 1px solid var(--hub-plate-rim);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08);
+  color: var(--hub-glyph);
+}
+
+.settings-hub-plate svg {
+  width: 30px;
+  height: 30px;
+}
+
+.shell .settings-hub-tile:active .settings-hub-plate {
+  color: var(--mdm-red-bright);
+}
+
+.settings-hub-words {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.settings-hub-label {
+  font-size: calc(24px * var(--text-scale, 1));
+  font-weight: 650;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.settings-hub-hint {
+  font-size: calc(17px * var(--text-scale, 1));
+  line-height: 1.25;
+  color: var(--apple-label-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The value (Appearance's), as a readout on the dash. */
+.settings-hub-value {
+  flex: none;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--mdm-border-strong);
+  background: var(--apple-fill-quaternary);
+  font-size: calc(16px * var(--text-scale, 1));
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+  color: var(--apple-label-secondary);
+}
+
+.settings-hub-arrow {
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--apple-label-tertiary);
+}
+
+/* The list's end: the mark, the name as the logo writes it, and the version. */
+.settings-signature {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 6px;
+  font-size: calc(15px * var(--text-scale, 1));
+  font-weight: 800;
+  letter-spacing: 0.2em;
+  color: var(--apple-label-tertiary);
+}
+
+.settings-signature b {
+  color: var(--mdm-red);
+  font-weight: 800;
+}
+
+.settings-signature .mdm-stripes {
+  width: 22px;
+  gap: 3px;
+}
+
+.settings-signature .mdm-stripes i {
+  height: 2px;
+}
+
+.settings-signature-version {
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
 }
 
 /* The bar: the back button, and the page's title centred. */
@@ -111,7 +352,7 @@
   position: relative;
   width: 60px;
   height: 60px;
-  border-radius: 50%;
+  border-radius: 14px;
   display: grid;
   place-items: center;
   padding-right: 3px;
@@ -152,7 +393,7 @@
 
 /* A frosted graphite card of rows (MAXDEV MOD Light Glassmorphism). */
 .settings-card {
-  border-radius: 26px;
+  border-radius: 16px;
   background: var(--apple-card);
   border: 1px solid var(--mdm-border);
   box-shadow:
@@ -205,6 +446,7 @@
 
 .settings-tile {
   flex: none;
+  color: #fff;
   width: 40px;
   height: 40px;
   border-radius: 11px;
@@ -244,7 +486,7 @@
 }
 
 .apple-switch.on {
-  background: var(--apple-green);
+  background: var(--mdm-red);
 }
 
 .apple-switch-thumb {
