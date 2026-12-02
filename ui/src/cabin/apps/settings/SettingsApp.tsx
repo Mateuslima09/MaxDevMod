@@ -23,6 +23,7 @@ import {
   ChevronGlyph,
   DashboardGlyph,
   NowPlayingGlyph,
+  RadarTileGlyph,
   ReversingGlyph,
   ScreenFitGlyph,
   SoundGlyph,
@@ -31,7 +32,11 @@ import {
 import { type SettingsPage, useSettings } from './settings'
 import { beeper } from '../../reversing/beeper'
 import { BEEP_VOLUMES, useReversingSettings } from '../../reversing/settings'
+import { useRadarSettings } from '../../radar/settings'
 import './settings.css'
+import { RadarPage } from '../../radar/RadarSettingsPage'
+import { RADAR_WORDS } from '../../radar/words'
+import { languageOf } from '../../state/strings'
 import {
   cabClock,
   EQUALIZER_BANDS,
@@ -87,6 +92,8 @@ function PageContent({ page }: { page: SettingsPage }) {
       return <ScreenFitPage />
     case 'reversing':
       return <ReversingPage />
+    case 'radar':
+      return <RadarPage />
   }
 }
 
@@ -104,6 +111,8 @@ function ListPage() {
   const mode = useCabin((state) => state.appearanceMode)
   const wanted = useWantedAppearance()
   const hub = text.settings.hub
+  const radar = RADAR_WORDS[languageOf(useLive((state) => state.gameLanguage))]
+  const radarOn = useRadarSettings((state) => state.on)
   return (
     <Page title={text.apps.settings} list>
       <HubSection title={hub.look}>
@@ -142,6 +151,14 @@ function ListPage() {
           label={text.reversing.title}
           hint={hub.reversingHint}
           onOpen={() => open('reversing')}
+        />
+        <HubTile
+          icon={<RadarTileGlyph />}
+          label={radar.title}
+          hint={radar.hint}
+          value={radarOn ? undefined : radar.off}
+          onOpen={() => open('radar')}
+          wide
         />
       </HubSection>
       <HubSection title={hub.screen}>
@@ -697,7 +714,7 @@ function BeepVolumeSlider() {
   )
 }
 
-function VolumeGlyph({ loud }: { loud: boolean }) {
+export function VolumeGlyph({ loud }: { loud: boolean }) {
   return (
     <svg
       viewBox="0 0 24 24"
@@ -790,7 +807,7 @@ function EqualizerPage() {
 }
 
 /** A row picked from those in its card, a blue tick on the one picked. */
-function CheckRow({ label, on, onPick }: { label: string; on: boolean; onPick: () => void }) {
+export function CheckRow({ label, on, onPick }: { label: string; on: boolean; onPick: () => void }) {
   return (
     <button type="button" role="radio" aria-checked={on} className="settings-row" onClick={onPick}>
       <span className="settings-label">{label}</span>
@@ -971,7 +988,7 @@ function Waveform() {
  * the title is large at the top of the content, and the bar's small one takes over once it scrolls under.
  * Content scrolled under the bar fades and blurs away, iOS 26's edge.
  */
-function Page({ title, list = false, children }: { title: string; list?: boolean; children: ReactNode }) {
+export function Page({ title, list = false, children }: { title: string; list?: boolean; children: ReactNode }) {
   const text = useText()
   const back = useSettings((state) => state.back)
   const [scrolled, setScrolled] = useState(false)
@@ -1009,7 +1026,7 @@ function Page({ title, list = false, children }: { title: string; list?: boolean
 /** How far the list scrolls before its large title is under the bar (settings.css: .settings-large-title). */
 const LARGE_TITLE_HEIGHT = 64
 
-function Group({ header, footer, children }: { header?: string; footer?: string; children: ReactNode }) {
+export function Group({ header, footer, children }: { header?: string; footer?: string; children: ReactNode }) {
   return (
     <div className="settings-group">
       {header && <h2 className="settings-group-header">{header}</h2>}
@@ -1040,7 +1057,7 @@ function RowStart({ label, tile, icon }: RowLabel) {
 }
 
 /** A row that opens a page: its value in grey, and a chevron. */
-function NavRow({ value, onOpen, ...start }: RowLabel & { value?: string; onOpen: () => void }) {
+export function NavRow({ value, onOpen, ...start }: RowLabel & { value?: string; onOpen: () => void }) {
   return (
     <button type="button" className={start.tile ? 'settings-row with-tile' : 'settings-row'} onClick={onOpen}>
       <RowStart {...start} />
@@ -1053,7 +1070,7 @@ function NavRow({ value, onOpen, ...start }: RowLabel & { value?: string; onOpen
 }
 
 /** A row with a switch; the whole row flips it (a big target on a truck's screen). */
-function SwitchRow({ on, onToggle, ...start }: RowLabel & { on: boolean; onToggle: (on: boolean) => void }) {
+export function SwitchRow({ on, onToggle, ...start }: RowLabel & { on: boolean; onToggle: (on: boolean) => void }) {
   return (
     <button
       type="button"

@@ -24,6 +24,10 @@ import { connectHost, useCabin, useLive } from './state/store'
 import { languageOf } from './state/strings'
 import { followTimeZone } from './state/timeZone'
 import { startReversePreview } from './reversing/preview'
+import { followRadars } from './radar/follow'
+import { followRadarMarkers } from './radar/mapMarkers'
+import { startRadarPreview } from './radar/preview'
+import { RadarAlert } from './radar/RadarAlert'
 
 /**
  * Plain browser previews have no truck to power the screen; they show it as if the electrics were on.
@@ -45,6 +49,10 @@ export function CabinApp() {
   useEffect(() => pauseYouTubeMusicWithGame(), [])
   // One of them at a time: the newest to start plays on, the others pause (apps/oneAtATime.ts).
   useEffect(() => oneAtATime([youtubePlayer, spotifyPlayer, appleMusicPlayer, youtubeMusicPlayer]), [])
+  // Speed cameras ahead: warned of by voice, chime and on the screen, and shown on the map (radar/).
+  useEffect(() => followRadars([youtubePlayer, spotifyPlayer, appleMusicPlayer, youtubeMusicPlayer]), [])
+  useEffect(() => followRadarMarkers(), [])
+  useEffect(() => startRadarPreview(), [])
   // The player's keybinds pressed in the game: the music's volume, or play/pause (apps/keybinds.ts).
   useEffect(() => followKeybinds(), [])
   // The clock where the truck is: its country's time zone, as the game's own clock (state/timeZone.ts).
@@ -75,6 +83,8 @@ export function CabinApp() {
         <>
           {/* In reverse, the reversing camera over the screen (reversing/ReversingCamera.tsx). */}
           {powered && <ReversingCamera />}
+          {/* A speed camera ahead (radar/RadarAlert.tsx), over the screen. */}
+          {powered && <RadarAlert />}
           {FOLLOW_POWER && phase !== 'on' && <BootScreen phase={phase} />}
           {/* In a plain browser the system cursor is there already. */}
           {isInHost() && <Cursor />}

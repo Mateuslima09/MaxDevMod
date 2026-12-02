@@ -13,6 +13,7 @@ export type SettingsPage =
   | 'equalizer'
   | 'screenFit'
   | 'reversing'
+  | 'radar'
 
 /** The page a page is within, where its back button goes (the list, but for the pages within a page). */
 export const PARENT: Partial<Record<SettingsPage, SettingsPage>> = { textSize: 'appearance', equalizer: 'sound' }
