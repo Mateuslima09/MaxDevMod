@@ -286,6 +286,7 @@ main::-webkit-scrollbar-thumb { background: var(--superficie-3); border-radius: 
 .suave { margin: 0; color: var(--texto-2); }
 .miudo { margin: 0; color: var(--texto-3); font-size: 12.5px; }
 .linha-botoes { display: flex; gap: 10px; flex-wrap: wrap; }
+.lista-simples { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
 
 /* ---------- atualização ---------- */
 .etapas li.feita { color: var(--texto-2); }

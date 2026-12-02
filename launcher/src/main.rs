@@ -230,6 +230,45 @@ fn abrir_registros() -> Result<(), String> {
     std::process::Command::new("explorer.exe").arg(&dir).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
+/// Relatório para o suporte, num arquivo só: o diagnóstico do motor (jogos, plugin, logs do plugin, do app e do
+/// jogo, problemas encontrados) mais o que o Launcher vê e o registro dele. Fica em `Documentos\MaxDevMod\logs`, sem o
+/// nome de usuário nos caminhos, e o Explorer abre com ele selecionado para o jogador mandar. Nada é enviado.
+#[tauri::command]
+async fn gerar_diagnostico() -> Result<maxdev_motor::diagnostics::DiagnosticReportResult, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let windows = {
+            use std::os::windows::process::CommandExt;
+            std::process::Command::new("cmd")
+                .args(["/c", "ver"])
+                .creation_flags(0x0800_0000)
+                .output()
+                .map(|s| String::from_utf8_lossy(&s.stdout).trim().to_owned())
+                .unwrap_or_default()
+        };
+        let situacao = serde_json::to_string_pretty(&deteccao::situacao()).unwrap_or_default();
+        let resumo = format!(
+            "MaxDevMod Launcher {} ({})\n{windows}\n\nO que o Launcher vê:\n{situacao}",
+            env!("CARGO_PKG_VERSION"),
+            if deteccao::pasta_launcher().is_some() { "instalado" } else { "cópia solta" },
+        );
+        let mut extras = Vec::new();
+        for nome in ["launcher.1.log", "launcher.log"] {
+            let Some(texto) = registro::pasta().and_then(|d| std::fs::read_to_string(d.join(nome)).ok()) else { continue };
+            let linhas: Vec<&str> = texto.lines().collect();
+            let ultimas = linhas[linhas.len().saturating_sub(400)..].join("\n");
+            extras.push((if nome == "launcher.log" { "REGISTRO DO LAUNCHER" } else { "REGISTRO ANTERIOR DO LAUNCHER" }, ultimas));
+        }
+        let feito = maxdev_motor::diagnostics::generate_with(&resumo, &extras);
+        match &feito {
+            Ok(r) => registro::linha(&format!("diagnóstico gerado ({} problema(s))", r.issues.len())),
+            Err(e) => registro::linha(&format!("diagnóstico: falhou: {e}")),
+        }
+        feito
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// As últimas operações registradas (mais recentes primeiro): `[segundos desde 1970, texto]`.
 #[tauri::command]
 fn historico() -> Vec<(u64, String)> {
@@ -493,6 +532,7 @@ fn main() {
             jogar,
             abrir_link,
             abrir_registros,
+            gerar_diagnostico,
             historico,
             plano_desinstalar,
             desinstalar_tudo,

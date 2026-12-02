@@ -99,7 +99,8 @@ function telaAdmin() {
       <div class="cartao-topo"><h3>Save</h3><button type="button" class="botao" data-acao="admSair">Sair do modo administrador</button></div>
       ${perfis.length ? `<select id="adm-save" class="adm-campo largo">${opcoes}</select>` : `<p class="suave">${a.carregando ? "Procurando perfis…" : "Nenhum perfil com save encontrado."}</p>`}
       <div class="linha-botoes"><button type="button" class="botao" data-acao="admRecarregar">${ICONES.girar}Recarregar</button></div>
-    </article>`;
+    </article>
+    ${cartaoDiagnostico()}`;
   if (!r) return `${topo}${a.carregando ? `<p class="suave">Lendo o save…</p>` : ""}</section>`;
   const donas = r.garagens.filter((g) => g.status !== 0);
   const livres = r.garagens.filter((g) => g.status === 0);

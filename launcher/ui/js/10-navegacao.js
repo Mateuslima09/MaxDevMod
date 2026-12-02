@@ -133,6 +133,8 @@ document.addEventListener("click", async (ev) => {
     carregar();
   } else if (alvo.dataset.acao === "escolher") {
     escolher();
+  } else if (alvo.dataset.acao === "diagnostico") {
+    gerarDiagnostico();
   } else if (alvo.dataset.acao === "registros") {
     chamar("abrir_registros").catch(() => {});
   } else if (alvo.dataset.acao === "procurar") {

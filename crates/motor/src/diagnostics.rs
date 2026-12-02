@@ -24,6 +24,12 @@ pub struct DiagnosticReportResult {
 /// Generates a full diagnostic report `.txt`, opens Explorer selecting it, and returns the
 /// file path, concise summary, and list of detected issues.
 pub fn generate(live_summary: &str) -> Result<DiagnosticReportResult, String> {
+    generate_with(live_summary, &[])
+}
+
+/// [`generate`], with more sections (title, text) at the end: the Launcher adds its own log. The user's folder in
+/// every path becomes `%USERPROFILE%`, so the report can be sent as it is.
+pub fn generate_with(live_summary: &str, extras: &[(&str, String)]) -> Result<DiagnosticReportResult, String> {
     let mut out = String::with_capacity(32 * 1024);
     let mut issues: Vec<String> = Vec::new();
 
@@ -51,7 +57,7 @@ pub fn generate(live_summary: &str) -> Result<DiagnosticReportResult, String> {
         issues.push("Nenhum jogo (ETS2 ou ATS) foi encontrado automaticamente na Steam.".into());
         let _ = writeln!(games_section, "Nenhum jogo encontrado automaticamente.");
     }
-    let bundled_dll = crate::lugares().plugin.clone().filter(|p| p.exists());
+    let bundled_dll = crate::LUGARES.get().and_then(|l| l.plugin.clone()).filter(|p| p.exists());
     let bundled_dll_len = bundled_dll.as_ref().and_then(|p| fs::metadata(p).ok().map(|m| m.len()));
 
     for game in &games {
@@ -232,6 +238,12 @@ pub fn generate(live_summary: &str) -> Result<DiagnosticReportResult, String> {
         let _ = writeln!(out, "{game_logs_section}");
     }
 
+    for (title, text) in extras {
+        let _ = writeln!(out, "=== {title} ===");
+        let _ = writeln!(out, "{text}\n");
+    }
+    let out = without_user(&out);
+
     let report_path = logs_dir.join(format!("MaxDevMod-Diagnostico-{stamp}.txt"));
     fs::write(&report_path, &out).map_err(|e| format!("Falha ao salvar relatorio: {e}"))?;
 
@@ -265,9 +277,56 @@ pub fn generate(live_summary: &str) -> Result<DiagnosticReportResult, String> {
 
     Ok(DiagnosticReportResult {
         path: report_path.display().to_string(),
-        summary,
+        summary: without_user(&summary),
         issues,
     })
+}
+
+/// `text` with the user's folder (`C:\Users\<name>`, any case, either slash) written as `%USERPROFILE%`.
+fn without_user(text: &str) -> String {
+    match std::env::var("USERPROFILE") {
+        Ok(profile) => without_folder(text, &profile),
+        Err(_) => text.to_owned(),
+    }
+}
+
+fn without_folder(text: &str, folder: &str) -> String {
+    if folder.len() < 4 {
+        return text.to_owned();
+    }
+    let mut out = text.to_owned();
+    for form in [folder.to_owned(), folder.replace('\\', "/")] {
+        let (lower_out, lower_form) = (out.to_ascii_lowercase(), form.to_ascii_lowercase());
+        let mut result = String::with_capacity(out.len());
+        let mut last = 0;
+        for (i, _) in lower_out.match_indices(&lower_form) {
+            // Only the whole folder name: `C:\Users\Maria` is not inside `C:\Users\Mariana`.
+            let next = out[i + form.len()..].chars().next();
+            if i < last || next.is_some_and(|c| c.is_alphanumeric() || "._-".contains(c)) {
+                continue;
+            }
+            result.push_str(&out[last..i]);
+            result.push_str("%USERPROFILE%");
+            last = i + form.len();
+        }
+        result.push_str(&out[last..]);
+        out = result;
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::without_folder;
+
+    #[test]
+    fn hides_the_user_folder() {
+        let text = r"C:\Users\Maria\Documents\x.txt e c:\users\maria\AppData e C:/Users/Maria/y e C:\Users\Mariana";
+        assert_eq!(
+            without_folder(text, r"C:\Users\Maria"),
+            r"%USERPROFILE%\Documents\x.txt e %USERPROFILE%\AppData e %USERPROFILE%/y e C:\Users\Mariana"
+        );
+    }
 }
 
 fn dirs_documents() -> Option<PathBuf> {

@@ -17,6 +17,7 @@ A porta de entrada do MaxDevMod. É um programa separado do app: ele **não alte
 | Uma instância por vez | pronto |
 | O Launcher se atualiza pelas releases assinadas (manifesto, SHA-256, backup, rollback, cancelar; troca o próprio executável e reinicia) | 0.4.1; testado ponta a ponta numa cópia, falta a primeira release de verdade |
 | Restaurar atualização interrompida | pronto |
+| Relatório para o suporte (Configurações, Histórico, Administrador): um `.txt` com o registro do Launcher, logs do plugin/app/jogo e os problemas comuns já apontados, sem o nome de usuário | 0.4.1 |
 | Contas (YouTube/YouTube Music, Spotify, TikTok, Apple Music): entrar e sair no mesmo perfil que o jogo usa | pronto; só com o MaxDevMod fechado |
 | Aviso de versão nova (ao abrir e a cada 6 h, pode desligar) | pronto (depende da chave) |
 | Multimídia: papel de parede (adicionar, usar, remover), com o código do próprio app | pronto; escolher só com o MaxDevMod fechado |

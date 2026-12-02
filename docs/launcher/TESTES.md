@@ -46,6 +46,10 @@ Executável: `target\release\maxdev-launcher.exe` (branch `launcher/prototipo`, 
 - [ ] Primeira atualização de verdade: com a 0.4.1 instalada, publicar a 0.4.2 (`tools\publicar-launcher.ps1`) e,
       em Atualizações → Procurar, atualizar: as 8 etapas passam, "Reiniciar o Launcher" abre a 0.4.2, e em
       Aplicativos instalados do Windows a versão aparece 0.4.2.
+- [ ] Administrador: entra com a senha nova; a antiga não entra mais.
+- [ ] Configurações (ou Histórico, ou Administrador) → Gerar relatório: a pasta abre com o
+      `MaxDevMod-Diagnostico-….txt` selecionado; dentro, o registro do Launcher, os logs do plugin/app/jogo, e nenhum
+      `C:\Users\<seu nome>` (vira `%USERPROFILE%`).
 - [ ] Na 0.4.0, Procurar atualizações mostra que precisa do Launcher novo (baixar pelo site uma vez).
 - [ ] Atualizar com o jogo aberto: aparece o aviso para fechar o jogo e nada muda.
 - [ ] Cancelar durante o download: "Atualização cancelada", nada muda.

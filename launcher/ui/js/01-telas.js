@@ -307,6 +307,41 @@ function telaReparar() {
   </section>`;
 }
 
+// Relatório para o suporte: um .txt com tudo o que ajuda a achar um erro (Launcher, plugin, app, jogo), gerado no PC
+// do jogador e mandado por ele. Fica em Configurações, Histórico e no Administrador.
+estado.diag = { gerando: false, resultado: null, erro: null };
+
+async function gerarDiagnostico() {
+  const d = estado.diag;
+  d.gerando = true; d.resultado = null; d.erro = null;
+  desenhar();
+  try {
+    d.resultado = await chamar("gerar_diagnostico");
+  } catch (e) {
+    d.erro = String(e ?? "");
+  }
+  d.gerando = false;
+  desenhar();
+}
+
+function cartaoDiagnostico() {
+  const d = estado.diag;
+  const r = d.resultado;
+  const problemas = r?.issues?.length
+    ? `<p><b>O relatório já aponta:</b></p><ul class="lista-simples">${r.issues.map((i) => `<li>${esc(i)}</li>`).join("")}</ul>`
+    : "";
+  return `<article class="cartao">
+      <div class="cartao-topo"><h3>Relatório para o suporte</h3>${etiqueta("marca", "Diagnóstico")}</div>
+      <p class="suave">Deu erro? Gere o relatório e mande o arquivo para o suporte do MaxDevMod. Ele junta, num arquivo só, o registro do Launcher, os logs do plugin e do app, o log e o crash do jogo, e confere os problemas mais comuns. Seu nome de usuário sai dos caminhos, e nada é enviado sozinho.</p>
+      ${d.erro ? nota("erro", "Não deu para gerar o relatório", esc(d.erro)) : ""}
+      ${r ? nota("info", "Relatório pronto", `A pasta abriu com o arquivo selecionado: é só anexar e mandar.<br><small>${esc(r.path)}</small>`) + problemas : ""}
+      <div class="linha-botoes">
+        <button type="button" class="botao principal" data-acao="diagnostico" ${d.gerando ? "disabled" : ""}>${d.gerando ? "Gerando…" : "Gerar relatório"}</button>
+        <button type="button" class="botao" data-acao="registros">${ICONES.pasta}Abrir pasta de registros</button>
+      </div>
+    </article>`;
+}
+
 async function telaHistorico() {
   const itens = await chamar("historico").catch(() => []);
   const data = (s) => new Date(s * 1000).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "medium" });
@@ -315,8 +350,8 @@ async function telaHistorico() {
     : '<p class="suave">Nada registrado ainda.</p>';
   return `<section class="tela">
     <div class="titulo-tela"><h1>Histórico</h1><p>O que o Launcher fez, do mais recente para o mais antigo.</p></div>
+    ${cartaoDiagnostico()}
     <article class="cartao">${lista}</article>
-    <div><button type="button" class="botao" data-acao="registros">${ICONES.pasta}Abrir pasta de registros</button></div>
   </section>`;
 }
 
@@ -346,11 +381,7 @@ function telaConfig() {
       <label class="opcao"><input type="checkbox" id="avisar-versao" ${estado.preferencias.avisarVersaoNova ? "checked" : ""} />
         <span>Avisar quando houver versão nova<small>O Launcher procura ao abrir e a cada 6 horas. Só avisa: nada é instalado sem você pedir.</small></span></label>
     </article>
-    <article class="cartao">
-      <div class="cartao-topo"><h3>Diagnóstico</h3></div>
-      <p class="suave">Os registros ficam só no seu PC, sem o seu nome de usuário. Nada é enviado.</p>
-      <div><button type="button" class="botao" data-acao="registros">${ICONES.pasta}Abrir pasta de registros</button></div>
-    </article>
+    ${cartaoDiagnostico()}
     <article class="cartao">
       <div class="cartao-topo"><h3>Sobre</h3></div>
       <dl class="dados">

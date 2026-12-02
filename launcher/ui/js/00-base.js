@@ -73,6 +73,13 @@ async function chamar(comando, args) {
         [agora - 6, "launcher 0.1.0 iniciado"],
       ];
     }
+    case "gerar_diagnostico":
+      await new Promise((r) => setTimeout(r, 900));
+      return {
+        path: "C:\\Users\\Voce\\Documents\\MaxDevMod\\logs\\MaxDevMod-Diagnostico-1780000000.txt",
+        summary: "",
+        issues: escolhido.jogoAberto ? [] : ["ETS2: o game.log.txt nao mostra 'loading maxdevmod' — o jogo pode nao ter carregado a DLL."],
+      };
     case "procurar_atualizacao":
       if (!escolhido.temChave) throw { codigo: "semChave", detalhe: "sem chave pública" };
       return {
