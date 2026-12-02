@@ -193,9 +193,9 @@ function ignicao(el) {
   requestAnimationFrame(quadro);
 }
 // ---------------- som da abertura "Ignição" ----------------
-// Feito ao vivo com o Web Audio (nenhum arquivo de som), no tempo da animação: a partida do motor (0 a 0,5 s), o
-// motor pega e acelera com a estrada (até 1,15 s), o vento sobe até o clarão (1,28 s: um baque grave), as
-// partículas brilham enquanto montam o logo, e um acorde fecha quando o logo assume (2,2 s), com estalos das faíscas.
+// Feito ao vivo com o Web Audio (nenhum arquivo de som), no tempo da animação (a versão "Caminhão", escolhida pelo
+// dono em 02/12/2026): um ronco grave e o turbo assobiando sobem com a estrada (0 a 1,28 s); no clarão (1,28 s), o
+// "tsss" do freio a ar e um impacto grave; quando o logo assume (2,18 s), um acorde largo e brilhos como faíscas.
 const aberturaSomLigado = () => localStorage.getItem("maxdev.aberturaSom") !== "desligado";
 
 function somIgnicao() {
@@ -204,130 +204,105 @@ function somIgnicao() {
   let ac;
   try { ac = new Ctx(); } catch { return; }
   ac.resume?.().catch(() => {});
-  const t0 = ac.currentTime + 0.05;
+  // O mesmo zero da animação (que começa no próximo quadro), descontado o atraso da saída de som.
+  const t0 = ac.currentTime + Math.max(0, 0.016 - (ac.baseLatency || 0));
   const mestre = ac.createGain();
-  mestre.gain.value = 0.55;
-  const comp = ac.createDynamicsCompressor();
-  mestre.connect(comp).connect(ac.destination);
+  mestre.gain.value = 0.6;
+  mestre.connect(ac.createDynamicsCompressor()).connect(ac.destination);
 
-  // Ruído branco (2 s), reaproveitado por todos os sons de "ar".
   const ruido = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
-  const dadosRuido = ruido.getChannelData(0);
-  for (let i = 0; i < dadosRuido.length; i++) dadosRuido[i] = Math.random() * 2 - 1;
-  const fonteRuido = (inicio, dur) => {
+  const dr = ruido.getChannelData(0);
+  for (let i = 0; i < dr.length; i++) dr[i] = Math.random() * 2 - 1;
+  const fonteRuido = (t, dur) => {
     const f = ac.createBufferSource();
-    f.buffer = ruido; f.loop = true;
-    f.start(inicio); f.stop(inicio + dur);
+    f.buffer = ruido; f.loop = true; f.start(t); f.stop(t + dur);
     return f;
   };
-  const envelope = (g, pontos) => {
+  const ganho = (pontos) => {
+    const g = ac.createGain();
     g.gain.setValueAtTime(0.0001, pontos[0][0]);
     for (const [t, v] of pontos) g.gain.exponentialRampToValueAtTime(Math.max(v, 0.0001), t);
+    return g;
   };
+  const filtro = (tipo, f, q = 0.7) => {
+    const b = ac.createBiquadFilter();
+    b.type = tipo; b.frequency.value = f; b.Q.value = q;
+    return b;
+  };
+  // Reverb: cauda de 2,6 s gerada na hora.
+  const ir = ac.createBuffer(2, ac.sampleRate * 2.6, ac.sampleRate);
+  for (let c = 0; c < 2; c++) {
+    const x = ir.getChannelData(c);
+    for (let i = 0; i < x.length; i++) x[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / x.length, 3.2);
+  }
+  const reverb = ac.createConvolver();
+  reverb.buffer = ir;
+  const molhado = ac.createGain();
+  molhado.gain.value = 0.35;
+  reverb.connect(molhado).connect(mestre);
+  const seco = ac.createGain();
+  seco.connect(mestre); seco.connect(reverb);
 
-  // 1. Partida: o motor de arranque gira em pulsos (≈ 9 por segundo), grave e abafado.
-  for (let i = 0; i < 5; i++) {
-    const t = t0 + i * 0.105;
+  const CLARAO = t0 + 1.28, LOGO = t0 + 2.18;
+
+  // 1. Ronco grave subindo com a velocidade da estrada.
+  const ronco = fonteRuido(t0, 1.35);
+  const lpRonco = filtro("lowpass", 160, 3);
+  lpRonco.frequency.setValueAtTime(90, t0);
+  lpRonco.frequency.exponentialRampToValueAtTime(420, CLARAO - 0.01);
+  ronco.connect(lpRonco).connect(ganho([[t0, 0.0001], [CLARAO - 0.08, 0.5], [CLARAO + 0.02, 0.0001]])).connect(seco);
+
+  // 2. Turbo: assobio subindo, com um leve tremor.
+  const turbo = ac.createOscillator();
+  turbo.type = "sine";
+  turbo.frequency.setValueAtTime(900, t0 + 0.15);
+  turbo.frequency.exponentialRampToValueAtTime(5200, CLARAO - 0.03);
+  const tremor = ac.createOscillator();
+  tremor.frequency.value = 23;
+  const gTremor = ac.createGain();
+  gTremor.gain.value = 18;
+  tremor.connect(gTremor).connect(turbo.frequency);
+  turbo.connect(ganho([[t0 + 0.15, 0.0001], [CLARAO - 0.08, 0.05], [CLARAO + 0.02, 0.0001]])).connect(seco);
+  turbo.start(t0 + 0.15); tremor.start(t0 + 0.15);
+  turbo.stop(CLARAO + 0.04); tremor.stop(CLARAO + 0.04);
+
+  // 3. No clarão: o "tsss" do freio a ar...
+  const ar = fonteRuido(CLARAO - 0.02, 0.9);
+  const brilhoAr = filtro("peaking", 6500, 1.5);
+  brilhoAr.gain.value = 8;
+  ar.connect(filtro("highpass", 2500)).connect(brilhoAr)
+    .connect(ganho([[CLARAO - 0.02, 0.0001], [CLARAO, 0.3], [CLARAO + 0.22, 0.16], [CLARAO + 0.82, 0.0001]])).connect(seco);
+  // ...e o impacto grave.
+  const grave = ac.createOscillator();
+  grave.type = "sine";
+  grave.frequency.setValueAtTime(120, CLARAO);
+  grave.frequency.exponentialRampToValueAtTime(34, CLARAO + 0.5);
+  grave.connect(ganho([[CLARAO, 0.0001], [CLARAO + 0.01, 0.81], [CLARAO + 1.4, 0.0001]])).connect(seco);
+  grave.start(CLARAO); grave.stop(CLARAO + 1.45);
+  const estouro = fonteRuido(CLARAO, 0.5);
+  const lpEstouro = filtro("lowpass", 3000);
+  lpEstouro.frequency.setValueAtTime(5000, CLARAO);
+  lpEstouro.frequency.exponentialRampToValueAtTime(200, CLARAO + 0.45);
+  estouro.connect(lpEstouro).connect(ganho([[CLARAO, 0.0001], [CLARAO + 0.005, 0.36], [CLARAO + 0.45, 0.0001]])).connect(seco);
+
+  // 4. O logo assume: acorde largo (Lá maior com 9ª) abrindo devagar, e brilhos agudos caindo como as faíscas.
+  for (const f of [220, 277.18, 329.63, 440, 493.88, 659.25]) {
+    for (const desafina of [-6, 6]) {
+      const o = ac.createOscillator();
+      o.type = "triangle"; o.frequency.value = f; o.detune.value = desafina;
+      o.connect(filtro("lowpass", 2400)).connect(ganho([[LOGO, 0.0001], [LOGO + 0.25, 0.02], [LOGO + 1.4, 0.0001]])).connect(seco);
+      o.start(LOGO); o.stop(LOGO + 1.45);
+    }
+  }
+  [2637, 2217, 1760, 3520, 2637, 1760, 2217, 3520].forEach((f, i) => {
+    const t = LOGO + 0.05 + i * 0.09;
     const o = ac.createOscillator();
-    o.type = "square";
-    o.frequency.setValueAtTime(70 + i * 6, t);
-    o.frequency.exponentialRampToValueAtTime(45, t + 0.09);
-    const lp = ac.createBiquadFilter();
-    lp.type = "lowpass"; lp.frequency.value = 380;
-    const g = ac.createGain();
-    envelope(g, [[t, 0.0001], [t + 0.012, 0.32], [t + 0.095, 0.0001]]);
-    o.connect(lp).connect(g).connect(mestre);
-    o.start(t); o.stop(t + 0.1);
-  }
+    o.type = "sine"; o.frequency.value = f;
+    o.connect(ganho([[t, 0.0001], [t + 0.005, 0.021], [t + 0.5, 0.0001]])).connect(seco);
+    o.start(t); o.stop(t + 0.55);
+  });
 
-  // 2. O motor pega (0,5 s) e acelera com a estrada até o clarão: dente de serra grave, filtro abrindo.
-  const motor = ac.createOscillator();
-  motor.type = "sawtooth";
-  motor.frequency.setValueAtTime(38, t0 + 0.5);
-  motor.frequency.exponentialRampToValueAtTime(52, t0 + 0.7);
-  motor.frequency.exponentialRampToValueAtTime(118, t0 + 1.25);
-  const sub = ac.createOscillator();
-  sub.type = "sine";
-  sub.frequency.setValueAtTime(19, t0 + 0.5);
-  sub.frequency.exponentialRampToValueAtTime(59, t0 + 1.25);
-  const lpMotor = ac.createBiquadFilter();
-  lpMotor.type = "lowpass"; lpMotor.Q.value = 4;
-  lpMotor.frequency.setValueAtTime(220, t0 + 0.5);
-  lpMotor.frequency.exponentialRampToValueAtTime(1400, t0 + 1.25);
-  const gMotor = ac.createGain();
-  envelope(gMotor, [[t0 + 0.5, 0.0001], [t0 + 0.56, 0.38], [t0 + 1.2, 0.3], [t0 + 1.9, 0.0001]]);
-  motor.connect(lpMotor); sub.connect(lpMotor);
-  lpMotor.connect(gMotor).connect(mestre);
-  motor.start(t0 + 0.5); sub.start(t0 + 0.5);
-  motor.stop(t0 + 2); sub.stop(t0 + 2);
-
-  // 3. Vento: ruído num filtro que sobe junto com a velocidade dos rastros.
-  const vento = fonteRuido(t0 + 0.2, 1.6);
-  const bp = ac.createBiquadFilter();
-  bp.type = "bandpass"; bp.Q.value = 1.2;
-  bp.frequency.setValueAtTime(300, t0 + 0.2);
-  bp.frequency.exponentialRampToValueAtTime(3800, t0 + 1.28);
-  const gVento = ac.createGain();
-  envelope(gVento, [[t0 + 0.2, 0.0001], [t0 + 1.22, 0.22], [t0 + 1.75, 0.0001]]);
-  vento.connect(bp).connect(gVento).connect(mestre);
-
-  // 4. Clarão (1,28 s): baque grave e um estouro de ar.
-  const baque = ac.createOscillator();
-  baque.type = "sine";
-  baque.frequency.setValueAtTime(95, t0 + 1.28);
-  baque.frequency.exponentialRampToValueAtTime(32, t0 + 2.1);
-  const gBaque = ac.createGain();
-  envelope(gBaque, [[t0 + 1.28, 0.0001], [t0 + 1.3, 0.85], [t0 + 2.3, 0.0001]]);
-  baque.connect(gBaque).connect(mestre);
-  baque.start(t0 + 1.28); baque.stop(t0 + 2.35);
-  const estouro = fonteRuido(t0 + 1.28, 0.7);
-  const lpEstouro = ac.createBiquadFilter();
-  lpEstouro.type = "lowpass";
-  lpEstouro.frequency.setValueAtTime(6000, t0 + 1.28);
-  lpEstouro.frequency.exponentialRampToValueAtTime(400, t0 + 1.95);
-  const gEstouro = ac.createGain();
-  envelope(gEstouro, [[t0 + 1.28, 0.0001], [t0 + 1.29, 0.35], [t0 + 1.95, 0.0001]]);
-  estouro.connect(lpEstouro).connect(gEstouro).connect(mestre);
-
-  // 5. Partículas montando o logo (1,3 a 2,2 s): brilhos agudos subindo, um a um.
-  const notas = [880, 1046.5, 1318.5, 1568, 1760, 2093, 2637];
-  for (let i = 0; i < 14; i++) {
-    const t = t0 + 1.32 + i * 0.062 + Math.random() * 0.02;
-    const o = ac.createOscillator();
-    o.type = "triangle";
-    o.frequency.value = notas[i % notas.length] * (i >= notas.length ? 2 : 1);
-    const g = ac.createGain();
-    envelope(g, [[t, 0.0001], [t + 0.008, 0.045], [t + 0.35, 0.0001]]);
-    o.connect(g).connect(mestre);
-    o.start(t); o.stop(t + 0.4);
-  }
-
-  // 6. O logo assume (2,2 s): acorde cheio (Lá: lá, mi, lá, dó#) que some até o fim da abertura.
-  for (const [f, v] of [[110, 0.2], [164.8, 0.12], [220, 0.12], [277.2, 0.08], [440, 0.05]]) {
-    const o = ac.createOscillator();
-    o.type = f < 200 ? "sawtooth" : "sine";
-    const lp = ac.createBiquadFilter();
-    lp.type = "lowpass"; lp.frequency.value = 1800;
-    const g = ac.createGain();
-    envelope(g, [[t0 + 2.18, 0.0001], [t0 + 2.24, v], [t0 + 3.6, 0.0001]]);
-    o.frequency.value = f;
-    o.connect(lp).connect(g).connect(mestre);
-    o.start(t0 + 2.18); o.stop(t0 + 3.65);
-  }
-
-  // 7. Estalos das faíscas (2,2 a 3,2 s).
-  for (let i = 0; i < 10; i++) {
-    const t = t0 + 2.25 + Math.random() * 0.95;
-    const e = fonteRuido(t, 0.03);
-    const hp = ac.createBiquadFilter();
-    hp.type = "highpass"; hp.frequency.value = 5000;
-    const g = ac.createGain();
-    envelope(g, [[t, 0.0001], [t + 0.002, 0.09 * Math.random() + 0.03], [t + 0.03, 0.0001]]);
-    e.connect(hp).connect(g).connect(mestre);
-  }
-
-  setTimeout(() => ac.close().catch(() => {}), 4200);
-  return ac;
+  setTimeout(() => ac.close().catch(() => {}), 4600);
 }
 // Qual abertura: "ignicao" (padrão), "caminhao", "velocimetro" ou "nenhuma". Guardada no próprio Launcher.
 const ABERTURAS = [["ignicao", "Ignição"], ["caminhao", "Caminhão"], ["velocimetro", "Velocímetro"], ["nenhuma", "Desligada"]];
