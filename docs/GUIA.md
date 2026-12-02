@@ -1,10 +1,10 @@
-# Guia do projeto MaxDevMod
+﻿# Guia do projeto MaxDevMod
 
 Documento de entrada para quem vai mexer no projeto: uma pessoa nova ou uma IA (Claude, Codex, etc.). Leia este
 arquivo inteiro antes da primeira mudança. Ele explica **o que é**, **como funciona**, **onde fica cada coisa**,
 **como compilar, testar e publicar** e **as regras que não podem ser quebradas**.
 
-Atualizado em 01/12/2026 (versão 2.5.3 do app, Launcher 0.3.0, branch de trabalho `launcher/prototipo`).
+Atualizado em 02/12/2026 (versão 2.5.3 do app, Launcher 0.4.0, branch de trabalho `main`).
 Quando algo aqui ficar desatualizado, corrija este arquivo no mesmo commit da mudança.
 
 ---
@@ -260,7 +260,7 @@ essencial, entra no **roteiro rápido** de `docs/TESTES.md`. Diga ao dono, em um
 **Tamanho**: arquivo novo passou de ~1.000 linhas, divida por assunto.
 
 **Git**
-- Branch de trabalho atual: `launcher/prototipo` (vira o novo `main` depois dos testes no jogo).
+- Branch de trabalho: `main` (desde 02/12/2026, com o Launcher 0.4.0; `launcher/prototipo` foi incorporado). Cada mudança em um branch próprio e PR para o `main`.
 - Mensagens em português com prefixo: `feat(área):`, `fix:`, `docs:`, `style:`, `refactor:`, `chore:`, `ci:`.
 - Um assunto por commit. Commite só o que é seu. Push só com o dono de acordo; tag/release só quando ele pedir.
 
