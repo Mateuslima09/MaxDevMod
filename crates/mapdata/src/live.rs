@@ -53,6 +53,7 @@ pub fn load(path: &Path, files: &GameFiles, definitions: &mut Definitions) -> st
     let mut map = parse(&text, readable, definitions).map_err(std::io::Error::other)?;
     if let Some(raw) = raw {
         add_places(&mut map, &raw);
+        add_radars(&mut map, &raw, definitions);
     }
     Ok(map)
 }
@@ -394,6 +395,37 @@ fn middle(b: &[u8]) -> [f32; 2] {
     [(f32_at(b, 0x0c) + f32_at(b, 0x20)) / 2.0, (f32_at(b, 0x14) + f32_at(b, 0x28)) / 2.0]
 }
 
+/// The speed cameras among a protected map's signs (the raw part's `S uid x z r0 r1 r2 r3 texts…` lines: the texts
+/// their fields lead to, radars.rs deciding), added as the files' signs would be: a sign at a node of its own, its
+/// model one made from its texts, whose limit `definitions.speed_cameras` keeps (the export's radars.json).
+pub fn add_radars(map: &mut Map, raw: &str, definitions: &mut Definitions) {
+    for line in raw.lines() {
+        let f: Vec<&str> = line.split('\t').collect();
+        if f.first() != Some(&"S") || f.len() < 8 {
+            continue;
+        }
+        let Some(limit) = crate::radars::camera_in_texts(&f[8..]) else { continue };
+        let number = |i: usize| f[i].parse::<f32>().ok().filter(|v| v.is_finite());
+        let (Some(x), Some(z)) = (number(2), number(3)) else { continue };
+        let rotation =
+            [number(4).unwrap_or(1.0), number(5).unwrap_or(0.0), number(6).unwrap_or(0.0), number(7).unwrap_or(0.0)];
+        let key = format!("radar {}", f[1]);
+        let node = made_token(&key);
+        map.nodes.insert(
+            node,
+            Node { uid: node, position: [x, 0.0, z], rotation, backward_item: 0, forward_item: 0, flags: 0 },
+        );
+        let model = made_token(&f[8..].join(" "));
+        definitions.speed_cameras.insert(model, limit);
+        map.items.push(Item {
+            uid: made_token(&format!("item {key}")),
+            item_type: item_type::ROAD_SIDE,
+            bounds: [x, z, x, z],
+            data: ItemData::Sign { model, node },
+        });
+    }
+}
+
 /// The places of the prefabs whose descriptor couldn't be read (a protected mod's), from the raw part
 /// (docs/gps/FASE2.md): the game's service points (item type 7: `+0x34` its kind, `+0x50` its prefab's uid),
 /// garages (type 22) and rest areas (triggers, type 34, big, `+0x34` 0xD or 0xC), each as a map icon or a rest trigger at a node
@@ -559,6 +591,31 @@ fn city_token(name: &str, localized: &str) -> u64 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn speed_cameras_from_the_raw_parts_signs() {
+        let raw = "# MaxDevMod mapa vivo bruto 1\n\
+            S\t7\t100.50\t-20.25\t1\t0\t0\t0\tradar fixo 60\t/mapa/br/radar_fixo.pmd\n\
+            S\t8\t300\t40\t1\t0\t0\t0\tplaca radar\t/mapa/br/placa_radar.pmd\n\
+            S\t9\tx\t40\t1\t0\t0\t0\tradar\n";
+        let mut map = Map {
+            items: Vec::new(),
+            nodes: HashMap::new(),
+            road_terrain: HashMap::new(),
+            models: Vec::new(),
+            walls: Vec::new(),
+        };
+        let mut definitions = Definitions::default();
+        add_radars(&mut map, raw, &mut definitions);
+        assert_eq!(map.items.len(), 1);
+        let ItemData::Sign { model, node } = map.items[0].data else { panic!("a sign") };
+        assert_eq!(definitions.speed_cameras.get(&model), Some(&60));
+        assert_eq!(map.nodes[&node].position, [100.5, 0.0, -20.25]);
+        let radars = crate::radars::radars(&map, |m| definitions.speed_cameras.get(&m).copied().unwrap_or(0));
+        assert_eq!(radars.len(), 1);
+        assert_eq!(radars[0].limit, 60);
+    }
+    use super::*;
+
     use super::*;
 
     #[test]

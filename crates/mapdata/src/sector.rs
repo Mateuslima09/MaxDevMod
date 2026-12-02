@@ -256,6 +256,9 @@ pub enum ItemData {
     /// walls, which make a building: buildings.rs): its curve model (`curve.*` in `def/world/curve_model*.sii`)
     /// and the variation it's made with (which of the model's parts it repeats), both tokens.
     Curve { model: u64, variation: u64, start_node: u64, end_node: u64 },
+    /// A sign at the roadside (road_side items): its model (`sign.*` in `def/world/sign*.sii`), a token, and the
+    /// node it stands at. Kept by the export only for the speed cameras (radars.rs), which the game builds as signs.
+    Sign { model: u64, node: u64 },
     /// Everything else: stepped over.
     Other,
 }
@@ -574,6 +577,13 @@ fn parse_item(r: &mut Reader, items: &mut Vec<Item>, nodes: &mut Vec<Node>, vers
             r.skip(0x10)?;
             ItemData::Model { model, node, scale }
         }
+        ROAD_SIDE => {
+            let model = r.u64()?;
+            let node = r.u64()?;
+            r.skip(0x10)?; // look, variant
+            skip_road_side_rest(r, version)?;
+            ItemData::Sign { model, node }
+        }
         _ => {
             skip_item(r, item_type, version)?;
             ItemData::Other
@@ -669,7 +679,10 @@ fn skip_item(r: &mut Reader, item_type: u32, version: u32) -> Result<(), ItemErr
             let heights = r.count()?;
             r.skip_records(heights, 4)?;
         }
-        ROAD_SIDE => skip_road_side(r, version)?,
+        ROAD_SIDE => {
+            r.skip(0x20)?; // sign model, node, look, variant
+            skip_road_side_rest(r, version)?;
+        }
         MOVER => {
             // Tags; model, look, variant; speed, delay, width; count; lengths; nodes.
             skip_counted(r, 0, 8, 3 * 8 + 3 * 4 + 4)?;
@@ -735,8 +748,8 @@ pub(crate) fn skip_string(r: &mut Reader) -> Result<(), OutOfBounds> {
 }
 
 /// Road signs: boards, then optional per-sign overrides.
-fn skip_road_side(r: &mut Reader, version: u32) -> Result<(), OutOfBounds> {
-    r.skip(0x20)?; // sign model, node, look, variant
+/// Steps over a road side item's fields after its model, node, look and variant.
+fn skip_road_side_rest(r: &mut Reader, version: u32) -> Result<(), OutOfBounds> {
     let boards = r.u8()?;
     r.skip_records(boards.into(), 0x18)?;
     let template_len = r.u64()?;

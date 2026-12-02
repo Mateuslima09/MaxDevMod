@@ -121,6 +121,9 @@ pub struct Definitions {
     /// Prefab descriptors as the game held them in memory (live.rs), by path: a protected mod's, whose files
     /// can't be read.
     pub live_prefabs: HashMap<String, Vec<u8>>,
+    /// Sign model tokens (`sign.*`) that are a speed camera (radars.rs) → the limit its name gives (km/h, 0 none):
+    /// the map keeps those signs, for the cab's radar warnings.
+    pub speed_cameras: HashMap<u64, u16>,
 }
 
 /// A structure set (a curve model whose path names one): its model's file, and each variation's parts (the
@@ -300,6 +303,14 @@ pub fn load_definitions(files: &GameFiles) -> Result<Definitions, FileError> {
             && unit.get("tunnel") == Some("true")
         {
             definitions.tunnel_railings.insert(token);
+        }
+    }
+    for unit in sii::read_family(files, "/def/world", "sign")? {
+        let name = unit.get("sign_name").unwrap_or_default();
+        if let Some(token) = token_after(&unit.name, "sign.")
+            && crate::radars::is_speed_camera(name, unit.get("model_desc").unwrap_or_default())
+        {
+            definitions.speed_cameras.insert(token, crate::radars::limit_in_name(name));
         }
     }
     for unit in sii::read_family(files, "/def", "company")? {
@@ -505,7 +516,8 @@ fn used_nodes(items: &[Item]) -> HashSet<u64> {
             | ItemData::Ferry { node, .. }
             | ItemData::MapOverlay { node, .. }
             | ItemData::BezierPatch { node, .. }
-            | ItemData::Model { node, .. } => {
+            | ItemData::Model { node, .. }
+            | ItemData::Sign { node, .. } => {
                 used.insert(*node);
             }
             ItemData::Other => {}
@@ -563,6 +575,8 @@ fn read_map(
             (Some(drawn), ItemData::Curve { model, .. }) if drawn.structure_sets.contains_key(model) => Keep::Wall,
             (Some(drawn), ItemData::Curve { model, .. }) if drawn.tunnel_curves.contains(model) => Keep::Item,
             (Some(_), ItemData::Curve { .. }) => Keep::Drop,
+            (Some(drawn), ItemData::Sign { model, .. }) if drawn.speed_cameras.contains_key(model) => Keep::Item,
+            (Some(_), ItemData::Sign { .. }) => Keep::Drop,
             (Some(_), _) => Keep::Item,
         });
     }
@@ -713,7 +727,8 @@ fn rename_nodes(data: &mut ItemData, renamed: &HashMap<u64, u64>) {
         | ItemData::Ferry { node, .. }
         | ItemData::MapOverlay { node, .. }
         | ItemData::BezierPatch { node, .. }
-        | ItemData::Model { node, .. } => rename(node),
+        | ItemData::Model { node, .. }
+        | ItemData::Sign { node, .. } => rename(node),
         ItemData::Other => {}
     }
 }

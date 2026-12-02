@@ -25,6 +25,7 @@ pub mod lanes;
 pub mod live;
 pub mod locale;
 pub mod prefab;
+pub mod radars;
 pub mod reader;
 pub mod routing;
 pub mod save;
