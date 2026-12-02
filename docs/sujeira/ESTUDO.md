@@ -150,3 +150,8 @@ Cada fase é instalada localmente e testada antes da próxima; release só quand
 4. Trocar de carreta: a nova começa com a sujeira dela (limpa se nunca usada); voltando para a antiga, a dela volta.
 5. Dirigir ~15 min com um caminhão original, um mod trancado e uma carreta dupla, depois gerar o relatório para o
    suporte (Configurações) e me mandar: ele leva as linhas `dirt probe` para a fase 1.
+
+**2026-12-02, teste do dono no mapa brasileiro:** a estrada de barro do mod vem com o piso `snow` (para o caminhão
+escorregar), e a sujeira virava neve com sal. Neve desligada por enquanto, a pedido do dono (ele joga nos mapas
+brasileiros): `snow`, `road_snow`, `ice` contam como barro. Ainda a fazer: a cor da sujeira vir do chão da imagem
+(terra vermelha saiu cinza) e o barro bem mais forte nas rodas, para-lamas e embaixo.

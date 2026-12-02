@@ -242,10 +242,10 @@ impl SurfaceKind {
     pub fn from_name(name: &str) -> Self {
         let lower = name.to_ascii_lowercase();
         let has = |keys: &[&str]| keys.iter().any(|k| lower.contains(k));
-        if has(&["mud", "clay", "swamp", "water", "puddle", "bog", "wet_dirt"]) {
+        // Snow is off for now (owner's call, 2026-12-02): Brazilian map mods give their mud roads the `snow`
+        // substance so the truck slides, and the owner plays those, not winter maps. So snow, slush and ice are mud.
+        if has(&["mud", "clay", "swamp", "water", "puddle", "bog", "wet_dirt", "snow", "slush", "ice"]) {
             Self::Mud
-        } else if has(&["snow", "slush", "ice"]) {
-            Self::Snow
         } else if has(&["grass", "field", "meadow", "forest", "lawn"]) {
             Self::Grass
         } else if has(&["gravel", "road_dirt", "shoulder", "rock", "stone"]) {
@@ -1209,9 +1209,9 @@ mod tests {
             ("dirt", Dirt),
             ("sand_desert", Dirt),
             ("grass", Grass),
-            ("snow", Snow),
-            ("road_snow", Snow),
-            ("ice", Snow),
+            ("snow", Mud),
+            ("road_snow", Mud),
+            ("ice", Mud),
             ("mud_deep", Mud),
             ("water_puddle", Mud),
         ] {
