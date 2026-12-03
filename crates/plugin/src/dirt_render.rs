@@ -843,12 +843,16 @@ float4 CompPS(VSOut inp) : SV_Target {
         // The rear wheels' fenders (owner's test, 2026-12-03: a mod Scania's stayed clean): outside the frame rails, at
         // wheel-arch height, from behind the cab to just past the last axle (`uBounds.w` is the rear + 0.8 m).
         // Its lower lip, above the mud flap, sits ~0.35 m up (owner's test, 2026-12-03: a clean strip along it).
-        bool inFender = ax >= 0.55 && ax <= cabHalfW + 0.15 && hy >= 0.30 && hy <= 1.75
+        // Its inner edge, toward the frame, reaches in to ~0.40 m from the middle (Ver peças, 2026-12-03: orange there).
+        bool inFender = ax >= 0.35 && ax <= cabHalfW + 0.15 && hy >= 0.30 && hy <= 1.75
             && chassisPos.z > cabMaxZ && chassisPos.z <= uBounds.w - 0.40;
+        // The rear end's cross bar and lamp bar, across the middle (same screenshots: orange over the lamps).
+        bool inRearEnd = ax <= cabHalfW + 0.15 && hy >= 0.30 && hy <= 1.30
+            && chassisPos.z >= uBounds.w - 1.60 && chassisPos.z <= uBounds.w - 0.20;
         // The mirrors stand out of the cab's sides at the front, ~1.5-2.9 m up (same test: their housings stayed clean).
         bool inMirror = ax > cabHalfW && ax <= cabHalfW + 0.45 && hy >= 1.40 && hy <= 2.95
             && chassisPos.z >= cabMinZ && chassisPos.z <= cabMinZ + 1.40;
-        if (!inCab && !inFender && !inMirror) return rejectShown(chassisPos, groundY, true, float3(1.0, 0.55, 0.0));
+        if (!inCab && !inFender && !inMirror && !inRearEnd) return rejectShown(chassisPos, groundY, true, float3(1.0, 0.55, 0.0));
         mirrorFallback = inMirror && !inCab;
         if (hy < 0.60 && abs(nrm.y) > 0.80) // the ground on a crest, not the cab
             return rejectShown(chassisPos, groundY, true, float3(0.0, 0.95, 0.95));
