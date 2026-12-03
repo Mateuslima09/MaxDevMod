@@ -771,12 +771,14 @@ float4 CompPS(VSOut inp) : SV_Target {
         // Full tractor cab & front bumper width (~±1.32 m = 2.64 m); extend height up to 3.65 m when rain drops
         // are active so tall sleepers/roofs get seamless droplets with no horizontal cutoff.
         float cabHalfW = clamp(uBounds.y - 0.18, 1.32, 1.42);
-        float cabMinZ = uBounds.z + 0.10;
+        // `uBounds.z` reaches 1.20 m ahead of the bumper (room for tagging); the cab itself starts there, so the
+        // ground in front of the bumper on a hill isn't painted (owner's test, 2026-12-02: a beige patch ahead).
+        float cabMinZ = uBounds.z + 1.10;
         float cabMaxZ = min(uBounds.w, 1.45);
         float cabMaxY = (gRainMeta.w > 0.01 && gRainMeta.x > 0.015) ? 3.65 : 2.35;
         if (abs(chassisPos.x) > cabHalfW) discard;
         if (chassisPos.y < groundY + 0.25 || chassisPos.y > groundY + cabMaxY) discard;
-        if (chassisPos.y < groundY + 0.45 && abs(nrm.y) > 0.85) discard; // the ground on a crest, not the cab
+        if (chassisPos.y < groundY + 0.60 && abs(nrm.y) > 0.80) discard; // the ground on a crest, not the cab
         if (chassisPos.z < cabMinZ || chassisPos.z > cabMaxZ) discard;
         // Never touch the walking character in Modo Personagem (generous 0.90 m radius covers arms/legs while running).
         float2 dWalker = chassisPos.xz - gSceneMeta.zw;

@@ -577,11 +577,19 @@ impl UnitDirt {
             // caked-on mud and the road film stay, only a wash takes them.
             let dust_before = self.dust;
             self.dust = (self.dust - (0.0040 + 0.0030 * wind) * rain).max(0.0);
-            self.mud = (self.mud - (0.0010 + 0.0015 * wind) * rain).max(self.mud.min(RAIN_LEAVES_MUD));
+            // Driving on loose ground in the rain the wheels throw up more mud than the rain takes off (owner's
+            // test, 2026-12-02: on the earth road in the rain the truck kept getting cleaner): the mud stays and all
+            // the wet dust turns to mud.
+            let splashing = speed >= 0.4 && surface != SurfaceKind::Paved;
+            if !splashing {
+                self.mud = (self.mud - (0.0010 + 0.0015 * wind) * rain).max(self.mud.min(RAIN_LEAVES_MUD));
+            }
+            let share = if splashing { 1.0 } else { RAIN_DUST_TO_MUD };
             // Wet dust doesn't vanish, it turns to mud and runs down in streaks (owner's test, 2026-12-02: after a
             // dusty earth road the rain left the truck looking clean): part of what the rain takes off stays as mud
             // in the dust's own colour, a little darker.
-            let to_mud = ((dust_before - self.dust) * RAIN_DUST_TO_MUD).min((RAIN_MUD_CAP - self.mud).max(0.0));
+            let cap = if splashing { 1.0 } else { RAIN_MUD_CAP };
+            let to_mud = ((dust_before - self.dust) * share).min((cap - self.mud).max(0.0));
             if to_mud > 0.0 {
                 let wet_dust = self.dust_rgb.map(|c| c * 0.78);
                 mix_colour(&mut self.mud_rgb, self.mud, to_mud, wet_dust);
@@ -1425,6 +1433,23 @@ mod tests {
         assert!(unit.mud >= RAIN_LEAVES_MUD - 1e-4, "it left mud behind: {}", unit.mud);
         assert!(unit.total() > 0.38, "still visibly dirty: {}", unit.total());
         assert!(unit.mud_rgb[0] - unit.mud_rgb[2] > 0.25, "red-earth mud, not grey: {:?}", unit.mud_rgb);
+    }
+
+    #[test]
+    fn driving_an_earth_road_in_the_rain_gets_muddier_not_cleaner() {
+        // Owner's test (2026-12-02): on the earth road in the rain the truck kept getting cleaner.
+        let rain = Weather { road_wet: 1.0, raining: 1.0 };
+        for mult in [0.12, REALISTIC, 0.65, 3.0] {
+            for surface in [SurfaceKind::Dirt, SurfaceKind::Gravel, SurfaceKind::Mud] {
+                let start = UnitDirt { dust: 0.3, mud: 0.3, grime: 0.15, ..UnitDirt::default() };
+                let mut unit = start;
+                for _ in 0..240 {
+                    unit.step(0.5, 11.0, rain, surface, mult);
+                }
+                assert!(unit.total() > start.total(), "x{mult} {surface:?}: {} -> {}", start.total(), unit.total());
+                assert!(unit.mud > start.mud, "x{mult} {surface:?}: mud {} -> {}", start.mud, unit.mud);
+            }
+        }
     }
 
     #[test]
