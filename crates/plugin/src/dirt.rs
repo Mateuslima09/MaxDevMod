@@ -472,6 +472,9 @@ impl DirtIntensity {
 /// The caked-on mud and road film the rain can't take off (a wash does).
 const RAIN_LEAVES_MUD: f32 = 0.30;
 const RAIN_LEAVES_GRIME: f32 = 0.15;
+/// Of the dust the rain rinses off, the share that turns to mud and stays (up to `RAIN_MUD_CAP`).
+const RAIN_DUST_TO_MUD: f32 = 0.6;
+const RAIN_MUD_CAP: f32 = 0.55;
 
 /// How fast the Realistic intensity dirties: the pace the rain's rinsing is measured against.
 const REALISTIC: f32 = 0.28;
@@ -572,8 +575,18 @@ impl UnitDirt {
             let rain = raining * pace * dt;
             // Rain doesn't wash a truck clean (owner's test, 2026-12-02: parked in the rain it went to 0 %): the
             // caked-on mud and the road film stay, only a wash takes them.
+            let dust_before = self.dust;
             self.dust = (self.dust - (0.0040 + 0.0030 * wind) * rain).max(0.0);
             self.mud = (self.mud - (0.0010 + 0.0015 * wind) * rain).max(self.mud.min(RAIN_LEAVES_MUD));
+            // Wet dust doesn't vanish, it turns to mud and runs down in streaks (owner's test, 2026-12-02: after a
+            // dusty earth road the rain left the truck looking clean): part of what the rain takes off stays as mud
+            // in the dust's own colour, a little darker.
+            let to_mud = ((dust_before - self.dust) * RAIN_DUST_TO_MUD).min((RAIN_MUD_CAP - self.mud).max(0.0));
+            if to_mud > 0.0 {
+                let wet_dust = self.dust_rgb.map(|c| c * 0.78);
+                mix_colour(&mut self.mud_rgb, self.mud, to_mud, wet_dust);
+                self.mud += to_mud;
+            }
             self.grime = (self.grime - 0.0006 * rain).max(self.grime.min(RAIN_LEAVES_GRIME));
             self.salt = (self.salt - 0.0015 * (0.4 + wind) * rain).max(0.0);
         }
@@ -1395,6 +1408,23 @@ mod tests {
         }
         assert!(soaked.dust < 0.01 && (soaked.mud - RAIN_LEAVES_MUD).abs() < 1e-4, "{soaked:?}");
         assert!(soaked.total() > 0.3, "still visibly dirty: {}", soaked.total());
+    }
+
+    #[test]
+    fn rain_on_a_dusty_truck_leaves_mud_streaks_of_its_colour() {
+        // Owner's test (2026-12-02 22:40): 100 % of red-earth dust, parked in the rain, came out at 27 %, called
+        // "dusty" and looking clean. The dust wets into mud of its own colour and that stays.
+        let rain = Weather { road_wet: 1.0, raining: 1.0 };
+        let red = [0.62, 0.32, 0.17];
+        let start = UnitDirt { dust: 1.0, mud: 0.14, grime: 0.28, dust_rgb: red, ..UnitDirt::default() };
+        let mut unit = start;
+        for _ in 0..2000 {
+            unit.step(0.5, 0.0, rain, SurfaceKind::Paved, REALISTIC);
+        }
+        assert!(unit.dust < 0.01, "the loose dust is gone: {}", unit.dust);
+        assert!(unit.mud >= RAIN_LEAVES_MUD - 1e-4, "it left mud behind: {}", unit.mud);
+        assert!(unit.total() > 0.38, "still visibly dirty: {}", unit.total());
+        assert!(unit.mud_rgb[0] - unit.mud_rgb[2] > 0.25, "red-earth mud, not grey: {:?}", unit.mud_rgb);
     }
 
     #[test]

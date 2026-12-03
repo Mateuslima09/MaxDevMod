@@ -731,6 +731,10 @@ float4 CompPS(VSOut inp) : SV_Target {
                         // 2026-12-02: a pale patch on the ground under truck and trailer). No body panel lies flat
                         // that low (the lowest steps are ~0.45 m up).
                         && (isWheel || !(chassisPos.y < groundY + 0.35 && abs(nrm.y) > 0.85))
+                        // The patch stayed (owner's test, 2026-12-02 22:40): a flat ground-level draw taken for a
+                        // wheel (its pivot near a hub) skipped the test above. A tyre has no flat face lying that low
+                        // (its contact patch is hidden under it), so the ground is refused for wheels too.
+                        && !(isWheel && chassisPos.y < groundY + 0.25 && abs(nrm.y) > 0.80)
                         && chassisPos.x >= uBounds.x && chassisPos.x <= uBounds.y
                         && chassisPos.z >= uBounds.z && chassisPos.z <= uBounds.w)
                     {
