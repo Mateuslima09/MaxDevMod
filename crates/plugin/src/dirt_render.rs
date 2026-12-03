@@ -771,9 +771,8 @@ float4 CompPS(VSOut inp) : SV_Target {
         // Full tractor cab & front bumper width (~±1.32 m = 2.64 m); extend height up to 3.65 m when rain drops
         // are active so tall sleepers/roofs get seamless droplets with no horizontal cutoff.
         float cabHalfW = clamp(uBounds.y - 0.18, 1.32, 1.42);
-        // `uBounds.z` reaches 1.20 m ahead of the bumper (room for tagging); the cab itself starts there, so the
-        // ground in front of the bumper on a hill isn't painted (owner's test, 2026-12-02: a beige patch ahead).
-        float cabMinZ = uBounds.z + 1.10;
+        // `uBounds.z` is the front axle - 2.2 m (room for tagging); the bumper is ~1.5 m ahead of the axle.
+        float cabMinZ = uBounds.z + 0.65;
         float cabMaxZ = min(uBounds.w, 1.45);
         float cabMaxY = (gRainMeta.w > 0.01 && gRainMeta.x > 0.015) ? 3.65 : 2.35;
         if (abs(chassisPos.x) > cabHalfW) discard;
@@ -793,6 +792,14 @@ float4 CompPS(VSOut inp) : SV_Target {
     float groundY = gUnitMeta[unitIdx].x;
     float4 ub = gUnitBounds[unitIdx];
     bool isTrailer = (unitIdx >= 1u);
+
+    // Flat ground ahead of or behind the vehicle (owner's test, 2026-12-02 23:30): with the truck in a dip the road
+    // ahead rises above its floor and got painted, a beige patch in front of the bumper. Nothing flat and low lies
+    // outside the axles' box (front axle - 1 m .. rear), the bumpers are upright.
+    float bodyFrontZ = ub.z + 1.20;
+    float bodyRearZ = ub.w - (isTrailer ? 1.20 : 0.80);
+    if (chassisPos.y < groundY + 0.60 && abs(nrm.y) > 0.70 && (chassisPos.z < bodyFrontZ || chassisPos.z > bodyRearZ))
+        discard;
 
     // Lock tractor cab dirt, wash mask, and raindrops to the live suspended cab (`truck.cabin.offset`):
     // smooth blend across the physical bumper-to-cab seam (`h ~ 0.76..0.92 m`) and ahead of the fuel tanks so

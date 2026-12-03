@@ -470,11 +470,11 @@ impl DirtIntensity {
 }
 
 /// The caked-on mud and road film the rain can't take off (a wash does).
-const RAIN_LEAVES_MUD: f32 = 0.30;
-const RAIN_LEAVES_GRIME: f32 = 0.15;
+const RAIN_LEAVES_MUD: f32 = 0.50;
+const RAIN_LEAVES_GRIME: f32 = 0.25;
 /// Of the dust the rain rinses off, the share that turns to mud and stays (up to `RAIN_MUD_CAP`).
 const RAIN_DUST_TO_MUD: f32 = 0.6;
-const RAIN_MUD_CAP: f32 = 0.55;
+const RAIN_MUD_CAP: f32 = 0.70;
 
 /// How fast the Realistic intensity dirties: the pace the rain's rinsing is measured against.
 const REALISTIC: f32 = 0.28;
@@ -1384,7 +1384,7 @@ mod tests {
 
     #[test]
     fn rain_rinses_dust_but_a_wet_road_alone_does_not_while_parked() {
-        let start = UnitDirt { dust: 0.6, mud: 0.5, ..UnitDirt::default() };
+        let start = UnitDirt { dust: 0.6, mud: 0.8, ..UnitDirt::default() };
         let mut rained = start;
         let mut wet_road = start;
         drive(&mut rained, 120, 0.0, Weather { road_wet: 0.9, raining: 0.9 }, SurfaceKind::Paved);
