@@ -717,6 +717,7 @@ float4 CompPS(VSOut inp) : SV_Target {
     float meterPerPx = 0.01;
     float camDist = 0.0;
     bool cabPaintFallback = false;
+    bool mirrorFallback = false;
     bool isWheel = false;
     bool taggedHit = false;
     bool matTagged = false;
@@ -828,9 +829,14 @@ float4 CompPS(VSOut inp) : SV_Target {
             && chassisPos.z >= cabMinZ && chassisPos.z <= cabMaxZ;
         // The rear wheels' fenders (owner's test, 2026-12-03: a mod Scania's stayed clean): outside the frame rails, at
         // wheel-arch height, from behind the cab to just past the last axle (`uBounds.w` is the rear + 0.8 m).
-        bool inFender = ax >= 0.55 && ax <= cabHalfW + 0.10 && hy >= 0.45 && hy <= 1.75
+        // Its lower lip, above the mud flap, sits ~0.35 m up (owner's test, 2026-12-03: a clean strip along it).
+        bool inFender = ax >= 0.55 && ax <= cabHalfW + 0.15 && hy >= 0.30 && hy <= 1.75
             && chassisPos.z > cabMaxZ && chassisPos.z <= uBounds.w - 0.40;
-        if (!inCab && !inFender) discard;
+        // The mirrors stand out of the cab's sides at the front, ~1.5-2.9 m up (same test: their housings stayed clean).
+        bool inMirror = ax > cabHalfW && ax <= cabHalfW + 0.45 && hy >= 1.40 && hy <= 2.95
+            && chassisPos.z >= cabMinZ && chassisPos.z <= cabMinZ + 1.40;
+        if (!inCab && !inFender && !inMirror) discard;
+        mirrorFallback = inMirror && !inCab;
         if (hy < 0.60 && abs(nrm.y) > 0.80) discard; // the ground on a crest, not the cab
         // Never touch the walking character in Modo Personagem (generous 0.90 m radius covers arms/legs while running).
         float2 dWalker = chassisPos.xz - gSceneMeta.zw;
@@ -986,7 +992,7 @@ float4 CompPS(VSOut inp) : SV_Target {
     float glassGuard = isTrailer
         ? 1.0
         : (cabPaintFallback
-            ? (abs(nrm.z) > 0.55
+            ? (mirrorFallback ? 1.0 : abs(nrm.z) > 0.55
                 ? (1.0 - 0.96 * smoothstep(1.55, 1.82, h))
                 : (1.0 - 0.96 * smoothstep(1.80, 2.10, h)))
             : (1.0 - 0.88 * smoothstep(1.95, 2.35, h)));
