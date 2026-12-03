@@ -697,6 +697,19 @@ float4 GroundPS(VSOut inp) : SV_Target {
     return n > 0.0 ? float4(sum / n, n / 9.0) : float4(0.0, 0.0, 0.0, 0.0);
 }
 
+// "Ver peças": a pixel of the truck the dirt refuses is shown in `col` instead of dropped (white = a tagged piece's
+// pixel out of its unit's box, orange = untagged and outside every fallback box, cyan = refused as flat ground), so the
+// owner's screenshots say why an edge stays clean. Anything else, or with Ver peças off, is dropped as before.
+float4 rejectShown(float3 c, float g, bool truckFrame, float3 col) {
+    if (gRainExtra.z > 0.5 && truckFrame) {
+        float4 b = gUnitBounds[0];
+        if (abs(c.x) < 2.2 && c.y > g + 0.15 && c.y < g + 4.6 && c.z > b.z - 0.3 && c.z < b.w + 0.3)
+            return float4(col, 0.70);
+    }
+    discard;
+    return float4(0.0, 0.0, 0.0, 0.0);
+}
+
 float4 CompPS(VSOut inp) : SV_Target {
     int2 maxP = int2(int(gPieceInfo.z), int(gPieceInfo.w));
     int2 pPx = clamp(int2(inp.pos.xy * gPieceInfo.xy), int2(0, 0), maxP);
@@ -787,7 +800,7 @@ float4 CompPS(VSOut inp) : SV_Target {
                         sp = matTagged ? chassisPos : pData.xyz;
                         taggedHit = true;
                     } else {
-                        discard;
+                        return rejectShown(chassisPos, groundY, unitIdx == 0u, float3(1.0, 1.0, 1.0));
                     }
                 } else {
                     discard;
@@ -835,9 +848,10 @@ float4 CompPS(VSOut inp) : SV_Target {
         // The mirrors stand out of the cab's sides at the front, ~1.5-2.9 m up (same test: their housings stayed clean).
         bool inMirror = ax > cabHalfW && ax <= cabHalfW + 0.45 && hy >= 1.40 && hy <= 2.95
             && chassisPos.z >= cabMinZ && chassisPos.z <= cabMinZ + 1.40;
-        if (!inCab && !inFender && !inMirror) discard;
+        if (!inCab && !inFender && !inMirror) return rejectShown(chassisPos, groundY, true, float3(1.0, 0.55, 0.0));
         mirrorFallback = inMirror && !inCab;
-        if (hy < 0.60 && abs(nrm.y) > 0.80) discard; // the ground on a crest, not the cab
+        if (hy < 0.60 && abs(nrm.y) > 0.80) // the ground on a crest, not the cab
+            return rejectShown(chassisPos, groundY, true, float3(0.0, 0.95, 0.95));
         // Never touch the walking character in Modo Personagem (generous 0.90 m radius covers arms/legs while running).
         float2 dWalker = chassisPos.xz - gSceneMeta.zw;
         if (dot(dWalker, dWalker) < 0.90 * 0.90) discard;
@@ -858,7 +872,7 @@ float4 CompPS(VSOut inp) : SV_Target {
     float bodyFrontZ = ub.z + 1.20;
     float bodyRearZ = ub.w - (isTrailer ? 1.20 : 0.80);
     if (chassisPos.y < groundY + 0.60 && abs(nrm.y) > 0.70 && (chassisPos.z < bodyFrontZ || chassisPos.z > bodyRearZ))
-        discard;
+        return rejectShown(chassisPos, groundY, unitIdx == 0u, float3(0.0, 0.95, 0.95));
 
     // "Ver peças" (phone): each pixel the dirt would go on, coloured by how it was recognised: green = truck body
     // piece, yellow = trailer body piece, blue = wheel, magenta = recognised by its material only (fase 1), red = the
