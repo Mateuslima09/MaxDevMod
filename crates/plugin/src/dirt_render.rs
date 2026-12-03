@@ -793,6 +793,10 @@ float4 CompPS(VSOut inp) : SV_Target {
                         // 2026-12-02: a pale patch on the ground under truck and trailer). No body panel lies flat
                         // that low (the lowest steps are ~0.45 m up).
                         && (isWheel || !(chassisPos.y < groundY + 0.35 && abs(nrm.y) > 0.85))
+                        // Still flickered (owner's video, 2026-12-03): with the suspension bouncing or diving under
+                        // braking, a ground-hugging quad drawn with the truck rose past those margins for a frame.
+                        // Nothing of the truck lies flat that low, body or wheel: the cab fallback's own rule.
+                        && !(chassisPos.y < groundY + 0.60 && abs(nrm.y) > 0.80)
                         // The patch stayed (owner's test, 2026-12-02 22:40): a flat ground-level draw taken for a
                         // wheel (its pivot near a hub) skipped the test above. A tyre has no flat face lying that low
                         // (its contact patch is hidden under it), so the ground is refused for wheels too.
@@ -904,7 +908,11 @@ float4 CompPS(VSOut inp) : SV_Target {
     float3 surfPos = (cabWeight > 0.001)
         ? lerp(chassisPos, mul(gCabInv, float4(chassisPos, 1.0)).xyz, cabWeight)
         : chassisPos;
-    if (cabPaintFallback) {
+    // Every body pixel takes its dirt pattern in the unit's own frame (the cab's, where it rocks), however it was
+    // recognised: a piece's own frame made the pattern jump when the same panel went from matched to recognised by
+    // material or by box between frames (owner's video, 2026-12-03: the cab flickering green/magenta). Wheels keep
+    // theirs: they turn.
+    if (!isWheel) {
         sp = surfPos;
     }
 
