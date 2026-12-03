@@ -1216,57 +1216,80 @@ pub unsafe fn on_vs_constant_buffers1(
             }
         }
     }
-    if matched_piece.is_none() && crate::dirt::show_pieces() && crate::dirt::has_visible_surface_fx() {
+    // Second chance (fase 1, owner's test 2026-12-03 with a mod Scania): a mod's cab panels have their pivots in the
+    // truck's box but fail the piece match, some modelled turned round (yaw 180°: alignment -1), some for reasons the
+    // match's own gates don't say. Upright and squared with the truck (either way round), inside its body box: tagged
+    // by box like a material tag (the composite finds the unit per pixel and refuses the ground).
+    let mut box_candidate = false;
+    if matched_piece.is_none() && crate::dirt::has_visible_surface_fx() {
         let pose_axes = POSES_SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner())[0].map(|p| p.axes);
         let live_view = FRAME_VIEW_ROT.lock().unwrap_or_else(|e| e.into_inner()).map(|(_, r)| r);
-        let align = match (pose_axes, live_view) {
+        let t = [mv[0][3], mv[1][3], mv[2][3]];
+        let (why, squared) = match (pose_axes, live_view) {
             (Some(axes), Some(view)) => {
                 let cand = mul3(&rot, &axes);
-                let a = (0..3)
-                    .map(|r| cand[r][0] * view[r][0] + cand[r][1] * view[r][1] + cand[r][2] * view[r][2])
-                    .fold(1.0f32, f32::min);
-                format!("alinhamento {a:.1}, inclinacao {:.1}, cima {:.1}", cand[0][1], cand[1][1])
+                let dots: [f32; 3] =
+                    std::array::from_fn(|r| cand[r][0] * view[r][0] + cand[r][1] * view[r][1] + cand[r][2] * view[r][2]);
+                let a = dots.iter().copied().fold(1.0f32, f32::min);
+                let squared = dots.iter().all(|d| d.abs() >= 0.85) && cand[1][1] >= 0.80;
+                (format!("alinhamento {a:.1}, inclinacao {:.1}, cima {:.1}", cand[0][1], cand[1][1]), squared)
             }
-            _ => "sem camera".into(),
+            _ => ("sem camera".to_string(), false),
         };
-        note_truck_miss([mv[0][3], mv[1][3], mv[2][3]], &format!("nao casou ({align})"));
+        let local = truck_local(t);
+        if squared
+            && let Some((loc, alt, bmin, bmax)) = local
+            && loc[0].abs() <= bmax[0] + 0.60
+            && (0.20..=4.60).contains(&alt)
+            && loc[2] >= bmin[2] - 1.20
+            && loc[2] <= bmax[2] + 0.80
+        {
+            box_candidate = true;
+        }
+        if crate::dirt::show_pieces()
+            && let Some((loc, alt, _, _)) = local
+        {
+            let what = if box_candidate { "pego pela caixa" } else { "nao casou" };
+            crate::dirt_probe::note_truck_miss(&format!("{what} ({why})"), [loc[0], alt, loc[2]]);
+        }
     }
     crate::dirt_render::set_current_piece(matched_piece);
+    crate::dirt_render::set_box_candidate(box_candidate);
 }
 
 /// Ver peças on: a G-buffer draw that wasn't matched to a piece but whose pivot lies in the truck's box (a mod cab's
 /// panel, most likely) is noted with why, so the support report says what keeps it out (fase 1 of the dirt).
 fn note_truck_miss(t: [f32; 3], why: &str) {
-    let Some(view) = FRAME_VIEW_ROT
+    if let Some((loc, alt, _, _)) = truck_local(t) {
+        crate::dirt_probe::note_truck_miss(why, [loc[0], alt, loc[2]]);
+    }
+}
+
+/// A view-space pivot `t` in the truck's frame, when it lies in (and around) the truck's box: the local position, its
+/// height over the ground and the box.
+fn truck_local(t: [f32; 3]) -> Option<([f32; 3], f32, [f32; 3], [f32; 3])> {
+    let view = FRAME_VIEW_ROT
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .map(|(_, r)| r)
-        .or_else(|| LAST_CAMERA.lock().unwrap_or_else(|e| e.into_inner()).map(|(r, _, _)| r))
-    else {
-        return;
-    };
-    let Some(cam) = FRAME_CAM_IMP
+        .or_else(|| LAST_CAMERA.lock().unwrap_or_else(|e| e.into_inner()).map(|(r, _, _)| r))?;
+    let cam = FRAME_CAM_IMP
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .map(|(_, _, _, c)| c)
-        .or(*CAM_AT_GBUFFER.lock().unwrap_or_else(|e| e.into_inner()))
-    else {
-        return;
-    };
-    let Some(pose) = POSES_SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner())[0] else { return };
-    let Some((bmin, bmax)) = BOXES_SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner())[0] else { return };
+        .or(*CAM_AT_GBUFFER.lock().unwrap_or_else(|e| e.into_inner()))?;
+    let pose = POSES_SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner())[0]?;
+    let (bmin, bmax) = BOXES_SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner())[0]?;
     let world: [f64; 3] =
         std::array::from_fn(|i| cam[i] + f64::from(view[0][i] * t[0] + view[1][i] * t[1] + view[2][i] * t[2]));
     let loc = pose.world_to_local(world);
     let ground = bmin[1] - 0.35;
-    if loc[0].abs() <= bmax[0] + 0.9
+    let near = loc[0].abs() <= bmax[0] + 0.9
         && loc[1] >= ground - 0.3
         && loc[1] <= bmax[1] + 1.5
         && loc[2] >= bmin[2] - 1.5
-        && loc[2] <= bmax[2] + 1.0
-    {
-        crate::dirt_probe::note_truck_miss(why, [loc[0], loc[1] - ground, loc[2]]);
-    }
+        && loc[2] <= bmax[2] + 1.0;
+    near.then_some((loc, loc[1] - ground, bmin, bmax))
 }
 
 pub(super) struct CameraPick {

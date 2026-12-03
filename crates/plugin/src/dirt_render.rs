@@ -110,7 +110,16 @@ pub fn set_current_piece(piece: Option<ActivePiece>) {
         *LAST_INV_PROJ.lock().unwrap_or_else(|e| e.into_inner()) = Some(p.inv_proj);
     }
     HAS_ACTIVE_PIECE.store(piece.is_some(), Ordering::Release);
+    BOX_CANDIDATE.store(false, Ordering::Release);
     *CURRENT_PIECE.lock().unwrap_or_else(|e| e.into_inner()) = piece;
+}
+
+/// The current draw wasn't matched to a piece but is squared with the truck, its pivot in the truck's body box (a mod
+/// cab's panel): tagged like a material tag. Reset by every `set_current_piece`.
+static BOX_CANDIDATE: AtomicBool = AtomicBool::new(false);
+
+pub fn set_box_candidate(yes: bool) {
+    BOX_CANDIDATE.store(yes, Ordering::Release);
 }
 
 /// Per-unit info passed at `Present` for height-gradient shading and dirt amounts.
@@ -1714,7 +1723,7 @@ pub unsafe fn tag_current_draw(context_raw: *mut c_void, draw_fn: impl FnOnce())
                 context.PSGetShader(&mut ps, None, None);
                 let raw = ps.as_ref().map_or(0, |p| p.as_raw() as usize);
                 let Some(inv_proj) = *LAST_INV_PROJ.lock().unwrap_or_else(|e| e.into_inner()) else { return };
-                if !crate::dirt_probe::is_vehicle_material(raw) {
+                if !BOX_CANDIDATE.load(Ordering::Acquire) && !crate::dirt_probe::is_vehicle_material(raw) {
                     return;
                 }
                 let identity = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
