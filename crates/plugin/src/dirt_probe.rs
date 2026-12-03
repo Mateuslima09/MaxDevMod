@@ -73,6 +73,11 @@ struct Probe {
     /// Truck/trailer draws whose shader wasn't made while we watched (made before the hooks).
     unknown_draws: u64,
     gbuffer_formats: Option<String>,
+    /// Untagged G-buffer draws looked at for a vehicle material (fase 1): tagged by it, refused (a shader seen but not
+    /// a truck body's), or with a shader never seen; since the last summary.
+    material_tagged: u64,
+    material_refused: u64,
+    material_unknown: u64,
     changed: bool,
     last_report: Option<Instant>,
 }
@@ -92,11 +97,25 @@ pub fn is_vehicle_material(shader: usize) -> bool {
     if shader == 0 {
         return false;
     }
-    let probe = PROBE.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(hash) = probe.by_object.get(&shader) else { return false };
-    probe.shaders.get(hash).is_some_and(|seen| {
+    let mut probe = PROBE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(hash) = probe.by_object.get(&shader).copied() else {
+        probe.material_unknown += 1;
+        return false;
+    };
+    let yes = probe.shaders.get(&hash).is_some_and(|seen| {
         seen.body_draws >= MATERIAL_DRAWS && seen.body_draws >= seen.wheel_draws && seen.textures.matches(", ").count() >= 1
-    })
+    });
+    if yes {
+        probe.material_tagged += 1;
+    } else {
+        probe.material_refused += 1;
+    }
+    yes
+}
+
+/// The key a shader made before the hooks gets (its bytecode was never seen): its object's address, marked.
+fn unseen_key(shader: usize) -> u64 {
+    (1u64 << 63) | shader as u64
 }
 
 /// Called after the game's `CreatePixelShader` made `shader` from `bytecode`.
@@ -155,10 +174,13 @@ pub fn on_present() {
     SAMPLING.store(frame.is_multiple_of(SAMPLE_EVERY_FRAMES), Ordering::Relaxed);
     let mut probe = PROBE.lock().unwrap_or_else(|e| e.into_inner());
     let due = probe.last_report.is_none_or(|t| t.elapsed() >= REPORT_EVERY);
-    if probe.changed && due {
+    if (probe.changed || probe.material_tagged + probe.material_refused + probe.material_unknown > 0) && due {
         probe.changed = false;
         probe.last_report = Some(Instant::now());
         report(&probe);
+        probe.material_tagged = 0;
+        probe.material_refused = 0;
+        probe.material_unknown = 0;
     }
 }
 
@@ -210,10 +232,24 @@ pub unsafe fn on_vehicle_draw(
         log!("dirt probe: G-buffer targets during truck draws: {formats}");
         probe.gbuffer_formats = Some(formats);
     }
-    let Some(hash) = probe.by_object.get(&raw).copied() else {
-        probe.unknown_draws += 1;
+    if raw == 0 {
         return;
+    }
+    let hash = match probe.by_object.get(&raw).copied() {
+        Some(hash) => hash,
+        None => {
+            // Made before the hooks (the game builds most of its shaders at start, before us): known from now on by
+            // its object, so its draws count and a mod's cab drawn with it is recognised (owner's test, 2026-12-03:
+            // nearly all truck draws were by such shaders and the mod's cab stayed untagged).
+            let key = unseen_key(raw);
+            probe.by_object.insert(raw, key);
+            probe.shaders.entry(key).or_insert_with(|| ShaderSeen { names: "(antes)".into(), ..ShaderSeen::default() });
+            key
+        }
     };
+    if hash & (1u64 << 63) != 0 {
+        probe.unknown_draws += 1;
+    }
     let Some(seen) = probe.shaders.get_mut(&hash) else { return };
     let first = seen.body_draws + seen.wheel_draws == 0;
     if is_wheel {
@@ -303,6 +339,12 @@ fn report(probe: &Probe) {
         probe.shaders.len(),
         truck.len(),
         probe.unknown_draws
+    );
+    log!(
+        "dirt probe: material tags since last: {} draws tagged, {} refused, {} by unseen shaders",
+        probe.material_tagged,
+        probe.material_refused,
+        probe.material_unknown
     );
     for (hash, s) in truck.iter().take(REPORT_MOST) {
         log!(
