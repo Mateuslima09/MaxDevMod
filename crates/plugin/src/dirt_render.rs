@@ -66,6 +66,24 @@ pub fn has_active_piece() -> bool {
     HAS_ACTIVE_PIECE.load(Ordering::Acquire) && PASS_READY.load(Ordering::Acquire)
 }
 
+/// Whether a draw the geometry didn't match may still be tagged by its material (main G-buffer pass with the dirt
+/// targets ready). [`tag_current_draw`] decides by the draw's pixel shader.
+pub fn wants_material_tags() -> bool {
+    PASS_READY.load(Ordering::Acquire)
+        && MATERIAL_TAGS_ON.load(Ordering::Relaxed)
+        && crate::brake_smoke::scene_capture::in_main_gbuffer()
+}
+
+/// Whether dirt (or "Ver peças") shows this frame, read once when the pass starts (not per draw).
+static MATERIAL_TAGS_ON: AtomicBool = AtomicBool::new(false);
+
+/// The tag id of a pixel recognised only by its material (`dirt_probe::is_vehicle_material`): which unit it is on is
+/// decided per pixel by the composite, from the units' boxes.
+const MATERIAL_TAG: f32 = 30.0;
+
+/// The scene projection's inverse as the last matched piece had it (the same all frame), for material tags.
+static LAST_INV_PROJ: Mutex<Option<M4>> = Mutex::new(None);
+
 pub fn tagged_draws_this_frame() -> u32 {
     TAGGED_THIS_FRAME.load(Ordering::Relaxed)
 }
@@ -88,6 +106,9 @@ static CURRENT_PIECE: Mutex<Option<ActivePiece>> = Mutex::new(None);
 
 /// Sets (or clears) the currently bound vehicle piece during the G-buffer pass.
 pub fn set_current_piece(piece: Option<ActivePiece>) {
+    if let Some(p) = piece.as_ref() {
+        *LAST_INV_PROJ.lock().unwrap_or_else(|e| e.into_inner()) = Some(p.inv_proj);
+    }
     HAS_ACTIVE_PIECE.store(piece.is_some(), Ordering::Release);
     *CURRENT_PIECE.lock().unwrap_or_else(|e| e.into_inner()) = piece;
 }
@@ -698,6 +719,7 @@ float4 CompPS(VSOut inp) : SV_Target {
     bool cabPaintFallback = false;
     bool isWheel = false;
     bool taggedHit = false;
+    bool matTagged = false;
 
     if (pData.a >= 0.5) {
         // Tagged vehicle piece pixel: use it only when not occluded by a closer foreground surface in Reversed-Z.
@@ -708,12 +730,35 @@ float4 CompPS(VSOut inp) : SV_Target {
         // multi-pass decals drop out from tiny sub-pixel depth differences while foreground poles/trees still occlude.
         if (rawD <= pDepth + 0.00008 + rawD * 0.0035) {
             float useD = max(rawD, pDepth);
-            isWheel = (pData.a >= 10.5);
-            unitIdx = min((uint)round(pData.a - (isWheel ? 10.0 : 0.0)) - 1u, 4u);
+            // Tag 30: a piece the geometry missed, recognised by its material (a mod's cab): the unit is the one
+            // whose real body box holds the pixel (nearest its middle when two do, as at the fifth wheel).
+            matTagged = (pData.a >= 29.5);
+            isWheel = !matTagged && (pData.a >= 10.5);
+            unitIdx = matTagged ? 0u : min((uint)round(pData.a - (isWheel ? 10.0 : 0.0)) - 1u, 4u);
+            float ndcZ = (useD - gViewport.z) / zSpan;
+            float2 ndcXY = float2(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
+            float4 viewH = mul(gInvProj, float4(ndcXY, ndcZ, 1.0));
+            if (matTagged) {
+                if (abs(viewH.w) < 1e-6) discard;
+                float3 vp0 = viewH.xyz / viewH.w;
+                float best = 1e9;
+                uint pick = 99u;
+                [unroll] for (uint u = 0u; u < 5u; u++) {
+                    if (gUnitMeta[u].y < 0.5) continue;
+                    float3 c = mul(gInvUnitMV[u], float4(vp0, 1.0)).xyz;
+                    float4 b = gUnitBounds[u];
+                    float fz = b.z + 1.20 - 0.60;
+                    float rz = b.w - (u == 0u ? 0.80 : 1.20) + 0.40;
+                    float halfX = max(b.y - 0.45, 0.90);
+                    if (abs(c.x) > halfX || c.z < fz || c.z > rz) continue;
+                    if (c.y < gUnitMeta[u].x - 0.10 || c.y > gUnitMeta[u].x + 4.60) continue;
+                    float d = abs(c.z - 0.5 * (fz + rz)) / max(0.5 * (rz - fz), 0.5);
+                    if (d < best) { best = d; pick = u; }
+                }
+                if (pick > 4u) discard;
+                unitIdx = pick;
+            }
             if (gUnitMeta[unitIdx].y >= 0.5) {
-                float ndcZ = (useD - gViewport.z) / zSpan;
-                float2 ndcXY = float2(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
-                float4 viewH = mul(gInvProj, float4(ndcXY, ndcZ, 1.0));
                 if (abs(viewH.w) >= 1e-6) {
                     float3 viewPos = viewH.xyz / viewH.w;
                     camDist = length(viewPos);
@@ -738,7 +783,7 @@ float4 CompPS(VSOut inp) : SV_Target {
                         && chassisPos.x >= uBounds.x && chassisPos.x <= uBounds.y
                         && chassisPos.z >= uBounds.z && chassisPos.z <= uBounds.w)
                     {
-                        sp = pData.xyz;
+                        sp = matTagged ? chassisPos : pData.xyz;
                         taggedHit = true;
                     } else {
                         discard;
@@ -802,9 +847,11 @@ float4 CompPS(VSOut inp) : SV_Target {
         discard;
 
     // "Ver peças" (phone): each pixel the dirt would go on, coloured by how it was recognised: green = truck body
-    // piece, yellow = trailer body piece, blue = wheel, red = the cab's paint fallback (a guess by box, no piece).
+    // piece, yellow = trailer body piece, blue = wheel, magenta = recognised by its material only (fase 1), red = the
+    // cab's paint fallback (a guess by box, no piece).
     if (gRainExtra.z > 0.5) {
         float3 c = cabPaintFallback ? float3(1.0, 0.12, 0.08)
+                 : matTagged        ? float3(0.95, 0.20, 0.95)
                  : isWheel          ? float3(0.15, 0.45, 1.0)
                  : isTrailer        ? float3(1.0, 0.85, 0.10)
                  :                    float3(0.15, 1.0, 0.25);
@@ -1632,6 +1679,7 @@ pub unsafe fn begin_gbuffer_pass(context: &ID3D11DeviceContext, width: u32, heig
             context.ClearRenderTargetView(&t.pos_rtv, &[0.0, 0.0, 0.0, 0.0]);
             context.ClearRenderTargetView(&t.depth_rtv, &[0.0, 0.0, 0.0, 0.0]);
         }
+        MATERIAL_TAGS_ON.store(crate::dirt::has_visible_surface_fx() || crate::dirt::show_pieces(), Ordering::Relaxed);
         PASS_READY.store(true, Ordering::Release);
     }
 }
@@ -1650,13 +1698,29 @@ pub fn end_frame() {
 /// # Safety
 /// Must be called immediately after the original vehicle draw on the game's immediate context.
 pub unsafe fn tag_current_draw(context_raw: *mut c_void, draw_fn: impl FnOnce()) {
-    let Some(piece) = *CURRENT_PIECE.lock().unwrap_or_else(|e| e.into_inner()) else { return };
+    let matched = *CURRENT_PIECE.lock().unwrap_or_else(|e| e.into_inner());
     // SAFETY: live immediate context on the render thread inside DrawIndexed*.
     unsafe {
         let Some(context) = ID3D11DeviceContext::from_raw_borrowed(&context_raw) else { return };
         if context.GetType() != windows::Win32::Graphics::Direct3D11::D3D11_DEVICE_CONTEXT_IMMEDIATE {
             return;
         }
+        // Not matched by geometry: tagged still when drawn with a truck body material, in view space (the composite
+        // finds the unit). Identity "piece" transform: the tag keeps the view position.
+        let (piece, by_material) = match matched {
+            Some(piece) => (piece, false),
+            None => {
+                let mut ps: Option<ID3D11PixelShader> = None;
+                context.PSGetShader(&mut ps, None, None);
+                let raw = ps.as_ref().map_or(0, |p| p.as_raw() as usize);
+                let Some(inv_proj) = *LAST_INV_PROJ.lock().unwrap_or_else(|e| e.into_inner()) else { return };
+                if !crate::dirt_probe::is_vehicle_material(raw) {
+                    return;
+                }
+                let identity = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
+                (ActivePiece { unit_idx: 0, is_wheel: false, inv_piece_mv: identity, inv_proj }, true)
+            }
+        };
         let guard = RENDERER.lock().unwrap_or_else(|e| e.into_inner());
         let Some(Ok(r)) = guard.as_ref() else { return };
         let Some(targets) = r.targets.as_ref() else { return };
@@ -1697,7 +1761,10 @@ pub unsafe fn tag_current_draw(context_raw: *mut c_void, draw_fn: impl FnOnce())
 
         let mut prev_ps: Option<ID3D11PixelShader> = None;
         context.PSGetShader(&mut prev_ps, None, None);
-        crate::dirt_probe::on_vehicle_draw(context, prev_ps.as_ref(), usize::from(piece.unit_idx), piece.is_wheel, &prev_rtvs);
+        if !by_material {
+            // Only geometry-matched draws teach the probe which materials are the truck's.
+            crate::dirt_probe::on_vehicle_draw(context, prev_ps.as_ref(), usize::from(piece.unit_idx), piece.is_wheel, &prev_rtvs);
+        }
         let mut prev_cb0: [Option<ID3D11Buffer>; 1] = [None];
         context.PSGetConstantBuffers(0, Some(&mut prev_cb0));
 
@@ -1706,7 +1773,12 @@ pub unsafe fn tag_current_draw(context_raw: *mut c_void, draw_fn: impl FnOnce())
             inv_piece_mv: piece.inv_piece_mv,
             inv_proj: piece.inv_proj,
             viewport: [1.0 / vp.Width, 1.0 / vp.Height, vp.MinDepth, vp.MaxDepth],
-            meta: [(piece.unit_idx as f32) + if piece.is_wheel { 11.0 } else { 1.0 }, 0.0, 0.0, 0.0],
+            meta: [
+                if by_material { MATERIAL_TAG } else { (piece.unit_idx as f32) + if piece.is_wheel { 11.0 } else { 1.0 } },
+                0.0,
+                0.0,
+                0.0,
+            ],
         };
         let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
         if context.Map(&r.tag_cb, 0, D3D11_MAP_WRITE_DISCARD, 0, Some(&mut mapped)).is_err() {

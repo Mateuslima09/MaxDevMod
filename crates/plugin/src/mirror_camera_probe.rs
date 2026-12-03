@@ -660,7 +660,9 @@ unsafe extern "system" fn draw_indexed(this: *mut c_void, count: u32, start: u32
         }
         original(this, count, start, base);
         sample_scene_draw(this);
-        if !crate::hooks::in_westplay() && crate::dirt_render::has_active_piece() {
+        if !crate::hooks::in_westplay()
+            && (crate::dirt_render::has_active_piece() || crate::dirt_render::wants_material_tags())
+        {
             guarded(|| crate::dirt_render::tag_current_draw(this, || original(this, count, start, base)));
         }
     }
@@ -702,7 +704,9 @@ unsafe extern "system" fn draw_indexed_instanced(
         }
         original(this, count, instances, start, base, first_instance);
         sample_scene_draw(this);
-        if !crate::hooks::in_westplay() && crate::dirt_render::has_active_piece() {
+        if !crate::hooks::in_westplay()
+            && (crate::dirt_render::has_active_piece() || crate::dirt_render::wants_material_tags())
+        {
             guarded(|| {
                 crate::dirt_render::tag_current_draw(this, || {
                     original(this, count, instances, start, base, first_instance)

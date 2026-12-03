@@ -81,6 +81,24 @@ static PROBE: LazyLock<Mutex<Probe>> = LazyLock::new(|| Mutex::new(Probe::defaul
 static FRAME: AtomicU64 = AtomicU64::new(0);
 static SAMPLING: AtomicBool = AtomicBool::new(false);
 
+/// Truck/trailer body draws a shader must have had (matched by geometry) to count as a vehicle material.
+const MATERIAL_DRAWS: u64 = 64;
+
+/// Whether the pixel shader `shader` (a live object's address) is one the game draws truck and trailer bodies with:
+/// it drew matched body pieces often and samples at least 2 textures (the model's flat shadow samples one, and it
+/// must never be taken for the truck). Fase 1 of the dirt (docs/sujeira/ESTUDO.md §3.1): a piece the geometry missed
+/// (a mod's cab) is still recognised by the material it is drawn with.
+pub fn is_vehicle_material(shader: usize) -> bool {
+    if shader == 0 {
+        return false;
+    }
+    let probe = PROBE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(hash) = probe.by_object.get(&shader) else { return false };
+    probe.shaders.get(hash).is_some_and(|seen| {
+        seen.body_draws >= MATERIAL_DRAWS && seen.body_draws >= seen.wheel_draws && seen.textures.matches(", ").count() >= 1
+    })
+}
+
 /// Called after the game's `CreatePixelShader` made `shader` from `bytecode`.
 pub fn on_pixel_shader_created(bytecode: &[u8], shader: usize) {
     if shader == 0 || bytecode.is_empty() {
