@@ -882,6 +882,20 @@ desligam sozinhos e a câmera volta a ser como antes. DLL antiga: `westplay.dll.
 - [ ] Em campo aberto, a câmera fica na distância de antes (4,8 m)?
 - [ ] Pulando, agachando, voltando para o caminhão: tudo normal?
 
+## Pernas no ritmo do corpo e giro suave (03/12, só o plugin: **reinicie o jogo**)
+
+Pedido do dono: "animação suave, sem parecer um robô". As pernas agora andam na velocidade em que o corpo anda (os
+pés não patinam), o andar ficou um pouco mais lento (meio-termo) e o corpo vira com suavidade, sem giro seco.
+Detalhes em `TRANSICOES.md` 8.
+
+- [ ] Em 3ª pessoa, de lado: andando, os pés ficam parados no chão a cada passo (sem patinar)?
+- [ ] A velocidade do andar está boa? (Se ficou lenta ou rápida demais, é um número: `WALK_SPEED`.)
+- [ ] Correndo: as pernas parecem lentas ou apressadas?
+- [ ] Com o celular aberto, andando: anda mais devagar e os pés não escorregam tanto?
+- [ ] Virando (A/D, ou dando a volta com o S): o corpo gira suave e "assenta" na direção nova, sem tranco?
+- [ ] Arrancar e parar: o primeiro passo e a parada continuam sem tranco?
+- [ ] Mulher e homem (os dois tipos de animação).
+
 ## Bater nos carros do trânsito (19/11, só o plugin: **reinicie o jogo**)
 
 Teste do dono: "os carros do jogo não têm física; meu personagem entra dentro deles". Para não dar dano no

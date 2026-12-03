@@ -473,3 +473,21 @@ abre os braços e volta pro parado". Duas causas, as duas corrigidas:
    dele estivesse. Agora o pulo vai até o fim original (quadro 79, já de pé), e 8 quadros novos levam essa pose ao
    quadro 1 do parado (`tools/personagem/emendar_no_parado.py`). Quando o pulo acaba (parado, não andando), o parado
    começa do quadro 1 (`stand_by`).
+
+## 8. Pernas no ritmo do corpo e giro suave (2026-12-03)
+
+Pedido do dono: "uma animação suave no meu personagem, sem parecer um robô". Feito no plugin, sem animação nova,
+os testes D', E' e F' da 7.8 juntos:
+
+- **As pernas andam na velocidade real do corpo** (`person::stride_rate`): o relógio do andar, da corrida e do
+  andar com celular anda `velocidade do corpo ÷ velocidade do pé da animação` por segundo, entre 0,75× e 1,35×. A
+  velocidade do corpo é a medida pela posição (a que se vê), suavizada em 0,08 s (`GROUND_EASE`). A do pé fica no
+  perfil (`Strides`: a mulher 1,49 / 3,27 / 1,10; o homem 1,52 / ~4,2 / 1,08). Só nos personagens do WestPlay; os do
+  jogo ficam como eram. Os passos (som e balanço da câmera) usam o mesmo relógio e acompanham sozinhos.
+- **Andar mais devagar** (meio-termo, decisão do dono pendente no card): `WALK_SPEED` 1,6 → 1,2 (o corpo ~1,75 m/s
+  em vez de 2,15; as pernas ~1,15×). Com o celular aberto, 0,75 (~1,3 m/s).
+- **Giro suave** (`ease_turn`): o corpo vira rápido no começo de uma curva grande e desacelera chegando na direção
+  nova (12 por segundo da parte que falta, no máximo os 10 rad/s de antes, no mínimo 0,6). Antes era 10 rad/s o
+  tempo todo e parava seco.
+
+Falta (não mexido aqui): a fase andar ↔ correr (7.3), o `settle` da corrida, e medir a corrida do homem de novo.

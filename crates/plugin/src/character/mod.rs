@@ -118,6 +118,8 @@ struct Walking {
     /// frame (to turn the body where they walk).
     body_yaw: f32,
     last_at: Option<[f64; 3]>,
+    /// How fast the player goes along the ground (m/s), smoothed over a moment (`GROUND_EASE`): the legs' pace.
+    ground_speed: f32,
     /// Where the player looks: heading (radians, 0..2π, as `yaw_of` reads one) and pitch (radians, up positive).
     look_yaw: f32,
     look_pitch: f32,
@@ -1013,6 +1015,7 @@ unsafe fn start(game: &Game, truck: &crate::telemetry::Truck) -> Result<Walking,
             hide_body: false,
             body_yaw: 0.0,
             last_at: None,
+            ground_speed: 0.0,
             look_yaw: look.0,
             look_pitch: look.1,
             step_clock: 0.0,
@@ -1282,6 +1285,8 @@ unsafe fn step(state: &mut State) -> Result<(), &'static str> {
                     CROUCH_SPEED
                 } else if running {
                     RUN_SPEED
+                } else if crate::bridge::phone_out() {
+                    PHONE_WALK_SPEED
                 } else {
                     WALK_SPEED
                 },
@@ -1474,6 +1479,14 @@ unsafe fn step(state: &mut State) -> Result<(), &'static str> {
         walking.last_at = Some(at);
         let moved = went.0.hypot(went.1);
         let went_on = dt > 0.0 && moved / f64::from(dt) > TURNS_ABOVE;
+        // The legs' pace: the speed along the ground, smoothed (a frame without the physics, or one off by a
+        // little, would make the legs twitch); a jump in place (out of the truck, carried) left out.
+        if dt > 0.0 {
+            let now = (moved / f64::from(dt)) as f32;
+            if now < CARRIED_OVER as f32 {
+                walking.ground_speed += (now - walking.ground_speed) * (1.0 - (-dt / GROUND_EASE).exp());
+            }
+        }
         // Walking or standing, once it's been so a moment (`MOVING_AFTER`, `STILL_AFTER`): frame by frame it
         // flicked between them as the speed crossed `TURNS_ABOVE` stopping (and on frames the physics didn't
         // step), the person shown switching each time (owner 2026-11-05: "he blinks when I stop").
@@ -1519,7 +1532,7 @@ unsafe fn step(state: &mut State) -> Result<(), &'static str> {
         if went_on {
             // The body turns only as the player walks (owner 2026-11-05: "the camera turns 360° around the
             // character without moving it; I move it only with WASD"): toward where it went.
-            walking.body_yaw = turn_toward(walking.body_yaw, heading_of(went.0, went.1), TURN_SPEED * dt);
+            walking.body_yaw = ease_turn(walking.body_yaw, heading_of(went.0, went.1), dt);
         }
         // A step's sound as a foot of the animation drawn comes down (owner 2026-11-05: "the sound isn't in step
         // with the feet"); in first person, of the one that would be, its clock going only while moving, the first
@@ -1579,6 +1592,7 @@ unsafe fn step(state: &mut State) -> Result<(), &'static str> {
                 walking.airborne,
                 crouch_held,
                 crate::bridge::phone_out(),
+                walking.ground_speed,
             );
             walking.meter.placed(started.elapsed(), shown.people());
         }
@@ -1768,7 +1782,12 @@ fn nozzle_held_animated(eyes: &Placement, yaw: f32, ahead: f64, pumping: bool, p
 /// sprint (owner 2026-11-05: at 3.6 m/s with the animation as it was, the feet slid: "the walk sped up"); WestPlay's
 /// own person has a running one, so running is a bit faster since (3.2, was 2.6: owner 2026-11-05, "too held back
 /// running"). The steps are heard where the animation's feet come down (`person::Gait`).
-const WALK_SPEED: f32 = 1.6;
+/// Walking 1.2 since 2026-12-03 (owner: "smooth, not like a robot"): the body goes about 0.55 m/s over the limit set
+/// (`docs/personagem/TRANSICOES.md` 7.8: 1.6 set, 2.15 gone), 44% faster than the walk's feet (1.5); at 1.2 it goes
+/// about 1.75, the legs played that much faster (`person::stride_rate`, ~1.15×) and the feet on the ground.
+/// With the phone out walking, slower still (its walk's feet go at 1.1): about 1.3 gone.
+const WALK_SPEED: f32 = 1.2;
+const PHONE_WALK_SPEED: f32 = 0.75;
 const RUN_SPEED: f32 = 3.2;
 /// In first person, how soon after setting off the first step is heard (seconds).
 const FIRST_STEP_AFTER: f32 = 0.15;
@@ -1983,6 +2002,14 @@ const TURNS_ABOVE: f64 = 0.3;
 const MOVING_AFTER: f32 = 0.08;
 const STILL_AFTER: f32 = 0.05;
 const TURN_SPEED: f32 = 10.0;
+/// Turning, how fast the body closes on where the player goes (a part of the way left, a second: at 12, half of it
+/// in about 0.06 s), never faster than `TURN_SPEED` and never slower than `TURN_SLOWEST` (radians a second): a big
+/// turn starts quick and slows into the new heading, a small one is gentle (owner 2026-12-03: "smooth, not like a
+/// robot"; it turned at 10 rad/s throughout and stopped dead).
+const TURN_EASE: f32 = 12.0;
+const TURN_SLOWEST: f32 = 0.6;
+/// How long the legs' pace takes to follow the body's speed (seconds: about two thirds of a change in it).
+const GROUND_EASE: f32 = 0.08;
 
 /// The game's person on the player's feet (`under` the eyes), facing `yaw` (radians, as `yaw_of` reads a
 /// heading): `eyes` is where the walking camera is.
@@ -2032,6 +2059,15 @@ fn heading_of(dx: f64, dz: f64) -> f32 {
 }
 
 /// `from` turned toward `to` by at most `step` (radians), the short way round.
+/// From `from` toward `to` (radians) over `dt` seconds, easing into it (`TURN_EASE`).
+fn ease_turn(from: f32, to: f32, dt: f32) -> f32 {
+    use std::f32::consts::{PI, TAU};
+    let off = ((to - from + PI).rem_euclid(TAU) - PI).abs();
+    let dt = dt.max(0.0);
+    let step = (off * (1.0 - (-TURN_EASE * dt).exp())).clamp(TURN_SLOWEST * dt, TURN_SPEED * dt);
+    turn_toward(from, to, step)
+}
+
 fn turn_toward(from: f32, to: f32, step: f32) -> f32 {
     use std::f32::consts::{PI, TAU};
     let off = (to - from + PI).rem_euclid(TAU) - PI;
@@ -2426,6 +2462,18 @@ mod tests {
         assert!((heading_of(0.0, 1.0) - PI).abs() < 1e-5);
         // From 350° to 10°: through 0°, not back round.
         let (from, to) = (350f32.to_radians(), 10f32.to_radians());
+        // Easing: quick far from it, never past it, slower near it, and there in the end.
+        let far = ease_turn(0.0, 3.0, 1.0 / 60.0);
+        assert!((far - TURN_SPEED / 60.0).abs() < 1e-4);
+        let near = ease_turn(0.0, 0.05, 1.0 / 60.0);
+        assert!(near > 0.0 && near < 0.05 && near < TURN_SPEED / 60.0);
+        let mut yaw = 0.0;
+        for _ in 0..120 {
+            yaw = ease_turn(yaw, 1.5, 1.0 / 60.0);
+            assert!(yaw <= 1.5 + 1e-5);
+        }
+        assert!((yaw - 1.5).abs() < 1e-3);
+        assert_eq!(ease_turn(0.4, 1.0, 0.0), 0.4);
         let turned = turn_toward(from, to, 5f32.to_radians());
         assert!((turned - 355f32.to_radians()).abs() < 1e-4);
         assert!((turn_toward(from, to, 1.0) - to).abs() < 1e-4);

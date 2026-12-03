@@ -11,6 +11,7 @@ update.
   - **MAXDEV MOBILE:** framework declarativo `AppRegistry` em `ui/src/handset/framework/` integrado ao `HandsetApp` e `Home`.
   - **MAXDEV SYSTEM & GAME INTEGRATION:** extração de `brake_smoke/{scene_capture,math,sim,renderer,mod}.rs` e `crates/host/src/{process,services,system}.rs`.
   - Documentação central adicionada: `ARCHITECTURE.md`, `MODULES.md`, `ROADMAP.md` e `DEPENDENCIES.md`.
+- Modo Personagem mais natural: as pernas andam no ritmo real do corpo (os pés não patinam), o andar ficou um pouco mais lento e o corpo vira com suavidade.
 
 ## 2.5.3 (2026-11-29)
 - Sujeira 3D completa + lavagem interativa com WAP + gotas de chuva na lataria.

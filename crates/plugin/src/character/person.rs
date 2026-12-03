@@ -222,6 +222,9 @@ pub(super) struct Body {
     twins: Option<(Person, Person, super::probe::Twins)>,
     settle: Option<Settling>,
     gaits: (Gait, Option<Gait>),
+    /// Its feet's speeds walking, running and with the phone (`Strides`), if it's one of WestPlay's own: its legs
+    /// go as fast as the body does (`stride_rate`).
+    strides: Option<Strides>,
     /// Whether it's one of WestPlay's own people (`PEOPLE`), not one of the game's.
     own: bool,
     /// Which one was shown last (0 standing, 1 walking, 2 running, 3 jumping, 4 leaping, 5 crouching, 6 stopping, 7 with the phone, 8 walking with it), for the log.
@@ -474,6 +477,7 @@ unsafe fn show_as(game: &Game, placement: &Placement, walking: &str, first: bool
                 .ok()
         };
         let gaits = gaits(walking);
+        let strides = strides(walking);
         let running_name = own.and_then(|person| person.run.and(named("run")));
         let jumping_name = own.and_then(|person| Some((named("jump")?, person.jump?)));
         let leaping_name = own.and_then(|person| Some((named("jumprun")?, person.jumprun?)));
@@ -604,6 +608,7 @@ unsafe fn show_as(game: &Game, placement: &Placement, walking: &str, first: bool
             text: None,
             was_moving: false,
             gaits,
+            strides,
             own: own.is_some(),
             shown: None,
             overlap: 0,
@@ -660,7 +665,8 @@ unsafe fn show_one(game: &Game, placement: &Placement, models: &[Vec<u8>]) -> Re
 
 /// Puts the person at `placement`: standing still, the standing one if there is one, else the walking one with
 /// its animation stopped (updated by no time); moving, the walking one, or the running one `running` if it has
-/// one.
+/// one. `ground` is how fast the body goes along the ground (m/s, smoothed): WestPlay's own people's legs walk and
+/// run at it (`stride_rate`), their feet not sliding.
 ///
 /// # Safety
 /// On the game's main thread, `person` as `show` made it.
@@ -674,7 +680,13 @@ pub(super) unsafe fn place(
     airborne: bool,
     crouch_held: bool,
     phone: bool,
+    ground: f32,
 ) {
+    // The legs at the body's pace (owner 2026-12-03, "smooth, not like a robot"): each moving animation's seconds
+    // as the body goes, for WestPlay's own people; the game's go as they always went.
+    let stride =
+        |natural: fn(&Strides) -> f32| body.strides.map_or(1.0, |strides| stride_rate(ground, natural(&strides)));
+    let (walk_rate, run_rate, phone_rate) = (stride(|s| s.walk), stride(|s| s.run), stride(|s| s.phone));
     // The jump, played once (`Once`): from its start (the jumping one's clock brought there the first frame: its
     // animation loops over its length), the physics' jump going as its feet leave the ground (`Body::taking_off`);
     // in the air for longer than it is, it waits just before its feet come down (the legs down, as one falling),
@@ -964,13 +976,13 @@ pub(super) unsafe fn place(
             place_one(game, standing, placement, stand_by.unwrap_or(seconds));
             standing.instance(game)
         });
-        let still = if standing.is_none() && !moving { 0.0 } else { seconds };
+        let still = if standing.is_none() && !moving { 0.0 } else { seconds * walk_rate };
         let walking = body.walking.as_mut().map(|walking| {
             place_one(game, walking, placement, still);
             walking.instance(game)
         });
         let run = body.running.as_mut().map(|run| {
-            place_one(game, run, placement, seconds);
+            place_one(game, run, placement, seconds * run_rate);
             run.instance(game)
         });
         // Only the jump playing goes on; the other stays where it is.
@@ -999,7 +1011,7 @@ pub(super) unsafe fn place(
             texter.instance(game)
         });
         let txwalk = body.txwalking.as_mut().map(|walker| {
-            place_one(game, walker, placement, if walking_with_phone { seconds } else { 0.0 });
+            place_one(game, walker, placement, if walking_with_phone { seconds * phone_rate } else { 0.0 });
             walker.instance(game)
         });
         // The ways into standing: only the one playing goes on.
@@ -1415,5 +1427,21 @@ mod tests {
         assert_eq!(gaits("wt_walk"), (OWN_WALK, Some(own_run)));
         assert_eq!(gaits("m_walk_06"), (GAME_WALK, None));
         assert_eq!(gaits("wm_walk"), (PEOPLE[1].walk, PEOPLE[1].run));
+    }
+
+    #[test]
+    fn legs_keep_up_with_the_body() {
+        // At its feet's speed, as made; faster or slower, within its bounds; standing, not frozen.
+        assert_eq!(stride_rate(1.49, 1.49), 1.0);
+        assert!((stride_rate(1.75, 1.52) - 1.75 / 1.52).abs() < 1e-6);
+        assert_eq!(stride_rate(0.0, 1.5), SLOWEST_STRIDE);
+        assert_eq!(stride_rate(9.0, 1.5), FASTEST_STRIDE);
+        assert_eq!(stride_rate(1.0, 0.0), 1.0);
+        assert_eq!(stride_rate(f32::NAN, 1.5), 1.0);
+        // WestPlay's own people have them, the game's don't.
+        assert_eq!(strides("wm_walk").map(|s| s.walk), Some(1.49));
+        assert!(strides("wt_walk").is_some_and(|s| s.run > s.walk && s.phone < s.walk));
+        assert!(strides("m_walk_06").is_none());
+        assert!(PEOPLE.iter().all(|p| p.strides.walk > 1.0 && p.strides.phone > 0.9));
     }
 }

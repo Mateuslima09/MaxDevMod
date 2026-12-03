@@ -144,7 +144,39 @@ pub(super) struct Profile {
     pub phone: Option<Phone>,
     pub settle: Option<Settle>,
     pub crouch_walk: Option<CrouchWalk>,
+    pub strides: Strides,
 }
+
+/// How fast each moving animation's feet go back along the ground (m/s: the foot down's speed, measured in Blender,
+/// `docs/personagem/TRANSICOES.md` 3): the body going at that speed, the feet stay put. Walking, running and walking
+/// with the phone.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Strides {
+    pub walk: f32,
+    pub run: f32,
+    pub phone: f32,
+}
+
+/// How fast a moving animation is played (its seconds a second), the body going `ground` m/s and its feet `natural`
+/// (owner 2026-12-03: "a smooth animation, not like a robot"): the legs keep up with the body, so the feet don't
+/// slide (the body went 44% faster than the walk's feet, `TRANSICOES.md` 7.8). Never slower than [`SLOWEST_STRIDE`]
+/// (setting off or stopping, the legs would all but stand still: "a statue") nor faster than [`FASTEST_STRIDE`]
+/// (hurried steps look worse than a little slide).
+pub(super) fn stride_rate(ground: f32, natural: f32) -> f32 {
+    if natural.is_nan() || natural <= 0.0 || !ground.is_finite() {
+        return 1.0;
+    }
+    (ground / natural).clamp(SLOWEST_STRIDE, FASTEST_STRIDE)
+}
+
+pub(super) const SLOWEST_STRIDE: f32 = 0.75;
+pub(super) const FASTEST_STRIDE: f32 = 1.35;
+
+/// The woman's (`TRANSICOES.md` 3, 11 to 99 frames each): walking 1.49, running 3.27, with the phone 1.10.
+const WOMAN_STRIDES: Strides = Strides { walk: 1.49, run: 3.27, phone: 1.10 };
+/// The tattooed man's (the first man's walking and running, the woman's phone): walking 1.52, with the phone 1.08;
+/// running about 4.2 (two frames only: to be measured again by the step's length, `TRANSICOES.md` 7.1).
+const MAN_STRIDES: Strides = Strides { walk: 1.52, run: 4.2, phone: 1.08 };
 
 /// Walking crouched (`<prefix>_cwalk`, looping), the way into it from the knee (`_cstart`) and out of it into the
 /// knee (`_csettle`, in pieces as [`Settle`]): its cycle, the way in's last frame (seconds: the walk goes on from the
@@ -229,6 +261,7 @@ pub(super) const PEOPLE: [Profile; 7] = [
         phone: Some(TEXTING),
         settle: Some(MAN_SETTLE),
         crouch_walk: Some(CROUCH_WALKING),
+        strides: MAN_STRIDES,
     },
     // The woman (`wm_`, owner 2026-11-05).
     Profile {
@@ -243,6 +276,7 @@ pub(super) const PEOPLE: [Profile; 7] = [
         phone: Some(TEXTING),
         settle: Some(WOMAN_SETTLE),
         crouch_walk: Some(CROUCH_WALKING),
+        strides: WOMAN_STRIDES,
     },
     // The cowboy (`wc_`, owner 2026-11-06): his own Mixamo rig ("3 Chain Fingers": the ring fingers turn as the
     // index, `anelar_como_indicador.py`), at the man's height, with all the tattooed man's animations
@@ -259,6 +293,7 @@ pub(super) const PEOPLE: [Profile; 7] = [
         phone: Some(TEXTING),
         settle: Some(MAN_SETTLE),
         crouch_walk: Some(CROUCH_WALKING),
+        strides: MAN_STRIDES,
     },
     // The man in black with the wide hat (`wh_`, owner 2026-11-14): made as the cowboy (his own "3 Chain Fingers"
     // rig, the tattooed man's animations): his timings.
@@ -274,6 +309,7 @@ pub(super) const PEOPLE: [Profile; 7] = [
         phone: Some(TEXTING),
         settle: Some(MAN_SETTLE),
         crouch_walk: Some(CROUCH_WALKING),
+        strides: MAN_STRIDES,
     },
     // The stout man (`wg_`, owner 2026-11-14): made as the man in black (his own "3 Chain Fingers" rig, the
     // tattooed man's animations): his timings.
@@ -289,6 +325,7 @@ pub(super) const PEOPLE: [Profile; 7] = [
         phone: Some(TEXTING),
         settle: Some(MAN_SETTLE),
         crouch_walk: Some(CROUCH_WALKING),
+        strides: MAN_STRIDES,
     },
     // The woman in the hard hat and safety vest (`wo_`, owner 2026-11-20): her own "2 Chain Fingers" rig at the
     // woman's height, with the woman's animations (`reaproveitar_animacoes.py`): the woman's timings.
@@ -304,6 +341,7 @@ pub(super) const PEOPLE: [Profile; 7] = [
         phone: Some(TEXTING),
         settle: Some(WOMAN_SETTLE),
         crouch_walk: Some(CROUCH_WALKING),
+        strides: WOMAN_STRIDES,
     },
     // The MaxDevMod branded man (`wx_`, owner 2026-11-29): his own "3 Chain Fingers" rig at the man's height,
     // with the tattooed man's animations (`reaproveitar_animacoes.py`): his timings.
@@ -319,8 +357,15 @@ pub(super) const PEOPLE: [Profile; 7] = [
         phone: Some(TEXTING),
         settle: Some(MAN_SETTLE),
         crouch_walk: Some(CROUCH_WALKING),
+        strides: MAN_STRIDES,
     },
 ];
+
+/// The feet's speeds of the person walking as `walking`, if they're one of WestPlay's own (the game's people keep
+/// their pace as it always was).
+pub(super) fn strides(walking: &str) -> Option<Strides> {
+    profile(walking).map(|person| person.strides)
+}
 
 /// The profile of the person walking as `walking` (`<prefix>_walk`), if they're one of WestPlay's own.
 pub(super) fn profile(walking: &str) -> Option<&'static Profile> {
