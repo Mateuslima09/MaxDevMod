@@ -106,7 +106,9 @@ if ($Acao -eq 'instalar') {
     foreach ($c in $copias) {
         if (Test-Path $c.de) {
             # robocopy: cópia inteira, com nomes longos; códigos abaixo de 8 são sucesso.
-            robocopy $c.de (Join-Path $destino $c.para) /E /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+            # Sem cache do navegador do app nem backups antigos guardados dentro das pastas (cada backup tinha ~2 GB).
+            robocopy $c.de (Join-Path $destino $c.para) /E /R:1 /W:1 /NFL /NDL /NJH /NJS /NP `
+                /XD 'Cache' 'Code Cache' 'GPUCache' 'DawnCache' 'DawnGraphiteCache' 'DawnWebGPUCache' 'GrShaderCache' 'ShaderCache' 'backup-antes-*' | Out-Null
             if ($LASTEXITCODE -ge 8) { throw "Backup falhou em $($c.de) (robocopy $LASTEXITCODE). Nada foi instalado." }
         }
     }
@@ -211,6 +213,9 @@ if ($Acao -eq 'instalar') {
         $marca = Join-Path $docs "$pastaDocs\auto_launch.txt"
         if (Test-Path $marca) { [IO.File]::WriteAllText($marca, $instalado) }
     }
+    # Guarda só os 3 backups mais novos (o dono pediu, 2026-12-03: 29 backups ocupavam 59 GB do SSD).
+    Get-ChildItem $backups -Directory -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -SkipLast 3 |
+        ForEach-Object { Remove-Item $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }
     Write-Host "Etapa $Etapa instalada. Backup: $destino"
 } else {
     $ultimo = Get-ChildItem $backups -Directory -Filter "*-etapa-$Etapa" -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -Last 1
