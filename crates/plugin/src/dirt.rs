@@ -334,6 +334,83 @@ impl SurfaceKind {
     }
 }
 
+fn luminance(c: [f32; 3]) -> f32 {
+    0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+}
+
+/// `colour` given the hue of `tint` (a colour of luminance 1) at its own brightness, `weight` of the way.
+fn take_hue(colour: [f32; 3], tint: [f32; 3], weight: f32) -> [f32; 3] {
+    let l = luminance(colour);
+    std::array::from_fn(|i| (colour[i] + (tint[i] * l - colour[i]) * weight).clamp(0.0, 1.0))
+}
+
+impl SurfaceTraits {
+    /// The dust and mud with the hue of the ground actually under the truck (`ground`, from [`ground_tint`]): red
+    /// earth gives red dirt, pale earth pale. Strong on bare earth and mud, a little on grass, none on asphalt.
+    fn tinted(mut self, surface: SurfaceKind, ground: Option<[f32; 3]>) -> Self {
+        let Some(tint) = ground else { return self };
+        let weight = match surface {
+            SurfaceKind::Dirt | SurfaceKind::Mud => 0.85,
+            SurfaceKind::Gravel => 0.70,
+            SurfaceKind::Grass => 0.35,
+            SurfaceKind::Paved | SurfaceKind::Snow => 0.0,
+        };
+        if weight > 0.0 {
+            // Dry dust is paler than the soil it came from; mud keeps the soil's full colour.
+            let dust_tint: [f32; 3] = std::array::from_fn(|i| 1.0 + (tint[i] - 1.0) * 0.8);
+            self.dust_rgb = take_hue(self.dust_rgb, dust_tint, weight);
+            self.mud_rgb = take_hue(self.mud_rgb, tint, weight);
+        }
+        self
+    }
+}
+
+/// The hue of the ground seen around the truck: an average of what the renderer reads in the picture
+/// ([`observe_ground`]), smoothed over a few seconds. `None` when it hasn't seen earth lately.
+static GROUND: Mutex<Option<([f32; 3], std::time::Instant)>> = Mutex::new(None);
+
+/// A colour's hue if it looks like soil (red, brown, ochre, beige; not grass, sky, asphalt or a black shadow), as a
+/// colour of luminance 1.
+fn soil_hue(c: [f32; 3]) -> Option<[f32; 3]> {
+    let l = luminance(c);
+    let [r, g, b] = c;
+    let max = r.max(g).max(b);
+    let saturation = if max > 0.0 { (max - r.min(g).min(b)) / max } else { 0.0 };
+    (l > 0.04 && r >= g * 0.95 && r > b * 1.12 && g >= b * 0.85 && saturation > 0.12 && saturation < 0.85)
+        .then(|| [r / l, g / l, b / l])
+}
+
+/// What the renderer saw of the ground around the truck this time (each `rgba`: colour, `a` > 0 when it was the
+/// ground and not something in front of it). Only earth-looking colours count.
+pub fn observe_ground(samples: &[[f32; 4]]) {
+    let hues: Vec<[f32; 3]> = samples.iter().filter(|s| s[3] > 0.0).filter_map(|s| soil_hue([s[0], s[1], s[2]])).collect();
+    if hues.len() < 2 {
+        return;
+    }
+    let n = hues.len() as f32;
+    let seen: [f32; 3] = std::array::from_fn(|i| hues.iter().map(|h| h[i]).sum::<f32>() / n);
+    let Ok(mut ground) = GROUND.lock() else { return };
+    let now = std::time::Instant::now();
+    let rgb = match *ground {
+        Some((old, at)) if at.elapsed().as_secs_f32() < 8.0 => std::array::from_fn(|i| old[i] + (seen[i] - old[i]) * 0.15),
+        _ => seen,
+    };
+    static LOGGED: Mutex<Option<([f32; 3], std::time::Instant)>> = Mutex::new(None);
+    if let Ok(mut logged) = LOGGED.lock() {
+        let moved = logged.is_none_or(|(l, at)| at.elapsed().as_secs() >= 20 && l.iter().zip(rgb).any(|(a, b)| (a - b).abs() > 0.08));
+        if moved {
+            log!("dirt: ground colour {:.2} {:.2} {:.2} ({} of {} samples earth)", rgb[0], rgb[1], rgb[2], hues.len(), samples.len());
+            *logged = Some((rgb, now));
+        }
+    }
+    *ground = Some((rgb, now));
+}
+
+/// The ground's hue for the dirt, if seen in the last few seconds.
+pub fn ground_tint() -> Option<[f32; 3]> {
+    GROUND.lock().ok()?.and_then(|(rgb, at)| (at.elapsed().as_secs_f32() < 5.0).then_some(rgb))
+}
+
 /// The weather as the dirt sees it: how wet the road is and how hard it's raining right now (both `0..=1`).
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Weather {
@@ -448,6 +525,19 @@ impl UnitDirt {
     /// slush and salt. Rain falling (not just a wet road) rinses the loose dust off and, hard and at speed, a
     /// little of the mud and salt; then the mud dries (its wetness falls) faster with wind.
     pub fn step(&mut self, dt: f32, speed_mps: f32, weather: Weather, surface: SurfaceKind, mult: f32) {
+        self.step_on(dt, speed_mps, weather, surface, mult, None);
+    }
+
+    /// [`Self::step`] with the colour of the ground seen under the truck ([`ground_tint`]): the dust and mud take it.
+    pub fn step_on(
+        &mut self,
+        dt: f32,
+        speed_mps: f32,
+        weather: Weather,
+        surface: SurfaceKind,
+        mult: f32,
+        ground: Option<[f32; 3]>,
+    ) {
         if dt <= 0.0 || !dt.is_finite() || mult <= 0.0 {
             return;
         }
@@ -489,7 +579,7 @@ impl UnitDirt {
         let speed_factor = (speed / 22.2).clamp(0.08, 1.4);
         let k = dt * speed_factor * mult;
         let dist_m = speed * dt;
-        let t = surface.traits();
+        let t = surface.traits().tinted(surface, ground);
         let wet = wet_ground > 0.15;
 
         // Treads: rolling on clean hard ground wipes them (faster in the wet), loose ground fills them.
@@ -1080,7 +1170,8 @@ pub fn on_frame_end(speed_mps: f32, paused: bool, trailer_connected: bool) {
                 };
 
                 let before_truck = s.truck.total();
-                s.truck.step(dt, speed_mps, weather, truck_surface, mult);
+                let ground = ground_tint();
+                s.truck.step_on(dt, speed_mps, weather, truck_surface, mult, ground);
                 let delta_truck = (s.truck.total() - before_truck).max(0.0);
                 if delta_truck > 0.0 {
                     s.wash_grids[0].decay(delta_truck * 1.4);
@@ -1093,7 +1184,7 @@ pub fn on_frame_end(speed_mps: f32, paused: bool, trailer_connected: bool) {
                             continue;
                         }
                         let before_t = s.trailers[i].total();
-                        s.trailers[i].step(dt, speed_mps, weather, trailer_surface, mult);
+                        s.trailers[i].step_on(dt, speed_mps, weather, trailer_surface, mult, ground);
                         let dt_val = (s.trailers[i].total() - before_t).max(0.0);
                         if dt_val > 0.0 {
                             s.wash_grids[i + 1].decay(dt_val * 1.4);
@@ -1291,6 +1382,31 @@ mod tests {
             }
             assert!(unit.total() < start.total() - 0.1, "x{mult}: {} -> {}", start.total(), unit.total());
         }
+    }
+
+    #[test]
+    fn the_dirt_takes_the_colour_of_the_ground_it_came_from() {
+        // Owner's test (2026-12-02): Brazilian red earth gave grey dust.
+        let red_earth = soil_hue([0.62, 0.30, 0.16]).expect("red earth is soil");
+        assert!(soil_hue([0.30, 0.45, 0.20]).is_none(), "grass is not");
+        assert!(soil_hue([0.35, 0.35, 0.36]).is_none(), "grey asphalt is not");
+        assert!(soil_hue([0.01, 0.01, 0.01]).is_none(), "a black shadow is not");
+        assert!(soil_hue([0.45, 0.60, 0.85]).is_none(), "sky is not");
+
+        let (mut plain, mut tinted) = (UnitDirt::default(), UnitDirt::default());
+        for _ in 0..120 {
+            plain.step_on(0.5, 11.0, DRY, SurfaceKind::Gravel, 1.0, None);
+            tinted.step_on(0.5, 11.0, DRY, SurfaceKind::Gravel, 1.0, Some(red_earth));
+        }
+        let redness = |c: [f32; 3]| c[0] - c[2];
+        assert!(redness(tinted.dust_rgb) > redness(plain.dust_rgb) + 0.15, "{:?} vs {:?}", tinted.dust_rgb, plain.dust_rgb);
+        let lum_gap = (luminance(tinted.dust_rgb) - luminance(plain.dust_rgb)).abs();
+        assert!(lum_gap < 0.05, "same brightness, only the hue changes: {lum_gap}");
+
+        let (mut road, mut road_tinted) = (UnitDirt::default(), UnitDirt::default());
+        road.step_on(0.5, 11.0, DRY, SurfaceKind::Paved, 1.0, None);
+        road_tinted.step_on(0.5, 11.0, DRY, SurfaceKind::Paved, 1.0, Some(red_earth));
+        assert_eq!(road_tinted.dust_rgb, road.dust_rgb, "asphalt isn't tinted by the earth beside it");
     }
 
     #[test]

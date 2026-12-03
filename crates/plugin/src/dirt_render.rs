@@ -30,7 +30,8 @@ use windows::Win32::Graphics::Direct3D11::{
     D3D11_BLEND_INV_SRC_ALPHA, D3D11_BLEND_ONE, D3D11_BLEND_OP_ADD, D3D11_BLEND_SRC_ALPHA, D3D11_BOX,
     D3D11_BUFFER_DESC, D3D11_COLOR_WRITE_ENABLE_ALL, D3D11_COMPARISON_EQUAL, D3D11_CREATE_DEVICE_SINGLETHREADED,
     D3D11_CULL_NONE, D3D11_DEPTH_STENCIL_DESC, D3D11_DEPTH_WRITE_MASK_ZERO, D3D11_FILL_SOLID,
-    D3D11_FILTER_MIN_MAG_MIP_LINEAR, D3D11_MAP_WRITE_DISCARD, D3D11_MAPPED_SUBRESOURCE, D3D11_RASTERIZER_DESC,
+    D3D11_CPU_ACCESS_READ, D3D11_FILTER_MIN_MAG_MIP_LINEAR, D3D11_MAP_FLAG_DO_NOT_WAIT, D3D11_MAP_READ,
+    D3D11_MAP_WRITE_DISCARD, D3D11_USAGE_STAGING, D3D11_MAPPED_SUBRESOURCE, D3D11_RASTERIZER_DESC,
     D3D11_RENDER_TARGET_BLEND_DESC, D3D11_SAMPLER_DESC, D3D11_SDK_VERSION, D3D11_TEXTURE_ADDRESS_CLAMP,
     D3D11_TEXTURE2D_DESC, D3D11_TEXTURE3D_DESC, D3D11_USAGE_DEFAULT, D3D11_USAGE_DYNAMIC, D3D11_VIEWPORT,
     ID3D11BlendState, ID3D11Buffer, ID3D11DepthStencilState, ID3D11DepthStencilView, ID3D11Device, ID3D11Device1,
@@ -159,7 +160,13 @@ struct CompositeConstants {
     unit_dust_col: [[f32; 4]; MAX_UNITS], // rgb = dust colour, w = salt
     unit_mud_col: [[f32; 4]; MAX_UNITS], // rgb = mud colour, w = sprayed by a unit ahead (1/0)
     weather: [f32; 4],                  // x = raining now, y = road wetness
+    ground_pts: [[f32; 4]; GROUND_SAMPLES], // xy = screen uv, z = ndc depth, w = 1: a ground spot to read
 }
+
+/// Spots on the ground around the truck whose colour is read back to tint the dirt ([`crate::dirt::observe_ground`]).
+const GROUND_SAMPLES: usize = 8;
+/// Every how many frames the ground is read (a few times a second is plenty).
+const GROUND_EVERY: u32 = 8;
 
 /// A vehicle's axles as the dirt shader takes them: where they are along it (vehicle space, z back), its tyres'
 /// radius, how far out its outer tyres are, and its hubs' height.
@@ -262,6 +269,13 @@ struct Renderer {
     wash_sampler: ID3D11SamplerState,
     wash_versions: [u64; MAX_UNITS],
     ctx_state: Option<ID3DDeviceContextState>,
+    // Ground colour read-back: a row of `GROUND_SAMPLES` pixels, copied to a ring of staging textures and read a
+    // couple of reads later (never waiting for the GPU).
+    ground_ps: ID3D11PixelShader,
+    ground_tex: ID3D11Texture2D,
+    ground_rtv: ID3D11RenderTargetView,
+    ground_staging: Vec<ID3D11Texture2D>,
+    ground_frame: u32,
 }
 
 // SAFETY: accessed only on the game's D3D11 render thread under `RENDERER` mutex.
@@ -317,6 +331,7 @@ cbuffer CompCB : register(b0) {
     float4 gUnitDustCol[5]; // rgb = dust colour (from the ground driven on), w = road salt
     float4 gUnitMudCol[5];  // rgb = mud colour, w = 1: something ahead sprays its front (a coupled trailer)
     float4 gWeather;        // x = raining now, y = road wetness
+    float4 gGroundPts[8];   // xy = screen uv, z = ndc depth, w = 1: a ground spot to read
 };
 
 Texture2D<float>  gDepth      : register(t0);
@@ -633,6 +648,32 @@ float dustExposure(float3 p, float3 n, float frontZ, float rearZ, float h, bool 
     float rearFace = smoothstep(0.55, 0.85, n.z);
     float frontFace = smoothstep(0.55, 0.85, -n.z);
     return saturate(max(side, 0.95 * rearFace) * (1.0 - 0.6 * frontFace));
+}
+
+// One pixel per ground spot around the truck (`gGroundPts`): the picture's colour there, averaged over a few pixels,
+// only where the depth is the ground's (not the truck, a pole, grass in front) and not a tagged vehicle piece.
+// `a` = the share of pixels that were ground (0: none).
+float4 GroundPS(VSOut inp) : SV_Target {
+    uint i = min((uint)inp.pos.x, 7u);
+    float4 g = gGroundPts[i];
+    if (g.w < 0.5) return float4(0.0, 0.0, 0.0, 0.0);
+    float zSpan = max(abs(gViewport.w - gViewport.z), 1e-4);
+    float dExp = gViewport.z + g.z * zSpan;
+    int2 maxD = int2(int(gDepthInfo.z), int(gDepthInfo.w));
+    int2 maxP = int2(int(gPieceInfo.z), int(gPieceInfo.w));
+    float3 sum = float3(0.0, 0.0, 0.0);
+    float n = 0.0;
+    [unroll] for (int k = 0; k < 9; k++) {
+        float2 off = float2((float)(k % 3) - 1.0, (float)(k / 3) - 1.0) * 5.0;
+        float2 px = g.xy / gViewport.xy + off;
+        float d = gDepth.Load(int3(clamp(int2(px * gDepthInfo.xy), int2(0, 0), maxD), 0));
+        float tagged = gPiecePos.Load(int3(clamp(int2(px * gPieceInfo.xy), int2(0, 0), maxP), 0)).a;
+        if (abs(d - dExp) <= 0.00005 + dExp * 0.06 && tagged < 0.5) {
+            sum += gSceneColor.SampleLevel(gLinearClamp, px * gViewport.xy, 0).rgb;
+            n += 1.0;
+        }
+    }
+    return n > 0.0 ? float4(sum / n, n / 9.0) : float4(0.0, 0.0, 0.0, 0.0);
 }
 
 float4 CompPS(VSOut inp) : SV_Target {
@@ -1250,6 +1291,7 @@ impl Renderer {
         let tag_ps_blob = compile_shader(TAG_SHADER_SRC, s!("TagPS"), s!("ps_4_0"))?;
         let comp_vs_blob = compile_shader(COMPOSITE_SHADER_SRC, s!("CompVS"), s!("vs_4_0"))?;
         let comp_ps_blob = compile_shader(COMPOSITE_SHADER_SRC, s!("CompPS"), s!("ps_4_0"))?;
+        let ground_ps_blob = compile_shader(COMPOSITE_SHADER_SRC, s!("GroundPS"), s!("ps_4_0"))?;
         // SAFETY: valid compiled bytecode blobs and live D3D11 device.
         unsafe {
             let mut tag_ps = None;
@@ -1281,6 +1323,45 @@ impl Renderer {
                 )
                 .map_err(|e| format!("CompPS: {e}"))?;
             let comp_ps = comp_ps.ok_or("CompPS null")?;
+
+            let mut ground_ps = None;
+            device
+                .CreatePixelShader(
+                    std::slice::from_raw_parts(ground_ps_blob.GetBufferPointer() as *const u8, ground_ps_blob.GetBufferSize()),
+                    None,
+                    Some(&mut ground_ps),
+                )
+                .map_err(|e| format!("GroundPS: {e}"))?;
+            let ground_ps = ground_ps.ok_or("GroundPS null")?;
+            let ground_desc = D3D11_TEXTURE2D_DESC {
+                Width: GROUND_SAMPLES as u32,
+                Height: 1,
+                MipLevels: 1,
+                ArraySize: 1,
+                Format: DXGI_FORMAT_R32G32B32A32_FLOAT,
+                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                Usage: D3D11_USAGE_DEFAULT,
+                BindFlags: D3D11_BIND_RENDER_TARGET.0 as u32,
+                ..Default::default()
+            };
+            let mut ground_tex = None;
+            device.CreateTexture2D(&ground_desc, None, Some(&mut ground_tex)).map_err(|e| format!("GroundTex: {e}"))?;
+            let ground_tex = ground_tex.ok_or("GroundTex null")?;
+            let mut ground_rtv = None;
+            device.CreateRenderTargetView(&ground_tex, None, Some(&mut ground_rtv)).map_err(|e| format!("GroundRTV: {e}"))?;
+            let ground_rtv = ground_rtv.ok_or("GroundRTV null")?;
+            let staging_desc = D3D11_TEXTURE2D_DESC {
+                Usage: D3D11_USAGE_STAGING,
+                BindFlags: 0,
+                CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
+                ..ground_desc
+            };
+            let mut ground_staging = Vec::with_capacity(3);
+            for _ in 0..3 {
+                let mut tex = None;
+                device.CreateTexture2D(&staging_desc, None, Some(&mut tex)).map_err(|e| format!("GroundStaging: {e}"))?;
+                ground_staging.push(tex.ok_or("GroundStaging null")?);
+            }
 
             let make_cb = |size: usize| -> Result<ID3D11Buffer, String> {
                 let desc = D3D11_BUFFER_DESC {
@@ -1417,6 +1498,11 @@ impl Renderer {
                 wash_sampler,
                 wash_versions: [0; MAX_UNITS],
                 ctx_state,
+                ground_ps,
+                ground_tex,
+                ground_rtv,
+                ground_staging,
+                ground_frame: 0,
             })
         }
     }
@@ -1675,6 +1761,9 @@ impl Renderer {
         if !any_unit {
             return;
         }
+        self.ground_frame = self.ground_frame.wrapping_add(1);
+        let read_ground = self.ground_frame % GROUND_EVERY == 0 && scene.daylight >= 0.55;
+        let ground_pts = if read_ground { ground_spots(scene) } else { [[0.0; 4]; GROUND_SAMPLES] };
 
         // Upload any modified 3D per-unit WAP wash/foam-mask slices (12 KB each, only when sprayed).
         for u in 0..MAX_UNITS {
@@ -1741,6 +1830,7 @@ impl Renderer {
                 unit_dust_col,
                 unit_mud_col,
                 weather: [weather.raining, weather.road_wet, 0.0, 0.0],
+                ground_pts,
             };
             let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
             if context.Map(&self.comp_cb, 0, D3D11_MAP_WRITE_DISCARD, 0, Some(&mut mapped)).is_ok() {
@@ -1778,6 +1868,26 @@ impl Renderer {
                 context.PSSetConstantBuffers(0, Some(&[Some(self.comp_cb.clone())]));
                 context.Draw(3, 0);
 
+                if read_ground && ground_pts.iter().any(|p| p[3] > 0.5) {
+                    let slot = (self.ground_frame / GROUND_EVERY) as usize % self.ground_staging.len();
+                    let gvp = D3D11_VIEWPORT { Width: GROUND_SAMPLES as f32, Height: 1.0, MaxDepth: 1.0, ..vp };
+                    context.RSSetViewports(Some(&[gvp]));
+                    context.OMSetRenderTargets(Some(&[Some(self.ground_rtv.clone())]), None);
+                    context.OMSetBlendState(&self.blend_opaque, None, 0xFFFF_FFFF);
+                    context.PSSetShader(&self.ground_ps, None);
+                    context.Draw(3, 0);
+                    context.CopyResource(&self.ground_staging[slot], &self.ground_tex);
+                    // The copy made two reads ago is ready by now (or skipped, never waited for).
+                    let older = &self.ground_staging[(slot + 1) % self.ground_staging.len()];
+                    let mut rm = D3D11_MAPPED_SUBRESOURCE::default();
+                    if context.Map(older, 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT.0 as u32, Some(&mut rm)).is_ok() {
+                        let px = std::slice::from_raw_parts(rm.pData as *const [f32; 4], GROUND_SAMPLES);
+                        let samples = px.to_vec();
+                        context.Unmap(older, 0);
+                        crate::dirt::observe_ground(&samples);
+                    }
+                }
+
                 context.PSSetShaderResources(0, Some(&[None, None, None, None, None]));
                 context.OMSetRenderTargets(Some(&[None]), None);
             }
@@ -1788,6 +1898,41 @@ impl Renderer {
             IN_DRAW.store(false, Ordering::Release);
         }
     }
+}
+
+/// Where to read the ground's colour: spots on the ground ahead of the truck, beside its front axle and behind the
+/// last unit, as screen `uv` and depth (`w` = 1), or `w` = 0 for those off screen or behind the camera.
+fn ground_spots(scene: &DirtScene<'_>) -> [[f32; 4]; GROUND_SAMPLES] {
+    let mut out = [[0.0f32; 4]; GROUND_SAMPLES];
+    let Some(truck) = scene.units[0].as_ref() else { return out };
+    let last = scene.units.iter().rev().flatten().next().unwrap_or(truck);
+    let [min_x, max_x, min_z, _] = truck.bounds;
+    let back_z = last.bounds[3];
+    let y = truck.ground_y + 0.02;
+    let spots: [(&DirtUnitInfo, [f32; 3]); GROUND_SAMPLES] = [
+        (truck, [0.0, y, min_z - 4.0]),
+        (truck, [-1.3, y, min_z - 7.0]),
+        (truck, [1.3, y, min_z - 7.0]),
+        (truck, [0.0, y, min_z - 11.0]),
+        (truck, [min_x - 1.0, y, min_z + 1.2]),
+        (truck, [max_x + 1.0, y, min_z + 1.2]),
+        (last, [-0.8, last.ground_y + 0.02, back_z + 2.5]),
+        (last, [0.8, last.ground_y + 0.02, back_z + 2.5]),
+    ];
+    let apply = |m: &M4, v: [f32; 4]| -> [f32; 4] { std::array::from_fn(|r| (0..4).map(|c| m[r][c] * v[c]).sum()) };
+    for (slot, (unit, [x, y, z])) in out.iter_mut().zip(spots) {
+        let view = apply(&unit.mv, [x, y, z, 1.0]);
+        let clip = apply(&scene.proj, view);
+        if clip[3] <= 0.5 {
+            continue;
+        }
+        let ndc = [clip[0] / clip[3], clip[1] / clip[3], clip[2] / clip[3]];
+        if ndc[0].abs() > 0.95 || ndc[1].abs() > 0.95 || !(0.0..=1.0).contains(&ndc[2]) {
+            continue;
+        }
+        *slot = [ndc[0] * 0.5 + 0.5, 0.5 - ndc[1] * 0.5, ndc[2], 1.0];
+    }
+    out
 }
 
 /// Composites per-piece 3D dirt directly onto the swapchain backbuffer during `Present`.
