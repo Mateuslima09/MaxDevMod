@@ -222,6 +222,14 @@ pub(super) struct Body {
     twins: Option<(Person, Person, super::probe::Twins)>,
     settle: Option<Settling>,
     gaits: (Gait, Option<Gait>),
+    /// Its feet's speeds walking, running and with the phone (`Strides`), if it's one of WestPlay's own: its legs
+    /// go as fast as the body does (`stride_rate`).
+    strides: Option<Strides>,
+    /// Where its moving animations hand over to each other (`Phases`), if it's one of WestPlay's own.
+    phases: Option<Phases>,
+    /// Counted on each time a moving animation's clock is sent to a point of its own (`Phases`): the steps from
+    /// before it aren't compared with the ones after (no step heard for the jump of the clock).
+    synced: u8,
     /// Whether it's one of WestPlay's own people (`PEOPLE`), not one of the game's.
     own: bool,
     /// Which one was shown last (0 standing, 1 walking, 2 running, 3 jumping, 4 leaping, 5 crouching, 6 stopping, 7 with the phone, 8 walking with it), for the log.
@@ -299,10 +307,12 @@ impl Body {
 
     /// The animation drawn moving (`running` or walking): which (1 running, 0 walking), how far it has played and
     /// its steps.
+    /// (Which is told apart, too, from before each time its clock was sent on to a point of its own, `synced`.)
     pub(super) fn steps(&self, running: bool) -> Option<(u8, f32, Gait)> {
+        let sync = 4 * (self.synced % 60);
         match (running, &self.running, self.gaits.1) {
-            (true, Some(run), Some(gait)) => Some((1, run.clock, gait)),
-            _ => self.walking.as_ref().map(|walk| (0, walk.clock, self.gaits.0)),
+            (true, Some(run), Some(gait)) => Some((1 + sync, run.clock, gait)),
+            _ => self.walking.as_ref().map(|walk| (sync, walk.clock, self.gaits.0)),
         }
     }
 }
@@ -474,6 +484,8 @@ unsafe fn show_as(game: &Game, placement: &Placement, walking: &str, first: bool
                 .ok()
         };
         let gaits = gaits(walking);
+        let strides = strides(walking);
+        let phases = phases(walking);
         let running_name = own.and_then(|person| person.run.and(named("run")));
         let jumping_name = own.and_then(|person| Some((named("jump")?, person.jump?)));
         let leaping_name = own.and_then(|person| Some((named("jumprun")?, person.jumprun?)));
@@ -604,6 +616,9 @@ unsafe fn show_as(game: &Game, placement: &Placement, walking: &str, first: bool
             text: None,
             was_moving: false,
             gaits,
+            strides,
+            phases,
+            synced: 0,
             own: own.is_some(),
             shown: None,
             overlap: 0,
@@ -660,7 +675,8 @@ unsafe fn show_one(game: &Game, placement: &Placement, models: &[Vec<u8>]) -> Re
 
 /// Puts the person at `placement`: standing still, the standing one if there is one, else the walking one with
 /// its animation stopped (updated by no time); moving, the walking one, or the running one `running` if it has
-/// one.
+/// one. `ground` is how fast the body goes along the ground (m/s, smoothed): WestPlay's own people's legs walk and
+/// run at it (`stride_rate`), their feet not sliding.
 ///
 /// # Safety
 /// On the game's main thread, `person` as `show` made it.
@@ -674,7 +690,13 @@ pub(super) unsafe fn place(
     airborne: bool,
     crouch_held: bool,
     phone: bool,
+    ground: f32,
 ) {
+    // The legs at the body's pace (owner 2026-12-03, "smooth, not like a robot"): each moving animation's seconds
+    // as the body goes, for WestPlay's own people; the game's go as they always went.
+    let stride =
+        |natural: fn(&Strides) -> f32| body.strides.map_or(1.0, |strides| stride_rate(ground, natural(&strides)));
+    let (walk_rate, run_rate, phone_rate) = (stride(|s| s.walk), stride(|s| s.run), stride(|s| s.phone));
     // The jump, played once (`Once`): from its start (the jumping one's clock brought there the first frame: its
     // animation loops over its length), the physics' jump going as its feet leave the ground (`Body::taking_off`);
     // in the air for longer than it is, it waits just before its feet come down (the legs down, as one falling),
@@ -958,19 +980,53 @@ pub(super) unsafe fn place(
     } else {
         0
     };
+    // Handing over to walking or running, the one handed to goes on from the point of its cycle nearest the pose
+    // before (`Phases`), not from wherever its clock was: from standing (or stopping), from each other, and from a
+    // running jump cut as it lands. Walking on out of the way into standing stays where it was (its pieces start
+    // from the walk's own pose).
+    let (mut walk_sync, mut run_sync) = (0.0, 0.0);
+    if let Some(phases) = body.phases
+        && body.shown != Some(role)
+        && let Some(was) = body.shown
+    {
+        let walk_cycle = body.gaits.0.cycle;
+        let run_cycle = body.gaits.1.map(|gait| gait.cycle);
+        let walk_clock = body.walking.as_ref().map(|walk| walk.clock);
+        let run_clock = body.running.as_ref().map(|run| run.clock);
+        let part = |clock: f32, cycle: f32| (clock / cycle).rem_euclid(1.0);
+        let walk_to = match (was, role) {
+            (0 | 6, 1) => Some(phases.walk_from_idle),
+            (2, 1) => run_clock.zip(run_cycle).map(|(clock, cycle)| part(clock, cycle) + phases.walk_after_run),
+            (4, 1) => Some(phases.walk_after_leap),
+            _ => None,
+        };
+        let run_to = match (was, role) {
+            (1, 2) => walk_clock.map(|clock| part(clock, walk_cycle) + phases.run_after_walk),
+            (4, 2) => Some(phases.run_after_leap),
+            _ => None,
+        };
+        if let (Some(to), Some(clock)) = (walk_to, walk_clock) {
+            walk_sync = (to.rem_euclid(1.0) * walk_cycle - clock).rem_euclid(walk_cycle);
+            body.synced = body.synced.wrapping_add(1);
+        }
+        if let (Some(to), Some(clock), Some(cycle)) = (run_to, run_clock, run_cycle) {
+            run_sync = (to.rem_euclid(1.0) * cycle - clock).rem_euclid(cycle);
+            body.synced = body.synced.wrapping_add(1);
+        }
+    }
     // SAFETY: as `place_one` (the caller's contract).
     unsafe {
         let standing = body.standing.as_mut().map(|standing| {
             place_one(game, standing, placement, stand_by.unwrap_or(seconds));
             standing.instance(game)
         });
-        let still = if standing.is_none() && !moving { 0.0 } else { seconds };
+        let still = (if standing.is_none() && !moving { 0.0 } else { seconds * walk_rate }) + walk_sync;
         let walking = body.walking.as_mut().map(|walking| {
             place_one(game, walking, placement, still);
             walking.instance(game)
         });
         let run = body.running.as_mut().map(|run| {
-            place_one(game, run, placement, seconds);
+            place_one(game, run, placement, seconds * run_rate + run_sync);
             run.instance(game)
         });
         // Only the jump playing goes on; the other stays where it is.
@@ -999,7 +1055,7 @@ pub(super) unsafe fn place(
             texter.instance(game)
         });
         let txwalk = body.txwalking.as_mut().map(|walker| {
-            place_one(game, walker, placement, if walking_with_phone { seconds } else { 0.0 });
+            place_one(game, walker, placement, if walking_with_phone { seconds * phone_rate } else { 0.0 });
             walker.instance(game)
         });
         // The ways into standing: only the one playing goes on.
@@ -1415,5 +1471,38 @@ mod tests {
         assert_eq!(gaits("wt_walk"), (OWN_WALK, Some(own_run)));
         assert_eq!(gaits("m_walk_06"), (GAME_WALK, None));
         assert_eq!(gaits("wm_walk"), (PEOPLE[1].walk, PEOPLE[1].run));
+    }
+
+    #[test]
+    fn legs_keep_up_with_the_body() {
+        // At its feet's speed, as made; faster or slower, within its bounds; standing, not frozen.
+        assert_eq!(stride_rate(1.49, 1.49), 1.0);
+        assert!((stride_rate(1.75, 1.52) - 1.75 / 1.52).abs() < 1e-6);
+        assert_eq!(stride_rate(0.0, 1.5), SLOWEST_STRIDE);
+        assert_eq!(stride_rate(9.0, 1.5), FASTEST_STRIDE);
+        assert_eq!(stride_rate(1.0, 0.0), 1.0);
+        assert_eq!(stride_rate(f32::NAN, 1.5), 1.0);
+        // WestPlay's own people have them, the game's don't.
+        assert_eq!(strides("wm_walk").map(|s| s.walk), Some(1.49));
+        assert!(strides("wt_walk").is_some_and(|s| s.run > s.walk && s.phone < s.walk));
+        assert!(strides("m_walk_06").is_none());
+        assert!(PEOPLE.iter().all(|p| p.strides.walk > 1.0 && p.strides.phone > 0.9));
+    }
+
+    #[test]
+    fn hand_overs_within_a_cycle() {
+        // Every point a part of a cycle; the woman's and the men's as measured; the game's people none.
+        for person in &PEOPLE {
+            let p = person.phases;
+            for part in [p.walk_from_idle, p.run_after_walk, p.walk_after_run, p.walk_after_leap, p.run_after_leap] {
+                assert!((0.0..1.0).contains(&part), "{}: {part}", person.prefix);
+            }
+        }
+        assert_eq!(phases("wm_walk").map(|p| p.walk_from_idle), Some(0.047));
+        assert_eq!(phases("wx_walk").map(|p| p.walk_from_idle), Some(0.539));
+        assert!(phases("m_walk_06").is_none());
+        // The running jump is cut on the move after its landing, before its end.
+        let leap = PEOPLE[0].jumprun.expect("a running jump");
+        assert!(leap.land < leap.cut_after && leap.cut_after < leap.length);
     }
 }

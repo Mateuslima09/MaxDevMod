@@ -473,3 +473,70 @@ abre os braços e volta pro parado". Duas causas, as duas corrigidas:
    dele estivesse. Agora o pulo vai até o fim original (quadro 79, já de pé), e 8 quadros novos levam essa pose ao
    quadro 1 do parado (`tools/personagem/emendar_no_parado.py`). Quando o pulo acaba (parado, não andando), o parado
    começa do quadro 1 (`stand_by`).
+
+## 8. Pernas no ritmo do corpo e giro suave (2026-12-03)
+
+Pedido do dono: "uma animação suave no meu personagem, sem parecer um robô". Feito no plugin, sem animação nova,
+os testes D', E' e F' da 7.8 juntos:
+
+- **As pernas andam na velocidade real do corpo** (`person::stride_rate`): o relógio do andar, da corrida e do
+  andar com celular anda `velocidade do corpo ÷ velocidade do pé da animação` por segundo, entre 0,75× e 1,35×. A
+  velocidade do corpo é a medida pela posição (a que se vê), suavizada em 0,08 s (`GROUND_EASE`). A do pé fica no
+  perfil (`Strides`: a mulher 1,49 / 3,27 / 1,10; os homens 1,45 / 3,7 / 1,02, medidos de novo na seção 9). Só nos
+  personagens do WestPlay; os do jogo ficam como eram. Os passos (som e balanço da câmera) usam o mesmo relógio.
+- **Andar mais devagar** (meio-termo, decisão do dono pendente): `WALK_SPEED` 1,6 → 1,2 (o corpo ~1,75 m/s em vez
+  de 2,15; as pernas ~1,15×). Com o celular aberto, 0,75 (~1,3 m/s).
+- **Giro suave** (`ease_turn`): o corpo vira rápido no começo de uma curva grande e desacelera chegando na direção
+  nova (12 por segundo da parte que falta, no máximo os 10 rad/s de antes, no mínimo 0,6). Antes era 10 rad/s o
+  tempo todo e parava seco.
+
+## 9. Estudo das animações exportadas (2026-12-03, sem o jogo)
+
+Pedido do dono: estudar tudo a fundo antes de testar, "sem erros, sem bugs, sem quebrar nada". Medido nos `.pia`
+que vão para o jogo (repositório `WestPlay-personagem`, `base/model/westplay/<pessoa>/anim`), lendo os ossos quadro
+a quadro (as matrizes de cada osso multiplicadas pela do pai, como o jogo faz), e renderizado no Blender (as cenas
+`*_player.blend`). Mulher (`wm`), tatuado (`wt`) e cowboy (`wc`); os outros usam as mesmas animações. Imagens na
+pasta do projeto `personagem-animacao/`. "Tranco" = a distância média das juntas entre a pose antes e a depois de
+uma troca (com o quadril no mesmo lugar); até ~5 cm não se vê.
+
+**O que está certo:**
+- Os laços (andar, correr, parado, andar com celular, andar agachado, celular) emendam perfeitamente: o último
+  quadro é igual ao primeiro (0,00 cm). Nenhuma tremida dentro das animações (picos de aceleração no máximo 2× o
+  normal, fora as emendas planejadas).
+- O `settle` (andar → parado) está montado certo: cada pedaço começa exatamente na pose do andar daquele oitavo
+  (≤ 0,3 cm) e termina exatamente no quadro 1 do parado (0,00 cm). O plugin nunca passa do fim de um pedaço.
+- O agachar, o andar agachado e as saídas dele emendam em 0,0–3 cm.
+
+**O que dá tranco hoje (o "robô"):**
+
+| Troca | Hoje | Causa |
+|---|---|---|
+| Parado → andar | 15 cm (até 20) | o relógio do andar anda sempre; ao começar, entra num ponto qualquer do passo |
+| Andar → correr / correr → andar | 26 cm (até 37–47, perna trocada) | idem, entre os dois relógios |
+| Pulo correndo → andar/correr | 39 cm | cortado no quadro 21 (a outra perna ainda no ar, à frente) e o andar num ponto qualquer |
+| Correr → parar | 30 cm | o "parar" começa sempre do quadro 31, qualquer que seja a pose da corrida |
+| Andar → parado: os pés | arrastam 16–60 cm no chão em 0,3 s | o `settle` mistura as poses sem prender o pé de apoio (7.2) |
+| Pulo correndo → parado | 28 cm | o fim do pulo não é o parado |
+| Andar → andar com celular | 21 cm | relógios independentes |
+
+**Velocidade dos pés, medida de novo** (o pé no chão): mulher andar 1,48, correr 3,23, celular 1,09; tatuado 1,41
+/ 3,56 / 0,99; cowboy 1,50 / 3,83 / 1,06 m/s. A corrida dos homens não é 4,2 (7.1, de 2 amostras): é ~3,7.
+
+**A fase andar ↔ correr (7.3):** pela pose inteira, a corrida casa com o andar quase na mesma fase: +0,969 do
+ciclo na mulher, +0,953 nos homens (não os +0,83 da medida pelo tornozelo). Com isso o tranco cai de 26 para
+17–20 cm; não chega a zero porque as poses de andar e correr são diferentes (tronco e braços).
+
+**Corrigido no plugin agora (sem animação nova), `Phases` no perfil:**
+- parado (ou parar) → andar: o andar começa no ponto que combina com o parado (0,047 do ciclo na mulher, 0,539
+  nos homens): 15 → 5–6 cm;
+- andar → correr e correr → andar: na fase do outro mais o deslocamento acima: 26 → 17–20 cm;
+- pulo correndo: cortado no quadro 26 (não 21), e o andar ou a corrida entram no ponto mais perto: 39 → 16–20 cm;
+- cada salto de relógio conta como uma troca para os passos (`synced`): não sai som de passo a mais.
+
+**Para chegar perto de zero (precisa de animação nova, feita no Blender e convertida no PC):**
+1. Correr → parado em pedaços, como o `settle` do andar (30 cm hoje).
+2. Refazer o `settle` com o pé de apoio preso (IK no Blender): o pé fica parado e só o outro dá o passo até o
+   parado.
+3. Uma transição curta andar ↔ correr em pedaços (os 17–20 cm que sobram).
+4. O fim do pulo correndo emendado no parado, como foi feito no pulo parado (`emendar_no_parado.py`).
+5. Andar → andar com celular na fase certa (o ciclo do celular tem 4 passos: casar pelo pé).
