@@ -819,7 +819,9 @@ float4 CompPS(VSOut inp) : SV_Target {
         // `uBounds.z` is the front axle - 2.2 m (room for tagging); the bumper is ~1.5 m ahead of the axle.
         float cabMinZ = uBounds.z + 0.65;
         float cabMaxZ = min(uBounds.w, 1.45);
-        float cabMaxY = (gRainMeta.w > 0.01 && gRainMeta.x > 0.015) ? 3.65 : 2.35;
+        // The whole cab, roof included, rain or not (owner's test, 2026-12-03: a mod Scania's cab is drawn by no piece
+        // the plugin recognises, and above 2.35 m it got no dirt at all, a clean band under the roof).
+        float cabMaxY = 3.95;
         if (abs(chassisPos.x) > cabHalfW) discard;
         if (chassisPos.y < groundY + 0.25 || chassisPos.y > groundY + cabMaxY) discard;
         if (chassisPos.y < groundY + 0.60 && abs(nrm.y) > 0.80) discard; // the ground on a crest, not the cab
