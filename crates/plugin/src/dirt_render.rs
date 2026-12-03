@@ -726,7 +726,11 @@ float4 CompPS(VSOut inp) : SV_Target {
                     // verified wheel/tire pieces dirty all the way down to the tire contact patch!
                     float minY = isWheel ? (groundY - 0.30) : (groundY - 0.10);
                     if (chassisPos.y >= minY
-                        && (isWheel || !(chassisPos.y < groundY + 0.06 && abs(nrm.y) > 0.88))
+                        // The model's flat shadow quad under the vehicle: on a hill's crest the ground between
+                        // the axles rises above the wheels' line, so it sits well above `groundY` (owner's test,
+                        // 2026-12-02: a pale patch on the ground under truck and trailer). No body panel lies flat
+                        // that low (the lowest steps are ~0.45 m up).
+                        && (isWheel || !(chassisPos.y < groundY + 0.35 && abs(nrm.y) > 0.85))
                         && chassisPos.x >= uBounds.x && chassisPos.x <= uBounds.y
                         && chassisPos.z >= uBounds.z && chassisPos.z <= uBounds.w)
                     {
@@ -768,6 +772,7 @@ float4 CompPS(VSOut inp) : SV_Target {
         float cabMaxY = (gRainMeta.w > 0.01 && gRainMeta.x > 0.015) ? 3.65 : 2.35;
         if (abs(chassisPos.x) > cabHalfW) discard;
         if (chassisPos.y < groundY + 0.25 || chassisPos.y > groundY + cabMaxY) discard;
+        if (chassisPos.y < groundY + 0.45 && abs(nrm.y) > 0.85) discard; // the ground on a crest, not the cab
         if (chassisPos.z < cabMinZ || chassisPos.z > cabMaxZ) discard;
         // Never touch the walking character in Modo Personagem (generous 0.90 m radius covers arms/legs while running).
         float2 dWalker = chassisPos.xz - gSceneMeta.zw;

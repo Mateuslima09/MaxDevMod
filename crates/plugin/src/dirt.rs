@@ -469,6 +469,10 @@ impl DirtIntensity {
     }
 }
 
+/// The caked-on mud and road film the rain can't take off (a wash does).
+const RAIN_LEAVES_MUD: f32 = 0.30;
+const RAIN_LEAVES_GRIME: f32 = 0.15;
+
 /// How fast the Realistic intensity dirties: the pace the rain's rinsing is measured against.
 const REALISTIC: f32 = 0.28;
 
@@ -566,9 +570,11 @@ impl UnitDirt {
             let wind = (speed / 22.2).clamp(0.0, 1.4);
             let pace = mult.max(REALISTIC) / REALISTIC;
             let rain = raining * pace * dt;
+            // Rain doesn't wash a truck clean (owner's test, 2026-12-02: parked in the rain it went to 0 %): the
+            // caked-on mud and the road film stay, only a wash takes them.
             self.dust = (self.dust - (0.0040 + 0.0030 * wind) * rain).max(0.0);
-            self.mud = (self.mud - (0.0010 + 0.0015 * wind) * rain).max(0.0);
-            self.grime = (self.grime - 0.0006 * rain).max(0.0);
+            self.mud = (self.mud - (0.0010 + 0.0015 * wind) * rain).max(self.mud.min(RAIN_LEAVES_MUD));
+            self.grime = (self.grime - 0.0006 * rain).max(self.grime.min(RAIN_LEAVES_GRIME));
             self.salt = (self.salt - 0.0015 * (0.4 + wind) * rain).max(0.0);
         }
 
@@ -1382,6 +1388,13 @@ mod tests {
             }
             assert!(unit.total() < start.total() - 0.1, "x{mult}: {} -> {}", start.total(), unit.total());
         }
+        // However long it rains, the caked-on mud stays: only a wash makes it clean.
+        let mut soaked = UnitDirt { dust: 0.8, mud: 0.9, grime: 0.4, ..UnitDirt::default() };
+        for _ in 0..2000 {
+            soaked.step(0.5, 0.0, rain, SurfaceKind::Paved, 3.0);
+        }
+        assert!(soaked.dust < 0.01 && (soaked.mud - RAIN_LEAVES_MUD).abs() < 1e-4, "{soaked:?}");
+        assert!(soaked.total() > 0.3, "still visibly dirty: {}", soaked.total());
     }
 
     #[test]
