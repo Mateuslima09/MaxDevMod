@@ -174,3 +174,20 @@ e a fuligem do asfalto molhado só embaixo e sem segurar o total em 100 %.
 **Feito em 2026-12-02 à noite (instalado, falta ver no jogo):** neve = barro; a chuva tira o barro aos poucos (também
 parado) no ritmo da intensidade; a poeira e o barro pegam a cor do chão lido na imagem em volta do caminhão (só de
 dia; `dirt: ground colour r g b` no log). Próximo: reconhecer as peças pelos dados da sondagem (fase 1).
+
+**2026-12-03, fase 1 com a Scania mod do dono (Shop Pisc) e um Actros original:**
+- Reconhecer pelo material funciona em parte: os shaders feitos antes dos ganchos agora contam (pelo endereço do
+  objeto), e tanques, luzes e degraus da mod saem roxos no Ver peças. A **pintura da cabine da mod** não passa pelo
+  casamento de peças nem pelo material (nada no log a acusa); ela fica com o **recurso pela caixa** (vermelho), que
+  agora cobre a cabine até 3,95 m, os retrovisores, a faixa dos para-lamas traseiros (0,30–1,75 m, de 0,35 m do meio
+  para fora) e o fim do caminhão (barra das lanternas).
+- Ver peças mostra também o que a sujeira **recusa** dentro da caixa do caminhão: branco = peça marcada fora da
+  caixa da unidade, laranja = sem marca e fora das caixas do recurso, ciano = chão plano.
+- A limpeza da banda do pneu para a 0,56–0,61 m do cubo (para-lama desenhado junto com a roda ficava limpo).
+- Frente: poeira de vento nas faces da frente e lama baixa no para-choque.
+- Piscada no chão (vídeo do dono): nada plano abaixo de 0,60 m recebe sujeira. O desenho da sujeira da carroceria
+  usa o referencial da unidade (da cabine onde ela balança), não o da peça: não pula mais quando a mesma peça é
+  reconhecida de outro jeito no quadro seguinte.
+- Vidro e interior: o vidro é o que fica marcado; o interior atrás dele não suja. Vidro limpo no alto, poeira leve
+  embaixo (regra por altura, mantida).
+- Ainda a fazer na fase 1: rodas que somem do casamento por um quadro (no Ver peças ficam vermelhas).
