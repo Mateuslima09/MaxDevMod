@@ -170,3 +170,7 @@ chuva só tira poeira; barro só com chuva forte **e** vento, e parado nunca; (2
 multiplicados pela intensidade (Teste = 3×), mas a lavagem da chuva não é multiplicada, então no Teste sujar sempre
 ganha. A fazer: a chuva amolece e tira o barro aos poucos (também parado), a lavagem na mesma escala da intensidade,
 e a fuligem do asfalto molhado só embaixo e sem segurar o total em 100 %.
+
+**Feito em 2026-12-02 à noite (instalado, falta ver no jogo):** neve = barro; a chuva tira o barro aos poucos (também
+parado) no ritmo da intensidade; a poeira e o barro pegam a cor do chão lido na imagem em volta do caminhão (só de
+dia; `dirt: ground colour r g b` no log). Próximo: reconhecer as peças pelos dados da sondagem (fase 1).
