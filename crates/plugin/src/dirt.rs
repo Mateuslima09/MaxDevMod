@@ -385,12 +385,15 @@ impl DirtIntensity {
             // Tuned so Light / Realistic / Intense build up naturally over real trips instead of saturating in seconds;
             // Test keeps high speed strictly for quick testing of dirt & WAP washing.
             Self::Light => 0.12,
-            Self::Realistic => 0.28,
+            Self::Realistic => REALISTIC,
             Self::Intense => 0.65,
             Self::Test => 3.0,
         }
     }
 }
+
+/// How fast the Realistic intensity dirties: the pace the rain's rinsing is measured against.
+const REALISTIC: f32 = 0.28;
 
 /// Independent dirt layers for a single vehicle unit (tractor or one trailer).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -466,14 +469,17 @@ impl UnitDirt {
         let wet_rate = if target_wet > self.wetness { 0.08 } else { 0.012 + (speed / 30.0) * 0.02 };
         self.wetness = (self.wetness + (target_wet - self.wetness) * (wet_rate * dt).min(1.0)).clamp(0.0, 1.0);
 
-        // Rain falling rinses: loose dust first (whether moving or not), mud and salt only hard rain at speed.
+        // Rain falling rinses: loose dust first, then it softens the mud and some runs off (parked too, faster with
+        // the wind of driving), and a little of the road film. It goes at the same pace as the chosen intensity
+        // dirties (Realistic is the base), or in Test mode the spray of a wet road would always win over the rain.
         if raining > 0.10 {
             let wind = (speed / 22.2).clamp(0.0, 1.4);
-            self.dust = (self.dust - (0.0040 + 0.0030 * wind) * raining * dt).max(0.0);
-            self.salt = (self.salt - 0.0015 * raining * (0.4 + wind) * dt).max(0.0);
-            if raining > 0.5 && wind > 0.6 {
-                self.mud = (self.mud - 0.0006 * raining * wind * dt).max(0.0);
-            }
+            let pace = mult.max(REALISTIC) / REALISTIC;
+            let rain = raining * pace * dt;
+            self.dust = (self.dust - (0.0040 + 0.0030 * wind) * rain).max(0.0);
+            self.mud = (self.mud - (0.0010 + 0.0015 * wind) * rain).max(0.0);
+            self.grime = (self.grime - 0.0006 * rain).max(0.0);
+            self.salt = (self.salt - 0.0015 * (0.4 + wind) * rain).max(0.0);
         }
 
         // Moving factor: 0 while stopped (< ~1.5 km/h), ramps smoothly up to highway speed (~80 km/h).
@@ -1267,8 +1273,24 @@ mod tests {
         drive(&mut wet_road, 120, 0.0, Weather { road_wet: 0.9, raining: 0.0 }, SurfaceKind::Paved);
         assert!(rained.dust < start.dust - 0.3, "rain falling rinses dust: {}", rained.dust);
         assert!((wet_road.dust - start.dust).abs() < 1e-6, "a wet road doesn't rinse a parked truck");
-        assert!((rained.mud - start.mud).abs() < 1e-6, "parked rain doesn't wash mud off");
+        assert!(rained.mud < start.mud - 0.05, "parked rain softens the mud and some runs off: {}", rained.mud);
+        assert!(start.dust - rained.dust > start.mud - rained.mud, "but slower than the loose dust");
+        assert!((wet_road.mud - start.mud).abs() < 1e-6, "a wet road alone doesn't wash mud off either");
         assert!(rained.wetness > wet_road.wetness, "rain wets it, a wet road under a parked truck barely does");
+    }
+
+    #[test]
+    fn driving_in_the_rain_on_asphalt_cleans_even_in_test_mode() {
+        // Owner's test (2026-12-02): in Test mode the trailer went from 71 % to 100 % driving in the rain.
+        let rain = Weather { road_wet: 1.0, raining: 1.0 };
+        for mult in [0.12, REALISTIC, 0.65, 3.0] {
+            let start = UnitDirt { dust: 0.5, mud: 0.6, grime: 0.3, ..UnitDirt::default() };
+            let mut unit = start;
+            for _ in 0..240 {
+                unit.step(0.5, 22.0, rain, SurfaceKind::Paved, mult);
+            }
+            assert!(unit.total() < start.total() - 0.1, "x{mult}: {} -> {}", start.total(), unit.total());
+        }
     }
 
     #[test]
