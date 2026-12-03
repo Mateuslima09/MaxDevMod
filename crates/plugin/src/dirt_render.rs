@@ -999,7 +999,10 @@ float4 CompPS(VSOut inp) : SV_Target {
         float wheelR = length(sp.yz);
         float treadNorm = saturate(1.0 - smoothstep(0.20, 0.42, abs(nrm.x)));
         float outerCrown = smoothstep(0.475, 0.515, wheelR);
-        float treadBand = smoothstep(0.40, 0.46, wheelR) * max(treadNorm, outerCrown);
+        // Past the tyre (owner's test, 2026-12-03): a mod's fender drawn with the wheel (its pivot the hub) was taken
+        // for the crown and cleaned, purple edges on dirty fenders. A truck tyre ends by ~0.55 m from the hub.
+        float pastTyre = smoothstep(0.56, 0.61, wheelR);
+        float treadBand = smoothstep(0.40, 0.46, wheelR) * max(treadNorm, outerCrown) * (1.0 - pastTyre);
         treadKeep = 1.0 - gUnitMeta[unitIdx].z * treadBand * 0.96;
     }
 
