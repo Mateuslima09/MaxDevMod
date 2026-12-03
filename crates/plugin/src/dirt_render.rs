@@ -668,7 +668,10 @@ float dustExposure(float3 p, float3 n, float frontZ, float rearZ, float h, bool 
     float side = (0.35 + 0.55 * along) * (1.0 - 0.6 * smoothstep(1.0, trailer ? 3.6 : 2.8, h));
     float rearFace = smoothstep(0.55, 0.85, n.z);
     float frontFace = smoothstep(0.55, 0.85, -n.z);
-    return saturate(max(side, 0.95 * rearFace) * (1.0 - 0.6 * frontFace));
+    // The front faces take the road dust the wind drives at them (owner's test, 2026-12-03: the front stayed too clean
+    // with only the swirl's share): a film, thickest on the bumper and grille, thinning toward the roof.
+    float windDust = frontFace * (0.80 - 0.40 * smoothstep(0.8, 2.6, h));
+    return saturate(max(max(side * (1.0 - 0.6 * frontFace), 0.95 * rearFace), windDust));
 }
 
 // One pixel per ground spot around the truck (`gGroundPts`): the picture's colour there, averaged over a few pixels,
@@ -938,6 +941,9 @@ float4 CompPS(VSOut inp) : SV_Target {
         float frontZ = ub.z + 1.20;
         float rearZ = ub.w - (isTrailer ? 1.20 : 0.80);
         sprayZone = sprayExposure(unitIdx, chassisPos, frontZ);
+        // The tractor's bumper meets the spray and splashes of the road ahead (same test): mud low on its front faces.
+        if (!isTrailer)
+            sprayZone = max(sprayZone, 0.75 * smoothstep(0.55, 0.85, -nrm.z) * (1.0 - smoothstep(0.75, 1.55, h)));
         float dustZone = dustExposure(chassisPos, nrm, frontZ, rearZ, h, isTrailer);
         lowerCrust = saturate(0.30 * lowerCrust + 0.95 * sprayZone);
         sideSpray = saturate(0.35 * sideSpray + 0.85 * max(dustZone, 0.8 * sprayZone));
