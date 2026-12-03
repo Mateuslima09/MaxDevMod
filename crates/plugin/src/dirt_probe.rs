@@ -78,6 +78,9 @@ struct Probe {
     material_tagged: u64,
     material_refused: u64,
     material_unknown: u64,
+    /// Draws not matched to a piece with their pivot in the truck's box (Ver peças on): why → count and a pivot
+    /// (truck-local, height over the ground).
+    truck_misses: HashMap<String, (u64, [f32; 3])>,
     changed: bool,
     last_report: Option<Instant>,
 }
@@ -111,6 +114,15 @@ pub fn is_vehicle_material(shader: usize) -> bool {
         probe.material_refused += 1;
     }
     yes
+}
+
+/// A draw of the main G-buffer pass not matched to a piece, its pivot at `pivot` in the truck's box: noted by why.
+pub fn note_truck_miss(why: &str, pivot: [f32; 3]) {
+    let mut probe = PROBE.lock().unwrap_or_else(|e| e.into_inner());
+    if probe.truck_misses.len() >= 40 && !probe.truck_misses.contains_key(why) {
+        return;
+    }
+    probe.truck_misses.entry(why.to_string()).or_insert((0, pivot)).0 += 1;
 }
 
 /// The key a shader made before the hooks gets (its bytecode was never seen): its object's address, marked.
@@ -174,13 +186,18 @@ pub fn on_present() {
     SAMPLING.store(frame.is_multiple_of(SAMPLE_EVERY_FRAMES), Ordering::Relaxed);
     let mut probe = PROBE.lock().unwrap_or_else(|e| e.into_inner());
     let due = probe.last_report.is_none_or(|t| t.elapsed() >= REPORT_EVERY);
-    if (probe.changed || probe.material_tagged + probe.material_refused + probe.material_unknown > 0) && due {
+    if (probe.changed
+        || probe.material_tagged + probe.material_refused + probe.material_unknown > 0
+        || !probe.truck_misses.is_empty())
+        && due
+    {
         probe.changed = false;
         probe.last_report = Some(Instant::now());
         report(&probe);
         probe.material_tagged = 0;
         probe.material_refused = 0;
         probe.material_unknown = 0;
+        probe.truck_misses.clear();
     }
 }
 
@@ -346,6 +363,11 @@ fn report(probe: &Probe) {
         probe.material_refused,
         probe.material_unknown
     );
+    let mut misses: Vec<_> = probe.truck_misses.iter().collect();
+    misses.sort_by_key(|(_, (n, _))| std::cmp::Reverse(*n));
+    for (why, (n, p)) in misses.iter().take(25) {
+        log!("dirt probe: peca nao casada no caminhao x{n}: {why} | pivo x {:.2} alt {:.2} z {:.2}", p[0], p[1], p[2]);
+    }
     for (hash, s) in truck.iter().take(REPORT_MOST) {
         log!(
             "dirt probe: ps {hash:016x} body {} wheel {} units {:05b} scene {} | tex [{}] | names [{}]",

@@ -792,6 +792,15 @@ pub unsafe fn on_vs_constant_buffers1(
         numbers
     };
     let Some((rot, proj, is_unit_scale)) = extract_view_and_proj(&numbers) else {
+        if crate::dirt::show_pieces() {
+            let lens: [f32; 3] = std::array::from_fn(|c| {
+                (numbers[c] * numbers[c] + numbers[4 + c] * numbers[4 + c] + numbers[8 + c] * numbers[8 + c]).sqrt()
+            });
+            note_truck_miss(
+                [numbers[3], numbers[7], numbers[11]],
+                &format!("matriz recusada (escalas {:.1} {:.1} {:.1}, linha4 {:.1?})", lens[0], lens[1], lens[2], &numbers[12..16]),
+            );
+        }
         crate::dirt_render::set_current_piece(None);
         return;
     };
@@ -1207,7 +1216,57 @@ pub unsafe fn on_vs_constant_buffers1(
             }
         }
     }
+    if matched_piece.is_none() && crate::dirt::show_pieces() && crate::dirt::has_visible_surface_fx() {
+        let pose_axes = POSES_SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner())[0].map(|p| p.axes);
+        let live_view = FRAME_VIEW_ROT.lock().unwrap_or_else(|e| e.into_inner()).map(|(_, r)| r);
+        let align = match (pose_axes, live_view) {
+            (Some(axes), Some(view)) => {
+                let cand = mul3(&rot, &axes);
+                let a = (0..3)
+                    .map(|r| cand[r][0] * view[r][0] + cand[r][1] * view[r][1] + cand[r][2] * view[r][2])
+                    .fold(1.0f32, f32::min);
+                format!("alinhamento {a:.1}, inclinacao {:.1}, cima {:.1}", cand[0][1], cand[1][1])
+            }
+            _ => "sem camera".into(),
+        };
+        note_truck_miss([mv[0][3], mv[1][3], mv[2][3]], &format!("nao casou ({align})"));
+    }
     crate::dirt_render::set_current_piece(matched_piece);
+}
+
+/// Ver peças on: a G-buffer draw that wasn't matched to a piece but whose pivot lies in the truck's box (a mod cab's
+/// panel, most likely) is noted with why, so the support report says what keeps it out (fase 1 of the dirt).
+fn note_truck_miss(t: [f32; 3], why: &str) {
+    let Some(view) = FRAME_VIEW_ROT
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .map(|(_, r)| r)
+        .or_else(|| LAST_CAMERA.lock().unwrap_or_else(|e| e.into_inner()).map(|(r, _, _)| r))
+    else {
+        return;
+    };
+    let Some(cam) = FRAME_CAM_IMP
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .map(|(_, _, _, c)| c)
+        .or(*CAM_AT_GBUFFER.lock().unwrap_or_else(|e| e.into_inner()))
+    else {
+        return;
+    };
+    let Some(pose) = POSES_SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner())[0] else { return };
+    let Some((bmin, bmax)) = BOXES_SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner())[0] else { return };
+    let world: [f64; 3] =
+        std::array::from_fn(|i| cam[i] + f64::from(view[0][i] * t[0] + view[1][i] * t[1] + view[2][i] * t[2]));
+    let loc = pose.world_to_local(world);
+    let ground = bmin[1] - 0.35;
+    if loc[0].abs() <= bmax[0] + 0.9
+        && loc[1] >= ground - 0.3
+        && loc[1] <= bmax[1] + 1.5
+        && loc[2] >= bmin[2] - 1.5
+        && loc[2] <= bmax[2] + 1.0
+    {
+        crate::dirt_probe::note_truck_miss(why, [loc[0], loc[1] - ground, loc[2]]);
+    }
 }
 
 pub(super) struct CameraPick {
