@@ -280,6 +280,8 @@ pub(crate) enum PageMessage {
         wash: Option<bool>,
         rain_intensity: Option<u32>,
         rain_test: Option<bool>,
+        /// "Ver peças": the plugin colours each truck piece it recognises (for checking, not saved).
+        show_pieces: Option<bool>,
     },
     /// The players' tone, set in the cab's Settings (Equalizer): the player's curve (bass, mid and treble, dB
     /// each), and whether it plays (Custom) or the speakers as tuned (Recommended).

@@ -152,7 +152,7 @@ struct CompositeConstants {
     piece_info: [f32; 4],               // x = piece_w/bb_w, y = piece_h/bb_h, z = piece_w-1, w = piece_h-1
     scene_meta: [f32; 4],               // x = daylight, y = road_dust, z = walker_x, w = walker_z
     rain_meta: [f32; 4],                // x = wetness, y = wind, z = time, w = scale
-    rain_extra: [f32; 4],               // x = in_cab (0/1), y = active_rain, z = 0, w = 0
+    rain_extra: [f32; 4],               // x = in_cab (0/1), y = active_rain, z = show pieces (0/1), w = 0
     cab_inv: M4,                        // chassis-local -> rest-state cab-local (cancels live cab suspension motion)
     unit_axles_a: [[f32; 4]; MAX_UNITS], // axle z 0..3 (unused: 999)
     unit_axles_b: [[f32; 4]; MAX_UNITS], // axle z 4..7
@@ -323,7 +323,7 @@ cbuffer CompCB : register(b0) {
     float4 gPieceInfo;     // x = scaleX, y = scaleY, z = maxPxX, w = maxPxY
     float4 gSceneMeta;     // x = daylight, y = road_dust, z = walker_x, w = walker_z
     float4 gRainMeta;      // x = wetness, y = wind, z = time, w = scale
-    float4 gRainExtra;     // x = in_cab, y = active_rain
+    float4 gRainExtra;     // x = in_cab, y = active_rain, z = show pieces
     row_major float4x4 gCabInv; // chassis-local -> rest-state cab-local (live cab suspension lock)
     float4 gUnitAxlesA[5];  // axle z (vehicle space, z back) 0..3 (unused: 999)
     float4 gUnitAxlesB[5];  // axle z 4..7
@@ -800,6 +800,16 @@ float4 CompPS(VSOut inp) : SV_Target {
     float bodyRearZ = ub.w - (isTrailer ? 1.20 : 0.80);
     if (chassisPos.y < groundY + 0.60 && abs(nrm.y) > 0.70 && (chassisPos.z < bodyFrontZ || chassisPos.z > bodyRearZ))
         discard;
+
+    // "Ver peças" (phone): each pixel the dirt would go on, coloured by how it was recognised: green = truck body
+    // piece, yellow = trailer body piece, blue = wheel, red = the cab's paint fallback (a guess by box, no piece).
+    if (gRainExtra.z > 0.5) {
+        float3 c = cabPaintFallback ? float3(1.0, 0.12, 0.08)
+                 : isWheel          ? float3(0.15, 0.45, 1.0)
+                 : isTrailer        ? float3(1.0, 0.85, 0.10)
+                 :                    float3(0.15, 1.0, 0.25);
+        return float4(c, 0.62);
+    }
 
     // Lock tractor cab dirt, wash mask, and raindrops to the live suspended cab (`truck.cabin.offset`):
     // smooth blend across the physical bumper-to-cab seam (`h ~ 0.76..0.92 m`) and ahead of the fuel tanks so
@@ -1840,7 +1850,12 @@ impl Renderer {
                 ],
                 scene_meta: [scene.daylight, scene.road_dust, scene.walker_local[0], scene.walker_local[1]],
                 rain_meta: [scene.rain.wetness, scene.rain.wind, scene.rain.time, scene.rain.scale],
-                rain_extra: [if scene.in_cab { 1.0 } else { 0.0 }, scene.rain.active_rain, 0.0, 0.0],
+                rain_extra: [
+                    if scene.in_cab { 1.0 } else { 0.0 },
+                    scene.rain.active_rain,
+                    if crate::dirt::show_pieces() { 1.0 } else { 0.0 },
+                    0.0,
+                ],
                 cab_inv: scene.cab_inv,
                 unit_axles_a,
                 unit_axles_b,

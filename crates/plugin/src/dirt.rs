@@ -984,6 +984,14 @@ pub fn has_visible_rain_drops() -> bool {
 }
 
 /// Returns true if EITHER 3D dirt/foam OR exterior bodywork water droplets need the per-piece GPU pass.
+/// "Ver peças" on the phone: the renderer colours each recognised piece instead of drawing dirt.
+static SHOW_PIECES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether the phone asked to see the recognised pieces ([`SHOW_PIECES`]).
+pub fn show_pieces() -> bool {
+    SHOW_PIECES.load(Ordering::Relaxed)
+}
+
 pub fn has_visible_surface_fx() -> bool {
     has_visible_dirt() || has_visible_rain_drops()
 }
@@ -1105,6 +1113,7 @@ pub fn on_frame_end(speed_mps: f32, paused: bool, trailer_connected: bool) {
         if (cfg & (1 << 16)) != 0 {
             s.intensity = DirtIntensity::from_u32(cfg & 0x7);
             s.simulate_station = (cfg & (1 << 3)) != 0;
+            SHOW_PIECES.store((cfg & (1 << 18)) != 0, Ordering::Relaxed);
         }
         let rain_pct = ((cfg >> 8) & 0xFF).min(100) as f32 / 100.0;
         let at_pump = b.host.at_pump.load(Ordering::Acquire) == 1 && speed_mps.abs() < 1.0;

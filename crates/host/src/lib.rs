@@ -390,6 +390,8 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
     let initial_settings = config.settings.get();
     let mut dirt_intensity: u32 = u32::from(initial_settings.dirt_intensity.min(4));
     let mut dirt_simulate_station: bool = initial_settings.dirt_simulate_station.0;
+    // "Ver peças" on the phone: checking only, so not saved; off at every start.
+    let mut dirt_show_pieces = false;
     let mut rain_drops_intensity: u32 = u32::from(initial_settings.rain_drops_intensity.min(3));
     let mut rain_drops_test: bool = false;
     let mut last_dirt_packed: u32 = u32::MAX;
@@ -1618,7 +1620,10 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                         log!("[screen] keep screen on with truck off: {}", if on { "on" } else { "off" });
                     }
                 }
-                Some(PageMessage::Dirt { intensity, simulate_station, wash, rain_intensity, rain_test }) => {
+                Some(PageMessage::Dirt { intensity, simulate_station, wash, rain_intensity, rain_test, show_pieces }) => {
+                    if let Some(show) = show_pieces {
+                        dirt_show_pieces = show;
+                    }
                     let mut settings = config.settings.get();
                     let mut changed = false;
                     if let Some(level) = intensity {
@@ -1669,6 +1674,7 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                     });
                     let cfg = (dirt_intensity & 0x7)
                         | (u32::from(dirt_simulate_station) << 3)
+                | (u32::from(dirt_show_pieces) << 18)
                         | (u32::from(at_wash_site) << 4)
                         | ((rain_pct & 0xFF) << 8)
                         | (u32::from(last_weather.as_ref().is_some_and(|w| w.now == weather::Sky::Rain)) << 17)
@@ -3107,6 +3113,7 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
             });
             let dirt_cfg = (dirt_intensity & 0x7)
                 | (u32::from(dirt_simulate_station) << 3)
+                | (u32::from(dirt_show_pieces) << 18)
                 | (u32::from(at_wash_site) << 4)
                 | ((rain_pct & 0xFF) << 8)
                 | (u32::from(last_weather.as_ref().is_some_and(|w| w.now == weather::Sky::Rain)) << 17)
@@ -3185,6 +3192,7 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                     "washing": washing,
                     "intensity": dirt_intensity,
                     "simulateStation": dirt_simulate_station,
+                    "showPieces": dirt_show_pieces,
                     "rainIntensity": rain_drops_intensity,
                     "rainTest": rain_drops_test,
                     "wetPct": wet_pct,

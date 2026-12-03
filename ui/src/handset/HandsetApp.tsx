@@ -624,6 +624,25 @@ function TruckApp({ words, units, language }: { words: Words; units: Prefs['unit
             </span>
           }
         />
+        <Row
+          label={
+            <span className="ios-alert-row">
+              <span>{pt ? 'Ver peças (teste)' : 'Show pieces (test)'}</span>
+              <Segmented
+                options={[
+                  ['on', words.on],
+                  ['off', words.off],
+                ]}
+                chosen={dirt.showPieces ? 'on' : 'off'}
+                choose={(v) => {
+                  const showPieces = v === 'on'
+                  useLive.setState((s) => ({ dirt: { ...s.dirt, showPieces } }))
+                  postToHost({ type: 'dirt', showPieces })
+                }}
+              />
+            </span>
+          }
+        />
         <button
           type="button"
           className="ios-row ios-row-action"

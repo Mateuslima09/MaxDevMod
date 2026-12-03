@@ -81,6 +81,7 @@ export type HostMessage =
       rainIntensity?: number
       rainTest?: boolean
       wetPct?: number
+      showPieces?: boolean
     }
   | { type: 'telemetry'; data: Telemetry }
   | { type: 'truck'; data: TruckInfo }
@@ -370,6 +371,7 @@ export type PageMessage =
       wash?: boolean
       rainIntensity?: number
       rainTest?: boolean
+      showPieces?: boolean
     }
   /** Faróis (Headlights) app settings update. */
   | {

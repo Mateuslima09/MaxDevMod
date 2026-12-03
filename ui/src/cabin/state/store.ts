@@ -390,6 +390,8 @@ export interface LiveState {
     rainIntensity: number
     rainTest: boolean
     wetPct: number
+    /** "Ver peças": the plugin colours the truck pieces it recognises (checking only). */
+    showPieces: boolean
   }
   /** The kind of screen the game draws WestPlay on; `null` until it has drawn one. */
   screenLayout: ScreenLayoutId | null
@@ -613,6 +615,7 @@ export const useLive = create<LiveState>()(() => ({
     rainIntensity: 0,
     rainTest: false,
     wetPct: 0,
+    showPieces: false,
   },
   screenLayout: previewLayout(),
   ownedGarages: [],
@@ -729,6 +732,7 @@ function receiveHostMessage(now: () => number): (message: HostMessage) => void {
             rainIntensity: message.rainIntensity ?? was.dirt.rainIntensity,
             rainTest: message.rainTest ?? was.dirt.rainTest,
             wetPct: message.wetPct ?? was.dirt.wetPct,
+            showPieces: message.showPieces ?? was.dirt.showPieces,
           },
         }))
         break
