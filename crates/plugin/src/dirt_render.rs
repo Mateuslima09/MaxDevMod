@@ -822,10 +822,16 @@ float4 CompPS(VSOut inp) : SV_Target {
         // The whole cab, roof included, rain or not (owner's test, 2026-12-03: a mod Scania's cab is drawn by no piece
         // the plugin recognises, and above 2.35 m it got no dirt at all, a clean band under the roof).
         float cabMaxY = 3.95;
-        if (abs(chassisPos.x) > cabHalfW) discard;
-        if (chassisPos.y < groundY + 0.25 || chassisPos.y > groundY + cabMaxY) discard;
-        if (chassisPos.y < groundY + 0.60 && abs(nrm.y) > 0.80) discard; // the ground on a crest, not the cab
-        if (chassisPos.z < cabMinZ || chassisPos.z > cabMaxZ) discard;
+        float ax = abs(chassisPos.x);
+        float hy = chassisPos.y - groundY;
+        bool inCab = ax <= cabHalfW && hy >= 0.25 && hy <= cabMaxY
+            && chassisPos.z >= cabMinZ && chassisPos.z <= cabMaxZ;
+        // The rear wheels' fenders (owner's test, 2026-12-03: a mod Scania's stayed clean): outside the frame rails, at
+        // wheel-arch height, from behind the cab to just past the last axle (`uBounds.w` is the rear + 0.8 m).
+        bool inFender = ax >= 0.55 && ax <= cabHalfW + 0.10 && hy >= 0.45 && hy <= 1.75
+            && chassisPos.z > cabMaxZ && chassisPos.z <= uBounds.w - 0.40;
+        if (!inCab && !inFender) discard;
+        if (hy < 0.60 && abs(nrm.y) > 0.80) discard; // the ground on a crest, not the cab
         // Never touch the walking character in Modo Personagem (generous 0.90 m radius covers arms/legs while running).
         float2 dWalker = chassisPos.xz - gSceneMeta.zw;
         if (dot(dWalker, dWalker) < 0.90 * 0.90) discard;
