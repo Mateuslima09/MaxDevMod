@@ -703,8 +703,10 @@ float4 GroundPS(VSOut inp) : SV_Target {
 // "Ver peças": a pixel of the truck the dirt refuses is shown in `col` instead of dropped (white = a tagged piece's
 // pixel out of its unit's box, orange = untagged and outside every fallback box, cyan = refused as flat ground), so the
 // owner's screenshots say why an edge stays clean. Anything else, or with Ver peças off, is dropped as before.
-float4 rejectShown(float3 c, float g, bool truckFrame, float3 col) {
-    if (gRainExtra.z > 0.5 && truckFrame) {
+float4 rejectShown(float3 c, float g, bool truckFrame, float3 col, float nrmY) {
+    // The ground around the truck is refused rightly: not shown (it filled the view in front of the bumper).
+    bool ground = c.y < g + 0.60 && abs(nrmY) > 0.80;
+    if (gRainExtra.z > 0.5 && truckFrame && !ground) {
         float4 b = gUnitBounds[0];
         if (abs(c.x) < 2.2 && c.y > g + 0.15 && c.y < g + 4.6 && c.z > b.z - 0.3 && c.z < b.w + 0.3)
             return float4(col, 0.70);
@@ -769,6 +771,10 @@ float4 CompPS(VSOut inp) : SV_Target {
                     float halfX = max(b.y - 0.45, 0.90);
                     if (abs(c.x) > halfX || c.z < fz || c.z > rz) continue;
                     if (c.y < gUnitMeta[u].x - 0.10 || c.y > gUnitMeta[u].x + 4.60) continue;
+                    // Behind the cab the tractor is only chassis, fenders and fifth wheel, all low: what stands higher
+                    // there is the trailer's front (owner's test, 2026-12-03: a clean trailer's front took the
+                    // tractor's mud).
+                    if (u == 0u && c.z > 1.45 && c.y > gUnitMeta[u].x + 1.60) continue;
                     float d = abs(c.z - 0.5 * (fz + rz)) / max(0.5 * (rz - fz), 0.5);
                     if (d < best) { best = d; pick = u; }
                 }
@@ -807,7 +813,7 @@ float4 CompPS(VSOut inp) : SV_Target {
                         sp = matTagged ? chassisPos : pData.xyz;
                         taggedHit = true;
                     } else {
-                        return rejectShown(chassisPos, groundY, unitIdx == 0u, float3(1.0, 1.0, 1.0));
+                        return rejectShown(chassisPos, groundY, unitIdx == 0u, float3(1.0, 1.0, 1.0), nrm.y);
                     }
                 } else {
                     discard;
@@ -851,7 +857,7 @@ float4 CompPS(VSOut inp) : SV_Target {
         // wheel-arch height, from behind the cab to just past the last axle (`uBounds.w` is the rear + 0.8 m).
         // Its lower lip, above the mud flap, sits ~0.35 m up (owner's test, 2026-12-03: a clean strip along it).
         // Its inner edge, toward the frame, reaches in to ~0.40 m from the middle (Ver peças, 2026-12-03: orange there).
-        bool inFender = ax >= 0.35 && ax <= cabHalfW + 0.15 && hy >= 0.30 && hy <= 1.75
+        bool inFender = ax >= 0.35 && ax <= cabHalfW + 0.15 && hy >= 0.30 && hy <= 1.50
             && chassisPos.z > cabMaxZ && chassisPos.z <= uBounds.w - 0.40;
         // The rear end's cross bar and lamp bar, across the middle (same screenshots: orange over the lamps).
         bool inRearEnd = ax <= cabHalfW + 0.15 && hy >= 0.30 && hy <= 1.30
@@ -859,10 +865,10 @@ float4 CompPS(VSOut inp) : SV_Target {
         // The mirrors stand out of the cab's sides at the front, ~1.5-2.9 m up (same test: their housings stayed clean).
         bool inMirror = ax > cabHalfW && ax <= cabHalfW + 0.45 && hy >= 1.40 && hy <= 2.95
             && chassisPos.z >= cabMinZ && chassisPos.z <= cabMinZ + 1.40;
-        if (!inCab && !inFender && !inMirror && !inRearEnd) return rejectShown(chassisPos, groundY, true, float3(1.0, 0.55, 0.0));
+        if (!inCab && !inFender && !inMirror && !inRearEnd) return rejectShown(chassisPos, groundY, true, float3(1.0, 0.55, 0.0), nrm.y);
         mirrorFallback = inMirror && !inCab;
         if (hy < 0.60 && abs(nrm.y) > 0.80) // the ground on a crest, not the cab
-            return rejectShown(chassisPos, groundY, true, float3(0.0, 0.95, 0.95));
+            return rejectShown(chassisPos, groundY, true, float3(0.0, 0.95, 0.95), nrm.y);
         // Never touch the walking character in Modo Personagem (generous 0.90 m radius covers arms/legs while running).
         float2 dWalker = chassisPos.xz - gSceneMeta.zw;
         if (dot(dWalker, dWalker) < 0.90 * 0.90) discard;
@@ -883,7 +889,7 @@ float4 CompPS(VSOut inp) : SV_Target {
     float bodyFrontZ = ub.z + 1.20;
     float bodyRearZ = ub.w - (isTrailer ? 1.20 : 0.80);
     if (chassisPos.y < groundY + 0.60 && abs(nrm.y) > 0.70 && (chassisPos.z < bodyFrontZ || chassisPos.z > bodyRearZ))
-        return rejectShown(chassisPos, groundY, unitIdx == 0u, float3(0.0, 0.95, 0.95));
+        return rejectShown(chassisPos, groundY, unitIdx == 0u, float3(0.0, 0.95, 0.95), nrm.y);
 
     // "Ver peças" (phone): each pixel the dirt would go on, coloured by how it was recognised: green = truck body
     // piece, yellow = trailer body piece, blue = wheel, magenta = recognised by its material only (fase 1), red = the
@@ -908,11 +914,9 @@ float4 CompPS(VSOut inp) : SV_Target {
     float3 surfPos = (cabWeight > 0.001)
         ? lerp(chassisPos, mul(gCabInv, float4(chassisPos, 1.0)).xyz, cabWeight)
         : chassisPos;
-    // Every body pixel takes its dirt pattern in the unit's own frame (the cab's, where it rocks), however it was
-    // recognised: a piece's own frame made the pattern jump when the same panel went from matched to recognised by
-    // material or by box between frames (owner's video, 2026-12-03: the cab flickering green/magenta). Wheels keep
-    // theirs: they turn.
-    if (!isWheel) {
+    // A piece matched by geometry keeps its pattern in its own frame, exact with the GPU's (the unit's frame, from the
+    // depth, made the pattern swim a little on fenders and tanks as the truck moved: owner's test, 2026-12-03).
+    if (cabPaintFallback || matTagged) {
         sp = surfPos;
     }
 

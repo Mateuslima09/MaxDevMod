@@ -1036,7 +1036,7 @@ pub unsafe fn on_vs_constant_buffers1(
         });
         let cam_tag = frame_cam.unwrap_or(cam_pred);
         let z_pad = if frame_cam.is_some() { 0.30 } else { 0.55 + (speed_mps * 0.05).min(1.5) };
-        if crate::dirt::has_visible_surface_fx()
+        if (crate::dirt::has_visible_surface_fx() || crate::dirt::show_pieces())
             && let Some(view_rot) = live_view
         {
             let world_off = [
@@ -1075,7 +1075,13 @@ pub unsafe fn on_vs_constant_buffers1(
                 for (u, pose) in poses.iter().enumerate() {
                     let Some(pose) = pose else { continue };
                     let Some((bmin, bmax)) = boxes_snap[u] else { continue };
-                    if !rain_on && dirt_units[u].total() <= 0.015 && !crate::dirt::unit_has_foam(u) {
+                    // Ver peças shows a clean trailer's pieces too (owner's test, 2026-12-03: a clean trailer
+                    // looked unrecognised, its front by material only).
+                    if !rain_on
+                        && dirt_units[u].total() <= 0.015
+                        && !crate::dirt::unit_has_foam(u)
+                        && !crate::dirt::show_pieces()
+                    {
                         continue;
                     }
                     let ground_y = bmin[1] - 0.35;
