@@ -145,7 +145,43 @@ pub(super) struct Profile {
     pub settle: Option<Settle>,
     pub crouch_walk: Option<CrouchWalk>,
     pub strides: Strides,
+    pub phases: Phases,
 }
+
+/// Where in its cycle a moving animation starts as another one hands over to it (parts of the cycle, 0..1), so the
+/// pose goes on instead of jumping (owner 2026-12-03, "smooth, without a single jerk"): measured over the animations'
+/// own files (`docs/personagem/TRANSICOES.md` 9), the point of each where the pose is nearest to the one before.
+/// Before, the animation handed to was wherever its clock was: a jump of 15 cm (standing into walking) to 39 cm
+/// (a running jump into walking), on average over the joints.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Phases {
+    /// Walking from standing (standing's first frame, where walking into standing ends).
+    pub walk_from_idle: f32,
+    /// Running from walking, and walking from running: this much of a cycle on from where the other was.
+    pub run_after_walk: f32,
+    pub walk_after_run: f32,
+    /// Walking or running on from a running jump, cut as it lands moving ([`LEAPING`]'s `cut_after`).
+    pub walk_after_leap: f32,
+    pub run_after_leap: f32,
+}
+
+/// The woman's animations' (the woman, the engineer).
+const WOMAN_PHASES: Phases = Phases {
+    walk_from_idle: 0.047,
+    run_after_walk: 0.969,
+    walk_after_run: 0.031,
+    walk_after_leap: 0.328,
+    run_after_leap: 0.422,
+};
+/// The tattooed man's (all the men: the same animations on each one's rig, measured on the tattooed man and the
+/// cowboy alike).
+const MAN_PHASES: Phases = Phases {
+    walk_from_idle: 0.539,
+    run_after_walk: 0.953,
+    walk_after_run: 0.047,
+    walk_after_leap: 0.281,
+    run_after_leap: 0.375,
+};
 
 /// How fast each moving animation's feet go back along the ground (m/s: the foot down's speed, measured in Blender,
 /// `docs/personagem/TRANSICOES.md` 3): the body going at that speed, the feet stay put. Walking, running and walking
@@ -172,11 +208,13 @@ pub(super) fn stride_rate(ground: f32, natural: f32) -> f32 {
 pub(super) const SLOWEST_STRIDE: f32 = 0.75;
 pub(super) const FASTEST_STRIDE: f32 = 1.35;
 
-/// The woman's (`TRANSICOES.md` 3, 11 to 99 frames each): walking 1.49, running 3.27, with the phone 1.10.
+/// The woman's (`TRANSICOES.md` 3, 11 to 99 frames each; 1.48, 3.23 and 1.09 over the exported files, 9): walking
+/// 1.49, running 3.27, with the phone 1.10.
 const WOMAN_STRIDES: Strides = Strides { walk: 1.49, run: 3.27, phone: 1.10 };
-/// The tattooed man's (the first man's walking and running, the woman's phone): walking 1.52, with the phone 1.08;
-/// running about 4.2 (two frames only: to be measured again by the step's length, `TRANSICOES.md` 7.1).
-const MAN_STRIDES: Strides = Strides { walk: 1.52, run: 4.2, phone: 1.08 };
+/// The men's (the tattooed man's animations on each rig), measured again over the exported files (2026-12-03,
+/// `TRANSICOES.md` 9): walking 1.41 (the tattooed man) to 1.50 (the cowboy), running 3.56 to 3.83 (not the 4.2 of
+/// two frames, 7.1), with the phone 0.99 to 1.06.
+const MAN_STRIDES: Strides = Strides { walk: 1.45, run: 3.7, phone: 1.02 };
 
 /// Walking crouched (`<prefix>_cwalk`, looping), the way into it from the knee (`_cstart`) and out of it into the
 /// knee (`_csettle`, in pieces as [`Settle`]): its cycle, the way in's last frame (seconds: the walk goes on from the
@@ -212,8 +250,10 @@ const WOMAN_RUN: Gait = Gait { cycle: 21.0 / 30.0, steps: [0.22, 0.57] };
 // the owner wanted. WestPlay's people jump only on the move (`LEAPING`); standing, Space does nothing.
 /// On the move, walking or running (owner 2026-11-05: "on the move it doesn't need the push … land and go on
 /// walking"): "Jump" running (31 frames, no push: off the ground from frame 1, the feet down at 21), cut as one
-/// lands still moving, else played to its end.
-const LEAPING: Once = Once { length: frame(31.0), from: 0.0, takeoff: 0.0, land: frame(21.0), cut_after: frame(21.0) };
+/// lands still moving, else played to its end. Cut at 26, not at the landing (21): at 21 the other leg is still up
+/// in front, no walking pose near it (39 cm off on average); by 26 it's down in a stride, the walk or the run going
+/// on from their nearest point ([`Phases`]: 16 to 20 cm). (Owner 2026-12-03, "smooth".)
+const LEAPING: Once = Once { length: frame(31.0), from: 0.0, takeoff: 0.0, land: frame(21.0), cut_after: frame(26.0) };
 /// Crouching (owner 2026-11-06, "smooth, nothing strange"; `tools/personagem/agachar_completo.py`): Mixamo's
 /// "Standing To Crouched", down to one knee by frame 20 and held there while Ctrl is, then the same backwards, up by
 /// 40, both ends standing's first frame (the "Air Squat Bent Arms" before it had the arms out in front, "open").
@@ -262,6 +302,7 @@ pub(super) const PEOPLE: [Profile; 7] = [
         settle: Some(MAN_SETTLE),
         crouch_walk: Some(CROUCH_WALKING),
         strides: MAN_STRIDES,
+        phases: MAN_PHASES,
     },
     // The woman (`wm_`, owner 2026-11-05).
     Profile {
@@ -277,6 +318,7 @@ pub(super) const PEOPLE: [Profile; 7] = [
         settle: Some(WOMAN_SETTLE),
         crouch_walk: Some(CROUCH_WALKING),
         strides: WOMAN_STRIDES,
+        phases: WOMAN_PHASES,
     },
     // The cowboy (`wc_`, owner 2026-11-06): his own Mixamo rig ("3 Chain Fingers": the ring fingers turn as the
     // index, `anelar_como_indicador.py`), at the man's height, with all the tattooed man's animations
@@ -294,6 +336,7 @@ pub(super) const PEOPLE: [Profile; 7] = [
         settle: Some(MAN_SETTLE),
         crouch_walk: Some(CROUCH_WALKING),
         strides: MAN_STRIDES,
+        phases: MAN_PHASES,
     },
     // The man in black with the wide hat (`wh_`, owner 2026-11-14): made as the cowboy (his own "3 Chain Fingers"
     // rig, the tattooed man's animations): his timings.
@@ -310,6 +353,7 @@ pub(super) const PEOPLE: [Profile; 7] = [
         settle: Some(MAN_SETTLE),
         crouch_walk: Some(CROUCH_WALKING),
         strides: MAN_STRIDES,
+        phases: MAN_PHASES,
     },
     // The stout man (`wg_`, owner 2026-11-14): made as the man in black (his own "3 Chain Fingers" rig, the
     // tattooed man's animations): his timings.
@@ -326,6 +370,7 @@ pub(super) const PEOPLE: [Profile; 7] = [
         settle: Some(MAN_SETTLE),
         crouch_walk: Some(CROUCH_WALKING),
         strides: MAN_STRIDES,
+        phases: MAN_PHASES,
     },
     // The woman in the hard hat and safety vest (`wo_`, owner 2026-11-20): her own "2 Chain Fingers" rig at the
     // woman's height, with the woman's animations (`reaproveitar_animacoes.py`): the woman's timings.
@@ -342,6 +387,7 @@ pub(super) const PEOPLE: [Profile; 7] = [
         settle: Some(WOMAN_SETTLE),
         crouch_walk: Some(CROUCH_WALKING),
         strides: WOMAN_STRIDES,
+        phases: WOMAN_PHASES,
     },
     // The MaxDevMod branded man (`wx_`, owner 2026-11-29): his own "3 Chain Fingers" rig at the man's height,
     // with the tattooed man's animations (`reaproveitar_animacoes.py`): his timings.
@@ -358,8 +404,15 @@ pub(super) const PEOPLE: [Profile; 7] = [
         settle: Some(MAN_SETTLE),
         crouch_walk: Some(CROUCH_WALKING),
         strides: MAN_STRIDES,
+        phases: MAN_PHASES,
     },
 ];
+
+/// Where the person walking as `walking` hands over between moving animations ([`Phases`]), if they're one of
+/// WestPlay's own.
+pub(super) fn phases(walking: &str) -> Option<Phases> {
+    profile(walking).map(|person| person.phases)
+}
 
 /// The feet's speeds of the person walking as `walking`, if they're one of WestPlay's own (the game's people keep
 /// their pace as it always was).

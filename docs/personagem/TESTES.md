@@ -895,6 +895,10 @@ Detalhes em `TRANSICOES.md` 8.
 - [ ] Virando (A/D, ou dando a volta com o S): o corpo gira suave e "assenta" na direção nova, sem tranco?
 - [ ] Arrancar e parar: o primeiro passo e a parada continuam sem tranco?
 - [ ] Mulher e homem (os dois tipos de animação).
+- [ ] **Começar a andar** parado: a primeira pose do andar sai sem tranco (sem "pulo" de braço ou perna)?
+- [ ] **Shift andando** (e soltar o Shift correndo): a troca cai no mesmo pé, sem perna trocada?
+- [ ] **Pulo correndo**: pousa e segue andando/correndo sem tranco? (O pulo agora vai até o quadro 26 antes de cortar.)
+- [ ] Os passos (som) continuam no tempo, sem passo a mais nas trocas?
 
 ## Bater nos carros do trânsito (19/11, só o plugin: **reinicie o jogo**)
 
