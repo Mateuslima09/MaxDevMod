@@ -837,7 +837,8 @@ float4 CompPS(VSOut inp) : SV_Target {
                     if (matFar) {
                         fz = b.z + 1.20;
                         rz = b.w - (u == 0u ? 0.80 : 1.20);
-                        halfX = max(b.y - 0.60, 0.90);
+                        // Its width as a near one's: whether a mudguard's pivot counts as near changed frame to frame
+                        // and its outer half flickered (owner's screenshots, 2026-12-04). The traffic car stood behind.
                     }
                     if (abs(c.x) > halfX || c.z < fz || c.z > rz) continue;
                     if (c.y < gUnitMeta[u].x - 0.10 || c.y > gUnitMeta[u].x + 4.60) continue;

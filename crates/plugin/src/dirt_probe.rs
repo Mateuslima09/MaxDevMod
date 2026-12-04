@@ -96,6 +96,8 @@ const MATERIAL_DRAWS: u64 = 64;
 /// it drew matched body pieces often and samples at least 2 textures (the model's flat shadow samples one, and it
 /// must never be taken for the truck). Fase 1 of the dirt (docs/sujeira/ESTUDO.md §3.1): a piece the geometry missed
 /// (a mod's cab) is still recognised by the material it is drawn with.
+/// A material shared by bodies and tyres counts too (a mod trailer's mudguard rubber lip, owner's screenshots
+/// 2026-12-04: it never got dirt); one drawn almost only on tyres (> 8× its body draws) does not.
 pub fn is_vehicle_material(shader: usize) -> bool {
     if shader == 0 {
         return false;
@@ -106,7 +108,7 @@ pub fn is_vehicle_material(shader: usize) -> bool {
         return false;
     };
     let yes = probe.shaders.get(&hash).is_some_and(|seen| {
-        seen.body_draws >= MATERIAL_DRAWS && seen.body_draws >= seen.wheel_draws && seen.textures.matches(", ").count() >= 1
+        seen.body_draws >= MATERIAL_DRAWS && seen.body_draws.saturating_mul(8) >= seen.wheel_draws && seen.textures.matches(", ").count() >= 1
     });
     if yes {
         probe.material_tagged += 1;

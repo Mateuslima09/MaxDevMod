@@ -205,4 +205,6 @@ dia; `dirt: ground colour r g b` no log). Próximo: reconhecer as peças pelos d
 - Reconhecer pelo material só vale para um desenho cujo pivô está na caixa de uma unidade ou junto dela
   (2026-12-04: carro do trânsito atrás da carreta e moitas ao lado da cabine saíam roxos, com o mesmo shader da mod).
   Vale também para peça com matriz esticada, que o casamento recusa. Desenho com o material mas pivô longe: marca 31,
-  aceita só bem dentro do corpo real de uma unidade (para-lamas da carreta mod ficaram sem marca, 2026-12-04).
+  aceita só dentro do corpo real de uma unidade na frente e atrás, com a largura normal (para-lamas da carreta mod
+  ficaram sem marca, depois piscando). Material dividido entre carroceria e pneu conta (borda de borracha do
+  para-lama); só de pneu (mais de 8× os desenhos de carroceria) não.
