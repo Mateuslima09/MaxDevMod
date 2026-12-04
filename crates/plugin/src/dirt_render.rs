@@ -772,6 +772,8 @@ float4 CompPS(VSOut inp) : SV_Target {
     bool isWheel = false;
     bool taggedHit = false;
     bool matTagged = false;
+    // A tagged pixel whose piece something closer covered by the end of the G-buffer pass: the box fallback takes it.
+    bool hiddenTag = false;
 
     if (pData.a >= 0.5) {
         // Tagged vehicle piece pixel: use it only when not occluded by a closer foreground surface in Reversed-Z.
@@ -865,6 +867,8 @@ float4 CompPS(VSOut inp) : SV_Target {
             } else {
                 discard;
             }
+        } else {
+            hiddenTag = true;
         }
     }
 
@@ -940,9 +944,10 @@ float4 CompPS(VSOut inp) : SV_Target {
 
     // "Ver peças" (phone): each pixel the dirt would go on, coloured by how it was recognised: green = truck body
     // piece, yellow = trailer body piece, blue = wheel, magenta = recognised by its material only (fase 1), red = the
-    // cab's paint fallback (a guess by box, no piece).
+    // cab's paint fallback (a guess by box, no piece), pink = that fallback for a piece's pixel something closer covered.
     if (gRainExtra.z > 0.5) {
-        float3 c = cabPaintFallback ? float3(1.0, 0.12, 0.08)
+        float3 c = (cabPaintFallback && hiddenTag) ? float3(1.0, 0.62, 0.78)
+                 : cabPaintFallback ? float3(1.0, 0.12, 0.08)
                  : matTagged        ? float3(0.95, 0.20, 0.95)
                  : isWheel          ? float3(0.15, 0.45, 1.0)
                  : isTrailer        ? float3(1.0, 0.85, 0.10)
