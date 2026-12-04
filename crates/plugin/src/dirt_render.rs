@@ -151,7 +151,7 @@ pub struct DirtScene<'a> {
     pub layouts: [Option<WheelLayout>; MAX_UNITS],
     /// A trailer standing against the truck without being coupled (it has no unit of its own): truck space -> its
     /// space, and its coupling pin there. What of the truck's boxes lies in its body is the trailer, not the truck.
-    pub parked_trailer: Option<(M4, [f32; 3])>,
+    pub parked_trailer: Option<(M4, [f32; 3], bool)>,
 }
 
 #[repr(C)]
@@ -359,7 +359,7 @@ cbuffer CompCB : register(b0) {
     float4 gWeather;        // x = raining now, y = road wetness
     float4 gGroundPts[8];   // xy = screen uv, z = ndc depth, w = 1: a ground spot to read
     row_major float4x4 gParkedTrailer; // truck space -> an uncoupled trailer's space
-    float4 gParkedHook;     // x = its pin's y, y = its pin's z, w = 1: there is one
+    float4 gParkedHook;     // x = its pin's y, y = its pin's z, z = 1: coupled, w = 1: there is one
 };
 
 Texture2D<float>  gDepth      : register(t0);
@@ -635,6 +635,19 @@ void computeEdgeSafeBasis(
 // - behind each axle: a spray that rises slowly and spreads sideways as it goes back, fading over a few metres;
 // - in front of a tyre: a short forward fling at its foot;
 // - everything low under the hubs (chassis rails, tank bottoms, steps) gets some.
+// Whether `p` (vehicle space) lies outside every tyre's disc, seen from the side, by the SDK's hubs: the ground, not a
+// rim's barrel facing up at its bottom. Unknown hubs: outside.
+bool outsideTyres(uint u, float3 p) {
+    float4 w = gUnitWheel[u];
+    if (w.x < 0.2) return true;
+    float4 za4 = gUnitAxlesA[u];
+    float4 zb4 = gUnitAxlesB[u];
+    float axleZ[8] = { za4.x, za4.y, za4.z, za4.w, zb4.x, zb4.y, zb4.z, zb4.w };
+    float best = 999.0;
+    [unroll] for (int i = 0; i < 8; i++) best = min(best, length(float2(p.y - w.z, p.z - axleZ[i])));
+    return best > w.x - 0.08;
+}
+
 // A coupled trailer's front also takes the spray of what pulls it (`gUnitMudCol.w`).
 float sprayExposure(uint u, float3 p, float frontZ) {
     float4 w = gUnitWheel[u];
@@ -725,14 +738,11 @@ float4 rejectShown(float3 c, float g, bool truckFrame, float3 col, float nrmY) {
 // A trailer standing against the truck without being coupled (owner's test, 2026-12-03, brought by the garage app) has
 // no unit of its own: its body, from just above its coupling pin (the floor's underside) and from a little ahead of the
 // pin, fell in the truck's boxes and took its mud. `c` in the truck's space.
-// Coupled too: a clean coupled trailer has no unit drawn. `nrmY` the surface's up (0: unknown).
-bool inParkedTrailer(float3 c, float nrmY) {
+// Coupled too, for what no piece tells (`gParkedHook.z` = 1 then).
+bool inParkedTrailer(float3 c) {
     if (gParkedHook.w < 0.5) return false;
     float3 t = mul(gParkedTrailer, float4(c, 1.0)).xyz;
     if (abs(t.x) > 1.40 || t.y > gParkedHook.x + 4.60 || t.z < gParkedHook.y - 1.75) return false;
-    // What faces up just above the pin is the truck's (owner's test, 2026-12-03: the rear fenders' tops stayed clean
-    // under a coupled trailer): the trailer shows nothing facing up down there, its floor is covered.
-    if (nrmY > 0.60 && t.y < gParkedHook.x + 0.45) return false;
     // Under its floor only past the truck's real rear end (`w` is it + 0.8 m): its landing legs (Ver peças, 2026-12-03:
     // magenta there), not the truck's fenders and frame below it.
     return t.y >= gParkedHook.x + 0.10 || c.z > gUnitBounds[0].w - 0.80;
@@ -801,7 +811,7 @@ float4 CompPS(VSOut inp) : SV_Target {
                     // garage app) has no unit of its own: its lower rail, ~1.2-1.6 m up, fell in the tractor's box.
                     // Behind the cab the tractor's own tallest low pieces (fenders, fifth wheel) end near 1.25 m.
                     if (u == 0u && c.z > 1.45 && c.y > gUnitMeta[u].x + 1.30) continue;
-                    if (u == 0u && inParkedTrailer(c, 0.0)) continue;
+                    if (u == 0u && inParkedTrailer(c)) continue;
                     float d = abs(c.z - 0.5 * (fz + rz)) / max(0.5 * (rz - fz), 0.5);
                     if (d < best) { best = d; pick = u; }
                 }
@@ -836,11 +846,13 @@ float4 CompPS(VSOut inp) : SV_Target {
                         // wheel (its pivot near a hub) skipped the test above. A tyre has no flat face lying that low
                         // (its contact patch is hidden under it), so the ground is refused for wheels too: up to just
                         // above where the tyre meets the road (its hub less its radius, when the SDK said them).
-                        && !(isWheel && abs(nrm.y) > 0.80 && chassisPos.y < (gUnitWheel[unitIdx].x > 0.2
-                            ? gUnitWheel[unitIdx].z - gUnitWheel[unitIdx].x + 0.12 : groundY + 0.25))
+                        && !(isWheel && abs(nrm.y) > 0.80 && chassisPos.y < groundY + 0.60
+                            && outsideTyres(unitIdx, chassisPos))
                         && chassisPos.x >= uBounds.x && chassisPos.x <= uBounds.y
                         && chassisPos.z >= uBounds.z && chassisPos.z <= uBounds.w
-                        && !(unitIdx == 0u && !isWheel && inParkedTrailer(chassisPos, nrm.y)))
+                        // A piece the truck's own: only an uncoupled trailer's body is taken for it (a coupled one's
+                        // pieces are its own unit's); coupled, the truck's fender tops just under it stayed clean.
+                        && !(unitIdx == 0u && !isWheel && gParkedHook.z < 0.5 && inParkedTrailer(chassisPos)))
                     {
                         sp = matTagged ? chassisPos : pData.xyz;
                         taggedHit = true;
@@ -900,7 +912,7 @@ float4 CompPS(VSOut inp) : SV_Target {
         bool inMirror = ax > cabHalfW && ax <= cabHalfW + 0.45 && hy >= 1.40 && hy <= 2.95
             && chassisPos.z >= cabMinZ && chassisPos.z <= cabMinZ + 1.40;
         if (!inCab && !inFender && !inMirror && !inRearEnd) return rejectShown(chassisPos, groundY, true, float3(1.0, 0.55, 0.0), nrm.y);
-        if (inParkedTrailer(chassisPos, nrm.y)) return rejectShown(chassisPos, groundY, true, float3(1.0, 0.92, 0.10), nrm.y);
+        if (inParkedTrailer(chassisPos)) return rejectShown(chassisPos, groundY, true, float3(1.0, 0.92, 0.10), nrm.y);
         mirrorFallback = inMirror && !inCab;
         if (hy < 0.60 && abs(nrm.y) > 0.80) // the ground on a crest, not the cab
             return rejectShown(chassisPos, groundY, true, float3(0.0, 0.95, 0.95), nrm.y);
@@ -2024,8 +2036,8 @@ impl Renderer {
                 unit_mud_col,
                 weather: [weather.raining, weather.road_wet, 0.0, 0.0],
                 ground_pts,
-                parked_trailer: scene.parked_trailer.map_or([[0.0; 4]; 4], |(m, _)| m),
-                parked_hook: scene.parked_trailer.map_or([0.0; 4], |(_, h)| [h[1], h[2], 0.0, 1.0]),
+                parked_trailer: scene.parked_trailer.map_or([[0.0; 4]; 4], |(m, _, _)| m),
+                parked_hook: scene.parked_trailer.map_or([0.0; 4], |(_, h, coupled)| [h[1], h[2], f32::from(u8::from(coupled)), 1.0]),
             };
             let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
             if context.Map(&self.comp_cb, 0, D3D11_MAP_WRITE_DISCARD, 0, Some(&mut mapped)).is_ok() {

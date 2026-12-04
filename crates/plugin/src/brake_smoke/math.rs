@@ -279,11 +279,11 @@ pub(super) fn affine_inverse(m: &M4) -> Option<M4> {
 
 /// The trailer standing apart (`telemetry::parked_trailer`), if any: the matrix from the truck's space to the trailer's,
 /// and its coupling pin there, so the dirt leaves its body alone where it stands in the truck's boxes.
-pub(super) fn parked_trailer_frame(truck: Option<VehiclePose>) -> Option<(M4, [f32; 3])> {
+pub(super) fn parked_trailer_frame(truck: Option<VehiclePose>) -> Option<(M4, [f32; 3], bool)> {
     let truck = truck?;
     let t = crate::telemetry::parked_trailer()?;
     let trailer = VehiclePose::new(t.position, t.heading, t.pitch, t.roll);
-    Some((truck_to_other(&truck, &trailer), t.hook?))
+    Some((truck_to_other(&truck, &trailer), t.hook?, t.connected))
 }
 
 /// `other_local = A_o * (A_t^T * truck_local + O_t - O_o)` as a row-major 4x4 (`mul(M, float4(p, 1))`).

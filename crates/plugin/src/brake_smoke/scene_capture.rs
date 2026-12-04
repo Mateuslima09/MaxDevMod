@@ -1077,7 +1077,10 @@ pub unsafe fn on_vs_constant_buffers1(
                     let Some((bmin, bmax)) = boxes_snap[u] else { continue };
                     // Ver peças shows a clean trailer's pieces too (owner's test, 2026-12-03: a clean trailer
                     // looked unrecognised, its front by material only).
-                    if !rain_on
+                    // Nor a clean coupled trailer (owner's test, 2026-12-03): unmatched, its pieces near the
+                    // truck were taken for the truck's and took its mud; matched, its unit draws nothing.
+                    if u != 1
+                        && !rain_on
                         && dirt_units[u].total() <= 0.015
                         && !crate::dirt::unit_has_foam(u)
                         && !crate::dirt::show_pieces()
