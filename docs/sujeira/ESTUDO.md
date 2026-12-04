@@ -198,7 +198,8 @@ dia; `dirt: ground colour r g b` no log). Próximo: reconhecer as peças pelos d
   engatada é sempre casada, mesmo limpa.
 - Rodas: casadas primeiro pelo cubo (pivô real num cubo do SDK, eixo alinhado), assim a roda girando não vira
   carroceria. O chão é recusado para a roda só fora do círculo do pneu (`outsideTyres`): o fundo do aro suja.
-  Peça no **meio** da unidade (|x| < 0,40 m) e sem girar é chassi, não roda (dolly de rodotrem, 2026-12-04).
+  Pixel de peça tomada por roda mas fora do círculo dos pneus (raio do SDK + 0,12 m) é chassi (`beyondTyres`:
+  dolly de rodotrem saía todo azul, 2026-12-04; a regra "peça no meio sem girar" deixava os pneus parados vermelhos).
 - Capim junto das rodas não pega sujeira (nada do veículo fica a menos de ~0,22 m do chão sob os pneus).
 - Ver peças: rosa = recurso pela caixa para um pixel de peça coberto por algo mais perto.
 - Reconhecer pelo material só vale para um desenho cujo pivô está na caixa de uma unidade ou junto dela

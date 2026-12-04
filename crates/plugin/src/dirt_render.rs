@@ -659,6 +659,20 @@ bool outsideTyres(uint u, float3 p) {
     return best > w.x - 0.08;
 }
 
+// A pixel of a piece taken for a wheel but well outside every tyre's circle (on the unit's axles, the SDK's radius):
+// a frame drawn with its pivot by an axle, not a wheel (Ver peças, owner's videos 2026-12-04: a rodotrem's dolly,
+// frame and drawbar, all blue). Wheel unknown: kept a wheel.
+bool beyondTyres(uint u, float3 p) {
+    float4 w = gUnitWheel[u];
+    if (w.x < 0.2) return false;
+    float4 za4 = gUnitAxlesA[u];
+    float4 zb4 = gUnitAxlesB[u];
+    float axleZ[8] = { za4.x, za4.y, za4.z, za4.w, zb4.x, zb4.y, zb4.z, zb4.w };
+    float best = 999.0;
+    [unroll] for (int i = 0; i < 8; i++) best = min(best, length(float2(p.y - w.z, p.z - axleZ[i])));
+    return best > w.x + 0.12;
+}
+
 // A coupled trailer's front also takes the spray of what pulls it (`gUnitMudCol.w`).
 float sprayExposure(uint u, float3 p, float frontZ) {
     float4 w = gUnitWheel[u];
@@ -873,6 +887,7 @@ float4 CompPS(VSOut inp) : SV_Target {
                     {
                         sp = matTagged ? chassisPos : pData.xyz;
                         taggedHit = true;
+                        if (isWheel && beyondTyres(unitIdx, chassisPos)) isWheel = false;
                     } else {
                         return rejectShown(chassisPos, groundY, unitIdx == 0u, float3(1.0, 1.0, 1.0), nrm.y);
                     }

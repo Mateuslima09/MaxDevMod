@@ -1118,17 +1118,11 @@ pub unsafe fn on_vs_constant_buffers1(
                     // along the unit's: turned less than ~65° on its axle it passed the body test below, which places
                     // its pivot with its own spin and so off any hub, and it was taken for a body piece (Ver peças,
                     // owner's video 2026-12-03: trailer wheels yellow for a moment, their dirt flickering).
-                    // A pivot on the unit's middle line, not turned on its axle, is a frame by its axle, not a
-                    // wheel (Ver peças, owner's video 2026-12-04: a rodotrem's dolly, frame and drawbar, all blue).
-                    // A wheel's pivot is out at its track; a whole axle drawn as one piece spins.
-                    let middle_frame = |loc: [f32; 3]| loc[0].abs() < 0.40 && align > 0.97;
                     let hub_first = {
                         let right = pose.axes[0];
                         let axle_dot = (wheel_axis_w[0] * right[0] + wheel_axis_w[1] * right[1] + wheel_axis_w[2] * right[2]).abs();
-                        let loc = pose.world_to_local(piece_world);
-                        let hub = find_hub_dist(loc);
-                        (axle_dot > 0.85 && wheel_axis_w[1].abs() < 0.48 && hub < 0.45 && !middle_frame(loc))
-                            .then_some((hub * 0.05, true))
+                        let hub = find_hub_dist(pose.world_to_local(piece_world));
+                        (axle_dot > 0.85 && wheel_axis_w[1].abs() < 0.48 && hub < 0.45).then_some((hub * 0.05, true))
                     };
                     let body_score = if hub_first.is_some() {
                         hub_first
@@ -1159,7 +1153,6 @@ pub unsafe fn on_vs_constant_buffers1(
                                 .unwrap_or(f64::INFINITY);
                             let near_character =
                                 wdist_c < 0.95 || walker_dist.is_some_and(|d| d < 0.95);
-                            let hub_dist = if middle_frame(loc_c) { f32::INFINITY } else { hub_dist };
                             if hub_dist.is_finite() && hub_dist < 0.65 {
                                 Some((hub_dist * 0.05, true))
                             } else if near_character && dist > 0.35 {
