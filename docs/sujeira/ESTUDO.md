@@ -204,3 +204,4 @@ dia; `dirt: ground colour r g b` no log). Próximo: reconhecer as peças pelos d
 - Ver peças: rosa = recurso pela caixa para um pixel de peça coberto por algo mais perto.
 - Reconhecer pelo material só vale para um desenho cujo pivô está na caixa de uma unidade ou junto dela
   (2026-12-04: carro do trânsito atrás da carreta e moitas ao lado da cabine saíam roxos, com o mesmo shader da mod).
+  Vale também para peça com matriz esticada, que o casamento recusa (para-lamas e pneus da mod ficaram sem marca).

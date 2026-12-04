@@ -802,6 +802,11 @@ pub unsafe fn on_vs_constant_buffers1(
             );
         }
         crate::dirt_render::set_current_piece(None);
+        // A scaled piece (a mod's mudguards and tyres, owner's video 2026-12-04) is refused here but its material may
+        // still tag it: by its pivot, as any other unmatched draw.
+        if crate::dirt_render::wants_material_tags() {
+            crate::dirt_render::set_material_near(pivot_near_units([numbers[3], numbers[7], numbers[11]]));
+        }
         return;
     };
     let block_idx = PASS_WORLD_BLOCKS.fetch_add(1, Ordering::Relaxed);
