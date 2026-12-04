@@ -80,6 +80,9 @@ static MATERIAL_TAGS_ON: AtomicBool = AtomicBool::new(false);
 /// The tag id of a pixel recognised only by its material (`dirt_probe::is_vehicle_material`): which unit it is on is
 /// decided per pixel by the composite, from the units' boxes.
 const MATERIAL_TAG: f32 = 30.0;
+/// The same, for a draw whose pivot was not by any unit (a mod's mudguards drawn so, owner's video 2026-12-04, or a
+/// traffic car with the same shader): the composite takes only what lies well inside a unit's real body.
+const MATERIAL_TAG_FAR: f32 = 31.0;
 
 /// The scene projection's inverse as the last matched piece had it (the same all frame), for material tags.
 static LAST_INV_PROJ: Mutex<Option<M4>> = Mutex::new(None);
@@ -812,6 +815,8 @@ float4 CompPS(VSOut inp) : SV_Target {
             // Tag 30: a piece the geometry missed, recognised by its material (a mod's cab): the unit is the one
             // whose real body box holds the pixel (nearest its middle when two do, as at the fifth wheel).
             matTagged = (pData.a >= 29.5);
+            // Tag 31: its draw's pivot was by no unit: only what lies well inside a unit's real body.
+            bool matFar = (pData.a >= 30.5);
             isWheel = !matTagged && (pData.a >= 10.5);
             unitIdx = matTagged ? 0u : min((uint)round(pData.a - (isWheel ? 10.0 : 0.0)) - 1u, 4u);
             float ndcZ = (useD - gViewport.z) / zSpan;
@@ -829,6 +834,11 @@ float4 CompPS(VSOut inp) : SV_Target {
                     float fz = b.z + 1.20 - 0.60;
                     float rz = b.w - (u == 0u ? 0.80 : 1.20) + 0.40;
                     float halfX = max(b.y - 0.45, 0.90);
+                    if (matFar) {
+                        fz = b.z + 1.20;
+                        rz = b.w - (u == 0u ? 0.80 : 1.20);
+                        halfX = max(b.y - 0.60, 0.90);
+                    }
                     if (abs(c.x) > halfX || c.z < fz || c.z > rz) continue;
                     if (c.y < gUnitMeta[u].x - 0.10 || c.y > gUnitMeta[u].x + 4.60) continue;
                     // Behind the cab the tractor is only chassis, fenders and fifth wheel, all low: what stands higher
@@ -1848,9 +1858,6 @@ pub unsafe fn tag_current_draw(context_raw: *mut c_void, draw_fn: impl FnOnce())
                 let mut ps: Option<ID3D11PixelShader> = None;
                 context.PSGetShader(&mut ps, None, None);
                 let raw = ps.as_ref().map_or(0, |p| p.as_raw() as usize);
-                if !MATERIAL_NEAR.load(Ordering::Acquire) {
-                    return;
-                }
                 let Some(inv_proj) = *LAST_INV_PROJ.lock().unwrap_or_else(|e| e.into_inner()) else { return };
                 if !crate::dirt_probe::is_vehicle_material(raw) {
                     return;
@@ -1912,7 +1919,9 @@ pub unsafe fn tag_current_draw(context_raw: *mut c_void, draw_fn: impl FnOnce())
             inv_proj: piece.inv_proj,
             viewport: [1.0 / vp.Width, 1.0 / vp.Height, vp.MinDepth, vp.MaxDepth],
             meta: [
-                if by_material { MATERIAL_TAG } else { (piece.unit_idx as f32) + if piece.is_wheel { 11.0 } else { 1.0 } },
+                if by_material {
+                    if MATERIAL_NEAR.load(Ordering::Acquire) { MATERIAL_TAG } else { MATERIAL_TAG_FAR }
+                } else { (piece.unit_idx as f32) + if piece.is_wheel { 11.0 } else { 1.0 } },
                 0.0,
                 0.0,
                 0.0,
