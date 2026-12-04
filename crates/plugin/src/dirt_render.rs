@@ -860,7 +860,9 @@ float4 CompPS(VSOut inp) : SV_Target {
         // wheel-arch height, from behind the cab to just past the last axle (`uBounds.w` is the rear + 0.8 m).
         // Its lower lip, above the mud flap, sits ~0.35 m up (owner's test, 2026-12-03: a clean strip along it).
         // Its inner edge, toward the frame, reaches in to ~0.40 m from the middle (Ver peças, 2026-12-03: orange there).
-        bool inFender = ax >= 0.35 && ax <= cabHalfW + 0.15 && hy >= 0.30 && hy <= 1.50
+        // Its top ends ~1.25 m up: above that, behind the cab, is a trailer parked without being coupled, which has no
+        // unit of its own (owner's test, 2026-12-03: its lower band, up to 1.50 m, took the tractor's mud).
+        bool inFender = ax >= 0.35 && ax <= cabHalfW + 0.15 && hy >= 0.30 && hy <= 1.30
             && chassisPos.z > cabMaxZ && chassisPos.z <= uBounds.w - 0.40;
         // The rear end's cross bar and lamp bar, across the middle (same screenshots: orange over the lamps).
         bool inRearEnd = ax <= cabHalfW + 0.15 && hy >= 0.30 && hy <= 1.30
