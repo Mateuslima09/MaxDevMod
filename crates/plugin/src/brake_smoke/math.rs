@@ -276,3 +276,50 @@ pub(super) fn affine_inverse(m: &M4) -> Option<M4> {
     Some(out)
 }
 
+
+/// The trailer standing apart (`telemetry::parked_trailer`), if any: the matrix from the truck's space to the trailer's,
+/// and its coupling pin there, so the dirt leaves its body alone where it stands in the truck's boxes.
+pub(super) fn parked_trailer_frame(truck: Option<VehiclePose>) -> Option<(M4, [f32; 3])> {
+    let truck = truck?;
+    let t = crate::telemetry::parked_trailer()?;
+    let trailer = VehiclePose::new(t.position, t.heading, t.pitch, t.roll);
+    Some((truck_to_other(&truck, &trailer), t.hook?))
+}
+
+/// `other_local = A_o * (A_t^T * truck_local + O_t - O_o)` as a row-major 4x4 (`mul(M, float4(p, 1))`).
+pub(super) fn truck_to_other(truck: &VehiclePose, other: &VehiclePose) -> M4 {
+    let (a, b) = (&other.axes, &truck.axes);
+    let d = [
+        (truck.origin[0] - other.origin[0]) as f32,
+        (truck.origin[1] - other.origin[1]) as f32,
+        (truck.origin[2] - other.origin[2]) as f32,
+    ];
+    let mut m = [[0.0f32; 4]; 4];
+    for r in 0..3 {
+        for c in 0..3 {
+            m[r][c] = (0..3).map(|k| a[r][k] * b[c][k]).sum();
+        }
+        m[r][3] = (0..3).map(|k| a[r][k] * d[k]).sum();
+    }
+    m[3][3] = 1.0;
+    m
+}
+
+#[cfg(test)]
+mod parked_trailer_tests {
+    use super::*;
+
+    #[test]
+    fn truck_space_maps_onto_the_parked_trailers_space() {
+        let truck = VehiclePose::new([1000.0, 50.0, -2000.0], 0.13, 0.01, -0.005);
+        let trailer = VehiclePose::new([1003.5, 50.2, -1994.0], 0.11, -0.008, 0.004);
+        let m = truck_to_other(&truck, &trailer);
+        for l in [[0.0f32, 1.5, 6.0], [1.2, 0.4, -2.0], [-0.9, 3.1, 2.5]] {
+            let want = trailer.world_to_local(truck.local_to_world(l));
+            for r in 0..3 {
+                let got = m[r][0] * l[0] + m[r][1] * l[1] + m[r][2] * l[2] + m[r][3];
+                assert!((got - want[r]).abs() < 1e-3, "{l:?} row {r}: {got} vs {}", want[r]);
+            }
+        }
+    }
+}

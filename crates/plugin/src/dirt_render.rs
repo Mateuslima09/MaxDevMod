@@ -149,6 +149,9 @@ pub struct DirtScene<'a> {
     pub units: [Option<DirtUnitInfo>; MAX_UNITS],
     /// Each unit's axles ([`WheelLayout::of_units`]; none: the old height gradient).
     pub layouts: [Option<WheelLayout>; MAX_UNITS],
+    /// A trailer standing against the truck without being coupled (it has no unit of its own): truck space -> its
+    /// space, and its coupling pin there. What of the truck's boxes lies in its body is the trailer, not the truck.
+    pub parked_trailer: Option<(M4, [f32; 3])>,
 }
 
 #[repr(C)]
@@ -182,6 +185,8 @@ struct CompositeConstants {
     unit_mud_col: [[f32; 4]; MAX_UNITS], // rgb = mud colour, w = sprayed by a unit ahead (1/0)
     weather: [f32; 4],                  // x = raining now, y = road wetness
     ground_pts: [[f32; 4]; GROUND_SAMPLES], // xy = screen uv, z = ndc depth, w = 1: a ground spot to read
+    parked_trailer: M4,                 // truck space -> an uncoupled trailer's space
+    parked_hook: [f32; 4],              // x = its pin's y, y = its pin's z, w = 1: there is one
 }
 
 /// Spots on the ground around the truck whose colour is read back to tint the dirt ([`crate::dirt::observe_ground`]).
@@ -353,6 +358,8 @@ cbuffer CompCB : register(b0) {
     float4 gUnitMudCol[5];  // rgb = mud colour, w = 1: something ahead sprays its front (a coupled trailer)
     float4 gWeather;        // x = raining now, y = road wetness
     float4 gGroundPts[8];   // xy = screen uv, z = ndc depth, w = 1: a ground spot to read
+    row_major float4x4 gParkedTrailer; // truck space -> an uncoupled trailer's space
+    float4 gParkedHook;     // x = its pin's y, y = its pin's z, w = 1: there is one
 };
 
 Texture2D<float>  gDepth      : register(t0);
@@ -715,6 +722,15 @@ float4 rejectShown(float3 c, float g, bool truckFrame, float3 col, float nrmY) {
     return float4(0.0, 0.0, 0.0, 0.0);
 }
 
+// A trailer standing against the truck without being coupled (owner's test, 2026-12-03, brought by the garage app) has
+// no unit of its own: its body, from just above its coupling pin (the floor's underside) and from a little ahead of the
+// pin, fell in the truck's boxes and took its mud. `c` in the truck's space.
+bool inParkedTrailer(float3 c) {
+    if (gParkedHook.w < 0.5) return false;
+    float3 t = mul(gParkedTrailer, float4(c, 1.0)).xyz;
+    return abs(t.x) <= 1.40 && t.y >= gParkedHook.x + 0.10 && t.y <= gParkedHook.x + 4.60 && t.z >= gParkedHook.y - 1.75;
+}
+
 float4 CompPS(VSOut inp) : SV_Target {
     int2 maxP = int2(int(gPieceInfo.z), int(gPieceInfo.w));
     int2 pPx = clamp(int2(inp.pos.xy * gPieceInfo.xy), int2(0, 0), maxP);
@@ -778,6 +794,7 @@ float4 CompPS(VSOut inp) : SV_Target {
                     // garage app) has no unit of its own: its lower rail, ~1.2-1.6 m up, fell in the tractor's box.
                     // Behind the cab the tractor's own tallest low pieces (fenders, fifth wheel) end near 1.25 m.
                     if (u == 0u && c.z > 1.45 && c.y > gUnitMeta[u].x + 1.30) continue;
+                    if (u == 0u && inParkedTrailer(c)) continue;
                     float d = abs(c.z - 0.5 * (fz + rz)) / max(0.5 * (rz - fz), 0.5);
                     if (d < best) { best = d; pick = u; }
                 }
@@ -811,7 +828,8 @@ float4 CompPS(VSOut inp) : SV_Target {
                         // (its contact patch is hidden under it), so the ground is refused for wheels too.
                         && !(isWheel && chassisPos.y < groundY + 0.25 && abs(nrm.y) > 0.80)
                         && chassisPos.x >= uBounds.x && chassisPos.x <= uBounds.y
-                        && chassisPos.z >= uBounds.z && chassisPos.z <= uBounds.w)
+                        && chassisPos.z >= uBounds.z && chassisPos.z <= uBounds.w
+                        && !(unitIdx == 0u && !isWheel && inParkedTrailer(chassisPos)))
                     {
                         sp = matTagged ? chassisPos : pData.xyz;
                         taggedHit = true;
@@ -871,6 +889,7 @@ float4 CompPS(VSOut inp) : SV_Target {
         bool inMirror = ax > cabHalfW && ax <= cabHalfW + 0.45 && hy >= 1.40 && hy <= 2.95
             && chassisPos.z >= cabMinZ && chassisPos.z <= cabMinZ + 1.40;
         if (!inCab && !inFender && !inMirror && !inRearEnd) return rejectShown(chassisPos, groundY, true, float3(1.0, 0.55, 0.0), nrm.y);
+        if (inParkedTrailer(chassisPos)) return rejectShown(chassisPos, groundY, true, float3(1.0, 0.92, 0.10), nrm.y);
         mirrorFallback = inMirror && !inCab;
         if (hy < 0.60 && abs(nrm.y) > 0.80) // the ground on a crest, not the cab
             return rejectShown(chassisPos, groundY, true, float3(0.0, 0.95, 0.95), nrm.y);
@@ -1994,6 +2013,8 @@ impl Renderer {
                 unit_mud_col,
                 weather: [weather.raining, weather.road_wet, 0.0, 0.0],
                 ground_pts,
+                parked_trailer: scene.parked_trailer.map_or([[0.0; 4]; 4], |(m, _)| m),
+                parked_hook: scene.parked_trailer.map_or([0.0; 4], |(_, h)| [h[1], h[2], 0.0, 1.0]),
             };
             let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
             if context.Map(&self.comp_cb, 0, D3D11_MAP_WRITE_DISCARD, 0, Some(&mut mapped)).is_ok() {
@@ -2436,6 +2457,7 @@ mod tests {
                 cab_inv: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
                 units,
                 layouts: [None; MAX_UNITS],
+                parked_trailer: None,
             };
             renderer.composite_into_rtv(&context, &color_tex, &color_desc, &rtv, &scene, &inv_proj);
 
@@ -2524,6 +2546,7 @@ mod tests {
                 cab_inv: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
                 units,
                 layouts: [None; MAX_UNITS],
+                parked_trailer: None,
             };
             renderer.composite_into_rtv(&context, &color_tex, &color_desc, &rtv, &rain_scene, &inv_proj);
             context.CopyResource(&staging, &color_tex);

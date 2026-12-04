@@ -34,7 +34,7 @@ use windows::core::Interface;
 
 use crate::{bridge, log};
 
-use math::{analytical_mv, cab_inv_matrix, camera_inside_cab};
+use math::{analytical_mv, cab_inv_matrix, camera_inside_cab, parked_trailer_frame};
 use renderer::{DRAWING, Drawing, FAILURES, ParticleConstants, classify_depth_mode, depth_mode_name};
 use scene_capture::{
     ACTIVE, ACTIVE_GBUFFER_DSV, BOXES_SNAPSHOT, CAM_AT_GBUFFER, DIAG_START, FRAME_CAM_IMP, FRAME_VIEW_ROT,
@@ -433,6 +433,7 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
                         cab_inv: cab_inv_matrix(cab_pivot, cab_off, cab_rot),
                         units,
                         layouts: crate::dirt_render::WheelLayout::of_units(),
+                        parked_trailer: parked_trailer_frame(poses[0]),
                     };
                     crate::dirt_render::render_into(sc, &scene);
                 }

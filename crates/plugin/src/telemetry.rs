@@ -147,6 +147,14 @@ pub fn trailer() -> Trailer {
 /// camera and the brake smoke.
 static TRAILER_CONFIGURED: AtomicBool = AtomicBool::new(true);
 
+/// A trailer the SDK tells of that stands apart, not coupled (brought by the garage app, or just uncoupled): where it
+/// is, for the dirt to tell it from the truck it stands against.
+pub fn parked_trailer() -> Option<Trailer> {
+    let t = *TRAILER.lock().unwrap_or_else(|e| e.into_inner());
+    (TRAILER_CONFIGURED.load(Ordering::Relaxed) && !t.connected && t.placed && t.position != [0.0; 3] && t.hook.is_some())
+        .then_some(t)
+}
+
 /// Additional trailers (`trailer.1`..=`trailer.3`) as the SDK last said (any thread).
 pub fn extra_trailers() -> [ExtraTrailer; EXTRA_TRAILERS_COUNT] {
     *EXTRA_TRAILERS.lock().unwrap_or_else(|e| e.into_inner())
