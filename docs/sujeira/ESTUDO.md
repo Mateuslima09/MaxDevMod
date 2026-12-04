@@ -191,3 +191,15 @@ dia; `dirt: ground colour r g b` no log). Próximo: reconhecer as peças pelos d
 - Vidro e interior: o vidro é o que fica marcado; o interior atrás dele não suja. Vidro limpo no alto, poeira leve
   embaixo (regra por altura, mantida).
 - Ainda a fazer na fase 1: rodas que somem do casamento por um quadro (no Ver peças ficam vermelhas).
+
+**2026-12-03/04, carreta e rodas (vídeos do dono, Ver peças):**
+- Carreta parada atrás sem engatar (app de garagem) e carreta engatada: o referencial da carreta vem do SDK
+  (`telemetry::parked_trailer`); o que das caixas do cavalo cai no corpo dela não pega a lama do cavalo. A carreta
+  engatada é sempre casada, mesmo limpa.
+- Rodas: casadas primeiro pelo cubo (pivô real num cubo do SDK, eixo alinhado), assim a roda girando não vira
+  carroceria. O chão é recusado para a roda só fora do círculo do pneu (`outsideTyres`): o fundo do aro suja.
+  Peça no **meio** da unidade (|x| < 0,40 m) e sem girar é chassi, não roda (dolly de rodotrem, 2026-12-04).
+- Capim junto das rodas não pega sujeira (nada do veículo fica a menos de ~0,22 m do chão sob os pneus).
+- Ver peças: rosa = recurso pela caixa para um pixel de peça coberto por algo mais perto.
+- Reconhecer pelo material só vale para um desenho cujo pivô está na caixa de uma unidade ou junto dela
+  (2026-12-04: carro do trânsito atrás da carreta e moitas ao lado da cabine saíam roxos, com o mesmo shader da mod).

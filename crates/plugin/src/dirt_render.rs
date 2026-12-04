@@ -104,12 +104,23 @@ pub struct ActivePiece {
 
 static CURRENT_PIECE: Mutex<Option<ActivePiece>> = Mutex::new(None);
 
+/// The draw bound now, unmatched, has its pivot in or by one of the units' boxes: only then may its material tag it
+/// (owner's video, 2026-12-04: a traffic car behind the trailer and bushes by the cab, drawn with the same shader as a
+/// mod truck's body, took its dirt). Reset by every [`set_current_piece`].
+static MATERIAL_NEAR: AtomicBool = AtomicBool::new(false);
+
+/// See [`MATERIAL_NEAR`].
+pub fn set_material_near(near: bool) {
+    MATERIAL_NEAR.store(near, Ordering::Release);
+}
+
 /// Sets (or clears) the currently bound vehicle piece during the G-buffer pass.
 pub fn set_current_piece(piece: Option<ActivePiece>) {
     if let Some(p) = piece.as_ref() {
         *LAST_INV_PROJ.lock().unwrap_or_else(|e| e.into_inner()) = Some(p.inv_proj);
     }
     HAS_ACTIVE_PIECE.store(piece.is_some(), Ordering::Release);
+    MATERIAL_NEAR.store(false, Ordering::Release);
     *CURRENT_PIECE.lock().unwrap_or_else(|e| e.into_inner()) = piece;
 }
 
@@ -1822,6 +1833,9 @@ pub unsafe fn tag_current_draw(context_raw: *mut c_void, draw_fn: impl FnOnce())
                 let mut ps: Option<ID3D11PixelShader> = None;
                 context.PSGetShader(&mut ps, None, None);
                 let raw = ps.as_ref().map_or(0, |p| p.as_raw() as usize);
+                if !MATERIAL_NEAR.load(Ordering::Acquire) {
+                    return;
+                }
                 let Some(inv_proj) = *LAST_INV_PROJ.lock().unwrap_or_else(|e| e.into_inner()) else { return };
                 if !crate::dirt_probe::is_vehicle_material(raw) {
                     return;
