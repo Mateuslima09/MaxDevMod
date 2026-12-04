@@ -774,7 +774,10 @@ float4 CompPS(VSOut inp) : SV_Target {
                     // Behind the cab the tractor is only chassis, fenders and fifth wheel, all low: what stands higher
                     // there is the trailer's front (owner's test, 2026-12-03: a clean trailer's front took the
                     // tractor's mud).
-                    if (u == 0u && c.z > 1.45 && c.y > gUnitMeta[u].x + 1.60) continue;
+                    // A trailer parked behind without being coupled (owner's test, 2026-12-03, trailer brought by the
+                    // garage app) has no unit of its own: its lower rail, ~1.2-1.6 m up, fell in the tractor's box.
+                    // Behind the cab the tractor's own tallest low pieces (fenders, fifth wheel) end near 1.25 m.
+                    if (u == 0u && c.z > 1.45 && c.y > gUnitMeta[u].x + 1.30) continue;
                     float d = abs(c.z - 0.5 * (fz + rz)) / max(0.5 * (rz - fz), 0.5);
                     if (d < best) { best = d; pick = u; }
                 }
