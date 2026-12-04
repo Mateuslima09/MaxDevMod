@@ -1114,7 +1114,19 @@ pub unsafe fn on_vs_constant_buffers1(
                     let align = (0..3)
                         .map(|r| cand[r][0] * view_rot[r][0] + cand[r][1] * view_rot[r][1] + cand[r][2] * view_rot[r][2])
                         .fold(1.0f32, f32::min);
-                    let body_score = if align > 0.42 && cand[0][1].abs() < 0.38 && cand[1][1] > 0.02 {
+                    // A wheel first, by its true pivot (`view_rot`, not `cand`) on one of the SDK's hubs, its axle
+                    // along the unit's: turned less than ~65° on its axle it passed the body test below, which places
+                    // its pivot with its own spin and so off any hub, and it was taken for a body piece (Ver peças,
+                    // owner's video 2026-12-03: trailer wheels yellow for a moment, their dirt flickering).
+                    let hub_first = {
+                        let right = pose.axes[0];
+                        let axle_dot = (wheel_axis_w[0] * right[0] + wheel_axis_w[1] * right[1] + wheel_axis_w[2] * right[2]).abs();
+                        let hub = find_hub_dist(pose.world_to_local(piece_world));
+                        (axle_dot > 0.85 && wheel_axis_w[1].abs() < 0.48 && hub < 0.45).then_some((hub * 0.05, true))
+                    };
+                    let body_score = if hub_first.is_some() {
+                        hub_first
+                    } else if align > 0.42 && cand[0][1].abs() < 0.38 && cand[1][1] > 0.02 {
                         // Compute local pivot with `cand` itself (zero camera-lag error even on draw #0!).
                         let off_c = [
                             cand[0][0] * t[0] + cand[1][0] * t[1] + cand[2][0] * t[2],
