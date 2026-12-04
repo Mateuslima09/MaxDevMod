@@ -147,11 +147,12 @@ pub fn trailer() -> Trailer {
 /// camera and the brake smoke.
 static TRAILER_CONFIGURED: AtomicBool = AtomicBool::new(true);
 
-/// A trailer the SDK tells of that stands apart, not coupled (brought by the garage app, or just uncoupled): where it
-/// is, for the dirt to tell it from the truck it stands against.
+/// The trailer the SDK tells of, coupled or standing apart (brought by the garage app, or just uncoupled): where it is,
+/// for the dirt to tell it from the truck it stands against. A clean coupled trailer has no dirt unit drawn either
+/// (owner's test, 2026-12-03: its front took the truck's mud, though Ver peças, which draws every unit, showed it right).
 pub fn parked_trailer() -> Option<Trailer> {
     let t = *TRAILER.lock().unwrap_or_else(|e| e.into_inner());
-    (TRAILER_CONFIGURED.load(Ordering::Relaxed) && !t.connected && t.placed && t.position != [0.0; 3] && t.hook.is_some())
+    (TRAILER_CONFIGURED.load(Ordering::Relaxed) && t.placed && t.position != [0.0; 3] && t.hook.is_some())
         .then_some(t)
 }
 
