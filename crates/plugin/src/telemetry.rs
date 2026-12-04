@@ -134,8 +134,18 @@ static EXTRA_TRAILERS: Mutex<[ExtraTrailer; EXTRA_TRAILERS_COUNT]> =
 
 /// The trailer as the SDK last said (any thread).
 pub fn trailer() -> Trailer {
-    *TRAILER.lock().unwrap_or_else(|e| e.into_inner())
+    let mut t = *TRAILER.lock().unwrap_or_else(|e| e.into_inner());
+    if !TRAILER_CONFIGURED.load(Ordering::Relaxed) {
+        t.connected = false;
+    }
+    t
 }
+
+/// Whether the game's last "trailer" configuration had a trailer in it. A trailer taken away without uncoupling (the
+/// owner's test, 2026-12-03: sent to a garage from the trailers' page) empties the configuration but the
+/// `trailer.connected` channel never says false: the dirt went on showing the trailer, and so would the reversing
+/// camera and the brake smoke.
+static TRAILER_CONFIGURED: AtomicBool = AtomicBool::new(true);
 
 /// Additional trailers (`trailer.1`..=`trailer.3`) as the SDK last said (any thread).
 pub fn extra_trailers() -> [ExtraTrailer; EXTRA_TRAILERS_COUNT] {
@@ -884,6 +894,10 @@ unsafe fn on_configuration(configuration: &ConfigurationEvent) {
             b"job" => on_job(configuration),
             // The first trailer (a game from before trailers were numbered says it without its number).
             b"trailer" | b"trailer.0" => {
+                let has_trailer = configuration.attributes().next().is_some();
+                if TRAILER_CONFIGURED.swap(has_trailer, Ordering::Relaxed) != has_trailer {
+                    log!("trailer: {}", if has_trailer { "configured" } else { "gone (empty configuration)" });
+                }
                 let hook = configuration
                     .attributes()
                     .find(|attribute| CStr::from_ptr(attribute.name).to_bytes() == b"hook.position")
