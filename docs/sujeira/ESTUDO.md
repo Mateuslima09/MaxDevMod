@@ -213,3 +213,6 @@ dia; `dirt: ground colour r g b` no log). Próximo: reconhecer as peças pelos d
   Material mais desenhado em rodas casadas que em carrocerias é de pneu: marca 32/33, tratada como roda (a banda do pneu
   que escapava do casamento por um quadro piscava preta; a borda de borracha do para-lama usa o mesmo material e, fora
   do círculo do pneu, vira carroceria).
+- Memória de rodas: o pivô (no espaço da unidade) de cada roda casada fica guardado ~3 s; um desenho que pivota ali é
+  roda mesmo quando os testes do quadro falham ou o tomam por carroceria (caminhão parado, personagem andando ao lado:
+  pneus azuis, amarelos e pretos alternando, 2026-12-04).
