@@ -725,10 +725,14 @@ float4 rejectShown(float3 c, float g, bool truckFrame, float3 col, float nrmY) {
 // A trailer standing against the truck without being coupled (owner's test, 2026-12-03, brought by the garage app) has
 // no unit of its own: its body, from just above its coupling pin (the floor's underside) and from a little ahead of the
 // pin, fell in the truck's boxes and took its mud. `c` in the truck's space.
-bool inParkedTrailer(float3 c) {
+// Coupled too: a clean coupled trailer has no unit drawn. `nrmY` the surface's up (0: unknown).
+bool inParkedTrailer(float3 c, float nrmY) {
     if (gParkedHook.w < 0.5) return false;
     float3 t = mul(gParkedTrailer, float4(c, 1.0)).xyz;
     if (abs(t.x) > 1.40 || t.y > gParkedHook.x + 4.60 || t.z < gParkedHook.y - 1.75) return false;
+    // What faces up just above the pin is the truck's (owner's test, 2026-12-03: the rear fenders' tops stayed clean
+    // under a coupled trailer): the trailer shows nothing facing up down there, its floor is covered.
+    if (nrmY > 0.60 && t.y < gParkedHook.x + 0.45) return false;
     // Under its floor only past the truck's real rear end (`w` is it + 0.8 m): its landing legs (Ver peças, 2026-12-03:
     // magenta there), not the truck's fenders and frame below it.
     return t.y >= gParkedHook.x + 0.10 || c.z > gUnitBounds[0].w - 0.80;
@@ -797,7 +801,7 @@ float4 CompPS(VSOut inp) : SV_Target {
                     // garage app) has no unit of its own: its lower rail, ~1.2-1.6 m up, fell in the tractor's box.
                     // Behind the cab the tractor's own tallest low pieces (fenders, fifth wheel) end near 1.25 m.
                     if (u == 0u && c.z > 1.45 && c.y > gUnitMeta[u].x + 1.30) continue;
-                    if (u == 0u && inParkedTrailer(c)) continue;
+                    if (u == 0u && inParkedTrailer(c, 0.0)) continue;
                     float d = abs(c.z - 0.5 * (fz + rz)) / max(0.5 * (rz - fz), 0.5);
                     if (d < best) { best = d; pick = u; }
                 }
@@ -825,14 +829,18 @@ float4 CompPS(VSOut inp) : SV_Target {
                         // Still flickered (owner's video, 2026-12-03): with the suspension bouncing or diving under
                         // braking, a ground-hugging quad drawn with the truck rose past those margins for a frame.
                         // Nothing of the truck lies flat that low, body or wheel: the cab fallback's own rule.
-                        && !(chassisPos.y < groundY + 0.60 && abs(nrm.y) > 0.80)
+                        // Not for a wheel: the rim's barrel faces up at its bottom, ~0.25 m up (owner's test,
+                        // 2026-12-03: a clean crescent low in every rim).
+                        && (isWheel || !(chassisPos.y < groundY + 0.60 && abs(nrm.y) > 0.80))
                         // The patch stayed (owner's test, 2026-12-02 22:40): a flat ground-level draw taken for a
                         // wheel (its pivot near a hub) skipped the test above. A tyre has no flat face lying that low
-                        // (its contact patch is hidden under it), so the ground is refused for wheels too.
-                        && !(isWheel && chassisPos.y < groundY + 0.25 && abs(nrm.y) > 0.80)
+                        // (its contact patch is hidden under it), so the ground is refused for wheels too: up to just
+                        // above where the tyre meets the road (its hub less its radius, when the SDK said them).
+                        && !(isWheel && abs(nrm.y) > 0.80 && chassisPos.y < (gUnitWheel[unitIdx].x > 0.2
+                            ? gUnitWheel[unitIdx].z - gUnitWheel[unitIdx].x + 0.12 : groundY + 0.25))
                         && chassisPos.x >= uBounds.x && chassisPos.x <= uBounds.y
                         && chassisPos.z >= uBounds.z && chassisPos.z <= uBounds.w
-                        && !(unitIdx == 0u && !isWheel && inParkedTrailer(chassisPos)))
+                        && !(unitIdx == 0u && !isWheel && inParkedTrailer(chassisPos, nrm.y)))
                     {
                         sp = matTagged ? chassisPos : pData.xyz;
                         taggedHit = true;
@@ -892,7 +900,7 @@ float4 CompPS(VSOut inp) : SV_Target {
         bool inMirror = ax > cabHalfW && ax <= cabHalfW + 0.45 && hy >= 1.40 && hy <= 2.95
             && chassisPos.z >= cabMinZ && chassisPos.z <= cabMinZ + 1.40;
         if (!inCab && !inFender && !inMirror && !inRearEnd) return rejectShown(chassisPos, groundY, true, float3(1.0, 0.55, 0.0), nrm.y);
-        if (inParkedTrailer(chassisPos)) return rejectShown(chassisPos, groundY, true, float3(1.0, 0.92, 0.10), nrm.y);
+        if (inParkedTrailer(chassisPos, nrm.y)) return rejectShown(chassisPos, groundY, true, float3(1.0, 0.92, 0.10), nrm.y);
         mirrorFallback = inMirror && !inCab;
         if (hy < 0.60 && abs(nrm.y) > 0.80) // the ground on a crest, not the cab
             return rejectShown(chassisPos, groundY, true, float3(0.0, 0.95, 0.95), nrm.y);
