@@ -814,6 +814,10 @@ float4 CompPS(VSOut inp) : SV_Target {
                     // Behind the cab the tractor's own tallest low pieces (fenders, fifth wheel) end near 1.25 m.
                     if (u == 0u && c.z > 1.45 && c.y > gUnitMeta[u].x + 1.30) continue;
                     if (u == 0u && inParkedTrailer(c)) continue;
+                    // Grass tufts by the wheels, drawn with a shader that also draws bodies (Ver peças, owner's video
+                    // 2026-12-03: magenta tufts): nothing of a vehicle hangs within ~0.22 m of where its tyres meet
+                    // the ground (the SDK's hubs less the tyre's radius).
+                    if (gUnitWheel[u].x > 0.2 && c.y < gUnitWheel[u].z - gUnitWheel[u].x + 0.22) continue;
                     float d = abs(c.z - 0.5 * (fz + rz)) / max(0.5 * (rz - fz), 0.5);
                     if (d < best) { best = d; pick = u; }
                 }
