@@ -210,3 +210,6 @@ dia; `dirt: ground colour r g b` no log). Próximo: reconhecer as peças pelos d
   para-lama); só de pneu (mais de 8× os desenhos de carroceria) não. As marcas pelo material vão para alvos
   próprios (`gMatPos`/`gMatDepth`): uma passada seguinte do mesmo pneu não apaga mais a marca de roda (banda do pneu
   preta no Ver peças). O composite prefere a peça da geometria; usa a do material onde não há outra ou ela está coberta.
+  Material mais desenhado em rodas casadas que em carrocerias é de pneu: marca 32/33, tratada como roda (a banda do pneu
+  que escapava do casamento por um quadro piscava preta; a borda de borracha do para-lama usa o mesmo material e, fora
+  do círculo do pneu, vira carroceria).

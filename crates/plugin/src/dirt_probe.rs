@@ -96,26 +96,35 @@ const MATERIAL_DRAWS: u64 = 64;
 /// it drew matched body pieces often and samples at least 2 textures (the model's flat shadow samples one, and it
 /// must never be taken for the truck). Fase 1 of the dirt (docs/sujeira/ESTUDO.md §3.1): a piece the geometry missed
 /// (a mod's cab) is still recognised by the material it is drawn with.
-/// A material shared by bodies and tyres counts too (a mod trailer's mudguard rubber lip, owner's screenshots
-/// 2026-12-04: it never got dirt); one drawn almost only on tyres (> 8× its body draws) does not.
-pub fn is_vehicle_material(shader: usize) -> bool {
+/// Drawn more on matched wheels than bodies, it is a tyre's (a mod trailer's tyre rubber, also its mudguards' rubber
+/// lips: owner's video 2026-12-04, a tread black in Ver peças when its draw missed the geometry for a frame): `Some(true)`,
+/// a wheel. Otherwise `Some(false)`, a body; `None`: not a vehicle material.
+pub fn vehicle_material(shader: usize) -> Option<bool> {
     if shader == 0 {
-        return false;
+        return None;
     }
     let mut probe = PROBE.lock().unwrap_or_else(|e| e.into_inner());
     let Some(hash) = probe.by_object.get(&shader).copied() else {
         probe.material_unknown += 1;
-        return false;
+        return None;
     };
-    let yes = probe.shaders.get(&hash).is_some_and(|seen| {
-        seen.body_draws >= MATERIAL_DRAWS && seen.body_draws.saturating_mul(8) >= seen.wheel_draws && seen.textures.matches(", ").count() >= 1
+    let kind = probe.shaders.get(&hash).and_then(|seen| {
+        if seen.textures.matches(", ").count() < 1 {
+            None
+        } else if seen.body_draws >= MATERIAL_DRAWS && seen.body_draws >= seen.wheel_draws {
+            Some(false)
+        } else if seen.wheel_draws >= MATERIAL_DRAWS {
+            Some(true)
+        } else {
+            None
+        }
     });
-    if yes {
+    if kind.is_some() {
         probe.material_tagged += 1;
     } else {
         probe.material_refused += 1;
     }
-    yes
+    kind
 }
 
 /// A draw of the main G-buffer pass not matched to a piece, its pivot at `pivot` in the truck's box: noted by why.
