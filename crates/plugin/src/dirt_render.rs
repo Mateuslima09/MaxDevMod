@@ -278,6 +278,13 @@ struct PieceTargets {
     _depth_tex: ID3D11Texture2D,
     depth_rtv: ID3D11RenderTargetView,
     depth_srv: ID3D11ShaderResourceView,
+    /// The same two for pieces recognised by their material only (never over a geometry-matched piece).
+    _mat_tex: ID3D11Texture2D,
+    mat_rtv: ID3D11RenderTargetView,
+    mat_srv: ID3D11ShaderResourceView,
+    _mat_depth_tex: ID3D11Texture2D,
+    mat_depth_rtv: ID3D11RenderTargetView,
+    mat_depth_srv: ID3D11ShaderResourceView,
 }
 
 struct SceneColorCopy {
@@ -381,6 +388,11 @@ Texture2D<float4> gPiecePos   : register(t1);
 Texture2D<float>  gPieceDepth : register(t2);
 Texture2D<float4> gSceneColor : register(t3);
 Texture3D<float2> gWashMask   : register(t4);
+// Pieces recognised only by their material, in targets of their own: a later pass of the same surface drawn with a
+// shared material (a tyre's, owner's screenshot 2026-12-04: treads black in Ver peças) no longer overwrites a piece
+// the geometry matched.
+Texture2D<float4> gMatPos     : register(t5);
+Texture2D<float>  gMatDepth   : register(t6);
 SamplerState      gLinearClamp : register(s0);
 
 struct VSOut {
@@ -739,7 +751,8 @@ float4 GroundPS(VSOut inp) : SV_Target {
         float2 off = float2((float)(k % 3) - 1.0, (float)(k / 3) - 1.0) * 5.0;
         float2 px = g.xy / gViewport.xy + off;
         float d = gDepth.Load(int3(clamp(int2(px * gDepthInfo.xy), int2(0, 0), maxD), 0));
-        float tagged = gPiecePos.Load(int3(clamp(int2(px * gPieceInfo.xy), int2(0, 0), maxP), 0)).a;
+        int2 tPx = clamp(int2(px * gPieceInfo.xy), int2(0, 0), maxP);
+        float tagged = max(gPiecePos.Load(int3(tPx, 0)).a, gMatPos.Load(int3(tPx, 0)).a);
         if (abs(d - dExp) <= 0.00005 + dExp * 0.06 && tagged < 0.5) {
             sum += gSceneColor.SampleLevel(gLinearClamp, px * gViewport.xy, 0).rgb;
             n += 1.0;
@@ -780,11 +793,25 @@ float4 CompPS(VSOut inp) : SV_Target {
     int2 maxP = int2(int(gPieceInfo.z), int(gPieceInfo.w));
     int2 pPx = clamp(int2(inp.pos.xy * gPieceInfo.xy), int2(0, 0), maxP);
     float4 pData = gPiecePos.Load(int3(pPx, 0));
+    float pDepthSel = gPieceDepth.Load(int3(pPx, 0));
 
     int2 maxD = int2(int(gDepthInfo.z), int(gDepthInfo.w));
     int2 dPx = clamp(int2(inp.pos.xy * gDepthInfo.xy), int2(0, 0), maxD);
     float rawD = gDepth.Load(int3(dPx, 0));
     if (rawD <= gViewport.z + 1e-6) discard;
+
+    // The geometry's piece first; the material's where none is there or it is covered.
+    {
+        bool geoSeen = pData.a >= 0.5 && rawD <= pDepthSel + 0.00008 + rawD * 0.0035;
+        float4 mData = gMatPos.Load(int3(pPx, 0));
+        if (!geoSeen && mData.a >= 29.5) {
+            float mDepth = gMatDepth.Load(int3(pPx, 0));
+            if (pData.a < 0.5 || rawD <= mDepth + 0.00008 + rawD * 0.0035) {
+                pData = mData;
+                pDepthSel = mDepth;
+            }
+        }
+    }
 
     float2 uv = inp.pos.xy * gViewport.xy;
     float zSpan = max(abs(gViewport.w - gViewport.z), 1e-4);
@@ -807,7 +834,7 @@ float4 CompPS(VSOut inp) : SV_Target {
         // Tagged vehicle piece pixel: use it only when not occluded by a closer foreground surface in Reversed-Z.
         // When an untagged `eut2.truckpaint` panel (red cab/bumper) sits in front of a tagged tire/radiator behind it
         // (`rawD > pDepth`), fall through to `cabPaintFallback` using `rawD` — zero tire-shaped holes or parallax!
-        float pDepth = gPieceDepth.Load(int3(pPx, 0));
+        float pDepth = pDepthSel;
         // Scale Reversed-Z occlusion tolerance slightly with depth so neither close-up curved tires nor medium-range
         // multi-pass decals drop out from tiny sub-pixel depth differences while foreground poles/trees still occlude.
         if (rawD <= pDepth + 0.00008 + rawD * 0.0035) {
@@ -1493,6 +1520,8 @@ impl PieceTargets {
             // Full 32-bit float piece-local coordinates eliminate FP16 7.8 mm quantization stair-stepping on 13-25 m trailers.
             let (pos_tex, pos_rtv, pos_srv) = make_rt(DXGI_FORMAT_R32G32B32A32_FLOAT)?;
             let (depth_tex, depth_rtv, depth_srv) = make_rt(DXGI_FORMAT_R32_FLOAT)?;
+            let (mat_tex, mat_rtv, mat_srv) = make_rt(DXGI_FORMAT_R32G32B32A32_FLOAT)?;
+            let (mat_depth_tex, mat_depth_rtv, mat_depth_srv) = make_rt(DXGI_FORMAT_R32_FLOAT)?;
             Ok(Self {
                 width,
                 height,
@@ -1502,6 +1531,12 @@ impl PieceTargets {
                 _depth_tex: depth_tex,
                 depth_rtv,
                 depth_srv,
+                _mat_tex: mat_tex,
+                mat_rtv,
+                mat_srv,
+                _mat_depth_tex: mat_depth_tex,
+                mat_depth_rtv,
+                mat_depth_srv,
             })
         }
     }
@@ -1824,6 +1859,8 @@ pub unsafe fn begin_gbuffer_pass(context: &ID3D11DeviceContext, width: u32, heig
         {
             context.ClearRenderTargetView(&t.pos_rtv, &[0.0, 0.0, 0.0, 0.0]);
             context.ClearRenderTargetView(&t.depth_rtv, &[0.0, 0.0, 0.0, 0.0]);
+            context.ClearRenderTargetView(&t.mat_rtv, &[0.0, 0.0, 0.0, 0.0]);
+            context.ClearRenderTargetView(&t.mat_depth_rtv, &[0.0, 0.0, 0.0, 0.0]);
         }
         MATERIAL_TAGS_ON.store(crate::dirt::has_visible_surface_fx() || crate::dirt::show_pieces(), Ordering::Relaxed);
         PASS_READY.store(true, Ordering::Release);
@@ -1936,10 +1973,12 @@ pub unsafe fn tag_current_draw(context_raw: *mut c_void, draw_fn: impl FnOnce())
         context.Unmap(&r.tag_cb, 0);
 
         IN_DRAW.store(true, Ordering::Release);
-        context.OMSetRenderTargets(
-            Some(&[Some(targets.pos_rtv.clone()), Some(targets.depth_rtv.clone())]),
-            prev_dsv.as_ref(),
-        );
+        let (pos_rtv, depth_rtv) = if by_material {
+            (&targets.mat_rtv, &targets.mat_depth_rtv)
+        } else {
+            (&targets.pos_rtv, &targets.depth_rtv)
+        };
+        context.OMSetRenderTargets(Some(&[Some(pos_rtv.clone()), Some(depth_rtv.clone())]), prev_dsv.as_ref());
         context.OMSetDepthStencilState(&r.depth_eq_ro, prev_stencil_ref);
         context.OMSetBlendState(&r.blend_opaque, None, 0xFFFF_FFFF);
         context.PSSetShader(&r.tag_ps, None);
@@ -2117,6 +2156,8 @@ impl Renderer {
                         Some(targets.depth_srv.clone()),
                         Some(scene_srv),
                         Some(self.wash_srv.clone()),
+                        Some(targets.mat_srv.clone()),
+                        Some(targets.mat_depth_srv.clone()),
                     ]),
                 );
                 context.PSSetSamplers(0, Some(&[Some(self.wash_sampler.clone())]));
@@ -2143,7 +2184,7 @@ impl Renderer {
                     }
                 }
 
-                context.PSSetShaderResources(0, Some(&[None, None, None, None, None]));
+                context.PSSetShaderResources(0, Some(&[None, None, None, None, None, None, None]));
                 context.OMSetRenderTargets(Some(&[None]), None);
             }
 
@@ -2485,6 +2526,8 @@ mod tests {
             let t = renderer.targets.as_ref().unwrap();
             context.ClearRenderTargetView(&t.pos_rtv, &[0.0; 4]);
             context.ClearRenderTargetView(&t.depth_rtv, &[0.0; 4]);
+            context.ClearRenderTargetView(&t.mat_rtv, &[0.0; 4]);
+            context.ClearRenderTargetView(&t.mat_depth_rtv, &[0.0; 4]);
 
             // Tag pass using EQUAL depth test against the game's DSV!
             let tag_data = TagConstants {
