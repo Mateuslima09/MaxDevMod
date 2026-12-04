@@ -728,7 +728,10 @@ float4 rejectShown(float3 c, float g, bool truckFrame, float3 col, float nrmY) {
 bool inParkedTrailer(float3 c) {
     if (gParkedHook.w < 0.5) return false;
     float3 t = mul(gParkedTrailer, float4(c, 1.0)).xyz;
-    return abs(t.x) <= 1.40 && t.y >= gParkedHook.x + 0.10 && t.y <= gParkedHook.x + 4.60 && t.z >= gParkedHook.y - 1.75;
+    if (abs(t.x) > 1.40 || t.y > gParkedHook.x + 4.60 || t.z < gParkedHook.y - 1.75) return false;
+    // Under its floor only past the truck's real rear end (`w` is it + 0.8 m): its landing legs (Ver peças, 2026-12-03:
+    // magenta there), not the truck's fenders and frame below it.
+    return t.y >= gParkedHook.x + 0.10 || c.z > gUnitBounds[0].w - 0.80;
 }
 
 float4 CompPS(VSOut inp) : SV_Target {
