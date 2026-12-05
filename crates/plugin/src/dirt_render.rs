@@ -209,6 +209,8 @@ struct CompositeConstants {
     ground_pts: [[f32; 4]; GROUND_SAMPLES], // xy = screen uv, z = ndc depth, w = 1: a ground spot to read
     parked_trailer: M4,                 // truck space -> an uncoupled trailer's space
     parked_hook: [f32; 4],              // x = its pin's y, y = its pin's z, w = 1: there is one
+    unit_axle_y_a: [[f32; 4]; MAX_UNITS], // each axle's hub y, axles 0..3
+    unit_axle_y_b: [[f32; 4]; MAX_UNITS], // axles 4..7
 }
 
 /// Spots on the ground around the truck whose colour is read back to tint the dirt ([`crate::dirt::observe_ground`]).
@@ -225,38 +227,55 @@ pub struct WheelLayout {
     pub radius: f32,
     pub half_track: f32,
     pub hub_y: f32,
+    /// Each axle's own hub height (same slots as `axles`; a lifted axle's raised by its lift).
+    pub axle_y: [f32; 8],
 }
 
 impl WheelLayout {
     /// Groups wheels (`at` = hub positions, `radius` each; ≤ 0 means not said) into axles: wheels within 0.35 m
     /// along the vehicle are one axle (twin tyres, both sides). `None` without wheels.
     pub fn from_wheels(at: &[[f32; 3]], radius: &[f32]) -> Option<Self> {
+        Self::from_lifted_wheels(at, radius, &[])
+    }
+
+    /// As [`Self::from_wheels`], each wheel raised by its live lift (`lift[i]`, metres; missing: 0).
+    pub fn from_lifted_wheels(at: &[[f32; 3]], radius: &[f32], lift: &[f32]) -> Option<Self> {
+        let lifted: Vec<[f32; 3]> = at
+            .iter()
+            .enumerate()
+            .filter(|(_, w)| w.iter().any(|v| v.abs() > 1e-3))
+            .map(|(i, w)| [w[0], w[1] + lift.get(i).copied().filter(|l| l.is_finite()).unwrap_or(0.0), w[2]])
+            .collect();
         let wheels: Vec<[f32; 3]> = at.iter().copied().filter(|w| w.iter().any(|v| v.abs() > 1e-3)).collect();
         if wheels.is_empty() {
             return None;
         }
-        let mut zs: Vec<f32> = wheels.iter().map(|w| w[2]).collect();
-        zs.sort_by(f32::total_cmp);
+        let mut by_z: Vec<[f32; 3]> = lifted.clone();
+        by_z.sort_by(|a, b| a[2].total_cmp(&b[2]));
         let mut axles = [999.0f32; 8];
-        let mut groups: Vec<(f32, usize)> = Vec::new();
-        for z in zs {
+        let mut axle_y = [0.0f32; 8];
+        // (sum of z, sum of hub y, wheels)
+        let mut groups: Vec<(f32, f32, usize)> = Vec::new();
+        for w in by_z {
             match groups.last_mut() {
-                Some((sum, n)) if (z - *sum / *n as f32).abs() < 0.35 => {
-                    *sum += z;
+                Some((sum, sum_y, n)) if (w[2] - *sum / *n as f32).abs() < 0.35 => {
+                    *sum += w[2];
+                    *sum_y += w[1];
                     *n += 1;
                 }
-                _ => groups.push((z, 1)),
+                _ => groups.push((w[2], w[1], 1)),
             }
         }
         let count = groups.len().min(8);
-        for (slot, (sum, n)) in axles.iter_mut().zip(groups.iter()) {
+        for ((slot, slot_y), (sum, sum_y, n)) in axles.iter_mut().zip(axle_y.iter_mut()).zip(groups.iter()) {
             *slot = sum / *n as f32;
+            *slot_y = sum_y / *n as f32;
         }
         let said: Vec<f32> = radius.iter().copied().filter(|r| *r > 0.05).collect();
         let radius = if said.is_empty() { 0.5 } else { said.iter().sum::<f32>() / said.len() as f32 };
         let half_track = wheels.iter().map(|w| w[0].abs()).fold(0.0, f32::max).max(0.5);
         let hub_y = wheels.iter().map(|w| w[1]).sum::<f32>() / wheels.len() as f32;
-        Some(Self { axles, count, radius, half_track, hub_y })
+        Some(Self { axles, count, radius, half_track, hub_y, axle_y })
     }
 
     /// Each unit's (0 = the truck, 1 = first trailer, 2.. = the trailers behind it), as the configurations said.
@@ -264,9 +283,17 @@ impl WheelLayout {
         let vehicles = crate::reversing::VEHICLES.lock().unwrap_or_else(|e| e.into_inner());
         let mut out = [None; MAX_UNITS];
         let n = vehicles.truck_wheels.min(crate::reversing::MOST_WHEELS);
-        out[0] = Self::from_wheels(&vehicles.truck_wheel_at[..n], &vehicles.truck_wheel_radius[..n]);
+        out[0] = Self::from_lifted_wheels(
+            &vehicles.truck_wheel_at[..n],
+            &vehicles.truck_wheel_radius[..n],
+            &vehicles.truck_wheel_lift[..n],
+        );
         let n = vehicles.trailer_wheels.min(crate::reversing::MOST_WHEELS);
-        out[1] = Self::from_wheels(&vehicles.trailer_wheel_at[..n], &vehicles.trailer_wheel_radius[..n]);
+        out[1] = Self::from_lifted_wheels(
+            &vehicles.trailer_wheel_at[..n],
+            &vehicles.trailer_wheel_radius[..n],
+            &vehicles.trailer_wheel_lift[..n],
+        );
         let trailer_r = out[1].map_or(0.5, |l| l.radius);
         drop(vehicles);
         for (slot, extra) in out.iter_mut().skip(2).zip(crate::telemetry::extra_trailers()) {
@@ -281,11 +308,12 @@ impl WheelLayout {
             for (u, l) in out.iter().enumerate() {
                 if let Some(l) = l {
                     log!(
-                        "dirt: unit {u} wheels: radius {:.3}, half track {:.3}, hub y {:.3}, axles {:?}",
+                        "dirt: unit {u} wheels: radius {:.3}, half track {:.3}, hub y {:.3}, axles {:?}, hub y by axle {:?}",
                         l.radius,
                         l.half_track,
                         l.hub_y,
-                        &l.axles[..l.count]
+                        &l.axles[..l.count],
+                        &l.axle_y[..l.count]
                     );
                 }
             }
@@ -417,6 +445,8 @@ cbuffer CompCB : register(b0) {
     float4 gGroundPts[8];   // xy = screen uv, z = ndc depth, w = 1: a ground spot to read
     row_major float4x4 gParkedTrailer; // truck space -> an uncoupled trailer's space
     float4 gParkedHook;     // x = its pin's y, y = its pin's z, z = 1: coupled, w = 1: there is one
+    float4 gUnitAxleYA[5];  // each axle's hub y (a lifted axle's raised), axles 0..3
+    float4 gUnitAxleYB[5];  // axles 4..7
 };
 
 Texture2D<float>  gDepth      : register(t0);
@@ -731,14 +761,24 @@ bool onTyre(uint u, float3 p) {
     float4 w = gUnitWheel[u];
     if (w.x < 0.2 || w.y < 0.3) return false;
     float ax = abs(p.x);
-    if (ax > w.y + 0.17 || ax < max(w.y - 0.55, 0.25)) return false;
-    if (p.y - w.z < -(w.x - 0.06)) return false;
+    // Out to a twin pair's outer face: the SDK's hub is the pair's middle (owner's video 2026-12-05: the rodotrem's
+    // outer tyres' faces, seen from behind, stayed yellow).
+    if (ax > w.y + 0.36 || ax < max(w.y - 0.55, 0.25)) return false;
     float4 za4 = gUnitAxlesA[u];
     float4 zb4 = gUnitAxlesB[u];
+    float4 ya4 = gUnitAxleYA[u];
+    float4 yb4 = gUnitAxleYB[u];
     float axleZ[8] = { za4.x, za4.y, za4.z, za4.w, zb4.x, zb4.y, zb4.z, zb4.w };
-    float best = 999.0;
-    [unroll] for (int i = 0; i < 8; i++) best = min(best, length(float2(p.y - w.z, p.z - axleZ[i])));
-    return best <= w.x + 0.04;
+    float axleY[8] = { ya4.x, ya4.y, ya4.z, ya4.w, yb4.x, yb4.y, yb4.z, yb4.w };
+    bool hit = false;
+    [unroll] for (int i = 0; i < 8; i++) {
+        // Each axle by its own hub height (a lifted or lower axle, owner's video 2026-12-05: the tractor's middle
+        // tyre's rubber pink and orange), a few cm of give for the suspension; never its very bottom, the road.
+        float dy = p.y - axleY[i];
+        float vy = max(abs(dy) - 0.03, 0.0);
+        if (dy > -(w.x - 0.06) && length(float2(vy, p.z - axleZ[i])) <= w.x + 0.04) hit = true;
+    }
+    return hit;
 }
 
 // A coupled trailer's front also takes the spray of what pulls it (`gUnitMudCol.w`).
@@ -2347,6 +2387,8 @@ impl Renderer {
         let mut unit_bounds = [[0.0f32; 4]; MAX_UNITS];
         let mut unit_axles_a = [[999.0f32; 4]; MAX_UNITS];
         let mut unit_axles_b = [[999.0f32; 4]; MAX_UNITS];
+        let mut unit_axle_y_a = [[0.0f32; 4]; MAX_UNITS];
+        let mut unit_axle_y_b = [[0.0f32; 4]; MAX_UNITS];
         let mut unit_wheel = [[0.0f32; 4]; MAX_UNITS];
         let mut unit_dust_col = [[0.0f32; 4]; MAX_UNITS];
         let mut unit_mud_col = [[0.0f32; 4]; MAX_UNITS];
@@ -2366,6 +2408,8 @@ impl Renderer {
                 if let Some(l) = scene.layouts[i] {
                     unit_axles_a[i].copy_from_slice(&l.axles[..4]);
                     unit_axles_b[i].copy_from_slice(&l.axles[4..]);
+                    unit_axle_y_a[i].copy_from_slice(&l.axle_y[..4]);
+                    unit_axle_y_b[i].copy_from_slice(&l.axle_y[4..]);
                     unit_wheel[i] = [l.radius, l.half_track, l.hub_y, l.count as f32];
                 }
                 any_unit = true;
@@ -2452,6 +2496,9 @@ impl Renderer {
                 ground_pts,
                 parked_trailer: scene.parked_trailer.map_or([[0.0; 4]; 4], |(m, _, _)| m),
                 parked_hook: scene.parked_trailer.map_or([0.0; 4], |(_, h, coupled)| [h[1], h[2], f32::from(u8::from(coupled)), 1.0]),
+
+                unit_axle_y_a,
+                unit_axle_y_b,
             };
             let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
             if context.Map(&self.comp_cb, 0, D3D11_MAP_WRITE_DISCARD, 0, Some(&mut mapped)).is_ok() {
@@ -2684,6 +2731,11 @@ mod tests {
         assert!((l.axles[0] + 1.80).abs() < 1e-4 && (l.axles[1] - 1.80).abs() < 1e-4 && (l.axles[2] - 3.15).abs() < 1e-4);
         assert!(l.axles[3] > 900.0, "unused slots stay far away");
         assert!((l.half_track - 1.20).abs() < 1e-4 && (l.radius - 0.515).abs() < 1e-3);
+        // Each axle keeps its own hub height; a lifted one is raised by its lift.
+        let at = [[-1.0, 0.52, -1.6], [1.0, 0.52, -1.6], [-0.9, 0.50, 1.9], [0.9, 0.50, 1.9], [-0.9, 0.50, 3.2], [0.9, 0.50, 3.2]];
+        let l = WheelLayout::from_lifted_wheels(&at, &[0.5; 6], &[0.0, 0.0, 0.0, 0.0, 0.18, 0.18]).unwrap();
+        assert_eq!(l.count, 3);
+        assert!((l.axle_y[0] - 0.52).abs() < 1e-4 && (l.axle_y[1] - 0.50).abs() < 1e-4 && (l.axle_y[2] - 0.68).abs() < 1e-4);
         assert!(WheelLayout::from_wheels(&[], &[]).is_none());
         assert!(WheelLayout::from_wheels(&[[0.0; 3]; 4], &[]).is_none(), "unconfigured wheels are none");
     }
