@@ -689,7 +689,7 @@ bool outsideTyres(uint u, float3 p) {
 // A pixel of a piece taken for a wheel but well outside every tyre's circle (on the unit's axles, the SDK's radius):
 // a frame drawn with its pivot by an axle, not a wheel (Ver peças, owner's videos 2026-12-04: a rodotrem's dolly,
 // frame and drawbar, all blue). Wheel unknown: kept a wheel.
-bool beyondTyres(uint u, float3 p) {
+bool beyondTyres(uint u, float3 p, float margin) {
     float4 w = gUnitWheel[u];
     if (w.x < 0.2) return false;
     float4 za4 = gUnitAxlesA[u];
@@ -697,7 +697,7 @@ bool beyondTyres(uint u, float3 p) {
     float axleZ[8] = { za4.x, za4.y, za4.z, za4.w, zb4.x, zb4.y, zb4.z, zb4.w };
     float best = 999.0;
     [unroll] for (int i = 0; i < 8; i++) best = min(best, length(float2(p.y - w.z, p.z - axleZ[i])));
-    return best > w.x + 0.12;
+    return best > w.x + margin;
 }
 
 // A coupled trailer's front also takes the spray of what pulls it (`gUnitMudCol.w`).
@@ -944,7 +944,13 @@ float4 CompPS(VSOut inp) : SV_Target {
                     {
                         sp = matTagged ? chassisPos : pData.xyz;
                         taggedHit = true;
-                        if (isWheel && beyondTyres(unitIdx, chassisPos)) isWheel = false;
+                        // A tyre's material is also its mudguard's (a mod rodotrem's, owner's video 2026-12-05: the
+                        // mudguard's part over the tyre turned blue, a wheel's, and looked gone as the camera
+                        // turned): by material only, a wheel's pixel lies on the tyre's circle, the mudguard just off it.
+                        if (isWheel && beyondTyres(unitIdx, chassisPos, matTagged ? 0.01 : 0.12)) isWheel = false;
+                        // Its skirt hangs outside the tyre's outer face (the SDK's outer tyre middle + half a tread).
+                        if (isWheel && matTagged && gUnitWheel[unitIdx].y > 0.3
+                            && abs(chassisPos.x) > gUnitWheel[unitIdx].y + 0.17) isWheel = false;
                     } else {
                         return rejectShown(chassisPos, groundY, unitIdx == 0u, isWheel ? float3(0.75, 0.75, 1.0) : float3(1.0, 1.0, 1.0), nrm.y);
                     }

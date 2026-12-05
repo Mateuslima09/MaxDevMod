@@ -239,3 +239,9 @@ dia; `dirt: ground colour r g b` no log). Próximo: reconhecer as peças pelos d
   viés de ~1e-4 da profundidade); vidro e o que mistura seguem com IGUAL. A sonda agora diz, por jeito que o jogo
   desenhou (teste, escrita, estêncil, mistura, viés), quantas marcas saíram vazias e a cobertura, e conta "piscas de
   1 quadro" (um quadro abaixo dos dois vizinhos), que não confunde com a câmera girando.
+- Resultado (vídeo 01:35): rodas sólidas, sem anel vermelho; a sonda deu 0 marcas vazias e ~96% de cobertura nas
+  peças opacas (o jogo as desenha com teste MAIOR, escrevendo profundidade, com estêncil). Mas o para-lama da carreta
+  mod "sumia" girando a câmera: ele usa o mesmo material do pneu, que nesta sessão contou mais desenhos de roda e
+  passou a valer roda; a parte do para-lama junto do pneu ficava azul. Agora um pixel de roda marcado só pelo
+  material precisa estar no círculo do pneu (raio do SDK + 1 cm, não + 12 cm) e não além da face de fora do pneu
+  (meia bitola de fora + 17 cm); fora disso é carroceria.
