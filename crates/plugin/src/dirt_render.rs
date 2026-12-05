@@ -1043,6 +1043,11 @@ float4 CompPS(VSOut inp) : SV_Target {
                         // Its width as a near one's: whether a mudguard's pivot counts as near changed frame to frame
                         // and its outer half flickered (owner's screenshots, 2026-12-04). The traffic car stood behind.
                     }
+                    // At the wheels' height out to the outer tyre's face and its mudguard's lip (owner's video
+                    // 2026-12-05 19:16: the rodotrem's mudguards' black outer edge never took dirt, cut off at 0.95 m).
+                    if (gUnitWheel[u].x > 0.2 && gUnitWheel[u].y > 0.3
+                        && c.y < gUnitWheel[u].z + gUnitWheel[u].x + 0.40)
+                        halfX = max(halfX, gUnitWheel[u].y + 0.34);
                     if (abs(c.x) > halfX || c.z < fz || c.z > rz) continue;
                     if (c.y < gUnitMeta[u].x - 0.10 || c.y > gUnitMeta[u].x + 4.60) continue;
                     // Behind the cab the tractor is only chassis, fenders and fifth wheel, all low: what stands higher

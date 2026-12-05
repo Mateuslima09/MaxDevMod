@@ -280,3 +280,11 @@ motivo: as 40 vagas se enchiam com desenhos do espelho, cada um com sua chave de
 - O relatório diz qual teste recusou a peça do cavalo: alinhamento, inclinação, cima, fora da caixa pelo giro da peça
   (com o pivô em passos de 0,5 m) ou personagem perto. Diz também quantas peças foram "lembradas". O teto de chaves
   passou de 40 para 120.
+
+### Borda do paralama da carreta (vídeo 2026-12-05 19:16)
+
+A cabine ficou verde o tempo todo: a memória de peças salvou ~3000 desenhos em 90 s ("lembrada" no relatório). O que
+sobrou foi a borda preta dos paralamas do rodotrem, sem sujeira: eles são reconhecidos pelo material (magenta) e o
+composto escolhe a unidade por pixel só até `halfX` = 0,95 m do meio, então a borda, sobre a face de fora do pneu,
+era descartada. Agora, na altura das rodas (até o topo do pneu + 0,4 m), a largura vai até o meio do pneu de fora
++ 0,34 m (face de fora e a aba).
