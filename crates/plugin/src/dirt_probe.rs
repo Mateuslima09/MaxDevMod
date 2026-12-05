@@ -81,6 +81,8 @@ struct Probe {
     /// Draws not matched to a piece with their pivot in the truck's box (Ver peças on): why → count and a pivot
     /// (truck-local, height over the ground).
     truck_misses: HashMap<String, (u64, [f32; 3])>,
+    /// Draws pivoting by an SDK hub (Ver peças on): how they came out, and the tests' values, → count.
+    wheel_outcomes: HashMap<String, u64>,
     changed: bool,
     last_report: Option<Instant>,
 }
@@ -134,6 +136,15 @@ pub fn note_truck_miss(why: &str, pivot: [f32; 3]) {
         return;
     }
     probe.truck_misses.entry(why.to_string()).or_insert((0, pivot)).0 += 1;
+}
+
+/// A draw pivoting by a hub, Ver peças on: what it was taken for and why (the report counts them).
+pub fn note_wheel_outcome(key: String) {
+    let mut probe = PROBE.lock().unwrap_or_else(|e| e.into_inner());
+    if probe.wheel_outcomes.len() >= 120 && !probe.wheel_outcomes.contains_key(&key) {
+        return;
+    }
+    *probe.wheel_outcomes.entry(key).or_insert(0) += 1;
 }
 
 /// The key a shader made before the hooks gets (its bytecode was never seen): its object's address, marked.
@@ -209,6 +220,7 @@ pub fn on_present() {
         probe.material_refused = 0;
         probe.material_unknown = 0;
         probe.truck_misses.clear();
+        probe.wheel_outcomes.clear();
     }
 }
 
@@ -378,6 +390,11 @@ fn report(probe: &Probe) {
     misses.sort_by_key(|(_, (n, _))| std::cmp::Reverse(*n));
     for (why, (n, p)) in misses.iter().take(25) {
         log!("dirt probe: peca nao casada no caminhao x{n}: {why} | pivo x {:.2} alt {:.2} z {:.2}", p[0], p[1], p[2]);
+    }
+    let mut wheels: Vec<_> = probe.wheel_outcomes.iter().collect();
+    wheels.sort_by_key(|(_, n)| std::cmp::Reverse(**n));
+    for (key, n) in wheels.iter().take(40) {
+        log!("dirt probe: roda x{n}: {key}");
     }
     for (hash, s) in truck.iter().take(REPORT_MOST) {
         log!(

@@ -1271,6 +1271,33 @@ pub unsafe fn on_vs_constant_buffers1(
                         }
                     }
                 }
+                // Ver peças: a draw pivoting by a hub is counted by what it was taken for and the tests' values, so the
+                // report says why a tyre flickers (owner's videos 2026-12-04).
+                if crate::dirt::show_pieces() {
+                    let near = poses.iter().enumerate().filter_map(|(u, pose)| {
+                        let pose = pose.as_ref()?;
+                        let loc = pose.world_to_local(piece_world);
+                        let d = wheels_snap[u].iter().map(|w| dist3(*w, loc)).fold(f32::INFINITY, f32::min);
+                        Some((u, d, pose.axes[0]))
+                    }).min_by(|a, b| a.1.total_cmp(&b.1));
+                    if let Some((u, d, right)) = near
+                        && d < 0.9
+                    {
+                        let axle = (wheel_axis_w[0] * right[0] + wheel_axis_w[1] * right[1] + wheel_axis_w[2] * right[2]).abs();
+                        let what = match best_match {
+                            Some((m, _, true)) => format!("roda u{m}"),
+                            Some((m, _, false)) => format!("carroceria u{m}"),
+                            None => "nada".into(),
+                        };
+                        crate::dirt_probe::note_wheel_outcome(format!(
+                            "{what} | cubo u{u} a {:.1} m, eixo {:.1}, vertical {:.1}, camera {}",
+                            d,
+                            axle,
+                            wheel_axis_w[1],
+                            if frame_cam.is_some() { "travada" } else { "prevista" }
+                        ));
+                    }
+                }
                 if let Some((unit_idx, _, is_wheel)) = best_match
                     && let (Some(inv_piece_mv), Some(inv_proj)) =
                         (crate::dirt_render::invert_m4(&mv), crate::dirt_render::invert_m4(&proj))
