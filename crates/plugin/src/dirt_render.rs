@@ -1958,6 +1958,14 @@ fn biased_raster(device: &ID3D11Device, game: Option<&ID3D11RasterizerState>, di
     Some(rs)
 }
 
+/// The draw about to be tagged draws more than one instance (set by the `DrawIndexedInstanced` hook).
+static INSTANCED_DRAW: AtomicBool = AtomicBool::new(false);
+
+/// See [`INSTANCED_DRAW`].
+pub fn set_instanced_draw(instanced: bool) {
+    INSTANCED_DRAW.store(instanced, Ordering::Release);
+}
+
 /// Re-invokes the current vehicle piece's `DrawIndexed` / `DrawIndexedInstanced` into our per-piece
 /// `piece_pos_tex` + `piece_depth_tex` using the game's own Vertex Shader, buffers, and Depth Buffer.
 ///
@@ -1987,7 +1995,15 @@ fn is_tagged(kind: crate::dirt_trace::TagKind) -> bool {
 /// As [`tag_current_draw`].
 unsafe fn tag_current_draw_inner(context_raw: *mut c_void, draw_fn: impl FnOnce()) -> Option<crate::dirt_trace::TagKind> {
     use crate::dirt_trace::TagKind as K;
-    let matched = *CURRENT_PIECE.lock().unwrap_or_else(|e| e.into_inner());
+    // An instanced draw places each of its objects by its own instance data, not by the matrix the matcher read: one
+    // piece's transform would tag them all as that piece (probes, 2026-12-05: a 200-object draw tagged as the first
+    // trailer's body every frame, 4-tyre draws as one wheel; the tyres' rubber yellow, the tractor's red). Its
+    // material tags it instead, and the composite places each pixel.
+    let matched = if INSTANCED_DRAW.swap(false, Ordering::AcqRel) {
+        None
+    } else {
+        *CURRENT_PIECE.lock().unwrap_or_else(|e| e.into_inner())
+    };
     // SAFETY: live immediate context on the render thread inside DrawIndexed*.
     unsafe {
         let Some(context) = ID3D11DeviceContext::from_raw_borrowed(&context_raw) else { return None };

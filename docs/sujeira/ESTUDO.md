@@ -250,3 +250,7 @@ dia; `dirt: ground colour r g b` no log). Próximo: reconhecer as peças pelos d
   cubos: suspeita de que é desenhada sem a sua própria matriz (instanciada, ou logo após o aro sem nova leitura do
   b0), e a marca herda a peça do desenho anterior. Sonda nova: "marcas por peca" (por unidade, roda/peça, própria ou
   herdada, instanciada) e leituras ignoradas (b0 fora do slot 0, curtas).
+
+### Desenho instanciado marcado pelo material (2026-12-05)
+
+As sondas "marcas por peca" mostraram desenhos instanciados (`DrawIndexedInstanced` com mais de uma instancia: x3, x4 pneus; x84, x200 objetos da carreta). Cada instancia se posiciona pelos proprios dados de instancia, nao pela matriz que o casamento leu em b0, entao marcar o desenho inteiro com a peca casada errava: a borracha dos pneus saia amarela (corpo da carreta) ou vermelha (sem marca) enquanto o aro ficava azul. Agora o gancho instanciado avisa `set_instanced_draw(instances > 1)` e `tag_current_draw_inner` ignora a peca casada nesses desenhos: eles vao pelo caminho do material (espaco de vista, o composto acha a unidade por pixel).

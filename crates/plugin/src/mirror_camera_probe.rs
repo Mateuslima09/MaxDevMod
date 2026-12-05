@@ -727,11 +727,13 @@ unsafe extern "system" fn draw_indexed_instanced(
         if !crate::hooks::in_westplay()
             && (crate::dirt_render::has_active_piece() || crate::dirt_render::wants_material_tags())
         {
+            crate::dirt_render::set_instanced_draw(instances > 1);
             guarded(|| {
                 crate::dirt_render::tag_current_draw(this, || {
                     original(this, count, instances, start, base, first_instance)
                 })
             });
+            crate::dirt_render::set_instanced_draw(false);
         }
     }
 }
