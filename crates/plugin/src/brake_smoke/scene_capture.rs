@@ -1349,16 +1349,21 @@ pub unsafe fn on_vs_constant_buffers1(
                 // video 2026-12-05 18:45: driving on a dirt road, the tractor's cab came out by its material, magenta,
                 // in a few frames a second, its ~60 draws at once): the camera locked, a draw whose pivot and turn in a
                 // unit are those of a piece matched there in the last two seconds is that piece.
+                // A part by a hub that is no tyre (a mudguard's bracket, an axle, the suspension: its pivot off the
+                // hub) was taken for a wheel in some frames and for the body in others, each with its own dirt
+                // pattern: under the rodotrem's mudguards the dirt flickered while driving (owner, 2026-12-05). It keeps
+                // what it was taken for most in the last two seconds. A tyre itself (pivot on its hub) is left as is.
                 if frame_cam.is_some() {
                     match best_match {
-                        Some((u, _, false)) => {
+                        Some((u, score, wheel)) if !wheel || score >= TRUE_TYRE_SCORE => {
                             if let Some(pose) = poses[usize::from(u)].as_ref() {
-                                remember_piece(u, pose, piece_world, &view_rot, &rot);
+                                let kept = remember_piece(u, wheel, pose, piece_world, &view_rot, &rot);
+                                best_match = Some((u, score, kept));
                             }
                         }
                         None => {
-                            if let Some(u) = recall_piece(&poses, &boxes_snap, piece_world, &view_rot, &rot) {
-                                best_match = Some((u, 0.0, false));
+                            if let Some((u, wheel)) = recall_piece(&poses, &boxes_snap, piece_world, &view_rot, &rot) {
+                                best_match = Some((u, 0.0, wheel));
                                 miss_u0 = None;
                                 if crate::dirt::show_pieces() {
                                     crate::dirt_probe::note_truck_miss("lembrada (peca que os testes recusaram)", [0.0; 3]);
@@ -1477,7 +1482,19 @@ struct KnownPiece {
     at: [f32; 3],
     turn: M3,
     frame: u64,
+    /// How often it was taken for a wheel and for the body (halved past 40, so the last few seconds count).
+    wheel_votes: u16,
+    body_votes: u16,
 }
+
+impl KnownPiece {
+    fn is_wheel(&self) -> bool {
+        self.wheel_votes > self.body_votes
+    }
+}
+
+/// A wheel match's score is its pivot's distance to the hub × 0.05: under 8 cm it is the tyre (or rim) itself.
+const TRUE_TYRE_SCORE: f32 = 0.08 * 0.05;
 
 static KNOWN_PIECES: Mutex<Vec<KnownPiece>> = Mutex::new(Vec::new());
 const KNOWN_PIECES_MAX: usize = 1200;
@@ -1490,19 +1507,29 @@ fn turn_in_unit(pose: &VehiclePose, view_rot: &M3, rot: &M3) -> M3 {
     mul3(&pose.axes, &mul3(&view_t, rot))
 }
 
-/// Notes a body piece the tests matched to unit `u` (the camera locked), so a frame they turn it down can still take it.
-fn remember_piece(u: u8, pose: &VehiclePose, piece_world: [f64; 3], view_rot: &M3, rot: &M3) {
+/// Notes a piece the tests matched to unit `u` (the camera locked), as a wheel or the body, so a frame they turn it
+/// down can still take it. Returns what it is to be taken for: what it was taken for most of late.
+fn remember_piece(u: u8, wheel: bool, pose: &VehiclePose, piece_world: [f64; 3], view_rot: &M3, rot: &M3) -> bool {
     let at = pose.world_to_local(piece_world);
     let turn = turn_in_unit(pose, view_rot, rot);
     let frame = PRESENTS.load(Ordering::Relaxed);
     let mut known = KNOWN_PIECES.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(k) = known.iter_mut().find(|k| {
-        k.unit == u && (0..3).all(|i| (k.at[i] - at[i]).abs() < 0.06) && rot_close(&k.turn, &turn, 0.04)
+        k.unit == u && (0..3).all(|i| (k.at[i] - at[i]).abs() < 0.10) && rot_close(&k.turn, &turn, 0.04)
     }) {
         k.at = at;
         k.turn = turn;
         k.frame = frame;
-        return;
+        if wheel {
+            k.wheel_votes += 1;
+        } else {
+            k.body_votes += 1;
+        }
+        if k.wheel_votes.max(k.body_votes) > 40 {
+            k.wheel_votes /= 2;
+            k.body_votes /= 2;
+        }
+        return if k.wheel_votes == k.body_votes { wheel } else { k.is_wheel() };
     }
     if known.len() >= KNOWN_PIECES_MAX {
         known.retain(|k| frame.saturating_sub(k.frame) <= KNOWN_PIECE_FRAMES);
@@ -1512,7 +1539,15 @@ fn remember_piece(u: u8, pose: &VehiclePose, piece_world: [f64; 3], view_rot: &M
             }
         }
     }
-    known.push(KnownPiece { unit: u, at, turn, frame });
+    known.push(KnownPiece {
+        unit: u,
+        at,
+        turn,
+        frame,
+        wheel_votes: u16::from(wheel),
+        body_votes: u16::from(!wheel),
+    });
+    wheel
 }
 
 /// The unit whose piece, matched in the last two seconds, has this draw's pivot (within the suspension's and the
@@ -1523,13 +1558,13 @@ fn recall_piece(
     piece_world: [f64; 3],
     view_rot: &M3,
     rot: &M3,
-) -> Option<u8> {
+) -> Option<(u8, bool)> {
     let frame = PRESENTS.load(Ordering::Relaxed);
     let known = KNOWN_PIECES.lock().unwrap_or_else(|e| e.into_inner());
     if known.is_empty() {
         return None;
     }
-    let mut best: Option<(u8, f32)> = None;
+    let mut best: Option<(u8, f32, bool)> = None;
     for (u, pose) in poses.iter().enumerate() {
         let (Some(pose), Some((bmin, bmax))) = (pose, boxes[u]) else { continue };
         let at = pose.world_to_local(piece_world);
@@ -1549,13 +1584,13 @@ fn recall_piece(
             let d = [at[0] - k.at[0], at[1] - k.at[1], at[2] - k.at[2]];
             if d[0].abs() < 0.30 && d[1].abs() < 0.30 && d[2].abs() < 0.60 {
                 let score = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
-                if best.is_none_or(|(_, b)| score < b) {
-                    best = Some((u as u8, score));
+                if best.is_none_or(|(_, b, _)| score < b) {
+                    best = Some((u as u8, score, k.is_wheel()));
                 }
             }
         }
     }
-    best.map(|(u, _)| u)
+    best.map(|(u, _, w)| (u, w))
 }
 
 /// Whether a draw's pivot `t` (view space) lies in or just by a unit's box: a mod truck's own panel hangs from the
@@ -1850,15 +1885,39 @@ mod tests {
         let world_from_piece = mul3(&std::array::from_fn(|r| std::array::from_fn(|c| pose.axes[c][r])), &tilt);
         let rot = mul3(&view_rot, &world_from_piece);
         let at = pose.local_to_world([0.0, 2.7, -1.0]);
-        remember_piece(0, &pose, at, &view_rot, &rot);
-        assert_eq!(recall_piece(&poses, &boxes, at, &view_rot, &rot), Some(0));
+        assert!(!remember_piece(0, false, &pose, at, &view_rot, &rot));
+        assert_eq!(recall_piece(&poses, &boxes, at, &view_rot, &rot), Some((0, false)));
         // The cab bounced 10 cm and the game lagged 0.4 m: still it.
         let moved = pose.local_to_world([0.0, 2.8, -0.6]);
-        assert_eq!(recall_piece(&poses, &boxes, moved, &view_rot, &rot), Some(0));
+        assert_eq!(recall_piece(&poses, &boxes, moved, &view_rot, &rot), Some((0, false)));
         // A metre aside, or turned 30°: not it.
         let aside = pose.local_to_world([1.0, 2.7, -1.0]);
         assert_eq!(recall_piece(&poses, &boxes, aside, &view_rot, &rot), None);
         let turned = mul3(&view_rot, &mul3(&world_from_piece, &tilted_axes(0.52, 0.0, 0.0)));
         assert_eq!(recall_piece(&poses, &boxes, at, &view_rot, &turned), None);
+    }
+
+    #[test]
+    fn a_part_by_a_hub_keeps_what_it_was_taken_for_most() {
+        let pose = VehiclePose::new([10.0, 2.0, 30.0], 1.1, 0.0, 0.0);
+        let mut poses = [None; 5];
+        poses[3] = Some(pose);
+        let mut boxes = [None; 5];
+        boxes[3] = Some(([-1.0, 0.3, -1.0], [1.0, 3.8, 9.0]));
+        let view_rot = tilted_axes(0.4, 0.05, 0.0);
+        let rot = mul3(&view_rot, &std::array::from_fn(|r| std::array::from_fn(|c| pose.axes[c][r])));
+        let at = pose.local_to_world([0.9, 0.55, 6.2]);
+        // Taken for the body four frames, then for a wheel one: still the body.
+        for _ in 0..4 {
+            assert!(!remember_piece(3, false, &pose, at, &view_rot, &rot));
+        }
+        assert!(!remember_piece(3, true, &pose, at, &view_rot, &rot));
+        assert_eq!(recall_piece(&poses, &boxes, at, &view_rot, &rot), Some((3, false)));
+        // A wheel from then on: it turns once the wheel's votes pass the body's.
+        let mut last = false;
+        for _ in 0..6 {
+            last = remember_piece(3, true, &pose, at, &view_rot, &rot);
+        }
+        assert!(last);
     }
 }

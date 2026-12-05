@@ -295,3 +295,13 @@ balançando (provável: um desenho com mistura casado como roda, como a poeira o
 profundidade própria). As rodas voltaram a piscar, e a aba e a faixa sob o paralama ficaram iguais. O código voltou ao
 de ba09e17. Lição: a aba não foi entendida. Antes de outra tentativa é preciso saber, pelo log, que desenho é a aba
 (shader, mistura, profundidade, casamento) e por que o composto a perde. Chutar mais uma regra não resolve.
+
+### Piscada sob o paralama andando (pedido do dono, 2026-12-05 ~17:30)
+
+Nos quadros do vídeo 19:50 (Ver peças), sob os paralamas apareciam e sumiam manchas azul-escuro (roda pelo desenho)
+onde nos outros quadros havia azul-claro (pelo círculo) ou amarelo. São peças junto do cubo que não são pneu: suporte
+do paralama, eixo, suspensão. O pivô delas fica a até 0,45 m do cubo, então num quadro passam no teste de roda e no
+outro não. Cada classificação tem seu padrão de sujeira, e a troca pisca. A memória de peças agora guarda também
+essas peças, com votos de roda e de carroceria (metade a cada 40, para contar só os últimos segundos). A peça fica com
+o que foi mais vezes. Num quadro em que nada a casa, a lembrança devolve a unidade e a classificação. O pneu mesmo
+(pivô a menos de 8 cm do cubo) não entra na memória: o casamento dele já é firme e ele gira.
