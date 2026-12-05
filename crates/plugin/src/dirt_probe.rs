@@ -141,7 +141,7 @@ pub fn note_truck_miss(why: &str, pivot: [f32; 3]) {
 /// A draw pivoting by a hub, Ver peças on: what it was taken for and why (the report counts them).
 pub fn note_wheel_outcome(key: String) {
     let mut probe = PROBE.lock().unwrap_or_else(|e| e.into_inner());
-    if probe.wheel_outcomes.len() >= 120 && !probe.wheel_outcomes.contains_key(&key) {
+    if probe.wheel_outcomes.len() >= 400 && !probe.wheel_outcomes.contains_key(&key) {
         return;
     }
     *probe.wheel_outcomes.entry(key).or_insert(0) += 1;
@@ -393,8 +393,13 @@ fn report(probe: &Probe) {
     }
     let mut wheels: Vec<_> = probe.wheel_outcomes.iter().collect();
     wheels.sort_by_key(|(_, n)| std::cmp::Reverse(**n));
-    for (key, n) in wheels.iter().take(40) {
+    for (key, n) in wheels.iter().take(25) {
         log!("dirt probe: roda x{n}: {key}");
+    }
+    // The rare misses (a tyre, its axle along the unit's, not taken for a wheel) on their own: under the top ones they
+    // never showed, though a tyre still flickered now and then (owner's video, 2026-12-05).
+    for (key, n) in wheels.iter().filter(|(k, _)| !k.starts_with("roda") && !k.contains("eixo 0.")).take(25) {
+        log!("dirt probe: roda falhou x{n}: {key}");
     }
     for (hash, s) in truck.iter().take(REPORT_MOST) {
         log!(
