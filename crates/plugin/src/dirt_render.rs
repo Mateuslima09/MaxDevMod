@@ -1269,11 +1269,26 @@ float4 CompPS(VSOut inp) : SV_Target {
     if (cabPaintFallback || matTagged) {
         sp = surfPos;
     }
-    // Every wheel pixel by its hub, its faces too (owner's video 2026-12-05 13:24: a tyre's side flickered, its
-    // pixels by the edge of the tyres' width swapping between the circle's pattern and the draw's).
+    // A wheel's pattern by where on the wheel, not which way it has turned: across its width and out from its hub,
+    // the same however it was recognised (its draw's own frame, or its tyre's circle from the unit's) and however it
+    // spins. Its rings stay put on a rolling wheel and under a moving camera (owner's videos 2026-12-05: a tyre
+    // flickered parked, swapping between two patterns, then while driving, a pattern turned by the SDK's rotation or
+    // drawn from the unit's frame shimmering on the spinning tyre).
     if (isWheel) {
-        int tAxle = wheelAxle(unitIdx, chassisPos);
-        if (tAxle >= 0) sp = tyreLocal(unitIdx, chassisPos, tAxle);
+        bool byDraw = !tyreByCircle && !matTagged;
+        float wheelLat = abs(sp.x);
+        float wheelRad = length(sp.yz);
+        bool onWheel = byDraw;
+        if (!byDraw) {
+            int tAxle = wheelAxle(unitIdx, chassisPos);
+            if (tAxle >= 0) {
+                float3 tl = tyreLocal(unitIdx, chassisPos, tAxle);
+                wheelLat = abs(tl.x);
+                wheelRad = length(tl.yz);
+                onWheel = true;
+            }
+        }
+        if (onWheel) sp = float3(wheelLat, wheelRad, 0.0);
     }
 
     // 3D per-unit WAP pressure-washer mask: R = washed progress, G = 3D snow-foam coat.
