@@ -977,6 +977,8 @@ pub unsafe fn on_vs_constant_buffers1(
     // Match this block directly against each vehicle unit's origin (`MV_trans ≈ R_view * (origin - cam)`)
     // so wheel smoke & dirt lock pixel-perfectly to the GPU's exact `MV` matrix for this frame with zero wobble.
     let mut matched_piece: Option<crate::dirt_render::ActivePiece> = None;
+    // Ver peças: which of the truck's body tests turned this draw down, for the report.
+    let mut miss_u0: Option<String> = None;
     if let Some(cam_approx) = cam_live.map(lag_corrected) {
         let poses = *POSES_SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner());
         let boxes_snap = *BOXES_SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner());
@@ -1252,6 +1254,9 @@ pub unsafe fn on_vs_constant_buffers1(
                             if hub_dist.is_finite() && hub_dist < 0.65 {
                                 Some((hub_dist * 0.05, true))
                             } else if near_character && dist > 0.35 {
+                                if u == 0 {
+                                    miss_u0 = Some("personagem perto".into());
+                                }
                                 None
                             } else if hub_dist.is_finite() {
                                 Some((hub_dist * 0.05, true))
@@ -1259,9 +1264,30 @@ pub unsafe fn on_vs_constant_buffers1(
                                 Some((base_score, false))
                             }
                         } else {
+                            if u == 0 {
+                                let half = |v: f32| (v * 2.0).round() / 2.0;
+                                miss_u0 = Some(format!(
+                                    "fora da caixa pelo giro da peca (x {:.1} alt {:.1} z {:.1})",
+                                    half(loc_c[0]),
+                                    half(loc_c[1] - ground_y),
+                                    half(loc_c[2])
+                                ));
+                            }
                             None
                         }
                     } else {
+                        if u == 0 {
+                            miss_u0 = Some(
+                                if align <= 0.42 {
+                                    "alinhamento"
+                                } else if cand[0][1].abs() >= 0.38 {
+                                    "inclinacao"
+                                } else {
+                                    "cima"
+                                }
+                                .into(),
+                            );
+                        }
                         None
                     };
 
@@ -1317,6 +1343,29 @@ pub unsafe fn on_vs_constant_buffers1(
                                 *fvr = Some((9_000, cand));
                             }
                         }
+                    }
+                }
+                // A body piece the tests took before is still the unit's when they turn it down for a frame (owner's
+                // video 2026-12-05 18:45: driving on a dirt road, the tractor's cab came out by its material, magenta,
+                // in a few frames a second, its ~60 draws at once): the camera locked, a draw whose pivot and turn in a
+                // unit are those of a piece matched there in the last two seconds is that piece.
+                if frame_cam.is_some() {
+                    match best_match {
+                        Some((u, _, false)) => {
+                            if let Some(pose) = poses[usize::from(u)].as_ref() {
+                                remember_piece(u, pose, piece_world, &view_rot, &rot);
+                            }
+                        }
+                        None => {
+                            if let Some(u) = recall_piece(&poses, &boxes_snap, piece_world, &view_rot, &rot) {
+                                best_match = Some((u, 0.0, false));
+                                miss_u0 = None;
+                                if crate::dirt::show_pieces() {
+                                    crate::dirt_probe::note_truck_miss("lembrada (peca que os testes recusaram)", [0.0; 3]);
+                                }
+                            }
+                        }
+                        _ => {}
                     }
                 }
                 // Ver peças: a draw pivoting by a hub is counted by what it was taken for and the tests' values, so the
@@ -1405,7 +1454,11 @@ pub unsafe fn on_vs_constant_buffers1(
             }
             _ => "sem camera".into(),
         };
-        note_truck_miss([mv[0][3], mv[1][3], mv[2][3]], &format!("nao casou ({align})"));
+        let why = match miss_u0 {
+            Some(test) => format!("nao casou: {test}"),
+            None => format!("nao casou ({align})"),
+        };
+        note_truck_miss([mv[0][3], mv[1][3], mv[2][3]], &why);
     }
     let unmatched = matched_piece.is_none();
     if crate::dirt_trace::enabled() {
@@ -1415,6 +1468,94 @@ pub unsafe fn on_vs_constant_buffers1(
     if unmatched && crate::dirt_render::wants_material_tags() {
         crate::dirt_render::set_material_near(pivot_near_units([mv[0][3], mv[1][3], mv[2][3]]));
     }
+}
+
+/// A body piece matched by the tests: its unit, its pivot and turn in the unit, and the frame it was last matched.
+#[derive(Clone, Copy)]
+struct KnownPiece {
+    unit: u8,
+    at: [f32; 3],
+    turn: M3,
+    frame: u64,
+}
+
+static KNOWN_PIECES: Mutex<Vec<KnownPiece>> = Mutex::new(Vec::new());
+const KNOWN_PIECES_MAX: usize = 1200;
+/// How long a matched piece is remembered: two seconds' frames.
+const KNOWN_PIECE_FRAMES: u64 = 120;
+
+/// A piece's turn in a unit: `axes * R_view^T * R_mv` (piece axes to the unit's).
+fn turn_in_unit(pose: &VehiclePose, view_rot: &M3, rot: &M3) -> M3 {
+    let view_t: M3 = std::array::from_fn(|r| std::array::from_fn(|c| view_rot[c][r]));
+    mul3(&pose.axes, &mul3(&view_t, rot))
+}
+
+/// Notes a body piece the tests matched to unit `u` (the camera locked), so a frame they turn it down can still take it.
+fn remember_piece(u: u8, pose: &VehiclePose, piece_world: [f64; 3], view_rot: &M3, rot: &M3) {
+    let at = pose.world_to_local(piece_world);
+    let turn = turn_in_unit(pose, view_rot, rot);
+    let frame = PRESENTS.load(Ordering::Relaxed);
+    let mut known = KNOWN_PIECES.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(k) = known.iter_mut().find(|k| {
+        k.unit == u && (0..3).all(|i| (k.at[i] - at[i]).abs() < 0.06) && rot_close(&k.turn, &turn, 0.04)
+    }) {
+        k.at = at;
+        k.turn = turn;
+        k.frame = frame;
+        return;
+    }
+    if known.len() >= KNOWN_PIECES_MAX {
+        known.retain(|k| frame.saturating_sub(k.frame) <= KNOWN_PIECE_FRAMES);
+        if known.len() >= KNOWN_PIECES_MAX {
+            if let Some(oldest) = known.iter().enumerate().min_by_key(|(_, k)| k.frame).map(|(i, _)| i) {
+                known.swap_remove(oldest);
+            }
+        }
+    }
+    known.push(KnownPiece { unit: u, at, turn, frame });
+}
+
+/// The unit whose piece, matched in the last two seconds, has this draw's pivot (within the suspension's and the
+/// game's lag's play) and turn (within ~6°).
+fn recall_piece(
+    poses: &[Option<VehiclePose>; 5],
+    boxes: &[Option<([f32; 3], [f32; 3])>; 5],
+    piece_world: [f64; 3],
+    view_rot: &M3,
+    rot: &M3,
+) -> Option<u8> {
+    let frame = PRESENTS.load(Ordering::Relaxed);
+    let known = KNOWN_PIECES.lock().unwrap_or_else(|e| e.into_inner());
+    if known.is_empty() {
+        return None;
+    }
+    let mut best: Option<(u8, f32)> = None;
+    for (u, pose) in poses.iter().enumerate() {
+        let (Some(pose), Some((bmin, bmax))) = (pose, boxes[u]) else { continue };
+        let at = pose.world_to_local(piece_world);
+        if at[0].abs() > bmax[0].max(-bmin[0]) + 1.0
+            || at[1] < bmin[1] - 1.0
+            || at[1] > bmax[1] + 1.0
+            || at[2] < bmin[2] - 1.5
+            || at[2] > bmax[2] + 1.5
+        {
+            continue;
+        }
+        let turn = turn_in_unit(pose, view_rot, rot);
+        for k in known.iter().filter(|k| usize::from(k.unit) == u) {
+            if frame.saturating_sub(k.frame) > KNOWN_PIECE_FRAMES || !rot_close(&k.turn, &turn, 0.10) {
+                continue;
+            }
+            let d = [at[0] - k.at[0], at[1] - k.at[1], at[2] - k.at[2]];
+            if d[0].abs() < 0.30 && d[1].abs() < 0.30 && d[2].abs() < 0.60 {
+                let score = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+                if best.is_none_or(|(_, b)| score < b) {
+                    best = Some((u as u8, score));
+                }
+            }
+        }
+    }
+    best.map(|(u, _)| u)
 }
 
 /// Whether a draw's pivot `t` (view space) lies in or just by a unit's box: a mod truck's own panel hangs from the
@@ -1691,3 +1832,33 @@ pub(super) fn update_vehicle_axes(
     *VEHICLE_AXES.lock().unwrap_or_else(|e| e.into_inner()) = axes;
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_piece_the_tests_matched_is_recalled_by_its_place_and_turn() {
+        let pose = VehiclePose::new([100.0, 5.0, -40.0], 0.3, 0.0, 0.0);
+        let mut poses = [None; 5];
+        poses[0] = Some(pose);
+        let mut boxes = [None; 5];
+        boxes[0] = Some(([-1.0, 0.3, -3.0], [1.0, 3.8, 4.0]));
+        let view_rot = tilted_axes(-0.8, 0.1, 0.0);
+        // A cab panel turned 2° in the truck, its pivot 2.7 m up, 1 m ahead.
+        let tilt = tilted_axes(0.0, 0.035, 0.0);
+        let world_from_piece = mul3(&std::array::from_fn(|r| std::array::from_fn(|c| pose.axes[c][r])), &tilt);
+        let rot = mul3(&view_rot, &world_from_piece);
+        let at = pose.local_to_world([0.0, 2.7, -1.0]);
+        remember_piece(0, &pose, at, &view_rot, &rot);
+        assert_eq!(recall_piece(&poses, &boxes, at, &view_rot, &rot), Some(0));
+        // The cab bounced 10 cm and the game lagged 0.4 m: still it.
+        let moved = pose.local_to_world([0.0, 2.8, -0.6]);
+        assert_eq!(recall_piece(&poses, &boxes, moved, &view_rot, &rot), Some(0));
+        // A metre aside, or turned 30°: not it.
+        let aside = pose.local_to_world([1.0, 2.7, -1.0]);
+        assert_eq!(recall_piece(&poses, &boxes, aside, &view_rot, &rot), None);
+        let turned = mul3(&view_rot, &mul3(&world_from_piece, &tilted_axes(0.52, 0.0, 0.0)));
+        assert_eq!(recall_piece(&poses, &boxes, at, &view_rot, &turned), None);
+    }
+}

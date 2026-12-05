@@ -264,3 +264,19 @@ As sondas "marcas por peca" mostraram desenhos instanciados (`DrawIndexedInstanc
 - Ajuste (video 13:09): o mesmo pneu alternava entre "roda pelo desenho" (padrao no quadro da peca, girando) e "roda pelo circulo" (padrao no quadro do veiculo; e a limpeza da banda de rodagem, que usa `length(sp.yz)`, nao valia). Agora todo pixel de roda dentro de um circulo de pneu usa `tyreLocal`: posicao a partir do cubo do eixo (`tyreAxle`), girada pela rotacao do SDK (`wheel.rotation`, so cavalo e primeira carreta; 0 nas demais). Um padrao so, de qualquer fonte. No Ver pecas, o cinza (peca de carreta coberta) so aparece se o circulo do pneu nao tomar o pixel.
 - Ajuste (video 13:24): a lateral do pneu piscava. Seus pixels ficavam na borda da faixa de largura de `tyreAxle` e trocavam entre o padrao do cubo e o da peca. Agora todo pixel de roda pega o padrao pelo cubo mais proximo visto de lado (`wheelAxle`, ate raio + 0.15 m, sem limite de largura). A faixa de `onTyre` (que decide se um pixel sem marca ou de carroceria e pneu) vai ate `w.y + 0.42`.
 - Ajuste (video 13:45, dirigindo e camera externa): o padrao pelo cubo, girado pela rotacao do SDK e tirado do quadro da unidade, cintilava com a roda girando e a camera mexendo. Agora a roda usa um padrao que nao depende do angulo: `sp = (|lateral|, distancia ao cubo, 0)`. Pela peca do desenho (`pData`), ou pelo cubo mais proximo (`wheelAxle`/`tyreLocal`) quando veio do circulo ou do material. Anéis concentricos, iguais de qualquer fonte, parados numa roda girando.
+
+### Cabine magenta andando (vídeo 2026-12-05 18:45)
+
+Rodas estáveis andando. A cabine do cavalo saía magenta (marcada pelo material) em alguns quadros por segundo numa estrada
+de terra. A sonda mostrou "pecas casadas por quadro: u0 74-135": umas 60 peças da cabine ficavam de fora juntas, com a
+câmera travada e as rodas casadas, então câmera e pose estavam certas. O relatório de peças não casadas não mostrava o
+motivo: as 40 vagas se enchiam com desenhos do espelho, cada um com sua chave de números. Duas mudanças:
+
+- Memória de peças (`remember_piece` / `recall_piece` em `scene_capture.rs`). Cada peça de carroceria casada com a câmera
+  travada fica guardada com sua unidade, seu pivô e seu giro dentro da unidade. Num quadro em que os testes a recusam, um
+  desenho com o mesmo pivô (folga de 0,3 m de lado e de altura, 0,6 m no comprimento, pelo atraso do jogo) e o mesmo giro
+  (~6°) de uma peça casada nos últimos 2 s é aquela peça. Assim ela segue marcada pela geometria, no mesmo padrão.
+  Não renova a si mesma: só um casamento de verdade renova a lembrança.
+- O relatório diz qual teste recusou a peça do cavalo: alinhamento, inclinação, cima, fora da caixa pelo giro da peça
+  (com o pivô em passos de 0,5 m) ou personagem perto. Diz também quantas peças foram "lembradas". O teto de chaves
+  passou de 40 para 120.

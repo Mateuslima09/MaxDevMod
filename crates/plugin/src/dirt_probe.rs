@@ -132,7 +132,7 @@ pub fn vehicle_material(shader: usize) -> Option<bool> {
 /// A draw of the main G-buffer pass not matched to a piece, its pivot at `pivot` in the truck's box: noted by why.
 pub fn note_truck_miss(why: &str, pivot: [f32; 3]) {
     let mut probe = PROBE.lock().unwrap_or_else(|e| e.into_inner());
-    if probe.truck_misses.len() >= 40 && !probe.truck_misses.contains_key(why) {
+    if probe.truck_misses.len() >= 120 && !probe.truck_misses.contains_key(why) {
         return;
     }
     probe.truck_misses.entry(why.to_string()).or_insert((0, pivot)).0 += 1;
