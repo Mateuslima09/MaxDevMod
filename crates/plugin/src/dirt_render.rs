@@ -774,6 +774,10 @@ float4 rejectShown(float3 c, float g, bool truckFrame, float3 col, float nrmY) {
         if (abs(c.x) < 2.2 && c.y > g + 0.15 && c.y < g + 4.6 && c.z > b.z - 0.3 && c.z < b.w + 0.3)
             return float4(col, 0.70);
     }
+    // A trailer's piece refused (`c` in its own frame then): shown too, but never the ground (owner's videos,
+    // 2026-12-04: trailer tyres went black now and then, with nothing to say why).
+    if (gRainExtra.z > 0.5 && !truckFrame && !ground && abs(c.x) < 2.2 && c.y > g + 0.05 && c.y < g + 4.6)
+        return float4(col, 0.70);
     discard;
     return float4(0.0, 0.0, 0.0, 0.0);
 }
@@ -932,7 +936,7 @@ float4 CompPS(VSOut inp) : SV_Target {
                         taggedHit = true;
                         if (isWheel && beyondTyres(unitIdx, chassisPos)) isWheel = false;
                     } else {
-                        return rejectShown(chassisPos, groundY, unitIdx == 0u, float3(1.0, 1.0, 1.0), nrm.y);
+                        return rejectShown(chassisPos, groundY, unitIdx == 0u, isWheel ? float3(0.75, 0.75, 1.0) : float3(1.0, 1.0, 1.0), nrm.y);
                     }
                 } else {
                     discard;
@@ -942,6 +946,9 @@ float4 CompPS(VSOut inp) : SV_Target {
             }
         } else {
             hiddenTag = true;
+            // Ver peças: a trailer's piece covered by something closer (the truck's fallback never takes it) in grey.
+            uint tagU = (pData.a >= 29.5) ? 99u : min((uint)round(pData.a - (pData.a >= 10.5 ? 10.0 : 0.0)) - 1u, 4u);
+            if (gRainExtra.z > 0.5 && tagU >= 1u && tagU <= 4u) return float4(0.35, 0.35, 0.35, 0.70);
         }
     }
 

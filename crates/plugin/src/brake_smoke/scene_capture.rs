@@ -175,11 +175,6 @@ pub(super) static LAST_CAMERA: Mutex<Option<(M3, M4, u64)>> = Mutex::new(None);
 /// Snapshot of live vehicle poses, tight local boxes, and exact SDK wheel hub positions updated each frame.
 pub(super) static POSES_SNAPSHOT: LazyLock<Mutex<[Option<VehiclePose>; 5]>> = LazyLock::new(|| Mutex::new([None; 5]));
 pub(super) static BOXES_SNAPSHOT: LazyLock<Mutex<[Option<([f32; 3], [f32; 3])>; 5]>> = LazyLock::new(|| Mutex::new([None; 5]));
-/// Wheel pivots matched lately: unit, unit-local pivot, frame ([`PRESENTS`]) last seen.
-static WHEEL_PIVOTS: Mutex<Vec<(u8, [f32; 3], u64)>> = Mutex::new(Vec::new());
-/// How long a wheel's pivot is remembered (~3 s at 60 fps).
-const WHEEL_MEMORY_FRAMES: u64 = 180;
-
 fn dist3(a: [f32; 3], b: [f32; 3]) -> f32 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
 }
@@ -1233,40 +1228,6 @@ pub unsafe fn on_vs_constant_buffers1(
                             let mut fvr = FRAME_VIEW_ROT.lock().unwrap_or_else(|e| e.into_inner());
                             if fvr.is_none_or(|(best, _)| best < 9_000) {
                                 *fvr = Some((9_000, cand));
-                            }
-                        }
-                    }
-                }
-                // A wheel keeps being one: where a wheel's pivot was matched in the last few seconds (unit-local), a
-                // draw pivoting there is a wheel even when this frame's tests missed it or took it for the body
-                // (owner's video 2026-12-04, truck parked, character walking by: tyres blue, yellow, black in turn).
-                {
-                    let frame = PRESENTS.load(Ordering::Relaxed);
-                    let mut mem = WHEEL_PIVOTS.lock().unwrap_or_else(|e| e.into_inner());
-                    mem.retain(|w| frame.saturating_sub(w.2) < WHEEL_MEMORY_FRAMES);
-                    match best_match {
-                        Some((u, _, true)) => {
-                            if let Some(pose) = poses[usize::from(u)] {
-                                let loc = pose.world_to_local(piece_world);
-                                if let Some(w) = mem.iter_mut().find(|w| w.0 == u && dist3(w.1, loc) < 0.15) {
-                                    w.1 = loc;
-                                    w.2 = frame;
-                                } else if mem.len() < 160 {
-                                    mem.push((u, loc, frame));
-                                }
-                            }
-                        }
-                        _ => {
-                            let remembered = poses.iter().enumerate().find_map(|(u, pose)| {
-                                let loc = pose.as_ref()?.world_to_local(piece_world);
-                                let (bmin, bmax) = boxes_snap[u]?;
-                                if loc[0].abs() > bmax[0] + 1.0 || loc[2] < bmin[2] - 1.5 || loc[2] > bmax[2] + 1.5 {
-                                    return None;
-                                }
-                                mem.iter().any(|w| usize::from(w.0) == u && dist3(w.1, loc) < 0.25).then_some(u as u8)
-                            });
-                            if let Some(u) = remembered {
-                                best_match = Some((u, 0.0, true));
                             }
                         }
                     }
