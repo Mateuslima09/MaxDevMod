@@ -293,6 +293,12 @@ struct PieceTargets {
     _mat_depth_tex: ID3D11Texture2D,
     mat_depth_rtv: ID3D11RenderTargetView,
     mat_depth_srv: ID3D11ShaderResourceView,
+    /// The tags' own depth buffers (geometry's, material's): an opaque piece's tag is kept where it is the nearest
+    /// tagged surface, whatever order the game drew the pieces in (see `tag_current_draw_inner`).
+    _geo_ds_tex: ID3D11Texture2D,
+    geo_dsv: ID3D11DepthStencilView,
+    _mat_ds_tex: ID3D11Texture2D,
+    mat_dsv: ID3D11DepthStencilView,
 }
 
 struct SceneColorCopy {
@@ -309,10 +315,11 @@ struct Renderer {
     tag_ps: ID3D11PixelShader,
     tag_cb: ID3D11Buffer,
     depth_eq_ro: ID3D11DepthStencilState,
-    /// The tolerant tests, for an opaque draw that writes depth: its own surface or a hair in front of it, by the
-    /// game's depth direction (with [`biased_raster`] nudging the tag a hair toward the camera).
-    depth_ge_ro: ID3D11DepthStencilState,
+    /// The tolerant test for an opaque draw in a pass that is not reversed-Z: its own surface or a hair in front of
+    /// it (with [`biased_raster`] nudging the tag a hair toward the camera).
     depth_le_ro: ID3D11DepthStencilState,
+    /// The nearest-wins test on the tags' own depth buffer (reversed-Z, writing).
+    depth_ge_rw: ID3D11DepthStencilState,
     blend_opaque: ID3D11BlendState,
     targets: Option<PieceTargets>,
     // Composite pass (runs once during Present)
@@ -700,6 +707,23 @@ bool beyondTyres(uint u, float3 p, float margin) {
     return best > w.x + margin;
 }
 
+// Whether `p` (vehicle space) lies on one of the unit's tyres, by the SDK's hubs, radius and track: inside a tyre's
+// circle seen from the side (its very bottom, where it meets the road, left out) and across the tyres' width, the
+// outer one's face to the inner twin's. Unknown wheels or track: never.
+bool onTyre(uint u, float3 p) {
+    float4 w = gUnitWheel[u];
+    if (w.x < 0.2 || w.y < 0.3) return false;
+    float ax = abs(p.x);
+    if (ax > w.y + 0.17 || ax < max(w.y - 0.55, 0.25)) return false;
+    if (p.y - w.z < -(w.x - 0.06)) return false;
+    float4 za4 = gUnitAxlesA[u];
+    float4 zb4 = gUnitAxlesB[u];
+    float axleZ[8] = { za4.x, za4.y, za4.z, za4.w, zb4.x, zb4.y, zb4.z, zb4.w };
+    float best = 999.0;
+    [unroll] for (int i = 0; i < 8; i++) best = min(best, length(float2(p.y - w.z, p.z - axleZ[i])));
+    return best <= w.x + 0.01;
+}
+
 // A coupled trailer's front also takes the spray of what pulls it (`gUnitMudCol.w`).
 float sprayExposure(uint u, float3 p, float frontZ) {
     float4 w = gUnitWheel[u];
@@ -845,6 +869,8 @@ float4 CompPS(VSOut inp) : SV_Target {
     bool matTagged = false;
     // A tagged pixel whose piece something closer covered by the end of the G-buffer pass: the box fallback takes it.
     bool hiddenTag = false;
+    // A wheel known by the tyre's circle (`onTyre`), not by its draw.
+    bool tyreByCircle = false;
 
     if (pData.a >= 0.5) {
         // Tagged vehicle piece pixel: use it only when not occluded by a closer foreground surface in Reversed-Z.
@@ -951,6 +977,10 @@ float4 CompPS(VSOut inp) : SV_Target {
                         // Its skirt hangs outside the tyre's outer face (the SDK's outer tyre middle + half a tread).
                         if (isWheel && matTagged && gUnitWheel[unitIdx].y > 0.3
                             && abs(chassisPos.x) > gUnitWheel[unitIdx].y + 0.17) isWheel = false;
+                        // A tyre's pixel tagged as a body piece (a mod's rubber drawn with a body's matrix or
+                        // material, owner's videos 2026-12-05: yellow tyres on the rodotrem): on the unit's own tyre
+                        // it is a wheel, whatever drew it.
+                        if (!isWheel && onTyre(unitIdx, chassisPos)) { isWheel = true; tyreByCircle = true; }
                     } else {
                         return rejectShown(chassisPos, groundY, unitIdx == 0u, isWheel ? float3(0.75, 0.75, 1.0) : float3(1.0, 1.0, 1.0), nrm.y);
                     }
@@ -980,7 +1010,29 @@ float4 CompPS(VSOut inp) : SV_Target {
         float3 viewPos = viewH.xyz / viewH.w;
         camDist = length(viewPos);
         chassisPos = mul(gInvUnitMV[0], float4(viewPos, 1.0)).xyz;
-        computeEdgeSafeBasis(dPx, maxD, rawD, viewPos, gInvUnitMV[0], zSpan, nrm, meterPerPx);
+        // A pixel on a unit's tyre that no tag reached (a mod's rubber drawn by no draw the plugin recognises, owner's
+        // video 2026-12-05: a red ring round the tractor's middle tyre, its rim blue): a wheel of that unit by the
+        // tyre's circle. Never the walking character standing against it.
+        unitIdx = 0u;
+        float2 dTyreWalker = chassisPos.xz - gSceneMeta.zw;
+        if (dot(dTyreWalker, dTyreWalker) >= 0.90 * 0.90) {
+            [unroll] for (uint tu = 0u; tu < 5u; tu++) {
+                if (tyreByCircle || gUnitMeta[tu].y < 0.5) continue;
+                float3 tc = mul(gInvUnitMV[tu], float4(viewPos, 1.0)).xyz;
+                if (onTyre(tu, tc)) {
+                    tyreByCircle = true;
+                    unitIdx = tu;
+                    chassisPos = tc;
+                }
+            }
+        }
+        computeEdgeSafeBasis(dPx, maxD, rawD, viewPos, gInvUnitMV[unitIdx], zSpan, nrm, meterPerPx);
+        if (tyreByCircle) {
+            isWheel = true;
+            taggedHit = true;
+            matTagged = true;
+            sp = chassisPos;
+        } else {
 
         float groundY = gUnitMeta[0].x;
         float4 uBounds = gUnitBounds[0];
@@ -1023,6 +1075,7 @@ float4 CompPS(VSOut inp) : SV_Target {
         unitIdx = 0u;
         sp = chassisPos;
         cabPaintFallback = true;
+        }
     }
 
     float4 dirt = gUnitDirt[unitIdx];
@@ -1045,6 +1098,7 @@ float4 CompPS(VSOut inp) : SV_Target {
         float3 c = (cabPaintFallback && hiddenTag) ? float3(1.0, 0.62, 0.78)
                  : cabPaintFallback ? float3(1.0, 0.12, 0.08)
                  : (matTagged && !isWheel) ? float3(0.95, 0.20, 0.95)
+                 : tyreByCircle     ? float3(0.40, 0.80, 1.0)
                  : isWheel          ? float3(0.15, 0.45, 1.0)
                  : isTrailer        ? float3(1.0, 0.85, 0.10)
                  :                    float3(0.15, 1.0, 0.25);
@@ -1519,6 +1573,15 @@ fn compile_shader_uncached(src: &str, entry: PCSTR, target: PCSTR) -> Result<ID3
 }
 
 impl PieceTargets {
+    /// Empties the tags' own depth buffers (reversed-Z: 0 is the farthest).
+    unsafe fn clear_tag_depth(&self, context: &ID3D11DeviceContext) {
+        // SAFETY: live views of this device, on the render thread.
+        unsafe {
+            context.ClearDepthStencilView(&self.geo_dsv, windows::Win32::Graphics::Direct3D11::D3D11_CLEAR_DEPTH.0 as u32, 0.0, 0);
+            context.ClearDepthStencilView(&self.mat_dsv, windows::Win32::Graphics::Direct3D11::D3D11_CLEAR_DEPTH.0 as u32, 0.0, 0);
+        }
+    }
+
     fn new(device: &ID3D11Device, width: u32, height: u32) -> Result<Self, String> {
         // SAFETY: live D3D11 device with valid non-zero dimensions.
         unsafe {
@@ -1550,6 +1613,27 @@ impl PieceTargets {
             let (depth_tex, depth_rtv, depth_srv) = make_rt(DXGI_FORMAT_R32_FLOAT)?;
             let (mat_tex, mat_rtv, mat_srv) = make_rt(DXGI_FORMAT_R32G32B32A32_FLOAT)?;
             let (mat_depth_tex, mat_depth_rtv, mat_depth_srv) = make_rt(DXGI_FORMAT_R32_FLOAT)?;
+            let make_ds = || -> Result<(ID3D11Texture2D, ID3D11DepthStencilView), String> {
+                let desc = D3D11_TEXTURE2D_DESC {
+                    Width: width,
+                    Height: height,
+                    MipLevels: 1,
+                    ArraySize: 1,
+                    Format: windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_D32_FLOAT,
+                    SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                    Usage: D3D11_USAGE_DEFAULT,
+                    BindFlags: windows::Win32::Graphics::Direct3D11::D3D11_BIND_DEPTH_STENCIL.0 as u32,
+                    ..Default::default()
+                };
+                let mut tex = None;
+                device.CreateTexture2D(&desc, None, Some(&mut tex)).map_err(|e| format!("ds tex: {e}"))?;
+                let tex = tex.ok_or("ds tex null")?;
+                let mut dsv = None;
+                device.CreateDepthStencilView(&tex, None, Some(&mut dsv)).map_err(|e| format!("dsv: {e}"))?;
+                Ok((tex, dsv.ok_or("dsv null")?))
+            };
+            let (geo_ds_tex, geo_dsv) = make_ds()?;
+            let (mat_ds_tex, mat_dsv) = make_ds()?;
             Ok(Self {
                 width,
                 height,
@@ -1565,6 +1649,10 @@ impl PieceTargets {
                 _mat_depth_tex: mat_depth_tex,
                 mat_depth_rtv,
                 mat_depth_srv,
+                _geo_ds_tex: geo_ds_tex,
+                geo_dsv,
+                _mat_ds_tex: mat_ds_tex,
+                mat_dsv,
             })
         }
     }
@@ -1682,8 +1770,16 @@ impl Renderer {
                 device.CreateDepthStencilState(&desc, Some(&mut out)).map_err(|e| format!("DSTol: {e}"))?;
                 out.ok_or_else(|| "DSTol null".into())
             };
-            let depth_ge_ro = make_ds(D3D11_COMPARISON_GREATER_EQUAL)?;
             let depth_le_ro = make_ds(D3D11_COMPARISON_LESS_EQUAL)?;
+            let ds_rw = D3D11_DEPTH_STENCIL_DESC {
+                DepthEnable: true.into(),
+                DepthWriteMask: windows::Win32::Graphics::Direct3D11::D3D11_DEPTH_WRITE_MASK_ALL,
+                DepthFunc: D3D11_COMPARISON_GREATER_EQUAL,
+                ..Default::default()
+            };
+            let mut depth_ge_rw = None;
+            device.CreateDepthStencilState(&ds_rw, Some(&mut depth_ge_rw)).map_err(|e| format!("DSRw: {e}"))?;
+            let depth_ge_rw = depth_ge_rw.ok_or("DSRw null")?;
 
             let ds_off = D3D11_DEPTH_STENCIL_DESC {
                 DepthEnable: false.into(),
@@ -1781,7 +1877,7 @@ impl Renderer {
                 tag_ps,
                 tag_cb,
                 depth_eq_ro,
-                depth_ge_ro,
+                depth_ge_rw,
                 depth_le_ro,
                 blend_opaque,
                 targets: None,
@@ -1904,6 +2000,7 @@ pub unsafe fn begin_gbuffer_pass(context: &ID3D11DeviceContext, width: u32, heig
             context.ClearRenderTargetView(&t.depth_rtv, &[0.0, 0.0, 0.0, 0.0]);
             context.ClearRenderTargetView(&t.mat_rtv, &[0.0, 0.0, 0.0, 0.0]);
             context.ClearRenderTargetView(&t.mat_depth_rtv, &[0.0, 0.0, 0.0, 0.0]);
+            t.clear_tag_depth(context);
         }
         MATERIAL_TAGS_ON.store(crate::dirt::has_visible_surface_fx() || crate::dirt::show_pieces(), Ordering::Relaxed);
         PASS_READY.store(true, Ordering::Release);
@@ -2000,6 +2097,7 @@ unsafe fn tag_current_draw_inner(context_raw: *mut c_void, draw_fn: impl FnOnce(
     // trailer's body every frame, 4-tyre draws as one wheel; the tyres' rubber yellow, the tractor's red). Its
     // material tags it instead, and the composite places each pixel.
     let matched = if INSTANCED_DRAW.swap(false, Ordering::AcqRel) {
+        crate::dirt_trace::note_instances(1);
         None
     } else {
         *CURRENT_PIECE.lock().unwrap_or_else(|e| e.into_inner())
@@ -2098,12 +2196,11 @@ unsafe fn tag_current_draw_inner(context_raw: *mut c_void, draw_fn: impl FnOnce(
         context.Unmap(&r.tag_cb, 0);
 
         IN_DRAW.store(true, Ordering::Release);
-        let (pos_rtv, depth_rtv) = if by_material {
-            (&targets.mat_rtv, &targets.mat_depth_rtv)
+        let (pos_rtv, depth_rtv, own_dsv) = if by_material {
+            (&targets.mat_rtv, &targets.mat_depth_rtv, &targets.mat_dsv)
         } else {
-            (&targets.pos_rtv, &targets.depth_rtv)
+            (&targets.pos_rtv, &targets.depth_rtv, &targets.geo_dsv)
         };
-        context.OMSetRenderTargets(Some(&[Some(pos_rtv.clone()), Some(depth_rtv.clone())]), prev_dsv.as_ref());
         // EQUAL to the depth the piece just left (owner's video and the probes, 2026-12-05: a matched tyre's tag drew
         // 0 pixels in 5-10% of draws and covered ~88% on average; the tractor's rear tyre showed a red ring, the box
         // guess, where its tag missed). An opaque piece (no blending) is tagged on its own surface or a hair in front
@@ -2118,8 +2215,16 @@ unsafe fn tag_current_draw_inner(context_raw: *mut c_void, draw_fn: impl FnOnce(
             Some(f) if opaque && (f == D3D11_COMPARISON_LESS || f == D3D11_COMPARISON_LESS_EQUAL) => -1i8,
             _ => 0i8,
         };
+        // An opaque piece in a reversed-Z pass (all the game's vehicle draws) is tagged against the tags' own depth
+        // buffer, nearest wins, with no tolerance: the composite then keeps it where it is what the game shows. The
+        // tolerant test against the game's depth (a bias toward the camera) let a piece drawn later just behind take
+        // over (Ver peças, owner's videos 2026-12-05: jagged yellow patches on the rodotrem's tyres, blue blots on
+        // the body over them, changing as the camera turned) and EQUAL left holes; neither happens with its own.
+        let own_depth = dir == 1;
+        let tag_dsv = if own_depth { Some(own_dsv.clone()) } else { prev_dsv.clone() };
+        context.OMSetRenderTargets(Some(&[Some(pos_rtv.clone()), Some(depth_rtv.clone())]), tag_dsv.as_ref());
         let prev_rs: Option<ID3D11RasterizerState> = context.RSGetState().ok();
-        let tag_rs = if dir != 0 { biased_raster(&r.device, prev_rs.as_ref(), dir) } else { None };
+        let tag_rs = if dir == -1 { biased_raster(&r.device, prev_rs.as_ref(), dir) } else { None };
         if crate::dirt_trace::enabled() && !by_material {
             let mut rs_desc = D3D11_RASTERIZER_DESC::default();
             if let Some(rs) = prev_rs.as_ref() {
@@ -2135,13 +2240,14 @@ unsafe fn tag_current_draw_inner(context_raw: *mut c_void, draw_fn: impl FnOnce(
                 rs_desc.SlopeScaledDepthBias,
                 match (dir, tag_rs.is_some()) {
                     (0, _) => "igual",
+                    (1, _) => "propria",
                     (_, true) => "tolerante",
                     (_, false) => "tolerante-sem-vies",
                 }
             ));
         }
         let tag_ds = match dir {
-            1 => &r.depth_ge_ro,
+            1 => &r.depth_ge_rw,
             -1 => &r.depth_le_ro,
             _ => &r.depth_eq_ro,
         };
@@ -2554,13 +2660,13 @@ mod tests {
     fn per_piece_dirt_stains_tagged_truck_only_and_never_curb_on_warp() {
         use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_WARP, D3D_SRV_DIMENSION_TEXTURE2D};
         use windows::Win32::Graphics::Direct3D11::{
-            D3D11_BIND_DEPTH_STENCIL, D3D11_CLEAR_DEPTH, D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_FLAG,
+            D3D11_BIND_DEPTH_STENCIL, D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_FLAG,
             D3D11_DSV_DIMENSION_TEXTURE2D, D3D11_DEPTH_STENCIL_VIEW_DESC, D3D11_DEPTH_STENCIL_VIEW_DESC_0,
             D3D11_MAP_READ, D3D11_SHADER_RESOURCE_VIEW_DESC, D3D11_SHADER_RESOURCE_VIEW_DESC_0, D3D11_TEX2D_DSV,
             D3D11_TEX2D_SRV, D3D11_USAGE_STAGING, D3D11CreateDevice,
         };
         use windows::Win32::Graphics::Dxgi::Common::{
-            DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_D32_FLOAT, DXGI_FORMAT_R32_TYPELESS,
+            DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R32_TYPELESS,
         };
 
         // Simple test VS drawing a quad covering the left half (truck piece) at reversed-Z depth of z=-5.
@@ -2631,7 +2737,7 @@ mod tests {
             device.CreateTexture2D(&depth_desc, None, Some(&mut depth_tex)).unwrap();
             let depth_tex = depth_tex.unwrap();
             let dsv_desc = D3D11_DEPTH_STENCIL_VIEW_DESC {
-                Format: DXGI_FORMAT_D32_FLOAT,
+                Format: windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_D32_FLOAT,
                 ViewDimension: D3D11_DSV_DIMENSION_TEXTURE2D,
                 Anonymous: D3D11_DEPTH_STENCIL_VIEW_DESC_0 { Texture2D: D3D11_TEX2D_DSV { MipSlice: 0 } },
                 ..Default::default()
@@ -2639,7 +2745,7 @@ mod tests {
             let mut dsv = None;
             device.CreateDepthStencilView(&depth_tex, Some(&dsv_desc), Some(&mut dsv)).unwrap();
             let dsv = dsv.unwrap();
-            context.ClearDepthStencilView(&dsv, D3D11_CLEAR_DEPTH.0 as u32, 0.0, 0);
+            context.ClearDepthStencilView(&dsv, windows::Win32::Graphics::Direct3D11::D3D11_CLEAR_DEPTH.0 as u32, 0.0, 0);
 
             let srv_desc = D3D11_SHADER_RESOURCE_VIEW_DESC {
                 Format: DXGI_FORMAT_R32_FLOAT,
