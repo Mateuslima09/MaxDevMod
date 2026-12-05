@@ -63,6 +63,7 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
     GBUFFER_POSES_REFRESHED.store(false, Ordering::Release);
     GBUFFER_CAM_FROZEN.store(false, Ordering::Release);
     *FRAME_VIEW_ROT.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    scene_capture::learn_cam_lag();
     *FRAME_CAM_IMP.lock().unwrap_or_else(|e| e.into_inner()) = None;
     ACTIVE_GBUFFER_DSV.lock().unwrap_or_else(|e| e.into_inner()).0 = None;
     PENDING_DEPTH_COPY.lock().unwrap_or_else(|e| e.into_inner()).0 = None;

@@ -217,3 +217,9 @@ dia; `dirt: ground colour r g b` no log). Próximo: reconhecer as peças pelos d
   cinza; preto = nunca marcada. O diagnóstico conta, com o Ver peças ligado, como cada desenho junto de um cubo foi
   tomado (`dirt probe: roda`). Em 2026-12-04 as rodas das unidades 0–2 saíam roda quase sempre no casamento: o pisca dos
   pneus da carreta mod nasce depois (no composite). A memória de pivôs de roda, tentada antes, foi retirada.
+- 2026-12-05 (vídeo do dono a pé, Ver peças): os pneus da carreta piscavam azul / preto / amarelo, nunca branco nem
+  cinza: o composite não os recusava; o desenho é que saía sem marca (preto) ou como carroceria (amarelo). Era nos
+  quadros em que a câmera ainda não travou: a posição que o jogo informa atrasa até ~1 m da desenhada quando a câmera
+  segue o personagem, e os pivôs dos pneus caíam longe dos cubos. Agora o atraso do último quadro travado
+  (`CAM_LAG`, aprendido em `on_present`) corrige a estimativa parado (andando, a fase aprendida já faz isso), e antes
+  da trava o pneu alcança seu cubo a até 0,75 m (0,45 m travada).

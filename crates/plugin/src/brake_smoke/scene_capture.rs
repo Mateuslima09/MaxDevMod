@@ -146,6 +146,40 @@ pub(super) static GBUFFER_POSES_REFRESHED: AtomicBool = AtomicBool::new(false);
 pub(super) static GBUFFER_CAM_FROZEN: AtomicBool = AtomicBool::new(false);
 /// Camera position snapshotted once at the start of the main G-buffer pass (in phase with that frame's GPU draws).
 pub(super) static CAM_AT_GBUFFER: Mutex<Option<[f64; 3]>> = Mutex::new(None);
+/// What the camera the game reports lagged the one its draws were made with, the last frame that locked (world metres).
+/// Standing, on foot, the camera follows the walker and orbits with the mouse, and the game's reported position trailed
+/// the drawn one by up to ~1 m: the frame's draws before its lock missed their hubs and a trailer's tyre went untagged
+/// (black) or a body piece (yellow) for a frame (Ver peças, owner's video 2026-12-05).
+pub(super) static CAM_LAG: Mutex<Option<[f64; 3]>> = Mutex::new(None);
+
+/// Learns `CAM_LAG` from the frame that just ended (before `FRAME_CAM_IMP` is cleared): kept while frames don't lock,
+/// fading, so a stale one never outlives the walk it came from.
+pub(super) fn learn_cam_lag() {
+    let locked = FRAME_CAM_IMP.lock().unwrap_or_else(|e| e.into_inner()).map(|(_, _, _, c)| c);
+    let reported = *CAM_AT_GBUFFER.lock().unwrap_or_else(|e| e.into_inner());
+    let mut lag = CAM_LAG.lock().unwrap_or_else(|e| e.into_inner());
+    match (locked, reported) {
+        (Some(l), Some(r)) => {
+            let d = [l[0] - r[0], l[1] - r[1], l[2] - r[2]];
+            *lag = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < 2.5 * 2.5).then_some(d);
+        }
+        _ => {
+            *lag = lag.map(|d| d.map(|v| v * 0.85)).filter(|d| d.iter().any(|v| v.abs() > 0.02));
+        }
+    }
+}
+
+/// The camera position to use before this frame locks: the reported one corrected by the last lag. Not when driving:
+/// there the learned phase (`LAST_PHASE_DT`) already carries the camera with the truck.
+fn lag_corrected(cam: [f64; 3]) -> [f64; 3] {
+    if f32::from_bits(SPEED_MPS.load(Ordering::Relaxed)).abs() >= 1.0 {
+        return cam;
+    }
+    CAM_LAG
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .map_or(cam, |d| [cam[0] + d[0], cam[1] + d[1], cam[2] + d[2]])
+}
 /// Per-unit (`0` = truck, `1` = trailer 0, `2..=4` = extra trailers) GPU `MV` votes from this frame's `b0` blocks,
 /// keyed by quantized translation so dirt/foam & smoke lock ONLY to the high-vote true chassis origin — never jumping
 /// to offset cab, bumper, or dump-body sub-pivots when driving at speed or panning the camera!
@@ -897,7 +931,7 @@ pub unsafe fn on_vs_constant_buffers1(
     // Match this block directly against each vehicle unit's origin (`MV_trans ≈ R_view * (origin - cam)`)
     // so wheel smoke & dirt lock pixel-perfectly to the GPU's exact `MV` matrix for this frame with zero wobble.
     let mut matched_piece: Option<crate::dirt_render::ActivePiece> = None;
-    if let Some(cam_approx) = cam_live {
+    if let Some(cam_approx) = cam_live.map(lag_corrected) {
         let poses = *POSES_SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner());
         let boxes_snap = *BOXES_SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner());
         let wheels_snap = WHEELS_SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner()).clone();
@@ -1131,7 +1165,11 @@ pub unsafe fn on_vs_constant_buffers1(
                         let right = pose.axes[0];
                         let axle_dot = (wheel_axis_w[0] * right[0] + wheel_axis_w[1] * right[1] + wheel_axis_w[2] * right[2]).abs();
                         let hub = find_hub_dist(pose.world_to_local(piece_world));
-                        (axle_dot > 0.85 && wheel_axis_w[1].abs() < 0.48 && hub < 0.45).then_some((hub * 0.05, true))
+                        // Before the frame's camera locks its pivot is off by what the estimate still misses (the
+                        // report: tyres 0.1-0.9 m off their hub then, some taken for the body): a wider reach then.
+                        // A mudguard caught so is still given the body past the tyre's radius by the composite.
+                        let reach = if frame_cam.is_some() { 0.45 } else { 0.75 };
+                        (axle_dot > 0.85 && wheel_axis_w[1].abs() < 0.48 && hub < reach).then_some((hub * 0.05, true))
                     };
                     let body_score = if hub_first.is_some() {
                         hub_first
@@ -1310,7 +1348,7 @@ fn pivot_near_units(t: [f32; 3]) -> bool {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .map(|(_, _, _, c)| c)
-        .or(*CAM_AT_GBUFFER.lock().unwrap_or_else(|e| e.into_inner()))
+        .or((*CAM_AT_GBUFFER.lock().unwrap_or_else(|e| e.into_inner())).map(lag_corrected))
     else {
         return false;
     };
@@ -1344,7 +1382,7 @@ fn note_truck_miss(t: [f32; 3], why: &str) {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .map(|(_, _, _, c)| c)
-        .or(*CAM_AT_GBUFFER.lock().unwrap_or_else(|e| e.into_inner()))
+        .or((*CAM_AT_GBUFFER.lock().unwrap_or_else(|e| e.into_inner())).map(lag_corrected))
     else {
         return;
     };
@@ -1516,6 +1554,7 @@ pub(super) fn deactivate() {
     VEHICLE_VOTES.lock().unwrap_or_else(|e| e.into_inner()).clear();
     clear_unit_mvs();
     *CAM_AT_GBUFFER.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    *CAM_LAG.lock().unwrap_or_else(|e| e.into_inner()) = None;
     *SAVED_DEPTH.lock().unwrap_or_else(|e| e.into_inner()) = None;
     PENDING_DEPTH_COPY.lock().unwrap_or_else(|e| e.into_inner()).0 = None;
     READS.store(0, Ordering::Relaxed);
