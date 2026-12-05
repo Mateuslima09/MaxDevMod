@@ -273,6 +273,23 @@ impl WheelLayout {
             let n = extra.wheel_count.min(crate::reversing::MOST_WHEELS);
             *slot = Self::from_wheels(&extra.wheel_at[..n], &[trailer_r]);
         }
+        // Logged when they change: the tyre circles the composite trusts (`onTyre`) come from these.
+        static LOGGED: Mutex<[Option<WheelLayout>; MAX_UNITS]> = Mutex::new([None; MAX_UNITS]);
+        let mut logged = LOGGED.lock().unwrap_or_else(|e| e.into_inner());
+        if *logged != out {
+            *logged = out;
+            for (u, l) in out.iter().enumerate() {
+                if let Some(l) = l {
+                    log!(
+                        "dirt: unit {u} wheels: radius {:.3}, half track {:.3}, hub y {:.3}, axles {:?}",
+                        l.radius,
+                        l.half_track,
+                        l.hub_y,
+                        &l.axles[..l.count]
+                    );
+                }
+            }
+        }
         out
     }
 }
@@ -721,7 +738,7 @@ bool onTyre(uint u, float3 p) {
     float axleZ[8] = { za4.x, za4.y, za4.z, za4.w, zb4.x, zb4.y, zb4.z, zb4.w };
     float best = 999.0;
     [unroll] for (int i = 0; i < 8; i++) best = min(best, length(float2(p.y - w.z, p.z - axleZ[i])));
-    return best <= w.x + 0.01;
+    return best <= w.x + 0.04;
 }
 
 // A coupled trailer's front also takes the spray of what pulls it (`gUnitMudCol.w`).
@@ -980,7 +997,22 @@ float4 CompPS(VSOut inp) : SV_Target {
                         // A tyre's pixel tagged as a body piece (a mod's rubber drawn with a body's matrix or
                         // material, owner's videos 2026-12-05: yellow tyres on the rodotrem): on the unit's own tyre
                         // it is a wheel, whatever drew it.
-                        if (!isWheel && onTyre(unitIdx, chassisPos)) { isWheel = true; tyreByCircle = true; }
+                        // Any unit's: a rubber drawn right after another unit's piece took that piece's tag (Ver
+                        // peças, owner's video 2026-12-05: the last trailer's tyres yellow, then blue, frame to frame).
+                        if (!isWheel) {
+                            [unroll] for (uint ou = 0u; ou < 5u; ou++) {
+                                if (tyreByCircle || gUnitMeta[ou].y < 0.5) continue;
+                                float3 oc = mul(gInvUnitMV[ou], float4(viewPos, 1.0)).xyz;
+                                if (onTyre(ou, oc)) {
+                                    isWheel = true;
+                                    tyreByCircle = true;
+                                    unitIdx = ou;
+                                    chassisPos = oc;
+                                    sp = oc;
+                                    matTagged = true;
+                                }
+                            }
+                        }
                     } else {
                         return rejectShown(chassisPos, groundY, unitIdx == 0u, isWheel ? float3(0.75, 0.75, 1.0) : float3(1.0, 1.0, 1.0), nrm.y);
                     }
