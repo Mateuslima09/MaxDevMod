@@ -211,6 +211,8 @@ struct CompositeConstants {
     parked_hook: [f32; 4],              // x = its pin's y, y = its pin's z, w = 1: there is one
     unit_axle_y_a: [[f32; 4]; MAX_UNITS], // each axle's hub y, axles 0..3
     unit_axle_y_b: [[f32; 4]; MAX_UNITS], // axles 4..7
+    unit_axle_turn_a: [[f32; 4]; MAX_UNITS], // each axle's wheel rotation (turns), axles 0..3
+    unit_axle_turn_b: [[f32; 4]; MAX_UNITS], // axles 4..7
 }
 
 /// Spots on the ground around the truck whose colour is read back to tint the dirt ([`crate::dirt::observe_ground`]).
@@ -276,6 +278,26 @@ impl WheelLayout {
         let half_track = wheels.iter().map(|w| w[0].abs()).fold(0.0, f32::max).max(0.5);
         let hub_y = wheels.iter().map(|w| w[1]).sum::<f32>() / wheels.len() as f32;
         Some(Self { axles, count, radius, half_track, hub_y, axle_y })
+    }
+
+    /// How far each axle's wheels have turned (turns, `0..1`; the SDK's `wheel.rotation`), by `layouts`' axle slots:
+    /// the truck's and the first trailer's (the SDK says no more); 0 for the rest.
+    pub fn axle_turns(layouts: &[Option<Self>; MAX_UNITS]) -> [[f32; 8]; MAX_UNITS] {
+        let vehicles = crate::reversing::VEHICLES.lock().unwrap_or_else(|e| e.into_inner());
+        let mut out = [[0.0f32; 8]; MAX_UNITS];
+        let units: [(&[[f32; 3]], &[f32]); 2] = [
+            (&vehicles.truck_wheel_at[..vehicles.truck_wheels.min(crate::reversing::MOST_WHEELS)], &vehicles.truck_wheel_rotation),
+            (&vehicles.trailer_wheel_at[..vehicles.trailer_wheels.min(crate::reversing::MOST_WHEELS)], &vehicles.trailer_wheel_rotation),
+        ];
+        for (u, (at, turns)) in units.iter().enumerate() {
+            let Some(l) = layouts[u] else { continue };
+            for k in 0..l.count {
+                if let Some(j) = at.iter().position(|w| (w[2] - l.axles[k]).abs() < 0.35 && w.iter().any(|v| v.abs() > 1e-3)) {
+                    out[u][k] = turns.get(j).copied().filter(|t| t.is_finite()).unwrap_or(0.0);
+                }
+            }
+        }
+        out
     }
 
     /// Each unit's (0 = the truck, 1 = first trailer, 2.. = the trailers behind it), as the configurations said.
@@ -447,6 +469,8 @@ cbuffer CompCB : register(b0) {
     float4 gParkedHook;     // x = its pin's y, y = its pin's z, z = 1: coupled, w = 1: there is one
     float4 gUnitAxleYA[5];  // each axle's hub y (a lifted axle's raised), axles 0..3
     float4 gUnitAxleYB[5];  // axles 4..7
+    float4 gUnitAxleTurnA[5]; // each axle's wheel rotation (turns, the SDK's; 0 where it says none), axles 0..3
+    float4 gUnitAxleTurnB[5]; // axles 4..7
 };
 
 Texture2D<float>  gDepth      : register(t0);
@@ -757,28 +781,57 @@ bool beyondTyres(uint u, float3 p, float margin) {
 // Whether `p` (vehicle space) lies on one of the unit's tyres, by the SDK's hubs, radius and track: inside a tyre's
 // circle seen from the side (its very bottom, where it meets the road, left out) and across the tyres' width, the
 // outer one's face to the inner twin's. Unknown wheels or track: never.
-bool onTyre(uint u, float3 p) {
+int tyreAxle(uint u, float3 p) {
     float4 w = gUnitWheel[u];
-    if (w.x < 0.2 || w.y < 0.3) return false;
+    if (w.x < 0.2 || w.y < 0.3) return -1;
     float ax = abs(p.x);
     // Out to a twin pair's outer face: the SDK's hub is the pair's middle (owner's video 2026-12-05: the rodotrem's
     // outer tyres' faces, seen from behind, stayed yellow).
-    if (ax > w.y + 0.36 || ax < max(w.y - 0.55, 0.25)) return false;
+    if (ax > w.y + 0.36 || ax < max(w.y - 0.55, 0.25)) return -1;
     float4 za4 = gUnitAxlesA[u];
     float4 zb4 = gUnitAxlesB[u];
     float4 ya4 = gUnitAxleYA[u];
     float4 yb4 = gUnitAxleYB[u];
     float axleZ[8] = { za4.x, za4.y, za4.z, za4.w, zb4.x, zb4.y, zb4.z, zb4.w };
     float axleY[8] = { ya4.x, ya4.y, ya4.z, ya4.w, yb4.x, yb4.y, yb4.z, yb4.w };
-    bool hit = false;
+    int hit = -1;
     [unroll] for (int i = 0; i < 8; i++) {
         // Each axle by its own hub height (a lifted or lower axle, owner's video 2026-12-05: the tractor's middle
         // tyre's rubber pink and orange), a few cm of give for the suspension; never its very bottom, the road.
         float dy = p.y - axleY[i];
         float vy = max(abs(dy) - 0.03, 0.0);
-        if (dy > -(w.x - 0.06) && length(float2(vy, p.z - axleZ[i])) <= w.x + 0.04) hit = true;
+        if (dy > -(w.x - 0.06) && length(float2(vy, p.z - axleZ[i])) <= w.x + 0.04) hit = i;
     }
     return hit;
+}
+
+bool onTyre(uint u, float3 p) { return tyreAxle(u, p) >= 0; }
+
+// A tyre pixel's place on its wheel (`i`: its axle): from the hub, x out, turning with the wheel by the SDK's rotation
+// where it says it. Every pixel of a tyre gets its pattern here, whatever recognised it (the wheel's draw, or its
+// circle): one pattern, not two swapping frame to frame (owner's video 2026-12-05: tyres flickering).
+float3 tyreLocal(uint u, float3 p, int i) {
+    float4 za4 = gUnitAxlesA[u];
+    float4 zb4 = gUnitAxlesB[u];
+    float4 ya4 = gUnitAxleYA[u];
+    float4 yb4 = gUnitAxleYB[u];
+    float4 ta4 = gUnitAxleTurnA[u];
+    float4 tb4 = gUnitAxleTurnB[u];
+    float axleZ[8] = { za4.x, za4.y, za4.z, za4.w, zb4.x, zb4.y, zb4.z, zb4.w };
+    float axleY[8] = { ya4.x, ya4.y, ya4.z, ya4.w, yb4.x, yb4.y, yb4.z, yb4.w };
+    float turn[8] = { ta4.x, ta4.y, ta4.z, ta4.w, tb4.x, tb4.y, tb4.z, tb4.w };
+    float hy = 0.0;
+    float hz = 0.0;
+    float t = 0.0;
+    [unroll] for (int k = 0; k < 8; k++) {
+        if (k == i) { hy = axleY[k]; hz = axleZ[k]; t = turn[k]; }
+    }
+    float y = p.y - hy;
+    float z = p.z - hz;
+    float a = t * 6.2831853;
+    float ca = cos(a);
+    float sa = sin(a);
+    return float3(abs(p.x) - gUnitWheel[u].y, y * ca - z * sa, y * sa + z * ca);
 }
 
 // A coupled trailer's front also takes the spray of what pulls it (`gUnitMudCol.w`).
@@ -928,6 +981,8 @@ float4 CompPS(VSOut inp) : SV_Target {
     bool hiddenTag = false;
     // A wheel known by the tyre's circle (`onTyre`), not by its draw.
     bool tyreByCircle = false;
+    // Ver peças: a trailer's piece covered by something closer, shown grey unless a tyre's circle takes the pixel.
+    bool hiddenTrailerTag = false;
 
     if (pData.a >= 0.5) {
         // Tagged vehicle piece pixel: use it only when not occluded by a closer foreground surface in Reversed-Z.
@@ -1066,7 +1121,7 @@ float4 CompPS(VSOut inp) : SV_Target {
             hiddenTag = true;
             // Ver peças: a trailer's piece covered by something closer (the truck's fallback never takes it) in grey.
             uint tagU = (pData.a >= 29.5) ? 99u : min((uint)round(pData.a - (pData.a >= 10.5 ? 10.0 : 0.0)) - 1u, 4u);
-            if (gRainExtra.z > 0.5 && tagU >= 1u && tagU <= 4u) return float4(0.35, 0.35, 0.35, 0.70);
+            hiddenTrailerTag = tagU >= 1u && tagU <= 4u;
         }
     }
 
@@ -1099,6 +1154,7 @@ float4 CompPS(VSOut inp) : SV_Target {
             }
         }
         computeEdgeSafeBasis(dPx, maxD, rawD, viewPos, gInvUnitMV[unitIdx], zSpan, nrm, meterPerPx);
+        if (!tyreByCircle && hiddenTrailerTag && gRainExtra.z > 0.5) return float4(0.35, 0.35, 0.35, 0.70);
         if (tyreByCircle) {
             isWheel = true;
             taggedHit = true;
@@ -1192,6 +1248,10 @@ float4 CompPS(VSOut inp) : SV_Target {
     // depth, made the pattern swim a little on fenders and tanks as the truck moved: owner's test, 2026-12-03).
     if (cabPaintFallback || matTagged) {
         sp = surfPos;
+    }
+    if (isWheel) {
+        int tAxle = tyreAxle(unitIdx, chassisPos);
+        if (tAxle >= 0) sp = tyreLocal(unitIdx, chassisPos, tAxle);
     }
 
     // 3D per-unit WAP pressure-washer mask: R = washed progress, G = 3D snow-foam coat.
@@ -2389,6 +2449,13 @@ impl Renderer {
         let mut unit_axles_b = [[999.0f32; 4]; MAX_UNITS];
         let mut unit_axle_y_a = [[0.0f32; 4]; MAX_UNITS];
         let mut unit_axle_y_b = [[0.0f32; 4]; MAX_UNITS];
+        let turns = WheelLayout::axle_turns(&scene.layouts);
+        let mut unit_axle_turn_a = [[0.0f32; 4]; MAX_UNITS];
+        let mut unit_axle_turn_b = [[0.0f32; 4]; MAX_UNITS];
+        for (u, t) in turns.iter().enumerate() {
+            unit_axle_turn_a[u].copy_from_slice(&t[..4]);
+            unit_axle_turn_b[u].copy_from_slice(&t[4..]);
+        }
         let mut unit_wheel = [[0.0f32; 4]; MAX_UNITS];
         let mut unit_dust_col = [[0.0f32; 4]; MAX_UNITS];
         let mut unit_mud_col = [[0.0f32; 4]; MAX_UNITS];
@@ -2499,6 +2566,8 @@ impl Renderer {
 
                 unit_axle_y_a,
                 unit_axle_y_b,
+                unit_axle_turn_a,
+                unit_axle_turn_b,
             };
             let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
             if context.Map(&self.comp_cb, 0, D3D11_MAP_WRITE_DISCARD, 0, Some(&mut mapped)).is_ok() {
