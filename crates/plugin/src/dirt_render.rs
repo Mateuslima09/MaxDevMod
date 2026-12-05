@@ -1140,7 +1140,11 @@ float4 CompPS(VSOut inp) : SV_Target {
                         // by its place, as by material (owner's video 2026-12-05 19:39: under the rear mudguards a strip
                         // went yellow, a body piece of the tyre's draw, in the frames that draw was matched; magenta or a
                         // tyre's in the others, the dirt's pattern swapping).
-                        if (isWheel && beyondTyres(unitIdx, chassisPos, 0.01)) { isWheel = false; matTagged = true; }
+                        // Never under the hub: a mod's tyre a little bigger than the SDK's radius kept its lower rim of
+                        // rubber (owner's video 2026-12-05 19:54: a magenta crescent at every tyre's bottom); no
+                        // mudguard hangs there.
+                        if (isWheel && chassisPos.y > gUnitWheel[unitIdx].z - 0.10
+                            && beyondTyres(unitIdx, chassisPos, 0.01)) { isWheel = false; matTagged = true; }
                         // Its skirt hangs outside the tyre's outer face (the SDK's outer tyre middle + half a tread).
                         if (isWheel && gUnitWheel[unitIdx].y > 0.3
                             && abs(chassisPos.x) > gUnitWheel[unitIdx].y + 0.17) { isWheel = false; matTagged = true; }
@@ -1329,7 +1333,10 @@ float4 CompPS(VSOut inp) : SV_Target {
         float wheelLat = abs(sp.x);
         float wheelRad = length(sp.yz);
         bool onWheel = byDraw;
-        if (!byDraw) {
+        // The hub's frame for every pixel by a hub, the draw's own frame only where none is (owner's video
+        // 2026-12-05 19:50: an axle's and a suspension's draws pivoting by a hub, blue by their draw in some frames
+        // and by the tyre's circle in others, swapped patterns under the rear mudguards).
+        {
             int tAxle = wheelAxle(unitIdx, chassisPos);
             if (tAxle >= 0) {
                 float3 tl = tyreLocal(unitIdx, chassisPos, tAxle);
@@ -2429,8 +2436,13 @@ unsafe fn tag_current_draw_inner(context_raw: *mut c_void, draw_fn: impl FnOnce(
             bs.GetDesc(&mut d);
             !d.RenderTarget[0].BlendEnable.as_bool()
         });
+        // A blended draw of a wheel (its geometry's or its tyre material's: a mudguard's rubber lip, drawn see-through
+        // in front of what the depth holds, owner's videos 2026-12-05 19:16-19:50: its black front edge never took
+        // dirt; the probes: blended draws tagged EQUAL covered 0%) is tagged on its own depth too, so the composite
+        // finds it where it is and not the road behind it. Glass is never a wheel's, and keeps EQUAL.
+        let wheel_like = if by_material { material_wheel } else { piece.is_wheel };
         let dir = match game_ds.map(|d| d.DepthFunc) {
-            Some(f) if opaque && (f == D3D11_COMPARISON_GREATER || f == D3D11_COMPARISON_GREATER_EQUAL) => 1i8,
+            Some(f) if (opaque || wheel_like) && (f == D3D11_COMPARISON_GREATER || f == D3D11_COMPARISON_GREATER_EQUAL) => 1i8,
             Some(f) if opaque && (f == D3D11_COMPARISON_LESS || f == D3D11_COMPARISON_LESS_EQUAL) => -1i8,
             _ => 0i8,
         };

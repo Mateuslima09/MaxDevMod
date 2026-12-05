@@ -299,3 +299,21 @@ era descartada. Agora, na altura das rodas (até o topo do pneu + 0,4 m), a larg
   do círculo do pneu era peça da carroceria pelo desenho (amarelo, padrão no espaço da peça). Nos outros quadros era
   magenta ou pneu, no espaço da unidade. Agora o teste é o mesmo para os dois (margem 0,01 m e a saia por fora do pneu).
   Fora do pneu, o pixel do desenho do pneu fica com a unidade pelo lugar, como pelo material.
+
+### A aba seguiu limpa (vídeo 2026-12-05 19:50): é um desenho transparente
+
+`onMudguard` não pegou a aba preta, nem a largura nova pelo material. Ela é descartada antes, e a causa mais provável é
+esta: a aba é desenhada com mistura (transparência) sem gravar profundidade. A profundidade do jogo nesse pixel é a do
+que está atrás (a estrada), e o composto via a estrada. As sondas mostram um grupo "teste 5 escrita 0 mistura true |
+marca igual" com ~7 desenhos por quadro e cobertura 0%: a marca IGUAL nunca bate num desenho que não grava
+profundidade. Agora um desenho com mistura que é de roda (casado como roda, ou pelo material de pneu) é marcado na
+profundidade própria das marcas, como os opacos. O composto o acha na frente da estrada e o pinta pelo lugar dele
+(fora do pneu: paralama, magenta). Vidro nunca é de roda e segue IGUAL.
+
+E o padrão de qualquer pixel de roda passa a ser sempre no espaço do cubo mais perto (antes, quando a roda era
+reconhecida pelo próprio desenho, era no espaço do desenho). Eixos e suspensão casados como roda num quadro e pelo
+círculo no outro trocavam de padrão sob os paralamas.
+
+Vídeo 19:54 (ainda com a DLL de 16:44): o teste único "fora do pneu" (margem 0,01 m) deixou uma meia-lua magenta no pé
+de cada pneu, porque o pneu do mod é um pouco maior que o raio do SDK. Abaixo do cubo (y < cubo - 0,10 m) o pixel não
+deixa de ser roda: ali não há paralama.
