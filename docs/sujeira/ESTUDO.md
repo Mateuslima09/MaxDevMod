@@ -288,3 +288,14 @@ sobrou foi a borda preta dos paralamas do rodotrem, sem sujeira: eles são recon
 composto escolhe a unidade por pixel só até `halfX` = 0,95 m do meio, então a borda, sobre a face de fora do pneu,
 era descartada. Agora, na altura das rodas (até o topo do pneu + 0,4 m), a largura vai até o meio do pneu de fora
 + 0,34 m (face de fora e a aba).
+
+### Aba do paralama e faixa amarela sob o paralama (vídeo 2026-12-05 19:39)
+
+- A borda preta da frente dos paralamas do rodotrem seguia limpa: o material dela nunca é reconhecido (recusado),
+  então nem marca de geometria nem de material. Novo `onMudguard`: um pixel sem marca colado em cima de um pneu de
+  qualquer unidade (na largura dos pneus, de 15 cm abaixo do cubo para cima, de 4 a 32 cm fora da borracha) é o
+  paralama daquela unidade, sujo como o resto (no Ver peças, magenta). Ali não há chão: a estrada fica embaixo do pneu.
+- Uma faixa sob os paralamas de trás piscava amarela. Nos quadros em que o desenho do pneu casava, o que ficava fora
+  do círculo do pneu era peça da carroceria pelo desenho (amarelo, padrão no espaço da peça). Nos outros quadros era
+  magenta ou pneu, no espaço da unidade. Agora o teste é o mesmo para os dois (margem 0,01 m e a saia por fora do pneu).
+  Fora do pneu, o pixel do desenho do pneu fica com a unidade pelo lugar, como pelo material.

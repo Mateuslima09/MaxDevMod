@@ -809,6 +809,30 @@ bool onTyre(uint u, float3 p) { return tyreAxle(u, p) >= 0; }
 
 // The axle a wheel's pixel belongs to: the nearest hub seen from the side, within a little past the tyre; across the
 // width, anywhere (its outer face, its inner one). -1: none (unknown wheels, or a piece far from every hub).
+// Whether `p` (vehicle space) hugs the top of one of the unit's tyres, just outside its circle: a mudguard's lip
+// (owner's videos 2026-12-05 19:16 and 19:39: the rodotrem's mudguards' black front edges, drawn with a material the
+// plugin never recognises, stayed clean). Across the tyres' width, from a little under the hub's height up, 4-32 cm
+// out from the rubber: nothing but the vehicle's own mudguard is there, the road is under the tyre.
+bool onMudguard(uint u, float3 p) {
+    float4 w = gUnitWheel[u];
+    if (w.x < 0.2 || w.y < 0.3) return false;
+    float ax = abs(p.x);
+    if (ax > w.y + 0.42 || ax < max(w.y - 0.55, 0.25)) return false;
+    float4 za4 = gUnitAxlesA[u];
+    float4 zb4 = gUnitAxlesB[u];
+    float4 ya4 = gUnitAxleYA[u];
+    float4 yb4 = gUnitAxleYB[u];
+    float axleZ[8] = { za4.x, za4.y, za4.z, za4.w, zb4.x, zb4.y, zb4.z, zb4.w };
+    float axleY[8] = { ya4.x, ya4.y, ya4.z, ya4.w, yb4.x, yb4.y, yb4.z, yb4.w };
+    bool hit = false;
+    [unroll] for (int i = 0; i < 8; i++) {
+        float dy = p.y - axleY[i];
+        float d = length(float2(dy, p.z - axleZ[i]));
+        if (dy > -0.15 && d > w.x + 0.04 && d <= w.x + 0.32) hit = true;
+    }
+    return hit;
+}
+
 int wheelAxle(uint u, float3 p) {
     float4 w = gUnitWheel[u];
     if (w.x < 0.2 || w.y < 0.3) return -1;
@@ -1003,6 +1027,8 @@ float4 CompPS(VSOut inp) : SV_Target {
     bool tyreByCircle = false;
     // Ver peças: a trailer's piece covered by something closer, shown grey unless a tyre's circle takes the pixel.
     bool hiddenTrailerTag = false;
+    // An untagged pixel hugging the top of a tyre (`onMudguard`): its mudguard's lip, the unit's body.
+    bool mudguardLip = false;
 
     if (pData.a >= 0.5) {
         // Tagged vehicle piece pixel: use it only when not occluded by a closer foreground surface in Reversed-Z.
@@ -1110,10 +1136,14 @@ float4 CompPS(VSOut inp) : SV_Target {
                         // A tyre's material is also its mudguard's (a mod rodotrem's, owner's video 2026-12-05: the
                         // mudguard's part over the tyre turned blue, a wheel's, and looked gone as the camera
                         // turned): by material only, a wheel's pixel lies on the tyre's circle, the mudguard just off it.
-                        if (isWheel && beyondTyres(unitIdx, chassisPos, matTagged ? 0.01 : 0.12)) isWheel = false;
+                        // The same test whatever tagged it, its draw or its material, and off the tyre it is the unit's
+                        // by its place, as by material (owner's video 2026-12-05 19:39: under the rear mudguards a strip
+                        // went yellow, a body piece of the tyre's draw, in the frames that draw was matched; magenta or a
+                        // tyre's in the others, the dirt's pattern swapping).
+                        if (isWheel && beyondTyres(unitIdx, chassisPos, 0.01)) { isWheel = false; matTagged = true; }
                         // Its skirt hangs outside the tyre's outer face (the SDK's outer tyre middle + half a tread).
-                        if (isWheel && matTagged && gUnitWheel[unitIdx].y > 0.3
-                            && abs(chassisPos.x) > gUnitWheel[unitIdx].y + 0.17) isWheel = false;
+                        if (isWheel && gUnitWheel[unitIdx].y > 0.3
+                            && abs(chassisPos.x) > gUnitWheel[unitIdx].y + 0.17) { isWheel = false; matTagged = true; }
                         // A tyre's pixel tagged as a body piece (a mod's rubber drawn with a body's matrix or
                         // material, owner's videos 2026-12-05: yellow tyres on the rodotrem): on the unit's own tyre
                         // it is a wheel, whatever drew it.
@@ -1177,11 +1207,26 @@ float4 CompPS(VSOut inp) : SV_Target {
                     chassisPos = tc;
                 }
             }
+            if (!tyreByCircle) {
+                [unroll] for (uint mu = 0u; mu < 5u; mu++) {
+                    if (mudguardLip || gUnitMeta[mu].y < 0.5) continue;
+                    float3 mc = mul(gInvUnitMV[mu], float4(viewPos, 1.0)).xyz;
+                    if (onMudguard(mu, mc)) {
+                        mudguardLip = true;
+                        unitIdx = mu;
+                        chassisPos = mc;
+                    }
+                }
+            }
         }
         computeEdgeSafeBasis(dPx, maxD, rawD, viewPos, gInvUnitMV[unitIdx], zSpan, nrm, meterPerPx);
-        if (!tyreByCircle && hiddenTrailerTag && gRainExtra.z > 0.5) return float4(0.35, 0.35, 0.35, 0.70);
+        if (!tyreByCircle && !mudguardLip && hiddenTrailerTag && gRainExtra.z > 0.5) return float4(0.35, 0.35, 0.35, 0.70);
         if (tyreByCircle) {
             isWheel = true;
+            taggedHit = true;
+            matTagged = true;
+            sp = chassisPos;
+        } else if (mudguardLip) {
             taggedHit = true;
             matTagged = true;
             sp = chassisPos;
