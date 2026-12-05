@@ -658,7 +658,14 @@ unsafe extern "system" fn draw_indexed(this: *mut c_void, count: u32, start: u32
         if armed() {
             guarded(|| on_draw(this, "DrawIndexed", count, start, base));
         }
+        let probe_pixels = crate::dirt_trace::enabled() && crate::dirt_render::has_active_piece();
+        if probe_pixels {
+            guarded(|| crate::dirt_trace::original_begin(this, crate::dirt_render::current_is_wheel()));
+        }
         original(this, count, start, base);
+        if probe_pixels {
+            guarded(|| crate::dirt_trace::original_end(this));
+        }
         sample_scene_draw(this);
         if !crate::hooks::in_westplay()
             && (crate::dirt_render::has_active_piece() || crate::dirt_render::wants_material_tags())
@@ -676,6 +683,9 @@ unsafe extern "system" fn draw(this: *mut c_void, count: u32, start: u32) {
         }
         if armed() {
             guarded(|| on_draw(this, "Draw", count, start, 0));
+        }
+        if crate::dirt_trace::enabled() && crate::dirt_render::has_active_piece() {
+            crate::dirt_trace::on_nonindexed();
         }
         let original: DrawFn = std::mem::transmute(DRAW.original(this));
         original(this, count, start)
@@ -702,7 +712,14 @@ unsafe extern "system" fn draw_indexed_instanced(
         if armed() {
             guarded(|| on_draw(this, "DrawIndexedInstanced", count, start, base));
         }
+        let probe_pixels = crate::dirt_trace::enabled() && crate::dirt_render::has_active_piece();
+        if probe_pixels {
+            guarded(|| crate::dirt_trace::original_begin(this, crate::dirt_render::current_is_wheel()));
+        }
         original(this, count, instances, start, base, first_instance);
+        if probe_pixels {
+            guarded(|| crate::dirt_trace::original_end(this));
+        }
         sample_scene_draw(this);
         if !crate::hooks::in_westplay()
             && (crate::dirt_render::has_active_piece() || crate::dirt_render::wants_material_tags())
@@ -724,6 +741,9 @@ unsafe extern "system" fn draw_instanced(this: *mut c_void, count: u32, instance
         }
         if armed() {
             guarded(|| on_draw(this, "DrawInstanced", count, start, 0));
+        }
+        if crate::dirt_trace::enabled() && crate::dirt_render::has_active_piece() {
+            crate::dirt_trace::on_nonindexed();
         }
         let original: DrawInstancedFn = std::mem::transmute(DRAW_INSTANCED.original(this));
         original(this, count, instances, start, first)

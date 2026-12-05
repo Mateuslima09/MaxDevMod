@@ -157,6 +157,9 @@ pub(super) static CAM_LAG: Mutex<Option<[f64; 3]>> = Mutex::new(None);
 pub(super) fn learn_cam_lag() {
     let locked = FRAME_CAM_IMP.lock().unwrap_or_else(|e| e.into_inner()).map(|(_, _, _, c)| c);
     let reported = *CAM_AT_GBUFFER.lock().unwrap_or_else(|e| e.into_inner());
+    if crate::dirt_trace::enabled() {
+        trace_frame_end(locked, reported);
+    }
     let mut lag = CAM_LAG.lock().unwrap_or_else(|e| e.into_inner());
     match (locked, reported) {
         (Some(l), Some(r)) => {
@@ -167,6 +170,35 @@ pub(super) fn learn_cam_lag() {
             *lag = lag.map(|d| d.map(|v| v * 0.85)).filter(|d| d.iter().any(|v| v.abs() > 0.02));
         }
     }
+}
+
+/// The probes' frame end: how far the estimate used before the lock was from the locked camera, and each tyre miss
+/// redone with the locked camera.
+fn trace_frame_end(locked: Option<[f64; 3]>, reported: Option<[f64; 3]>) {
+    let dist = |a: [f64; 3], b: [f64; 3]| ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt();
+    let standing = f32::from_bits(SPEED_MPS.load(Ordering::Relaxed)).abs() < 1.0;
+    let (pred_err, lag) = match (locked, reported) {
+        (Some(l), Some(r)) => (standing.then(|| dist(l, lag_corrected(r))), Some(dist(l, r))),
+        _ => (None, None),
+    };
+    let poses = *POSES_SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner());
+    let wheels = WHEELS_SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let redo = |t: [f32; 3], view: M3| -> Option<(u8, f32)> {
+        let cam = locked?;
+        let world: [f64; 3] =
+            std::array::from_fn(|i| cam[i] + f64::from(view[0][i] * t[0] + view[1][i] * t[1] + view[2][i] * t[2]));
+        poses
+            .iter()
+            .enumerate()
+            .filter_map(|(u, pose)| {
+                let loc = pose.as_ref()?.world_to_local(world);
+                let d = wheels[u].iter().map(|w| dist3(*w, loc)).fold(f32::INFINITY, f32::min);
+                d.is_finite().then_some((u as u8, d))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .filter(|(_, d)| *d < 1.5)
+    };
+    crate::dirt_trace::on_frame_end(locked.is_some(), pred_err, lag, &redo);
 }
 
 /// The camera position to use before this frame locks: the reported one corrected by the last lag. Not when driving:
@@ -808,7 +840,14 @@ pub unsafe fn on_vs_constant_buffers1(
         crate::dirt_render::set_current_piece(None);
         return;
     }
+    let trace = crate::dirt_trace::enabled();
+    if trace {
+        crate::dirt_trace::on_read();
+    }
     if READS.fetch_add(1, Ordering::Relaxed) >= MAX_READS {
+        if trace {
+            crate::dirt_trace::on_read_cap();
+        }
         crate::dirt_render::set_current_piece(None);
         return;
     }
@@ -1050,6 +1089,9 @@ pub unsafe fn on_vs_constant_buffers1(
                                 };
                                 if better {
                                     *fci = Some((is_tractor, entry_votes, entry_cost, entry_cam));
+                                    if crate::dirt_trace::enabled() {
+                                        crate::dirt_trace::on_lock();
+                                    }
                                 }
                             }
                         }
@@ -1280,21 +1322,53 @@ pub unsafe fn on_vs_constant_buffers1(
                         Some((u, d, pose.axes[0]))
                     }).min_by(|a, b| a.1.total_cmp(&b.1));
                     if let Some((u, d, right)) = near
-                        && d < 0.9
+                        && d < 1.5
                     {
                         let axle = (wheel_axis_w[0] * right[0] + wheel_axis_w[1] * right[1] + wheel_axis_w[2] * right[2]).abs();
-                        let what = match best_match {
-                            Some((m, _, true)) => format!("roda u{m}"),
-                            Some((m, _, false)) => format!("carroceria u{m}"),
-                            None => "nada".into(),
-                        };
-                        crate::dirt_probe::note_wheel_outcome(format!(
-                            "{what} | cubo u{u} a {:.1} m, eixo {:.1}, vertical {:.1}, camera {}",
-                            d,
-                            axle,
-                            wheel_axis_w[1],
-                            if frame_cam.is_some() { "travada" } else { "prevista" }
-                        ));
+                        if d < 0.9 {
+                            let what = match best_match {
+                                Some((m, _, true)) => format!("roda u{m}"),
+                                Some((m, _, false)) => format!("carroceria u{m}"),
+                                None => "nada".into(),
+                            };
+                            crate::dirt_probe::note_wheel_outcome(format!(
+                                "{what} | cubo u{u} a {:.1} m, eixo {:.1}, vertical {:.1}, camera {}",
+                                d,
+                                axle,
+                                wheel_axis_w[1],
+                                if frame_cam.is_some() { "travada" } else { "prevista" }
+                            ));
+                        }
+                        // The body test's values for the hub's unit, and where the pivot sits in it.
+                        let tests = poses[u].as_ref().map_or_else(String::new, |pose| {
+                            let cand = mul3(&rot, &pose.axes);
+                            let align = (0..3)
+                                .map(|r| cand[r][0] * view_rot[r][0] + cand[r][1] * view_rot[r][1] + cand[r][2] * view_rot[r][2])
+                                .fold(1.0f32, f32::min);
+                            let loc = pose.world_to_local(piece_world);
+                            format!(
+                                "testes: alinhamento {align:.2}, inclinacao {:.2}, prumo {:.2}, pivo local x {:.2} alt {:.2} z {:.2}, folga z {z_pad:.2}, personagem {}",
+                                cand[0][1],
+                                cand[1][1],
+                                loc[0],
+                                loc[1],
+                                loc[2],
+                                walker_dist.map_or("longe".into(), |w| format!("{w:.1} m"))
+                            )
+                        });
+                        if crate::dirt_trace::enabled() {
+                            crate::dirt_trace::on_hub_draw(crate::dirt_trace::HubDraw {
+                                unit_near: u as u8,
+                                hub_d: d,
+                                axle,
+                                vertical: wheel_axis_w[1],
+                                locked: frame_cam.is_some(),
+                                outcome: best_match.map(|(m, _, w)| (m, w)),
+                                t,
+                                view: view_rot,
+                                tests,
+                            });
+                        }
                     }
                 }
                 if let Some((unit_idx, _, is_wheel)) = best_match
@@ -1327,6 +1401,9 @@ pub unsafe fn on_vs_constant_buffers1(
         note_truck_miss([mv[0][3], mv[1][3], mv[2][3]], &format!("nao casou ({align})"));
     }
     let unmatched = matched_piece.is_none();
+    if crate::dirt_trace::enabled() {
+        crate::dirt_trace::on_match(matched_piece.map(|p| (p.unit_idx, p.is_wheel)));
+    }
     crate::dirt_render::set_current_piece(matched_piece);
     if unmatched && crate::dirt_render::wants_material_tags() {
         crate::dirt_render::set_material_near(pivot_near_units([mv[0][3], mv[1][3], mv[2][3]]));

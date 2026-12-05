@@ -18,6 +18,7 @@ mod d3d;
 mod dirt;
 mod dirt_probe;
 mod dirt_render;
+mod dirt_trace;
 mod fade;
 mod fleet;
 mod float_screen;

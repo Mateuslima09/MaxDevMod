@@ -62,6 +62,11 @@ pub fn in_draw() -> bool {
     IN_DRAW.load(Ordering::Acquire)
 }
 
+/// Whether the piece bound now was taken for a wheel (the probes' pixel count).
+pub fn current_is_wheel() -> bool {
+    CURRENT_PIECE.lock().unwrap_or_else(|e| e.into_inner()).is_some_and(|p| p.is_wheel)
+}
+
 pub fn has_active_piece() -> bool {
     HAS_ACTIVE_PIECE.load(Ordering::Acquire) && PASS_READY.load(Ordering::Acquire)
 }
@@ -1893,12 +1898,35 @@ pub fn end_frame() {
 /// # Safety
 /// Must be called immediately after the original vehicle draw on the game's immediate context.
 pub unsafe fn tag_current_draw(context_raw: *mut c_void, draw_fn: impl FnOnce()) {
+    // SAFETY: as this function's contract says.
+    let kind = unsafe { tag_current_draw_inner(context_raw, draw_fn) };
+    if crate::dirt_trace::enabled() {
+        if let Some(kind) = kind {
+            crate::dirt_trace::on_tag(kind);
+        }
+        if !matches!(kind, Some(k) if is_tagged(k)) {
+            crate::dirt_trace::tag_skipped();
+        }
+    }
+}
+
+fn is_tagged(kind: crate::dirt_trace::TagKind) -> bool {
+    use crate::dirt_trace::TagKind as K;
+    matches!(kind, K::Geometry | K::MatWheelNear | K::MatWheelFar | K::MatBodyNear | K::MatBodyFar)
+}
+
+/// [`tag_current_draw`]'s work: how its tag came out (`None`: not a draw of ours to look at).
+///
+/// # Safety
+/// As [`tag_current_draw`].
+unsafe fn tag_current_draw_inner(context_raw: *mut c_void, draw_fn: impl FnOnce()) -> Option<crate::dirt_trace::TagKind> {
+    use crate::dirt_trace::TagKind as K;
     let matched = *CURRENT_PIECE.lock().unwrap_or_else(|e| e.into_inner());
     // SAFETY: live immediate context on the render thread inside DrawIndexed*.
     unsafe {
-        let Some(context) = ID3D11DeviceContext::from_raw_borrowed(&context_raw) else { return };
+        let Some(context) = ID3D11DeviceContext::from_raw_borrowed(&context_raw) else { return None };
         if context.GetType() != windows::Win32::Graphics::Direct3D11::D3D11_DEVICE_CONTEXT_IMMEDIATE {
-            return;
+            return None;
         }
         // Not matched by geometry: tagged still when drawn with a truck body material, in view space (the composite
         // finds the unit). Identity "piece" transform: the tag keeps the view position.
@@ -1909,23 +1937,23 @@ pub unsafe fn tag_current_draw(context_raw: *mut c_void, draw_fn: impl FnOnce())
                 let mut ps: Option<ID3D11PixelShader> = None;
                 context.PSGetShader(&mut ps, None, None);
                 let raw = ps.as_ref().map_or(0, |p| p.as_raw() as usize);
-                let Some(inv_proj) = *LAST_INV_PROJ.lock().unwrap_or_else(|e| e.into_inner()) else { return };
-                let Some(wheel) = crate::dirt_probe::vehicle_material(raw) else { return };
+                let Some(inv_proj) = *LAST_INV_PROJ.lock().unwrap_or_else(|e| e.into_inner()) else { return Some(K::NoProjection) };
+                let Some(wheel) = crate::dirt_probe::vehicle_material(raw) else { return Some(K::MatRefused) };
                 material_wheel = wheel;
                 let identity = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
                 (ActivePiece { unit_idx: 0, is_wheel: false, inv_piece_mv: identity, inv_proj }, true)
             }
         };
         let guard = RENDERER.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(Ok(r)) = guard.as_ref() else { return };
-        let Some(targets) = r.targets.as_ref() else { return };
+        let Some(Ok(r)) = guard.as_ref() else { return Some(K::NoTargets) };
+        let Some(targets) = r.targets.as_ref() else { return Some(K::NoTargets) };
 
         // Read the game's active viewport to match SV_Position -> NDC mapping identically.
         let mut vp_count = 1u32;
         let mut vp = D3D11_VIEWPORT::default();
         context.RSGetViewports(&mut vp_count, Some(&mut vp));
         if vp_count == 0 || vp.Width < 1.0 || vp.Height < 1.0 {
-            return;
+            return Some(K::BadViewport);
         }
 
         // Save the minimal game pipeline state we touch.
@@ -1933,7 +1961,7 @@ pub unsafe fn tag_current_draw(context_raw: *mut c_void, draw_fn: impl FnOnce())
         let mut prev_dsv: Option<ID3D11DepthStencilView> = None;
         context.OMGetRenderTargets(Some(&mut prev_rtvs), Some(&mut prev_dsv));
         if prev_dsv.is_none() {
-            return;
+            return Some(K::NoDepthBuffer);
         }
         let mut prev_ds: Option<ID3D11DepthStencilState> = None;
         let mut prev_stencil_ref = 0u32;
@@ -1945,7 +1973,7 @@ pub unsafe fn tag_current_draw(context_raw: *mut c_void, draw_fn: impl FnOnce())
             let mut ds_desc = D3D11_DEPTH_STENCIL_DESC::default();
             ds.GetDesc(&mut ds_desc);
             if !ds_desc.DepthEnable.as_bool() {
-                return;
+                return Some(K::DepthTestOff);
             }
         }
 
@@ -1980,7 +2008,7 @@ pub unsafe fn tag_current_draw(context_raw: *mut c_void, draw_fn: impl FnOnce())
         };
         let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
         if context.Map(&r.tag_cb, 0, D3D11_MAP_WRITE_DISCARD, 0, Some(&mut mapped)).is_err() {
-            return;
+            return Some(K::MapFailed);
         }
         std::ptr::copy_nonoverlapping(&tag_data, mapped.pData as *mut TagConstants, 1);
         context.Unmap(&r.tag_cb, 0);
@@ -1997,7 +2025,14 @@ pub unsafe fn tag_current_draw(context_raw: *mut c_void, draw_fn: impl FnOnce())
         context.PSSetShader(&r.tag_ps, None);
         context.PSSetConstantBuffers(0, Some(&[Some(r.tag_cb.clone())]));
 
+        let trace = crate::dirt_trace::enabled() && !by_material;
+        if trace {
+            crate::dirt_trace::tag_query(context, true);
+        }
         draw_fn();
+        if trace {
+            crate::dirt_trace::tag_query(context, false);
+        }
         TAGGED_THIS_FRAME.fetch_add(1, Ordering::Relaxed);
 
         // Restore the game's G-buffer pipeline state identically.
@@ -2007,6 +2042,13 @@ pub unsafe fn tag_current_draw(context_raw: *mut c_void, draw_fn: impl FnOnce())
         context.PSSetShader(prev_ps.as_ref(), None);
         context.PSSetConstantBuffers(0, Some(&prev_cb0));
         IN_DRAW.store(false, Ordering::Release);
+        Some(match (by_material, material_wheel, MATERIAL_NEAR.load(Ordering::Acquire)) {
+            (false, _, _) => K::Geometry,
+            (true, true, true) => K::MatWheelNear,
+            (true, true, false) => K::MatWheelFar,
+            (true, false, true) => K::MatBodyNear,
+            (true, false, false) => K::MatBodyFar,
+        })
     }
 }
 

@@ -223,3 +223,11 @@ dia; `dirt: ground colour r g b` no log). Próximo: reconhecer as peças pelos d
   segue o personagem, e os pivôs dos pneus caíam longe dos cubos. Agora o atraso do último quadro travado
   (`CAM_LAG`, aprendido em `on_present`) corrige a estimativa parado (andando, a fase aprendida já faz isso), e antes
   da trava o pneu alcança seu cubo a até 0,75 m (0,45 m travada).
+- Sondas (`crates/plugin/src/dirt_trace.rs`, só com o Ver peças ligado), para achar a causa de um pisca pelo log:
+  uma linha por segundo `sonda HH:MM:SS` (hora UTC, a mesma do nome dos vídeos do Windows) com: quadros e em quantos
+  a câmera travou (em que desenho), erro da previsão de câmera e atraso do jogo, rodas e peças casadas por quadro e
+  unidade (mín-máx) e quadros em que faltou parte delas, pneus não tomados por roda (pretos/amarelos, e se a câmera
+  certa os acertaria ou se o pivô da própria peça é que está longe), como cada marca saiu (geometria, material, ou por
+  que não), peças casadas sem marca, desenhos sem índice (nunca marcados), teto de leituras, e (consultas de oclusão)
+  quantos pixels a marca cobriu do que a peça desenhou. E uma linha `sonda falha` por pneu perdido, com os valores
+  dos testes. Para ler: casar a hora do vídeo (nome do arquivo + segundos) com a linha `sonda` daquele segundo.
