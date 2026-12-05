@@ -305,3 +305,13 @@ outro não. Cada classificação tem seu padrão de sujeira, e a troca pisca. A 
 essas peças, com votos de roda e de carroceria (metade a cada 40, para contar só os últimos segundos). A peça fica com
 o que foi mais vezes. Num quadro em que nada a casa, a lembrança devolve a unidade e a classificação. O pneu mesmo
 (pivô a menos de 8 cm do cubo) não entra na memória: o casamento dele já é firme e ele gira.
+
+### Piscada amarela na beirada de baixo do paralama (vídeo 2026-12-05 20:46)
+
+Nos quadros com piscada, o pneu de trás estava azul-escuro (casado pelo desenho) e a beirada de baixo do paralama
+ficava amarela. Nos outros quadros o pneu estava azul-claro e a beirada magenta. Causa: as marcas de geometria e de
+material têm profundidades separadas. O pneu, marcado pela geometria, não é tapado pelo paralama, marcado pelo
+material. No composto a geometria ganhava sempre que passava na folga (0,35% da profundidade), e o paralama fica
+poucos centímetros na frente do pneu. A beirada virava "pixel do desenho do pneu fora do pneu", ou seja, carroceria
+amarela. Agora, quando as duas marcas são vistas, ganha a que está mais na frente (a de material quando passa a de
+geometria por mais de 2e-6 em Z invertido; um decalque IGUAL fica empatado e segue com a geometria).

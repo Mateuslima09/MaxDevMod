@@ -970,13 +970,19 @@ float4 CompPS(VSOut inp) : SV_Target {
     float rawD = gDepth.Load(int3(dPx, 0));
     if (rawD <= gViewport.z + 1e-6) discard;
 
-    // The geometry's piece first; the material's where none is there or it is covered.
+    // The geometry's piece first; the material's where none is there or it is covered, or where both are seen and
+    // the material's lies in front (reversed Z: the greater). The two tags keep separate depths, so a piece tagged by
+    // geometry just behind one tagged by material passes the tolerance too (owner's video 2026-12-05 20:46: the rear
+    // mudguards' lower edge, a few cm in front of its tyre, went yellow in the frames the tyre's draw was matched:
+    // taken for that draw's pixel off the tyre).
     {
         bool geoSeen = pData.a >= 0.5 && rawD <= pDepthSel + 0.00008 + rawD * 0.0035;
         float4 mData = gMatPos.Load(int3(pPx, 0));
-        if (!geoSeen && mData.a >= 29.5) {
+        if (mData.a >= 29.5) {
             float mDepth = gMatDepth.Load(int3(pPx, 0));
-            if (pData.a < 0.5 || rawD <= mDepth + 0.00008 + rawD * 0.0035) {
+            bool matSeen = rawD <= mDepth + 0.00008 + rawD * 0.0035;
+            bool matNearer = matSeen && mDepth > pDepthSel + 0.000002;
+            if ((!geoSeen && (pData.a < 0.5 || matSeen)) || (geoSeen && matNearer)) {
                 pData = mData;
                 pDepthSel = mDepth;
             }
