@@ -163,6 +163,8 @@ struct SecAcc {
     occl_body: u32,
     occl_body_zero: u32,
     occl_body_cover: f64,
+    /// By how the game drew it: draws, tags with no pixel, summed coverage.
+    sigs: std::collections::HashMap<String, (u32, u32, f64)>,
     fails_written: u32,
 }
 
@@ -195,6 +197,7 @@ impl Default for SecAcc {
             occl_body: 0,
             occl_body_zero: 0,
             occl_body_cover: 0.0,
+            sigs: std::collections::HashMap::new(),
             fails_written: 0,
         }
     }
@@ -394,6 +397,7 @@ fn write_second(s: &SecAcc) {
     let mut wheel_txt = Vec::new();
     let mut missing_txt = Vec::new();
     let mut body_txt = Vec::new();
+    let mut dips_txt = Vec::new();
     for u in 0..5 {
         let w_max = s.per_frame.iter().map(|f| f.0[u]).max().unwrap_or(0);
         let w_min = s.per_frame.iter().map(|f| f.0[u]).min().unwrap_or(0);
@@ -410,6 +414,18 @@ fn write_second(s: &SecAcc) {
         if short_w + short_b > 0 {
             missing_txt.push(format!("u{u} rodas {short_w} pecas {short_b}"));
         }
+        // A frame below both its neighbours: a one-frame flicker (not the camera panning away, which lasts).
+        let dips = s
+            .per_frame
+            .windows(3)
+            .filter(|w| {
+                let (a, b, c) = (f64::from(w[0].0[u]), f64::from(w[1].0[u]), f64::from(w[2].0[u]));
+                a >= 4.0 && c >= 4.0 && b < a * 0.85 && b < c * 0.85
+            })
+            .count();
+        if dips > 0 {
+            dips_txt.push(format!("u{u} {dips}"));
+        }
     }
     let tags: Vec<String> = s
         .tags
@@ -417,6 +433,13 @@ fn write_second(s: &SecAcc) {
         .enumerate()
         .filter(|(_, n)| **n > 0)
         .map(|(i, n)| format!("{} {n}", TagKind::name_at(i)))
+        .collect();
+    let mut sigs: Vec<_> = s.sigs.iter().collect();
+    sigs.sort_by_key(|(_, v)| std::cmp::Reverse(v.0));
+    let sigs_txt: Vec<String> = sigs
+        .iter()
+        .take(6)
+        .map(|(k, v)| format!("[{k}: {} desenhos, {} sem marca, cobertura {:.0}%]", v.0, v.1, v.2 / f64::from(v.0.max(1)) * 100.0))
         .collect();
     let occl = if s.occl_wheel + s.occl_body > 0 {
         format!(
@@ -432,8 +455,9 @@ fn write_second(s: &SecAcc) {
         String::new()
     };
     log!(
-        "sonda {} | quadros {frames}, camera travada em {} (no desenho ~{} de ~{}, o mais tarde {}), desenhos de roda antes da trava {} | previsao errou {:.2} m em media, {:.2} no maximo; atraso do jogo ate {:.2} m | rodas casadas por quadro: {} | pecas casadas por quadro: {} | quadros faltando: {} | pneus nao tomados por roda: pretos {} amarelos {} (camera {}, a propria peca {}) | marcas: {} | casada sem marca {} | sem indice {} | teto de leituras {}{}",
+        "sonda {} | piscas de 1 quadro nas rodas: {} | quadros {frames}, camera travada em {} (no desenho ~{} de ~{}, o mais tarde {}), desenhos de roda antes da trava {} | previsao errou {:.2} m em media, {:.2} no maximo; atraso do jogo ate {:.2} m | rodas casadas por quadro: {} | pecas casadas por quadro: {} | quadros faltando: {} | pneus nao tomados por roda: pretos {} amarelos {} (camera {}, a propria peca {}) | marcas: {} | casada sem marca {} | sem indice {} | teto de leituras {}{}{}",
         clock(utc_now_ms()),
+        if dips_txt.is_empty() { "nenhum".into() } else { dips_txt.join(", ") },
         s.locked,
         if s.locked > 0 { s.lock_idx_sum / u64::from(s.locked) } else { 0 },
         s.draws_sum / u64::from(frames),
@@ -453,7 +477,8 @@ fn write_second(s: &SecAcc) {
         s.matched_untagged,
         s.nonindexed,
         s.read_cap,
-        occl
+        occl,
+        if sigs_txt.is_empty() { String::new() } else { format!(" | como o jogo desenhou: {}", sigs_txt.join(" ")) }
     );
 }
 
@@ -463,6 +488,8 @@ struct Slot {
     orig: ID3D11Query,
     tag: ID3D11Query,
     wheel: bool,
+    /// How the game drew it and how the tag tested (`tag_signature`).
+    sig: String,
     /// 0 free, 1 original running, 2 original done, 3 tag done.
     state: u8,
     issued: Instant,
@@ -523,7 +550,7 @@ unsafe fn poll(pool: &mut Pool, context: &ID3D11DeviceContext) {
         if ha.0 == 0 && hb.0 == 0 {
             slot.state = 0;
             if a > 0 {
-                results.push((slot.wheel, a, b));
+                results.push((slot.wheel, a, b, std::mem::take(&mut slot.sig)));
             }
         } else if ha.0 < 0 || hb.0 < 0 || slot.issued.elapsed().as_secs() >= 2 {
             slot.state = 0;
@@ -533,8 +560,16 @@ unsafe fn poll(pool: &mut Pool, context: &ID3D11DeviceContext) {
         return;
     }
     let mut t = TRACE.lock().unwrap_or_else(|e| e.into_inner());
-    for (wheel, a, b) in results {
+    for (wheel, a, b, sig) in results {
         let cover = (b as f64 / a as f64).min(1.0);
+        if !sig.is_empty() && (t.sec.sigs.len() < 40 || t.sec.sigs.contains_key(&sig)) {
+            let e = t.sec.sigs.entry(format!("{} {sig}", if wheel { "roda" } else { "peca" })).or_insert((0, 0, 0.0));
+            e.0 += 1;
+            if b == 0 {
+                e.1 += 1;
+            }
+            e.2 += cover;
+        }
         if wheel {
             t.sec.occl_wheel += 1;
             t.sec.occl_wheel_cover += cover;
@@ -582,7 +617,7 @@ pub unsafe fn original_begin(context_raw: *mut c_void, wheel: bool) {
                 return;
             }
             let (Some(a), Some(b)) = (a, b) else { return };
-            pool.slots.push(Slot { orig: a, tag: b, wheel, state: 0, issued: Instant::now() });
+            pool.slots.push(Slot { orig: a, tag: b, wheel, sig: String::new(), state: 0, issued: Instant::now() });
         }
         let Some(i) = pool.slots.iter().position(|s| s.state == 0) else {
             pool.current = None;
@@ -590,6 +625,7 @@ pub unsafe fn original_begin(context_raw: *mut c_void, wheel: bool) {
         };
         let slot = &mut pool.slots[i];
         slot.wheel = wheel;
+        slot.sig.clear();
         slot.state = 1;
         slot.issued = Instant::now();
         context.Begin(&slot.orig);
@@ -631,6 +667,14 @@ pub unsafe fn tag_query(context: &ID3D11DeviceContext, begin: bool) {
             slot.state = 3;
             pool.current = None;
         }
+    }
+}
+
+/// How the game drew the piece whose tag is about to draw (depth test, writes, blending, bias) and how the tag tests.
+pub fn tag_signature(sig: String) {
+    let mut pool = POOL.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(i) = pool.current {
+        pool.slots[i].sig = sig;
     }
 }
 

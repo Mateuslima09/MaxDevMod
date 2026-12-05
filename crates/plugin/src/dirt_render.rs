@@ -28,7 +28,8 @@ use windows::Win32::Graphics::Direct3D::{D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST, ID
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_BIND_CONSTANT_BUFFER, D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_BLEND_DESC,
     D3D11_BLEND_INV_SRC_ALPHA, D3D11_BLEND_ONE, D3D11_BLEND_OP_ADD, D3D11_BLEND_SRC_ALPHA, D3D11_BOX,
-    D3D11_BUFFER_DESC, D3D11_COLOR_WRITE_ENABLE_ALL, D3D11_COMPARISON_EQUAL, D3D11_CREATE_DEVICE_SINGLETHREADED,
+    D3D11_BUFFER_DESC, D3D11_COLOR_WRITE_ENABLE_ALL, D3D11_COMPARISON_EQUAL, D3D11_COMPARISON_GREATER,
+    D3D11_COMPARISON_GREATER_EQUAL, D3D11_COMPARISON_LESS, D3D11_COMPARISON_LESS_EQUAL, D3D11_CREATE_DEVICE_SINGLETHREADED,
     D3D11_CULL_NONE, D3D11_DEPTH_STENCIL_DESC, D3D11_DEPTH_WRITE_MASK_ZERO, D3D11_FILL_SOLID,
     D3D11_CPU_ACCESS_READ, D3D11_FILTER_MIN_MAG_MIP_LINEAR, D3D11_MAP_FLAG_DO_NOT_WAIT, D3D11_MAP_READ,
     D3D11_MAP_WRITE_DISCARD, D3D11_USAGE_STAGING, D3D11_MAPPED_SUBRESOURCE, D3D11_RASTERIZER_DESC,
@@ -308,6 +309,10 @@ struct Renderer {
     tag_ps: ID3D11PixelShader,
     tag_cb: ID3D11Buffer,
     depth_eq_ro: ID3D11DepthStencilState,
+    /// The tolerant tests, for an opaque draw that writes depth: its own surface or a hair in front of it, by the
+    /// game's depth direction (with [`biased_raster`] nudging the tag a hair toward the camera).
+    depth_ge_ro: ID3D11DepthStencilState,
+    depth_le_ro: ID3D11DepthStencilState,
     blend_opaque: ID3D11BlendState,
     targets: Option<PieceTargets>,
     // Composite pass (runs once during Present)
@@ -1660,6 +1665,19 @@ impl Renderer {
             let mut depth_eq_ro = None;
             device.CreateDepthStencilState(&ds_eq, Some(&mut depth_eq_ro)).map_err(|e| format!("DSEq: {e}"))?;
             let depth_eq_ro = depth_eq_ro.ok_or("DSEq null")?;
+            let make_ds = |func| -> Result<ID3D11DepthStencilState, String> {
+                let desc = D3D11_DEPTH_STENCIL_DESC {
+                    DepthEnable: true.into(),
+                    DepthWriteMask: D3D11_DEPTH_WRITE_MASK_ZERO,
+                    DepthFunc: func,
+                    ..Default::default()
+                };
+                let mut out = None;
+                device.CreateDepthStencilState(&desc, Some(&mut out)).map_err(|e| format!("DSTol: {e}"))?;
+                out.ok_or_else(|| "DSTol null".into())
+            };
+            let depth_ge_ro = make_ds(D3D11_COMPARISON_GREATER_EQUAL)?;
+            let depth_le_ro = make_ds(D3D11_COMPARISON_LESS_EQUAL)?;
 
             let ds_off = D3D11_DEPTH_STENCIL_DESC {
                 DepthEnable: false.into(),
@@ -1757,6 +1775,8 @@ impl Renderer {
                 tag_ps,
                 tag_cb,
                 depth_eq_ro,
+                depth_ge_ro,
+                depth_le_ro,
                 blend_opaque,
                 targets: None,
                 comp_vs,
@@ -1892,6 +1912,46 @@ pub fn end_frame() {
     CLEARED_THIS_FRAME.store(false, Ordering::Release);
 }
 
+/// The game's rasterizer states copied with the tag's nudge toward the camera, by (state, direction).
+struct BiasedRaster(std::collections::HashMap<(usize, i8), ID3D11RasterizerState>);
+// SAFETY: used only on the game's render thread, under the mutex.
+unsafe impl Send for BiasedRaster {}
+static BIASED_RASTER: std::sync::LazyLock<Mutex<BiasedRaster>> =
+    std::sync::LazyLock::new(|| Mutex::new(BiasedRaster(std::collections::HashMap::new())));
+
+/// The game's rasterizer state `game` (its default when none) with its depth bias moved a hair toward the camera
+/// (`dir` +1: greater depth is nearer, reversed Z; -1: smaller is): ~1e-4 of the depth and a pixel's slope, far under
+/// what separates a mudguard from its tyre, enough for the depth the piece left to differ in its last bits.
+fn biased_raster(device: &ID3D11Device, game: Option<&ID3D11RasterizerState>, dir: i8) -> Option<ID3D11RasterizerState> {
+    let key = (game.map_or(0, |g| g.as_raw() as usize), dir);
+    let mut cache = BIASED_RASTER.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(rs) = cache.0.get(&key) {
+        return Some(rs.clone());
+    }
+    if cache.0.len() >= 256 {
+        cache.0.clear();
+    }
+    let mut desc = D3D11_RASTERIZER_DESC {
+        FillMode: D3D11_FILL_SOLID,
+        CullMode: windows::Win32::Graphics::Direct3D11::D3D11_CULL_BACK,
+        DepthClipEnable: true.into(),
+        ..Default::default()
+    };
+    if let Some(g) = game {
+        // SAFETY: a live rasterizer state the game bound.
+        unsafe { g.GetDesc(&mut desc) };
+    }
+    let sign = i32::from(dir);
+    desc.DepthBias = desc.DepthBias.saturating_add(1000 * sign);
+    desc.SlopeScaledDepthBias += f32::from(dir);
+    let mut out = None;
+    // SAFETY: the game's live device.
+    unsafe { device.CreateRasterizerState(&desc, Some(&mut out)) }.ok()?;
+    let rs = out?;
+    cache.0.insert(key, rs.clone());
+    Some(rs)
+}
+
 /// Re-invokes the current vehicle piece's `DrawIndexed` / `DrawIndexedInstanced` into our per-piece
 /// `piece_pos_tex` + `piece_depth_tex` using the game's own Vertex Shader, buffers, and Depth Buffer.
 ///
@@ -1969,12 +2029,14 @@ unsafe fn tag_current_draw_inner(context_raw: *mut c_void, draw_fn: impl FnOnce(
         // Only skip draws that disable depth testing (UI/HUD/sky).
         // Because our tag pass uses `DepthFunc = EQUAL` (`depth_eq_ro`), true translucent draws that never wrote
         // depth (glass, dust particles, smoke) automatically fail hardware `EQUAL` (0 pixels tagged!).
+        let mut game_ds: Option<D3D11_DEPTH_STENCIL_DESC> = None;
         if let Some(ds) = prev_ds.as_ref() {
             let mut ds_desc = D3D11_DEPTH_STENCIL_DESC::default();
             ds.GetDesc(&mut ds_desc);
             if !ds_desc.DepthEnable.as_bool() {
                 return Some(K::DepthTestOff);
             }
+            game_ds = Some(ds_desc);
         }
 
         let mut prev_bs: Option<ID3D11BlendState> = None;
@@ -2020,7 +2082,51 @@ unsafe fn tag_current_draw_inner(context_raw: *mut c_void, draw_fn: impl FnOnce(
             (&targets.pos_rtv, &targets.depth_rtv)
         };
         context.OMSetRenderTargets(Some(&[Some(pos_rtv.clone()), Some(depth_rtv.clone())]), prev_dsv.as_ref());
-        context.OMSetDepthStencilState(&r.depth_eq_ro, prev_stencil_ref);
+        // EQUAL to the depth the piece just left (owner's video and the probes, 2026-12-05: a matched tyre's tag drew
+        // 0 pixels in 5-10% of draws and covered ~88% on average; the tractor's rear tyre showed a red ring, the box
+        // guess, where its tag missed). An opaque piece (no blending) is tagged on its own surface or a hair in front
+        // of it instead; a blended one (glass) keeps EQUAL, so it never tags what lies behind it.
+        let opaque = prev_bs.as_ref().is_none_or(|bs| {
+            let mut d = D3D11_BLEND_DESC::default();
+            bs.GetDesc(&mut d);
+            !d.RenderTarget[0].BlendEnable.as_bool()
+        });
+        let dir = match game_ds.map(|d| d.DepthFunc) {
+            Some(f) if opaque && (f == D3D11_COMPARISON_GREATER || f == D3D11_COMPARISON_GREATER_EQUAL) => 1i8,
+            Some(f) if opaque && (f == D3D11_COMPARISON_LESS || f == D3D11_COMPARISON_LESS_EQUAL) => -1i8,
+            _ => 0i8,
+        };
+        let prev_rs: Option<ID3D11RasterizerState> = context.RSGetState().ok();
+        let tag_rs = if dir != 0 { biased_raster(&r.device, prev_rs.as_ref(), dir) } else { None };
+        if crate::dirt_trace::enabled() && !by_material {
+            let mut rs_desc = D3D11_RASTERIZER_DESC::default();
+            if let Some(rs) = prev_rs.as_ref() {
+                rs.GetDesc(&mut rs_desc);
+            }
+            crate::dirt_trace::tag_signature(format!(
+                "teste {} escrita {} estencil {} mistura {} vies {}/{:.1} | marca {}",
+                game_ds.map_or(0, |d| d.DepthFunc.0),
+                game_ds.map_or(-1, |d| d.DepthWriteMask.0),
+                game_ds.is_some_and(|d| d.StencilEnable.as_bool()),
+                !opaque,
+                rs_desc.DepthBias,
+                rs_desc.SlopeScaledDepthBias,
+                match (dir, tag_rs.is_some()) {
+                    (0, _) => "igual",
+                    (_, true) => "tolerante",
+                    (_, false) => "tolerante-sem-vies",
+                }
+            ));
+        }
+        let tag_ds = match dir {
+            1 => &r.depth_ge_ro,
+            -1 => &r.depth_le_ro,
+            _ => &r.depth_eq_ro,
+        };
+        context.OMSetDepthStencilState(tag_ds, prev_stencil_ref);
+        if let Some(rs) = tag_rs.as_ref() {
+            context.RSSetState(rs);
+        }
         context.OMSetBlendState(&r.blend_opaque, None, 0xFFFF_FFFF);
         context.PSSetShader(&r.tag_ps, None);
         context.PSSetConstantBuffers(0, Some(&[Some(r.tag_cb.clone())]));
@@ -2038,6 +2144,9 @@ unsafe fn tag_current_draw_inner(context_raw: *mut c_void, draw_fn: impl FnOnce(
         // Restore the game's G-buffer pipeline state identically.
         context.OMSetRenderTargets(Some(&prev_rtvs), prev_dsv.as_ref());
         context.OMSetDepthStencilState(prev_ds.as_ref(), prev_stencil_ref);
+        if tag_rs.is_some() {
+            context.RSSetState(prev_rs.as_ref());
+        }
         context.OMSetBlendState(prev_bs.as_ref(), Some(&prev_bf), prev_mask);
         context.PSSetShader(prev_ps.as_ref(), None);
         context.PSSetConstantBuffers(0, Some(&prev_cb0));

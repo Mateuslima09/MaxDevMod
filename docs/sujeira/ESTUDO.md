@@ -231,3 +231,11 @@ dia; `dirt: ground colour r g b` no log). Próximo: reconhecer as peças pelos d
   que não), peças casadas sem marca, desenhos sem índice (nunca marcados), teto de leituras, e (consultas de oclusão)
   quantos pixels a marca cobriu do que a peça desenhou. E uma linha `sonda falha` por pneu perdido, com os valores
   dos testes. Para ler: casar a hora do vídeo (nome do arquivo + segundos) com a linha `sonda` daquele segundo.
+- Primeira leitura das sondas (2026-12-05, vídeo 01:15): com a câmera travada nenhum pneu de verdade escapa do
+  casamento (as "falhas" eram eixos e suspensão, pivô no meio, a 0,8–1,5 m dos cubos). O pisca vinha da marca: a peça
+  casada desenhava e a marca (teste de profundidade IGUAL) saía com 0 pixels em 5–10% das rodas, cobrindo ~88% em
+  média; o anel vermelho do pneu traseiro do cavalo era isso. Agora uma peça opaca (sem mistura) é marcada na própria
+  superfície ou um fio à frente (MAIOR-OU-IGUAL / MENOR-OU-IGUAL conforme o jogo, com o rasterizador do jogo mais um
+  viés de ~1e-4 da profundidade); vidro e o que mistura seguem com IGUAL. A sonda agora diz, por jeito que o jogo
+  desenhou (teste, escrita, estêncil, mistura, viés), quantas marcas saíram vazias e a cobertura, e conta "piscas de
+  1 quadro" (um quadro abaixo dos dois vizinhos), que não confunde com a câmera girando.
