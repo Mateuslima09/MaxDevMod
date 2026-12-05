@@ -288,3 +288,10 @@ sobrou foi a borda preta dos paralamas do rodotrem, sem sujeira: eles são recon
 composto escolhe a unidade por pixel só até `halfX` = 0,95 m do meio, então a borda, sobre a face de fora do pneu,
 era descartada. Agora, na altura das rodas (até o topo do pneu + 0,4 m), a largura vai até o meio do pneu de fora
 + 0,34 m (face de fora e a aba).
+
+**Desfeito (teste do dono, 2026-12-05 ~17:05):** `onMudguard`, o teste único "fora do pneu", a marca própria para
+desenhos com mistura de roda e o padrão de roda sempre pelo cubo pioraram. A textura vazou no asfalto com o caminhão
+balançando (provável: um desenho com mistura casado como roda, como a poeira ou a sombra junto ao pneu, marcado na
+profundidade própria). As rodas voltaram a piscar, e a aba e a faixa sob o paralama ficaram iguais. O código voltou ao
+de ba09e17. Lição: a aba não foi entendida. Antes de outra tentativa é preciso saber, pelo log, que desenho é a aba
+(shader, mistura, profundidade, casamento) e por que o composto a perde. Chutar mais uma regra não resolve.
