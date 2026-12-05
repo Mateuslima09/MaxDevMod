@@ -787,7 +787,7 @@ int tyreAxle(uint u, float3 p) {
     float ax = abs(p.x);
     // Out to a twin pair's outer face: the SDK's hub is the pair's middle (owner's video 2026-12-05: the rodotrem's
     // outer tyres' faces, seen from behind, stayed yellow).
-    if (ax > w.y + 0.36 || ax < max(w.y - 0.55, 0.25)) return -1;
+    if (ax > w.y + 0.42 || ax < max(w.y - 0.55, 0.25)) return -1;
     float4 za4 = gUnitAxlesA[u];
     float4 zb4 = gUnitAxlesB[u];
     float4 ya4 = gUnitAxleYA[u];
@@ -806,6 +806,26 @@ int tyreAxle(uint u, float3 p) {
 }
 
 bool onTyre(uint u, float3 p) { return tyreAxle(u, p) >= 0; }
+
+// The axle a wheel's pixel belongs to: the nearest hub seen from the side, within a little past the tyre; across the
+// width, anywhere (its outer face, its inner one). -1: none (unknown wheels, or a piece far from every hub).
+int wheelAxle(uint u, float3 p) {
+    float4 w = gUnitWheel[u];
+    if (w.x < 0.2 || w.y < 0.3) return -1;
+    float4 za4 = gUnitAxlesA[u];
+    float4 zb4 = gUnitAxlesB[u];
+    float4 ya4 = gUnitAxleYA[u];
+    float4 yb4 = gUnitAxleYB[u];
+    float axleZ[8] = { za4.x, za4.y, za4.z, za4.w, zb4.x, zb4.y, zb4.z, zb4.w };
+    float axleY[8] = { ya4.x, ya4.y, ya4.z, ya4.w, yb4.x, yb4.y, yb4.z, yb4.w };
+    int best = -1;
+    float bestD = w.x + 0.15;
+    [unroll] for (int i = 0; i < 8; i++) {
+        float d = length(float2(p.y - axleY[i], p.z - axleZ[i]));
+        if (d <= bestD) { bestD = d; best = i; }
+    }
+    return best;
+}
 
 // A tyre pixel's place on its wheel (`i`: its axle): from the hub, x out, turning with the wheel by the SDK's rotation
 // where it says it. Every pixel of a tyre gets its pattern here, whatever recognised it (the wheel's draw, or its
@@ -1249,8 +1269,10 @@ float4 CompPS(VSOut inp) : SV_Target {
     if (cabPaintFallback || matTagged) {
         sp = surfPos;
     }
+    // Every wheel pixel by its hub, its faces too (owner's video 2026-12-05 13:24: a tyre's side flickered, its
+    // pixels by the edge of the tyres' width swapping between the circle's pattern and the draw's).
     if (isWheel) {
-        int tAxle = tyreAxle(unitIdx, chassisPos);
+        int tAxle = wheelAxle(unitIdx, chassisPos);
         if (tAxle >= 0) sp = tyreLocal(unitIdx, chassisPos, tAxle);
     }
 
