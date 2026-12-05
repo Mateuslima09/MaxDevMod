@@ -830,6 +830,10 @@ pub unsafe fn on_vs_constant_buffers1(
         return;
     }
     if start != 0 || count == 0 || buffers.is_null() {
+        // The piece bound stays the previous draw's for whatever this sets up (the probes count it).
+        if crate::dirt_trace::enabled() {
+            crate::dirt_trace::on_ignored_read(&format!("b{start}"));
+        }
         return;
     }
     // SAFETY: the game's first buffer and its range (the caller's contract).
@@ -837,6 +841,9 @@ pub unsafe fn on_vs_constant_buffers1(
         (*buffers, if firsts.is_null() { 0 } else { *firsts }, if counts.is_null() { 0 } else { *counts })
     };
     if raw.is_null() || (constants > 0 && constants < 8) {
+        if crate::dirt_trace::enabled() {
+            crate::dirt_trace::on_ignored_read("curta");
+        }
         crate::dirt_render::set_current_piece(None);
         return;
     }

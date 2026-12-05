@@ -245,3 +245,8 @@ dia; `dirt: ground colour r g b` no log). Próximo: reconhecer as peças pelos d
   passou a valer roda; a parte do para-lama junto do pneu ficava azul. Agora um pixel de roda marcado só pelo
   material precisa estar no círculo do pneu (raio do SDK + 1 cm, não + 12 cm) e não além da face de fora do pneu
   (meia bitola de fora + 17 cm); fora disso é carroceria.
+- Vídeo 01:57 (Ver peças, recorte): nos pneus o aro sai azul, mas a borracha do cavalo sai vermelha (sem marca) e a
+  das carretas amarela (carroceria), parado, de alguns ângulos. A borracha não aparece entre as leituras perto dos
+  cubos: suspeita de que é desenhada sem a sua própria matriz (instanciada, ou logo após o aro sem nova leitura do
+  b0), e a marca herda a peça do desenho anterior. Sonda nova: "marcas por peca" (por unidade, roda/peça, própria ou
+  herdada, instanciada) e leituras ignoradas (b0 fora do slot 0, curtas).

@@ -2141,6 +2141,9 @@ unsafe fn tag_current_draw_inner(context_raw: *mut c_void, draw_fn: impl FnOnce(
         if trace {
             crate::dirt_trace::tag_query(context, true);
         }
+        if trace {
+            crate::dirt_trace::on_geometry_tag(piece.unit_idx, piece.is_wheel);
+        }
         draw_fn();
         if trace {
             crate::dirt_trace::tag_query(context, false);

@@ -134,6 +134,8 @@ struct FrameAcc {
     awaiting_fail: Option<usize>,
     /// A matched draw whose tag hasn't come yet.
     pending_match: bool,
+    /// Draws tagged since the last constant-buffer read (a second one reuses the first's piece).
+    since_read: u32,
 }
 
 struct SecAcc {
@@ -163,6 +165,8 @@ struct SecAcc {
     occl_body: u32,
     occl_body_zero: u32,
     occl_body_cover: f64,
+    /// Geometry tags by unit, wheel/body, own or inherited piece, instanced.
+    tag_kinds: std::collections::HashMap<String, u32>,
     /// By how the game drew it: draws, tags with no pixel, summed coverage.
     sigs: std::collections::HashMap<String, (u32, u32, f64)>,
     fails_written: u32,
@@ -198,6 +202,7 @@ impl Default for SecAcc {
             occl_body_zero: 0,
             occl_body_cover: 0.0,
             sigs: std::collections::HashMap::new(),
+            tag_kinds: std::collections::HashMap::new(),
             fails_written: 0,
         }
     }
@@ -236,7 +241,43 @@ pub fn on_read() {
         t.sec.matched_untagged += 1;
     }
     t.frame.awaiting_fail = None;
+    t.frame.since_read = 0;
     t.frame.draws += 1;
+}
+
+/// The instance count of the draw about to be tagged (`DrawIndexedInstanced`), 1 for `DrawIndexed`.
+static NEXT_INSTANCES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+
+pub fn note_instances(n: u32) {
+    NEXT_INSTANCES.store(n, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// A geometry tag drew for a piece `(unit, wheel)`: whether its piece came from a read an earlier draw already used
+/// (a mesh drawn in several draws, or a draw the game made without setting its own matrix: then the piece is the
+/// previous draw's), and whether it was instanced (one draw, many objects, their matrices not in the read).
+pub fn on_geometry_tag(unit: u8, wheel: bool) {
+    let instances = NEXT_INSTANCES.swap(1, std::sync::atomic::Ordering::Relaxed);
+    let mut t = TRACE.lock().unwrap_or_else(|e| e.into_inner());
+    let reused = t.frame.since_read > 0;
+    t.frame.since_read += 1;
+    let key = format!(
+        "u{unit} {} {}{}",
+        if wheel { "roda" } else { "peca" },
+        if reused { "herdada" } else { "propria" },
+        if instances > 1 { format!(" instanciada x{instances}") } else { String::new() }
+    );
+    if t.sec.tag_kinds.len() < 40 || t.sec.tag_kinds.contains_key(&key) {
+        *t.sec.tag_kinds.entry(key).or_insert(0) += 1;
+    }
+}
+
+/// A constant-buffer set the matcher skips (not slot 0): the piece bound stays the previous one.
+pub fn on_ignored_read(why: &str) {
+    let mut t = TRACE.lock().unwrap_or_else(|e| e.into_inner());
+    let key = format!("leitura ignorada ({why})");
+    if t.sec.tag_kinds.len() < 40 || t.sec.tag_kinds.contains_key(&key) {
+        *t.sec.tag_kinds.entry(key).or_insert(0) += 1;
+    }
 }
 
 /// The frame's read cap was hit: the rest of its draws are never matched.
@@ -441,6 +482,9 @@ fn write_second(s: &SecAcc) {
         .take(6)
         .map(|(k, v)| format!("[{k}: {} desenhos, {} sem marca, cobertura {:.0}%]", v.0, v.1, v.2 / f64::from(v.0.max(1)) * 100.0))
         .collect();
+    let mut kinds: Vec<_> = s.tag_kinds.iter().collect();
+    kinds.sort_by(|a, b| a.0.cmp(b.0));
+    let kinds_txt: Vec<String> = kinds.iter().map(|(k, n)| format!("{k} {n}")).collect();
     let occl = if s.occl_wheel + s.occl_body > 0 {
         format!(
             " | pixels da marca: rodas {} desenhos, {} visiveis sem marca, cobertura {:.0}%; pecas {} desenhos, {} sem marca, cobertura {:.0}%",
@@ -455,7 +499,7 @@ fn write_second(s: &SecAcc) {
         String::new()
     };
     log!(
-        "sonda {} | piscas de 1 quadro nas rodas: {} | quadros {frames}, camera travada em {} (no desenho ~{} de ~{}, o mais tarde {}), desenhos de roda antes da trava {} | previsao errou {:.2} m em media, {:.2} no maximo; atraso do jogo ate {:.2} m | rodas casadas por quadro: {} | pecas casadas por quadro: {} | quadros faltando: {} | pneus nao tomados por roda: pretos {} amarelos {} (camera {}, a propria peca {}) | marcas: {} | casada sem marca {} | sem indice {} | teto de leituras {}{}{}",
+        "sonda {} | piscas de 1 quadro nas rodas: {} | quadros {frames}, camera travada em {} (no desenho ~{} de ~{}, o mais tarde {}), desenhos de roda antes da trava {} | previsao errou {:.2} m em media, {:.2} no maximo; atraso do jogo ate {:.2} m | rodas casadas por quadro: {} | pecas casadas por quadro: {} | quadros faltando: {} | pneus nao tomados por roda: pretos {} amarelos {} (camera {}, a propria peca {}) | marcas: {} | casada sem marca {} | sem indice {} | teto de leituras {}{}{}{}",
         clock(utc_now_ms()),
         if dips_txt.is_empty() { "nenhum".into() } else { dips_txt.join(", ") },
         s.locked,
@@ -478,7 +522,8 @@ fn write_second(s: &SecAcc) {
         s.nonindexed,
         s.read_cap,
         occl,
-        if sigs_txt.is_empty() { String::new() } else { format!(" | como o jogo desenhou: {}", sigs_txt.join(" ")) }
+        if sigs_txt.is_empty() { String::new() } else { format!(" | como o jogo desenhou: {}", sigs_txt.join(" ")) },
+        if kinds_txt.is_empty() { String::new() } else { format!(" | marcas por peca: {}", kinds_txt.join(", ")) }
     );
 }
 

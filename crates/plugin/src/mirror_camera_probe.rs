@@ -716,6 +716,9 @@ unsafe extern "system" fn draw_indexed_instanced(
         if probe_pixels {
             guarded(|| crate::dirt_trace::original_begin(this, crate::dirt_render::current_is_wheel()));
         }
+        if crate::dirt_trace::enabled() {
+            crate::dirt_trace::note_instances(instances);
+        }
         original(this, count, instances, start, base, first_instance);
         if probe_pixels {
             guarded(|| crate::dirt_trace::original_end(this));
