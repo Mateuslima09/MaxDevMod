@@ -716,6 +716,10 @@ const RAIN_MUD_CAP: f32 = 0.90;
 
 /// How fast the Realistic intensity dirties: the pace the rain's rinsing is measured against.
 const REALISTIC: f32 = 0.28;
+/// How fast a washed patch takes the road's dirt back, per amount thrown. At 1.4 a patch took ~5 min of dry earth
+/// road at 50 km/h, and looked clean nearly to the end (owner's test, 2026-12-06: "não sujou de novo"); now about a
+/// minute and a half there, under a minute in wet mud, while dry asphalt (almost nothing thrown) keeps it clean.
+const RESOIL: f32 = 4.5;
 
 /// Independent dirt layers for a single vehicle unit (tractor or one trailer).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1512,7 +1516,7 @@ pub fn on_frame_end(speed_mps: f32, paused: bool, trailer_connected: bool) {
                 // amounts can't grow (owner's test, 2026-12-06: a patch washed stayed clean for good).
                 let delta_truck = (s.truck.total() - before_truck).max(thrown).max(0.0);
                 if delta_truck > 0.0 {
-                    s.wash_grids[0].decay(delta_truck * 1.4);
+                    s.wash_grids[0].decay(delta_truck * RESOIL);
                 }
                 if trailer_connected {
                     // The first trailer and, behind it, those of a double/triple that are coupled now (each its own).
@@ -1525,7 +1529,7 @@ pub fn on_frame_end(speed_mps: f32, paused: bool, trailer_connected: bool) {
                         let thrown = s.trailers[i].step_on(dt, speed_mps, weather, trailer_surface, mult, ground);
                         let dt_val = (s.trailers[i].total() - before_t).max(thrown).max(0.0);
                         if dt_val > 0.0 {
-                            s.wash_grids[i + 1].decay(dt_val * 1.4);
+                            s.wash_grids[i + 1].decay(dt_val * RESOIL);
                         }
                     }
                 }
