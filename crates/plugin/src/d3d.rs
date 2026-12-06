@@ -506,7 +506,9 @@ unsafe fn on_present(swapchain: *mut c_void) {
         // The interaction key's toggle, then the keybinds (which may need it).
         crate::input::on_frame();
         crate::keybinds::on_frame();
-        // 3D brake smoke in the scene, behind UI overlays (floating screen, phone, HUD).
+        // The cab found in this frame's draws (the floating screen's and the ceiling light's place).
+        crate::float_screen::begin_present();
+        // 3D brake smoke in the scene, behind UI overlays (floating screen, phone, HUD); the cab's ceiling light.
         crate::brake_smoke::on_present(swapchain);
         // The phone's Câmera: the game's view as it is, before MaxDevMod draws over it.
         if let Some(sc) = IDXGISwapChain::from_raw_borrowed(&swapchain) {

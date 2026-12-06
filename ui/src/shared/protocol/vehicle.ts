@@ -99,6 +99,11 @@ export interface Telemetry {
   floatOn?: boolean
   floatSeen?: boolean
   floatPose?: [number, number, number, number, number, number]
+  /** The cab's ceiling light (cab_light.rs): switched on, and for this truck its move (metres right, up, forward),
+   * reach and brightness (percent more or less) and colour (0 warm white, 1 white, 2 amber, 3 red, 4 blue). Missing
+   * from an older plugin. */
+  cabLightOn?: boolean
+  cabLight?: [number, number, number, number, number, number]
   /** How far the springs are pressed in (metres): the truck's front axle, its rear axles, the trailer's; -1 not known
    * (the phone's Suspensão app). Missing from an older plugin. */
   suspension?: [number, number, number]
@@ -210,6 +215,23 @@ export type FloatScreenAction =
   | 'reset'
   | 'bigger'
   | 'smaller'
+  | CabLightAction
+
+/** The cab's ceiling light (crates/plugin cab_light.rs), through the floating screen's presses (the Faróis app). */
+export type CabLightAction =
+  | 'lightToggle'
+  | 'lightForward'
+  | 'lightBack'
+  | 'lightUp'
+  | 'lightDown'
+  | 'lightLeft'
+  | 'lightRight'
+  | 'lightBigger'
+  | 'lightSmaller'
+  | 'lightBrighter'
+  | 'lightDimmer'
+  | 'lightColour'
+  | 'lightReset'
 
 export type CameraNudge =
   | 'back'

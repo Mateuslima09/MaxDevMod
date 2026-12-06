@@ -464,6 +464,8 @@ static SNAPSHOT: Mutex<Telemetry> = Mutex::new(Telemetry {
     float_on: false,
     float_seen: false,
     float_pose: [0.0; 6],
+    cab_light_on: false,
+    cab_light: [0.0; 6],
     camera_side: 0.0,
     camera_roll: 0.0,
     parking_lights: false,
@@ -871,6 +873,7 @@ unsafe fn on_game_event(event: u32, info: *const c_void) {
                     published.mirror = crate::mirror::seen();
                     published.camera_ready = crate::rear_camera::ready();
                     (published.float_on, published.float_seen, published.float_pose) = crate::float_screen::published(&published);
+                    (published.cab_light_on, published.cab_light) = crate::cab_light::published();
                     bridge.plugin.telemetry.write(&published);
                     let gb = GEARBOX.lock().unwrap_or_else(|e| e.into_inner()).snapshot(published.displayed_gear);
                     bridge.plugin.gearbox_state.store(pack_gearbox_state(gb), Ordering::Release);

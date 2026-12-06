@@ -323,6 +323,24 @@ pub const FLOAT_RESET: u32 = 14;
 pub const FLOAT_BIGGER: u32 = 15;
 pub const FLOAT_SMALLER: u32 = 16;
 
+/// The cab's ceiling light (crates/plugin cab_light.rs), through the same [`crate::HostBlock::float_screen`] presses
+/// (owner 2026-12-06: "a light on the cab's roof, only in the inside camera, its place and size adjusted as the
+/// screen's"): on or off, moved (in the truck's axes), how far it reaches, how bright, its colour (the next one), or
+/// as it was.
+pub const CAB_LIGHT_TOGGLE: u32 = 32;
+pub const CAB_LIGHT_FORWARD: u32 = 33;
+pub const CAB_LIGHT_BACK: u32 = 34;
+pub const CAB_LIGHT_UP: u32 = 35;
+pub const CAB_LIGHT_DOWN: u32 = 36;
+pub const CAB_LIGHT_LEFT: u32 = 37;
+pub const CAB_LIGHT_RIGHT: u32 = 38;
+pub const CAB_LIGHT_BIGGER: u32 = 39;
+pub const CAB_LIGHT_SMALLER: u32 = 40;
+pub const CAB_LIGHT_BRIGHTER: u32 = 41;
+pub const CAB_LIGHT_DIMMER: u32 = 42;
+pub const CAB_LIGHT_COLOUR: u32 = 43;
+pub const CAB_LIGHT_RESET: u32 = 44;
+
 /// [`crate::HostBlock::camera_nudge`]'s presses: the camera further back, forward, up, down, or as it was.
 pub const CAMERA_NUDGE_BACK: u32 = 1;
 pub const CAMERA_NUDGE_FORWARD: u32 = 2;
@@ -495,6 +513,11 @@ pub struct Telemetry {
     pub float_on: bool,
     pub float_seen: bool,
     pub float_pose: [f32; 6],
+    /// The cab's ceiling light: switched on, and for this truck its move from where it goes by itself (metres: right,
+    /// up, forward), how far it reaches and how bright (percent more or less), and its colour (0 warm white, 1 white,
+    /// 2 amber, 3 red, 4 blue).
+    pub cab_light_on: bool,
+    pub cab_light: [f32; 6],
     /// Reversing camera lateral shift (metres, right positive) and lateral tilt / roll (degrees, right positive).
     pub camera_side: f32,
     pub camera_roll: f32,

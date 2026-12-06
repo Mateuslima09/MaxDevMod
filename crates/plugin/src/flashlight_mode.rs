@@ -1252,6 +1252,160 @@ impl FlashlightRenderer {
     }
 }
 
+impl FlashlightRenderer {
+    /// The cab's ceiling light (`cab_light`): the beam's light pass with a lamp that shines every way, from its place
+    /// in the cab, no haze, over the game's finished picture.
+    fn render_lamp(
+        &mut self,
+        context: &ID3D11DeviceContext,
+        backbuffer: &ID3D11Texture2D,
+        bb_desc: &D3D11_TEXTURE2D_DESC,
+        rtv: &ID3D11RenderTargetView,
+        frame: &FlashlightRenderFrame<'_>,
+        lamp: &crate::cab_light::Lamp,
+    ) {
+        let Some(inv_proj) = invert_m4(&frame.proj) else { return };
+        let (w, h) = (bb_desc.Width, bb_desc.Height);
+        if w == 0 || h == 0 || frame.depth_w == 0 || frame.depth_h == 0 {
+            return;
+        }
+        let Some((copy_tex, scene_srv)) = self.ensure_scene_copy(w, h, bb_desc.Format) else { return };
+        // Night or a dark cab: as the flashlight, stronger the darker it is outside.
+        let night_factor = 1.0 - ((frame.daylight - 0.20) / 0.80).clamp(0.0, 1.0);
+        let night_boost = 0.36 + 0.84 * night_factor;
+        let has_albedo = frame.albedo_srv.is_some() && frame.albedo_w > 0 && frame.albedo_h > 0;
+        let has_normal = has_albedo && frame.normal_srv.is_some();
+        let has_spec = has_albedo && frame.spec_srv.is_some();
+        let t = Instant::now().saturating_duration_since(self.epoch).as_secs_f32();
+        let light_data = LightCB {
+            inv_proj,
+            viewport: [1.0 / w as f32, 1.0 / h as f32, frame.z_min, frame.z_max],
+            depth_info: [
+                frame.depth_w as f32 / w as f32,
+                frame.depth_h as f32 / h as f32,
+                frame.depth_w.saturating_sub(1) as f32,
+                frame.depth_h.saturating_sub(1) as f32,
+            ],
+            albedo_info: if has_albedo {
+                [
+                    frame.albedo_w as f32 / w as f32,
+                    frame.albedo_h as f32 / h as f32,
+                    frame.albedo_w.saturating_sub(1) as f32,
+                    frame.albedo_h.saturating_sub(1) as f32,
+                ]
+            } else {
+                [0.0; 4]
+            },
+            light_origin: [lamp.at[0], lamp.at[1], lamp.at[2], lamp.reach],
+            // Any direction: the cone's edges past every angle (a lamp, not a beam).
+            light_dir: [0.0, -1.0, 0.0, lamp.power],
+            cone: [-1.0, -3.0, -1.0, -3.0],
+            tint: [lamp.tint[0], lamp.tint[1], lamp.tint[2], 0.0],
+            atten: [LAMP_K_LIN, LAMP_K_QUAD, night_boost, if has_albedo { 1.0 } else { 0.0 }],
+            extra: [
+                t,
+                if frame.albedo_linear { 1.0 } else { 0.0 },
+                if has_normal { 1.0 } else { 0.0 },
+                if has_spec { 1.0 } else { 0.0 },
+            ],
+        };
+        // SAFETY: live immediate context, RTV, and SRVs on the game's render thread; state restored via DeviceContextState.
+        unsafe {
+            context.CopyResource(&copy_tex, backbuffer);
+            let ctx1 = context.cast::<ID3D11DeviceContext1>().ok();
+            let mut prev_state: Option<ID3DDeviceContextState> = None;
+            if let (Some(c1), Some(st)) = (&ctx1, &self.ctx_state) {
+                c1.SwapDeviceContextState(st, Some(&mut prev_state));
+            }
+            let vp = D3D11_VIEWPORT { TopLeftX: 0.0, TopLeftY: 0.0, Width: w as f32, Height: h as f32, MinDepth: 0.0, MaxDepth: 1.0 };
+            context.RSSetViewports(Some(&[vp]));
+            context.RSSetState(&self.raster);
+            context.OMSetBlendState(&self.blend_off, None, 0xFFFF_FFFF);
+            let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+            if context.Map(&self.light_cb, 0, D3D11_MAP_WRITE_DISCARD, 0, Some(&mut mapped)).is_ok() {
+                std::ptr::copy_nonoverlapping(&light_data, mapped.pData as *mut LightCB, 1);
+                context.Unmap(&self.light_cb, 0);
+                context.OMSetRenderTargets(Some(&[Some(rtv.clone())]), None);
+                context.OMSetDepthStencilState(&self.depth_off, 0);
+                context.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+                context.IASetInputLayout(None);
+                context.VSSetShader(&self.light_vs, None);
+                context.PSSetShader(&self.light_ps, None);
+                context.PSSetShaderResources(
+                    0,
+                    Some(&[
+                        Some(frame.depth_srv.clone()),
+                        Some(scene_srv),
+                        frame.albedo_srv.cloned(),
+                        frame.normal_srv.cloned(),
+                        frame.spec_srv.cloned(),
+                    ]),
+                );
+                context.PSSetConstantBuffers(0, Some(&[Some(self.light_cb.clone())]));
+                context.Draw(3, 0);
+                context.PSSetShaderResources(0, Some(&[None, None, None, None, None]));
+            }
+            context.OMSetRenderTargets(Some(&[None]), None);
+            if let (Some(c1), Some(prev)) = (&ctx1, prev_state) {
+                c1.SwapDeviceContextState(&prev, None);
+            }
+        }
+    }
+}
+
+/// The ceiling light's fall with distance (`1 / (1 + k_lin d + k_quad d²)`): a small lamp, most of it within a metre
+/// or two.
+const LAMP_K_LIN: f32 = 0.35;
+const LAMP_K_QUAD: f32 = 0.55;
+
+/// Draws the cab's ceiling light over the game's picture (with the flashlight's renderer), BEFORE `dirt_render`.
+///
+/// # Safety
+/// Must be called on the game's render thread inside `Present` with a live `IDXGISwapChain`.
+pub unsafe fn render_lamp_on_present(
+    swapchain: &IDXGISwapChain,
+    frame: &FlashlightRenderFrame<'_>,
+    lamp: &crate::cab_light::Lamp,
+) {
+    if frame.depth_w == 0 || frame.depth_h == 0 {
+        return;
+    }
+    // SAFETY: live swapchain on the game's render thread.
+    unsafe {
+        let Ok(device) = swapchain.GetDevice::<ID3D11Device>() else { return };
+        let Ok(context) = device.GetImmediateContext() else { return };
+        let Ok(backbuffer) = swapchain.GetBuffer::<ID3D11Texture2D>(0) else { return };
+        let mut bb_desc = D3D11_TEXTURE2D_DESC::default();
+        backbuffer.GetDesc(&mut bb_desc);
+        if bb_desc.Width == 0 || bb_desc.Height == 0 {
+            return;
+        }
+        let mut guard = RENDERER.lock().unwrap_or_else(|e| e.into_inner());
+        let needs_init = match guard.as_ref() {
+            None => true,
+            Some(Ok(r)) => r.device != device,
+            Some(Err(())) => false,
+        };
+        if needs_init {
+            *guard = Some(FlashlightRenderer::new(&device).map_err(|e| {
+                log!("flashlight: failed to init D3D11 renderer: {e}");
+            }));
+        }
+        let Some(Ok(r)) = guard.as_mut() else { return };
+        let mut rtv: Option<ID3D11RenderTargetView> = None;
+        if device.CreateRenderTargetView(&backbuffer, None, Some(&mut rtv)).is_err() {
+            return;
+        }
+        let Some(rtv) = rtv else { return };
+        r.render_lamp(&context, &backbuffer, &bb_desc, &rtv, frame, lamp);
+    }
+}
+
+/// Whether the G-buffer's targets are wanted this frame (the flashlight on, or the cab's ceiling light).
+pub fn wants_gbuffer() -> bool {
+    is_active() || crate::cab_light::is_on()
+}
+
 unsafe fn render_passes_on_present(
     swapchain: &IDXGISwapChain,
     frame: &FlashlightRenderFrame<'_>,

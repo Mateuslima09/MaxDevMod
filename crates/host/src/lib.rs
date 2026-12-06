@@ -2090,6 +2090,20 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                         "reset" => westplay_shared::FLOAT_RESET,
                         "bigger" => westplay_shared::FLOAT_BIGGER,
                         "smaller" => westplay_shared::FLOAT_SMALLER,
+                        // The cab's ceiling light, through the same presses (the Faróis app).
+                        "lightToggle" => westplay_shared::CAB_LIGHT_TOGGLE,
+                        "lightForward" => westplay_shared::CAB_LIGHT_FORWARD,
+                        "lightBack" => westplay_shared::CAB_LIGHT_BACK,
+                        "lightUp" => westplay_shared::CAB_LIGHT_UP,
+                        "lightDown" => westplay_shared::CAB_LIGHT_DOWN,
+                        "lightLeft" => westplay_shared::CAB_LIGHT_LEFT,
+                        "lightRight" => westplay_shared::CAB_LIGHT_RIGHT,
+                        "lightBigger" => westplay_shared::CAB_LIGHT_BIGGER,
+                        "lightSmaller" => westplay_shared::CAB_LIGHT_SMALLER,
+                        "lightBrighter" => westplay_shared::CAB_LIGHT_BRIGHTER,
+                        "lightDimmer" => westplay_shared::CAB_LIGHT_DIMMER,
+                        "lightColour" => westplay_shared::CAB_LIGHT_COLOUR,
+                        "lightReset" => westplay_shared::CAB_LIGHT_RESET,
                         _ => 0,
                     };
                     if press != 0 {

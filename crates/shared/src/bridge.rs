@@ -1,4 +1,4 @@
-//! Shared-memory [`Bridge`] layout (`WPB7` v64) and Windows file-mapping lifecycle ([`BridgeMapping`]).
+//! Shared-memory [`Bridge`] layout (`WPB7` v65) and Windows file-mapping lifecycle ([`BridgeMapping`]).
 
 use std::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
 
@@ -20,7 +20,7 @@ pub fn bridge_name() -> String {
     format!("Local\\MaxDevMod.Bridge.v{BRIDGE_VERSION}")
 }
 pub const BRIDGE_MAGIC: u32 = u32::from_le_bytes(*b"WPB7");
-pub const BRIDGE_VERSION: u32 = 64;
+pub const BRIDGE_VERSION: u32 = 65;
 
 #[repr(C)]
 pub struct Bridge {

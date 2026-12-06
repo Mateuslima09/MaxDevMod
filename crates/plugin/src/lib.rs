@@ -9,6 +9,7 @@ mod brake_hud;
 mod brake_smoke;
 mod gear_hud;
 mod bridge;
+mod cab_light;
 mod cab_windows;
 mod camera;
 mod character;

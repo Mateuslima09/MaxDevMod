@@ -399,8 +399,8 @@ pub(crate) enum PageMessage {
     /// The reversing camera moved on its screen (`back`, `forward`, `up`, `down`, `reset`): `HostBlock::camera_nudge`.
     CameraNudge { action: String },
     /// MaxDevMod's floating screen in the cab, from the phone's Tela app (`toggle`, `forward`, `back`, `up`, `down`,
-    /// `left`, `right`, `turnLeft`, `turnRight`, `tiltUp`, `tiltDown`, `rollLeft`, `rollRight`, `reset`):
-    /// `HostBlock::float_screen`.
+    /// `left`, `right`, `turnLeft`, `turnRight`, `tiltUp`, `tiltDown`, `rollLeft`, `rollRight`, `reset`), and the cab's
+    /// ceiling light from the Faróis app (`lightToggle`, `lightForward`…): `HostBlock::float_screen`.
     FloatScreen { action: String },
     /// Live in-memory Job Market (Bolsa de Fretes): snapshot offers from the game's live economy.
     JobMarketRefresh { id: u32 },

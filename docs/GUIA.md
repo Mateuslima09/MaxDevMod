@@ -108,7 +108,7 @@ Documentos na raiz: `README.md` (página do GitHub, para jogadores), `CHANGELOG.
  │maxdevmod.dll (crates/plugin) │                 │ janela + bandeja (launcher/src, ui/)      │
  │  - telemetria SCS            │  memória        │ maxdev-motor (crates/motor)               │
  │  - hooks de Present (D3D11)  │◄─compartilhada─►│  └─ westplay-host (crates/host)           │
- │  - Modo Personagem, HUDs     │  Bridge v64     │      - WebView2 offscreen (ui/dist)       │
+ │  - Modo Personagem, HUDs     │  Bridge v65     │      - WebView2 offscreen (ui/dist)       │
  │  - desenha as texturas       │◄─texturas GPU──►│      - YouTube, Spotify, Apple, TikTok    │
  └──────────────────────────────┘  compartilhadas │      - servidor do celular/volante (QR)   │
                                                   └───────────────────────────────────────────┘
@@ -118,7 +118,7 @@ Documentos na raiz: `README.md` (página do GitHub, para jogadores), `CHANGELOG.
   (`d3d::on_present`), desenha na cena as texturas que o motor produziu (tela da cabine, celular, HUDs).
 - O **motor** (`crates/host`, ligado por `crates/motor`) roda **fora** do jogo: desenha as páginas React num WebView2
   invisível, copia o resultado para texturas DirectX compartilhadas e responde aos comandos vindos da ponte.
-- A ponte é a memória compartilhada `Local\MaxDevMod.Bridge.v64` (lock-free, `SeqLock`; até a Etapa 7 era
+- A ponte é a memória compartilhada `Local\MaxDevMod.Bridge.v65` (lock-free, `SeqLock`; até a Etapa 7 era
   `Local\WestPlay.Bridge.v61`), mais texturas DX11 compartilhadas por nome com `KeyedMutex`, mais alguns arquivos em
   `Documents\MaxDevMod`. Os nomes ficam em `crates/shared/src/names.rs`.
 - O mutex `Local\MaxDevMod.Instance` garante **um motor por vez**; o plugin confere esse mutex.
@@ -158,6 +158,7 @@ compatibilidade com instalações existentes se feito sem cuidado.
 | Uma configuração que o Launcher muda | `launcher/src/config_app.rs` (lista `PERMITIDAS`); com o motor ligado ela vale na hora por `maxdev_motor::aplicar` |
 | Um app no celular do jogo | `ui/src/handset/framework/registry.ts` (`MOBILE_APPS`) + a pasta do app em `ui/src/handset/` (o YouTube está em `ui/src/handset/youtube/`: tela, player, listas, CSS próprio; o estado do vídeo é o mesmo da cabine, `ui/src/cabin/apps/youtube/youtube.ts`, e o player de verdade roda no motor, `crates/host/src/youtube.rs` + `youtube.js`) |
 | A arrumação dos ícones da tela inicial (segurar até tremer e arrastar; Ajustes > Restaurar arrumação padrão) | `ui/src/handset/homeLayout.ts` (onde cabe cada app, a troca de lugar) + `Home.tsx` (`useArrange`); guardada nas preferências do celular (`homePhone`/`homeIpad`). Um app novo entra sozinho na última tela com espaço |
+| A luz de teto da cabine (app Faróis > Luz de teto; só com a câmera dentro da cabine) | `crates/plugin/src/cab_light.rs` (lugar, alcance, força, cor; guardado por caminhão em `luz-cabine.txt`) + `flashlight_mode.rs` (`render_lamp_on_present`, a mesma luz da lanterna) + `float_screen.rs` (`cab_this_frame`: onde está a cabine) + `ui/src/handset/CabLightSection.tsx`; os comandos vão pelos mesmos toques da tela flutuante (`CAB_LIGHT_*`) |
 | Algo na central da cabine | `ui/src/cabin/` (estado em Zustand) |
 | Uma mensagem nova entre motor e página | `crates/host/src/protocol.rs` (Rust) e `ui/src/shared/protocol/*.ts` (TypeScript) |
 | Um dado novo do jogo para o motor | Campo em `crates/shared/src/bridge.rs` (**sobe `BRIDGE_VERSION`**), escrita no plugin, leitura no host |

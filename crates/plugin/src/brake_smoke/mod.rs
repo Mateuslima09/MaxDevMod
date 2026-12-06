@@ -83,7 +83,9 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
     let dirt_active = !paused && crate::dirt::has_visible_surface_fx();
     let wap_active = !paused && crate::wash_mode::is_active();
     let flashlight_active = !paused && crate::flashlight_mode::is_active();
-    if !smoke_enabled && !dirt_active && !wap_active && !flashlight_active {
+    // The cab's ceiling light: the depth and the G-buffer kept while it's on (it's drawn in the cab view below).
+    let cab_light_on = !paused && crate::cab_light::is_on();
+    if !smoke_enabled && !dirt_active && !wap_active && !flashlight_active && !cab_light_on {
         deactivate();
         return;
     }
@@ -118,6 +120,7 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
         && (dirt_active
             || wap_active
             || flashlight_active
+            || cab_light_on
             || truck_intensity > 0.0
             || trailer_intensity > 0.0
             || !sim.particles.is_empty());
@@ -153,7 +156,7 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
         *SAVED_DEPTH.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 
-    if paused || (sim.particles.is_empty() && !dirt_active && !wap_active && !flashlight_active) {
+    if paused || (sim.particles.is_empty() && !dirt_active && !wap_active && !flashlight_active && !cab_light_on) {
         WORLD_VOTES.lock().unwrap_or_else(|e| e.into_inner()).clear();
         VEHICLE_VOTES.lock().unwrap_or_else(|e| e.into_inner()).clear();
         clear_unit_mvs();
@@ -186,6 +189,10 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
         && (cab_drawn_now || cam_now.is_some_and(|c| camera_inside_cab(c, &truck)));
     if cab_view && !(dirt_active && DIRT_FROM_CAB) {
         drop(sim);
+        if cab_light_on {
+            // SAFETY: the game's live swap chain, on its render thread inside Present (this function's contract).
+            unsafe { draw_cab_light(swapchain, presents, bridge) };
+        }
         WORLD_VOTES.lock().unwrap_or_else(|e| e.into_inner()).clear();
         VEHICLE_VOTES.lock().unwrap_or_else(|e| e.into_inner()).clear();
         clear_unit_mvs();
@@ -603,6 +610,89 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
     }
 }
 
+
+
+/// How light it is outside from the game's clock: `0.20` at night .. `1.0` in the day (as the flashlight's).
+fn daylight_now(bridge: &westplay_shared::Bridge) -> f32 {
+    let game_min = bridge.plugin.telemetry.read().map_or(720u32, |t| t.game_time % 1440);
+    let hour = game_min as f32 / 60.0;
+    if (8.0..=18.0).contains(&hour) {
+        1.0
+    } else if (5.0..8.0).contains(&hour) {
+        0.20 + 0.80 * ((hour - 5.0) / 3.0)
+    } else if (18.0..21.0).contains(&hour) {
+        1.0 - 0.80 * ((hour - 18.0) / 3.0)
+    } else {
+        0.20
+    }
+}
+
+/// The cab's ceiling light (`cab_light`), in the cab view: over this frame's picture, from this frame's depth and
+/// G-buffer, where the cab was found. Nothing without them (the first frames, a menu).
+///
+/// # Safety
+/// The game's live swap chain, on its render thread inside `Present`.
+unsafe fn draw_cab_light(swapchain: *mut c_void, presents: u64, bridge: &westplay_shared::Bridge) {
+    // Every 10 s, for the log: frames tried, the cab found, the depth there too (why it doesn't show, if it doesn't).
+    static SAID: Mutex<(u32, u32, u32)> = Mutex::new((0, 0, 0));
+    let lamp = crate::cab_light::this_frame();
+    let saved_depth = SAVED_DEPTH
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .filter(|s| s.captured_present == presents)
+        .map(|s| (s.srv.clone(), s.width, s.height, s.min_depth, s.max_depth));
+    {
+        let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
+        said.0 += 1;
+        said.1 += u32::from(lamp.is_some());
+        said.2 += u32::from(lamp.is_some() && saved_depth.is_some());
+        if said.0 >= 600 {
+            log!(
+                "luz da cabine: 10 s: {} frames in the cab, cab found in {}, drawn in {}; lamp at {:.2?}",
+                said.0,
+                said.1,
+                said.2,
+                lamp.map(|(l, _)| l.at)
+            );
+            *said = (0, 0, 0);
+        }
+    }
+    let Some((lamp, proj)) = lamp else { return };
+    let Some((depth_srv, depth_w, depth_h, z_min, z_max)) = saved_depth else { return };
+    let grab = |slot: &Mutex<Option<SavedAlbedo>>| {
+        slot.lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .filter(|s| s.captured_present == presents)
+            .map(|s| (s.srv.clone(), s.width, s.height, s.is_linear))
+    };
+    let albedo = grab(&SAVED_ALBEDO);
+    let normal = grab(&SAVED_GBUF_NORMAL);
+    let spec = grab(&SAVED_GBUF_SPEC);
+    let frame = crate::flashlight_mode::FlashlightRenderFrame {
+        proj,
+        depth_srv: &depth_srv,
+        depth_w,
+        depth_h,
+        albedo_srv: albedo.as_ref().map(|(s, _, _, _)| s),
+        albedo_w: albedo.as_ref().map_or(0, |(_, w, _, _)| *w),
+        albedo_h: albedo.as_ref().map_or(0, |(_, _, h, _)| *h),
+        albedo_linear: albedo.as_ref().is_some_and(|(_, _, _, lin)| *lin),
+        normal_srv: normal.as_ref().map(|(s, _, _, _)| s),
+        spec_srv: spec.as_ref().map(|(s, _, _, _)| s),
+        z_min,
+        z_max,
+        daylight: daylight_now(bridge),
+        rain_mist: 0.0,
+    };
+    // SAFETY: as the caller says.
+    unsafe {
+        if let Some(sc) = IDXGISwapChain::from_raw_borrowed(&swapchain) {
+            crate::flashlight_mode::render_lamp_on_present(sc, &frame, &lamp);
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {

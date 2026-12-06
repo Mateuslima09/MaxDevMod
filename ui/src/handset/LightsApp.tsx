@@ -7,6 +7,7 @@ import {
   postToHost,
 } from '../shared/host'
 import { List, Row, Segmented } from './ios'
+import { CabLightSection } from './CabLightSection'
 
 /**
  * Faróis (Headlights) app:
@@ -799,6 +800,8 @@ export function LightsApp({ words, language }: { words: LightsWords; language: '
           </button>
         )}
       </List>
+
+      <CabLightSection language={language} />
     </div>
   )
 }

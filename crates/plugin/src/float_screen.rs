@@ -123,6 +123,20 @@ static ON: AtomicBool = AtomicBool::new(false);
 pub fn is_on() -> bool {
     ON.load(Ordering::Relaxed)
 }
+
+/// Whether the cab is looked for in the draws: for the screen, or for the cab's ceiling light (`cab_light`), which is
+/// placed by the same cab.
+fn finding() -> bool {
+    ON.load(Ordering::Relaxed) || crate::cab_light::is_on()
+}
+
+/// The cab found this frame (its interior's modelview and the projection), taken at [`begin_present`].
+static FRAME_CAB: Mutex<Option<(M4, M4)>> = Mutex::new(None);
+
+/// This frame's cab, for the ceiling light drawn before the screen (`brake_smoke`'s pass).
+pub fn cab_this_frame() -> Option<(M4, M4)> {
+    *FRAME_CAB.lock().unwrap_or_else(|e| e.into_inner())
+}
 /// The main view's targets are bound now (a big, wide target with a depth buffer).
 static MAIN_VIEW: AtomicBool = AtomicBool::new(false);
 /// Only the pass drawing the scene's surfaces is read (owner 2026-11-20: back from the outside camera the screen took
@@ -402,7 +416,7 @@ pub unsafe fn on_set_render_targets(context: *mut c_void, count: u32, views: *co
         probe.passes += 1;
         probe.target = format!("pass {} {said}", probe.passes);
     }
-    if !ON.load(Ordering::Relaxed) || views.is_null() || count == 0 || count > 8 || depth.is_null() {
+    if !finding() || views.is_null() || count == 0 || count > 8 || depth.is_null() {
         return;
     }
     // SAFETY: as the caller says.
@@ -453,7 +467,7 @@ pub unsafe fn on_vs_constant_buffers1(
         // SAFETY: as the caller says.
         unsafe { probe_block(context, start, count, buffers, firsts, counts) };
     }
-    if !ON.load(Ordering::Relaxed) || !MAIN_VIEW.load(Ordering::Relaxed) {
+    if !finding() || !MAIN_VIEW.load(Ordering::Relaxed) {
         return;
     }
     if start != 0 || count == 0 || buffers.is_null() || firsts.is_null() {
@@ -1091,8 +1105,10 @@ const FAILURES_SAID: u64 = 5;
 ///
 /// # Safety
 /// The game's live swap chain, in its `Present`, on its render thread.
-pub unsafe fn on_present(swapchain: *mut c_void) {
-    let presents = PRESENTS.fetch_add(1, Ordering::Relaxed) + 1;
+/// At the present's start, before anything is drawn over the game's picture: this frame's cab taken from the draws
+/// (for the screen and the ceiling light).
+pub fn begin_present() {
+    PRESENTS.fetch_add(1, Ordering::Relaxed);
     let head = crate::telemetry::head_default();
     let now = crate::telemetry::truck().head;
     for (slot, value) in HEAD.iter().zip(now) {
@@ -1101,7 +1117,13 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
     for (i, slot) in HEAD_OFFSET.iter().enumerate() {
         slot.store((now[i] - head[i]).to_bits(), Ordering::Relaxed);
     }
-    let cab = take_cab();
+    *FRAME_CAB.lock().unwrap_or_else(|e| e.into_inner()) = take_cab();
+}
+
+pub unsafe fn on_present(swapchain: *mut c_void) {
+    let presents = PRESENTS.load(Ordering::Relaxed);
+    let head = crate::telemetry::head_default();
+    let cab = cab_this_frame();
     probe_present(presents, head);
     if !ON.load(Ordering::Relaxed) {
         return;

@@ -687,7 +687,7 @@ pub unsafe fn on_set_render_targets(context: *mut c_void, count: u32, views: *co
                         Some([f64::from(c[0]), f64::from(c[1]), f64::from(c[2])]);
                 }
                 // Capture the G-buffer's normal/specular/albedo RTs only while the flashlight is active (zero cost otherwise).
-                if crate::flashlight_mode::is_active() {
+                if crate::flashlight_mode::wants_gbuffer() {
                     let locked_slot = ALBEDO_SLOT.load(Ordering::Acquire);
                     if locked_slot < (count as usize).min(4) {
                         let grab = |idx: usize| -> Option<ID3D11RenderTargetView> {
