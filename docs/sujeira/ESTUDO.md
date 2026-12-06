@@ -404,3 +404,24 @@ As fotos mostram:
 - Na terra, a lama nova cobre a fuligem.
 
 Teste novo: `mud_on_a_red_earth_road_takes_the_road_colour_not_a_dark_brown`.
+
+### Espuma do sabão realista e escorrendo (dono, 2026-12-06)
+
+Pedido: espuma realista e bonita, e que escorra como na vida real.
+
+**Camada 4 nova em `dirt_tex.rs`:**
+- R: bolhas em três tamanhos, em domo, com paredes finas escuras.
+- G: grumos de espessura.
+- B: filetes verticais.
+- A: poros.
+
+**No composto:**
+- `foamTri` aplica as bolhas a 2,5 repetições por metro (bolhas de 2 a 11 mm).
+- A espuma grossa fica opaca e a fina, um pouco translúcida, azulada.
+- O alto das bolhas ganha um brilho úmido.
+
+**Escorrer:**
+- `foamAbove` lê a máscara da lavagem 30 cm acima.
+- Onde há espuma acima e menos aqui, nas faces laterais, aparecem os filetes de `foamRuns`.
+- Os filetes descem com o tempo (~6 cm/s) enquanto houver espuma acima para alimentá-los.
+- Dentro da camada, os filetes engrossam a espuma, como se ela estivesse cedendo.

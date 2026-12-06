@@ -2,18 +2,20 @@
 //! nothing of anyone else's. Each one tiles (its left edge meets its right, its top its bottom) so the composite can
 //! repeat it over a whole trailer, sampled from three sides (triplanar) in the piece's own frame.
 //!
-//! Four layers, RGBA8, 512 px with every mip (about 5.6 MB):
+//! Five layers, RGBA8, 512 px with every mip (about 7 MB):
 //! - 0 dust: R broad coat, G sand grain, B speckles, A relief height.
 //! - 1 mud: R splashes (blobs with spiky rims and their droplets), G cracks of a dried crust, B relief height,
 //!   A rings left by dried drops.
 //! - 2 streaks (v runs down the face): R rain/spray streaks, G their fine detail, B relief height, A dried drop marks.
 //! - 3 relief slopes: R,G the dust height's slope along u,v; B,A the mud's. 0.5 is flat.
+//! - 4 snow foam: R bubbles (white cells, thin dark walls between them), G lumps of thickness, B runs of foam
+//!   sliding down (v runs down; the composite scrolls it), A pores (the darkest gaps).
 //!
 //! The mips are what keeps the pattern still under a moving camera: far away the composite samples a smaller one,
 //! already averaged, instead of fading noise octaves by hand.
 
 pub const SIZE: usize = 512;
-pub const LAYERS: usize = 4;
+pub const LAYERS: usize = 5;
 
 /// One layer's mips, largest first: `(size, texels)`.
 pub type Mips = Vec<(usize, Vec<[u8; 4]>)>;
@@ -190,11 +192,38 @@ fn streaks(u: f32, v: f32) -> [f32; 4] {
     [mask, fine, mask * (0.45 + 0.25 * fine), mark]
 }
 
+/// Snow foam: bubbles at three sizes packed together, each lit a little on its top, with dark walls where they
+/// meet; lumps where the foam lies thicker; runs where it slides down.
+fn foam(u: f32, v: f32) -> [f32; 4] {
+    let bubbles = |n: i32, seed: u32| {
+        let (bu, bv) = warped(u, v, n / 4, 0.25 / n as f32, seed);
+        let c = worley(bu, bv, n, seed);
+        let wall = smoothstep(0.0, 0.12, c.f2 - c.f1);
+        // A dome: brightest a little above its middle (light from above; v runs down).
+        let top = (1.0 - ((c.dx * c.dx + (c.dy + 0.12) * (c.dy + 0.12)).sqrt() / 0.55)).clamp(0.0, 1.0);
+        (wall * (0.78 + 0.22 * top), wall)
+    };
+    let (b1, w1) = bubbles(36, 101);
+    let (b2, w2) = bubbles(80, 103);
+    let (b3, _) = bubbles(170, 107);
+    let cells = (0.45 * b1 + 0.35 * b2 + 0.20 * b3).clamp(0.0, 1.0);
+    let pores = ((1.0 - w1) * 0.7).max((1.0 - w2) * 0.5).clamp(0.0, 1.0) * dots(u, v, 120, 0.5, 0.15, 0.35, 109).max(0.5);
+    let lumps = fbm(u, v, 6, 6, 4, 113);
+    // Runs: wide soft trails down the face, each with a rounded head (thicker at the bottom of a run).
+    let column = 0.5 + 0.5 * noise(u * 20.0, 0.5, 20, 1, 127);
+    let along = 0.5 + 0.5 * noise(u * 28.0, v * 3.0, 28, 3, 131);
+    let lane = smoothstep(0.42, 0.78, 0.5 + 0.5 * noise(u * 16.0, v * 1.0, 16, 1, 137))
+        .max(0.8 * smoothstep(0.50, 0.80, 0.5 + 0.5 * noise(u * 34.0, v * 2.0, 34, 2, 139)));
+    let runs = (lane * smoothstep(0.25, 0.65, along) * smoothstep(0.20, 0.55, column)).clamp(0.0, 1.0);
+    [cells, lumps, runs, pores]
+}
+
 /// A layer's top mip as floats, `size` by `size` (u, v at texel centres).
 fn layer(index: usize, size: usize) -> Vec<[f32; 4]> {
     let f: fn(f32, f32) -> [f32; 4] = match index {
         0 => dust,
         1 => mud,
+        4 => foam,
         _ => streaks,
     };
     let mut out = Vec::with_capacity(size * size);
@@ -277,7 +306,8 @@ pub fn generate(size: usize) -> Vec<Mips> {
     let m = layer(1, size);
     let s = layer(2, size);
     let r = slopes(&d, 3, &m, 2, size);
-    [d, m, s, r].into_iter().map(|l| mips(to_u8(&l), size)).collect()
+    let f = layer(4, size);
+    [d, m, s, r, f].into_iter().map(|l| mips(to_u8(&l), size)).collect()
 }
 
 #[cfg(test)]
@@ -286,7 +316,7 @@ mod tests {
 
     #[test]
     fn every_layer_meets_itself_at_the_tile_edges() {
-        for f in [dust as fn(f32, f32) -> [f32; 4], mud, streaks] {
+        for f in [dust as fn(f32, f32) -> [f32; 4], mud, streaks, foam] {
             for i in 0..16 {
                 let t = i as f32 / 16.0 + 0.013;
                 let (a, b) = (f(0.0, t), f(1.0, t));
@@ -308,7 +338,7 @@ mod tests {
             assert_eq!(l.last().unwrap().0, 1);
         }
         // Not flat: each channel of the colour layers spreads.
-        for l in &layers[..3] {
+        for l in layers[..3].iter().chain(&layers[4..]) {
             for c in 0..4 {
                 let (mut lo, mut hi) = (255u8, 0u8);
                 for p in &l[0].1 {
@@ -331,7 +361,7 @@ mod tests {
     fn write_pictures() {
         let dir = std::env::var("DIRT_TEX_OUT").unwrap_or_else(|_| std::env::temp_dir().display().to_string());
         let layers = generate(SIZE);
-        for (li, l) in layers.iter().enumerate() {
+        for (li, l) in layers.iter().enumerate().filter(|(i, _)| std::env::var("DIRT_TEX_LAYER").map_or(true, |w| w == i.to_string())) {
             for c in 0..4 {
                 let (s, px) = &l[0];
                 let mut bmp = Vec::new();

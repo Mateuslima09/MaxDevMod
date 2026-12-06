@@ -583,6 +583,40 @@ void dirtTri(float3 p, float3 n, float mpp, out float4 a, out float4 b, out floa
 }
 
 // The streak layer from the sides only (a top face takes none): `x` 0 where it faces up.
+// Snow foam (layer 4): its bubbles from all three sides, finer than the dirt (FOAM_TILE), and its runs from the
+// sides only, sliding down with time.
+static const float FOAM_TILE = 2.5;  // a 40 cm tile: bubbles of 2 to 11 mm
+static const float RUN_TILE = 0.7;
+float4 foamTri(float3 p, float3 n, float mpp) {
+    float3 w = n * n;
+    w *= w;
+    w /= max(w.x + w.y + w.z, 1e-5);
+    float g = mpp * FOAM_TILE;
+    float2 gx = float2(g, 0.0);
+    float2 gy = float2(0.0, g);
+    float4 acc = 0.0;
+    float used = 0.0;
+    [branch] if (w.x > 0.03) { acc += w.x * gDirtTex.SampleGrad(gWrap, float3(float2(p.z, -p.y) * FOAM_TILE, 4.0), gx, gy); used += w.x; }
+    [branch] if (w.y > 0.03) { acc += w.y * gDirtTex.SampleGrad(gWrap, float3(float2(p.x, p.z) * FOAM_TILE + 0.37, 4.0), gx, gy); used += w.y; }
+    [branch] if (w.z > 0.03) { acc += w.z * gDirtTex.SampleGrad(gWrap, float3(float2(p.x, -p.y) * FOAM_TILE + 0.61, 4.0), gx, gy); used += w.z; }
+    return acc / max(used, 1e-5);
+}
+// How much foam runs down here (`b` of layer 4 scrolled down at ~6 cm/s): 0 on a face looking up or down.
+float foamRuns(float3 p, float3 n, float mpp, float t) {
+    float sx = n.x * n.x;
+    float sz = n.z * n.z;
+    float side = sx + sz;
+    if (side < 0.05) return 0.0;
+    float g = mpp * RUN_TILE;
+    float2 gx = float2(g, 0.0);
+    float2 gy = float2(0.0, g);
+    float slide = t * 0.09;
+    float r = 0.0;
+    [branch] if (sx > 0.02) r += sx * gDirtTex.SampleGrad(gWrap, float3(float2(p.z, -p.y) * RUN_TILE - float2(0.0, slide), 4.0), gx, gy).b;
+    [branch] if (sz > 0.02) r += sz * gDirtTex.SampleGrad(gWrap, float3(float2(p.x, -p.y) * RUN_TILE + float2(0.53, -slide), 4.0), gx, gy).b;
+    return r / side * saturate(side * 1.4);
+}
+
 float4 streakTri(float3 p, float3 n, float mpp) {
     float sx = n.x * n.x;
     float sz = n.z * n.z;
@@ -1387,9 +1421,13 @@ float4 CompPS(VSOut inp) : SV_Target {
     float2 wf = gWashMask.SampleLevel(gLinearClamp, float3(washUvw.x, washUvw.y, washW), 0.0);
     float washed = wf.r;
     float foam = wf.g;
+    // The foam a hand's width above: what slides down from it runs over here (owner, 2026-12-06: "que fique
+    // escorrendo igual na vida real").
+    float foamAbove = isWheel ? 0.0 : gWashMask.SampleLevel(gLinearClamp,
+        float3(washUvw.x, saturate(washUvw.y + 0.30 / 3.6), washW), 0.0).g;
 
     bool rainAllowed = (gRainMeta.w > 0.01 && gRainMeta.x > 0.015 && !isWheel && !(cabPaintFallback && gRainExtra.x > 0.5));
-    if (dirt.x + dirt.y + dirt.z + gUnitDustCol[unitIdx].w <= 0.015 && foam <= 0.025 && !rainAllowed) discard;
+    if (dirt.x + dirt.y + dirt.z + gUnitDustCol[unitIdx].w <= 0.015 && foam <= 0.025 && foamAbove <= 0.05 && !rainAllowed) discard;
 
     float h = max(surfPos.y - groundY, 0.0);
     float sideMask = saturate(abs(nrm.x) * 1.15);
@@ -1438,12 +1476,6 @@ float4 CompPS(VSOut inp) : SV_Target {
     //    broad noise keeps it from repeating, the texture's coat gives it its texture.
     float broadVar = fbm3(wp * float3(1.6, 1.8, 1.4));
     float coat = saturate(0.50 + 0.40 * broadVar + 0.30 * (tDust.r - 0.5));
-
-    // Analytical Nyquist band-limiting based on screen-space metric footprint (`meterPerPx`):
-    // smoothly fades each high-frequency procedural octave toward its exact mean (`0.5`) before it exceeds
-    // Nyquist so moving trucks & trailers NEVER shimmer/sparkle/flicker at chase-cam distance while staying
-    // razor-sharp when viewed up close in Modo Personagem!
-    float aa11 = smoothstep(0.090, 0.024, meterPerPx);
 
     // 2) Fine gritty sand/clay micro-grain: the texture's, its mips averaging it far away (no shimmer).
     float grain = tDust.g;
@@ -1519,19 +1551,30 @@ float4 CompPS(VSOut inp) : SV_Target {
         : 0.0;
     float alpha = saturate(smoothstep(0.04, 0.94, rawAlpha));
 
-    // Procedural 3D creamy snow-foam texture (micro-bubbles + organic patchy edges + vertical soap drips).
+    // Snow foam (fase 3, owner 2026-12-06: "textura realista ... e que fique escorrendo"): a creamy coat of packed
+    // bubbles (white domes, thin grey walls, darker pores between them) from our texture, opaque where it lies thick,
+    // a little see-through where thin; under foam it runs down the sides in trails that keep sliding while there is
+    // foam above to feed them, and the bubble tops glint wet.
     float foamAlpha = 0.0;
     float3 foamCol = float3(0.95, 0.97, 0.99);
-    if (foam > 0.025) {
+    float foamGloss = 0.0;
+    if (foam > 0.025 || foamAbove > 0.05) {
+        float4 tF = foamTri(tp, tn, meterPerPx);
         float fEdge = fbm3(wp * float3(5.2, 3.8, 5.2));
-        float fDrip = lerp(0.52, fbm3(wp * float3(12.0, 2.1, 12.0)), aa11);
-        float fBub1 = lerp(0.5, noise3(sp * 38.0), smoothstep(0.024, 0.0065, meterPerPx));
-        float fBub2 = lerp(0.5, noise3(sp * 86.0), smoothstep(0.011, 0.003, meterPerPx));
-        float bubbleTex = 0.72 + 0.18 * fBub1 + 0.10 * fBub2;
+        float thick = saturate(foam * (0.65 + 0.70 * tF.g));
         float thresh = lerp(0.56, 0.05, saturate(foam * 1.15));
-        float patch = smoothstep(thresh, thresh + 0.34, fEdge * 0.65 + fDrip * 0.35);
-        foamAlpha = saturate(smoothstep(0.03, 0.45, foam) * (0.38 + 0.62 * patch) * (0.82 + 0.18 * fBub1));
-        foamCol = lerp(float3(0.84, 0.90, 0.96), float3(0.99, 0.996, 1.0), bubbleTex);
+        float patch = smoothstep(thresh, thresh + 0.30, fEdge * 0.55 + tF.g * 0.45);
+        float body = smoothstep(0.03, 0.40, foam) * (0.35 + 0.65 * patch);
+        float sideFace = saturate((1.0 - abs(nrm.y)) * 1.5);
+        float feed = saturate(foamAbove * 1.4 - foam * 0.5) * sideFace;
+        float runs = feed > 0.01 ? foamRuns(tp, nrm, meterPerPx, gRainMeta.z) * feed : 0.0;
+        // Inside the coat the runs thicken it into sagging lanes.
+        body = saturate(body * (1.0 + 0.35 * runs * sideFace));
+        foamAlpha = saturate(body * lerp(0.62, 0.97, smoothstep(0.15, 0.65, thick)) + runs * 0.72 * (1.0 - body));
+        float3 bubble = lerp(float3(0.70, 0.75, 0.80), float3(0.985, 0.99, 1.0), tF.r) * (1.0 - 0.30 * tF.a);
+        float3 thin = float3(0.84, 0.89, 0.95);
+        foamCol = lerp(thin, bubble, saturate(body * 1.3));
+        foamGloss = tF.r * tF.r * tF.r * saturate(body + runs * 0.5);
     }
 
     if (alpha < 0.018 && foamAlpha < 0.018 && !rainAllowed) discard;
@@ -1605,6 +1648,7 @@ float4 CompPS(VSOut inp) : SV_Target {
     float foamShadow = lerp(0.44, 1.06, smoothstep(0.015, 0.30, effLuma));
     float foamHemi = 0.82 + 0.18 * saturate(nrm.y * 0.5 + 0.5);
     foamCol *= foamShadow * foamHemi * effDay;
+    foamCol += foamGloss * 0.10 * foamShadow * effDay;
 
     // Porter-Duff composite: creamy snow-foam sits cleanly over dirt, then dissolves away as water rinses it.
     // A thick crust hides what is under it: a tyre's mud covers the rubber whole.
