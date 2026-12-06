@@ -20,15 +20,15 @@ function plain(colour: string): string {
   return `data:image/svg+xml,${encodeURIComponent(svg)}`
 }
 
-/** WestPlay's own wallpapers: Silk (the default), and Plain, no artwork, one colour for each look. The player
+/** WestPlay's own wallpapers: MaxDevMod (the default, the launcher's "Padrão do MaxDevMod"), Silk, and Plain, no artwork, one colour for each look. The player
  * adds their own in the companion's Customize. */
 export const BUILT_IN_WALLPAPERS: Wallpaper[] = [
-  { id: 'silk', name: 'Silk', variants: { dark: '/wallpapers/silk.dark.jpg', light: '/wallpapers/silk.jpg' } },
   {
     id: 'maxdevmod',
     name: 'MaxDevMod',
     variants: { dark: '/wallpapers/maxdevmod.dark.png', light: '/wallpapers/maxdevmod.light.png' },
   },
+  { id: 'silk', name: 'Silk', variants: { dark: '/wallpapers/silk.dark.jpg', light: '/wallpapers/silk.jpg' } },
   { id: 'plain', name: 'Plain', variants: { dark: plain('#0b0b0d'), light: plain('#eceef2') } },
 ]
 
