@@ -37,7 +37,7 @@ use crate::{bridge, log};
 use math::{analytical_mv, cab_inv_matrix, camera_inside_cab, parked_trailer_frame};
 
 /// The dirt drawn with the camera in the cab (`false`: as before, only from outside).
-const DIRT_FROM_CAB: bool = true;
+const DIRT_FROM_CAB: bool = false;
 use renderer::{DRAWING, Drawing, FAILURES, ParticleConstants, classify_depth_mode, depth_mode_name};
 use scene_capture::{
     ACTIVE, ACTIVE_GBUFFER_DSV, BOXES_SNAPSHOT, CAM_AT_GBUFFER, DIAG_START, FRAME_CAM_IMP, FRAME_VIEW_ROT,
