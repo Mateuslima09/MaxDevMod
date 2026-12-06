@@ -1,15 +1,16 @@
-//! Our own dirt textures (estudo §3.4, fase 3): drawn by this code when the renderer starts, nothing read from disk,
-//! nothing of anyone else's. Each one tiles (its left edge meets its right, its top its bottom) so the composite can
-//! repeat it over a whole trailer, sampled from three sides (triplanar) in the piece's own frame.
+//! The dirt textures (estudo §3.4, fase 3). Dust and streaks are drawn by this code when the renderer starts; mud and
+//! snow foam are pictures carried in the plugin (`assets/dirt`, made by `tools/sujeira/fazer_texturas.py`: the owner
+//! found the drawn ones fake, 2026-12-06): real mud photographs (Poly Haven, CC0) and the owner's own foam picture.
+//! Each one tiles across (its left edge meets its right) so the composite can repeat it over a whole trailer.
 //!
 //! Five layers, RGBA8, 512 px with every mip (about 7 MB):
 //! - 0 dust: R broad coat, G sand grain, B speckles, A relief height.
-//! - 1 mud: R splashes (blobs with spiky rims and their droplets), G cracks of a dried crust, B relief height,
-//!   A rings left by dried drops.
+//! - 1 mud (photo): R splashes and clumps, G cracks of a dried crust, B relief height, A the photo's colour variation
+//!   (0.5 its mean).
 //! - 2 streaks (v runs down the face): R rain/spray streaks, G their fine detail, B relief height, A dried drop marks.
 //! - 3 relief slopes: R,G the dust height's slope along u,v; B,A the mud's. 0.5 is flat.
-//! - 4 snow foam: R bubbles (white cells, thin dark walls between them), G lumps of thickness, B runs of foam
-//!   sliding down (v runs down; the composite scrolls it), A pores (the darkest gaps).
+//! - 4 snow foam (picture): R,G the sheet (alpha, brightness; repeats down too), B,A the curtain of drips hanging
+//!   from its lower edge (alpha, brightness; v from the edge down, not repeating).
 //!
 //! The mips are what keeps the pattern still under a moving camera: far away the composite samples a smaller one,
 //! already averaged, instead of fading noise octaves by hand.
@@ -71,20 +72,18 @@ fn fbm(u: f32, v: f32, fx: i32, fy: i32, octaves: u32, seed: u32) -> f32 {
     (0.5 + 0.5 * sum / norm * 1.6).clamp(0.0, 1.0)
 }
 
-/// The nearest feature point of a tiling `n` by `n` cell grid: (distance, second distance, its cell's hash,
-/// offset to it), distances in cells.
+/// The nearest feature point of a tiling `n` by `n` cell grid: (distance, second distance, its cell's hash),
+/// distances in cells.
 struct Cell {
     f1: f32,
     f2: f32,
     id: u32,
-    dx: f32,
-    dy: f32,
 }
 
 fn worley(u: f32, v: f32, n: i32, seed: u32) -> Cell {
     let (x, y) = (u * n as f32, v * n as f32);
     let (xi, yi) = (x.floor() as i32, y.floor() as i32);
-    let mut best = Cell { f1: 9.0, f2: 9.0, id: 0, dx: 0.0, dy: 0.0 };
+    let mut best = Cell { f1: 9.0, f2: 9.0, id: 0 };
     for j in -1..=1 {
         for i in -1..=1 {
             let (cx, cy) = (xi + i, yi + j);
@@ -95,7 +94,7 @@ fn worley(u: f32, v: f32, n: i32, seed: u32) -> Cell {
             let d = (dx * dx + dy * dy).sqrt();
             if d < best.f1 {
                 best.f2 = best.f1;
-                best = Cell { f1: d, f2: best.f2, id: hash(wx, wy, seed ^ 0x51ed_270b), dx, dy };
+                best = Cell { f1: d, f2: best.f2, id: hash(wx, wy, seed ^ 0x51ed_270b) };
             } else if d < best.f2 {
                 best.f2 = d;
             }
@@ -134,45 +133,6 @@ fn warped(u: f32, v: f32, cells: i32, amount: f32, seed: u32) -> (f32, f32) {
     (u + 2.0 * amount * wu, v + 2.0 * amount * wv)
 }
 
-fn mud(u: f32, v: f32) -> [f32; 4] {
-    // Splashes: an uneven blob whose rim breaks into jags at two sizes, the thickest at its middle, with its
-    // droplets thrown round it.
-    let (su, sv) = warped(u, v, 12, 0.035, 41);
-    let c = worley(su, sv, 7, 41);
-    let mut blob = 0.0;
-    let mut thick = 0.0;
-    if id_rnd(c.id, 1) < 0.7 {
-        let r = 0.16 + 0.20 * id_rnd(c.id, 2);
-        let ang = c.dy.atan2(c.dx) / std::f32::consts::TAU + 0.5;
-        let row = id_rnd(c.id, 3) * 64.0;
-        let jag = 0.28 * noise(ang * 9.0, row, 9, 64, 43) + 0.18 * noise(ang * 27.0, row, 27, 64, 44);
-        let reach = r * (1.0 + jag);
-        blob = smoothstep(reach, reach * 0.82, c.f1);
-        thick = blob * (1.0 - c.f1 / reach.max(1e-3)).clamp(0.0, 1.0);
-    }
-    let (du, dv) = warped(u, v, 24, 0.012, 45);
-    let drops = dots(du, dv, 28, 0.5, 0.08, 0.22, 47).max(0.8 * dots(du, dv, 70, 0.35, 0.10, 0.26, 48));
-    let splash = blob.max(0.85 * drops);
-    let body = fbm(u, v, 16, 16, 3, 53);
-    // A dried crust's cracks: the seams between cells.
-    let (ku, kv) = warped(u, v, 10, 0.025, 59);
-    let k = worley(ku, kv, 18, 59);
-    let crack = (1.0 - smoothstep(0.0, 0.07, k.f2 - k.f1)) * smoothstep(0.35, 0.6, fbm(u, v, 6, 6, 2, 60));
-    // Rings a drop leaves as it dries.
-    let (ru, rv) = warped(u, v, 20, 0.012, 61);
-    let rc = worley(ru, rv, 22, 61);
-    let ring = if id_rnd(rc.id, 1) < 0.4 {
-        let r = 0.25 + 0.15 * id_rnd(rc.id, 2);
-        let ang = rc.dy.atan2(rc.dx) / std::f32::consts::TAU + 0.5;
-        let broken = smoothstep(-0.2, 0.3, noise(ang * 5.0, id_rnd(rc.id, 3) * 64.0, 5, 64, 62));
-        smoothstep(0.06, 0.0, (rc.f1 - r).abs()) * (0.6 + 0.4 * body) * broken
-    } else {
-        0.0
-    };
-    let height = ((0.25 * body + 0.75 * (0.5 * splash + 0.5 * thick + 0.3 * drops)) * (1.0 - 0.5 * crack)).clamp(0.0, 1.0);
-    [splash, crack, height, ring]
-}
-
 fn streaks(u: f32, v: f32) -> [f32; 4] {
     // Lines run down the face (v): narrow across, long along, each column its own strength, each starting and
     // stopping where a slower noise says.
@@ -192,75 +152,43 @@ fn streaks(u: f32, v: f32) -> [f32; 4] {
     [mask, fine, mask * (0.45 + 0.25 * fine), mark]
 }
 
-/// Snow foam, as it looks on a truck's side (owner's reference picture, 2026-12-06): soft creamy mounds, fingers of
-/// foam hanging from them with rounded ends, a thin wet film between, and loose round bubbles in the film.
-/// R height of the foam (mounds and fingers; the composite thresholds it by how much foam there is), G the bubbles'
-/// bright rims, B their insides (darker, see-through), A how far down a finger reaches (0 at its root, 1 at its tip).
-fn foam(u: f32, v: f32) -> [f32; 4] {
-    // Mounds: a smooth field, a little taller than wide, soft-topped.
-    let mound_at = |u: f32, v: f32| {
-        let (wu, wv) = warped(u, v, 4, 0.04, 151);
-        ((fbm(wu, wv, 3, 2, 4, 153) - 0.25) / 0.6).clamp(0.0, 1.0)
-    };
-    let mound = mound_at(u, v);
-    // Fingers: the foam's lower edges break into drips. Lanes across, each with its own width and length; a lane
-    // hangs a finger wherever there is a mound above it within that length, round in section, thinning to a drop.
-    let lane_n = 12;
-    let x = u * lane_n as f32;
-    let lane = (x.floor() as i32).rem_euclid(lane_n);
-    let fx = x - x.floor();
-    let mut finger: f32 = 0.0;
-    let mut reach: f32 = 0.0;
-    if rnd(lane, 0, 157) < 0.75 {
-        let centre = 0.5 + (rnd(lane, 1, 157) - 0.5) * 0.3;
-        let width = 0.30 + 0.16 * rnd(lane, 2, 157);
-        let length = 0.05 + 0.22 * rnd(lane, 4, 157);
-        let dx = (fx - centre).abs();
-        if dx < width {
-            // The nearest foam above within the lane's length: the finger's root; how far down from it, its taper.
-            for step in 1..=24 {
-                let t = step as f32 / 24.0;
-                let m = mound_at(u, v - length * t);
-                if m < 0.42 {
-                    continue;
-                }
-                let w = width * (1.0 - 0.30 * t);
-                let section = (1.0 - (dx / w).powi(2)).max(0.0).sqrt();
-                finger = section * (1.0 - 0.25 * t) * smoothstep(0.42, 0.60, m);
-                reach = t;
-                break;
-            }
-        }
-    }
-    let height = mound.max(finger * 0.90);
-    // Loose bubbles: two sizes, a bright rim round a darker see-through middle.
-    let bubble = |n: i32, chance: f32, seed: u32| {
-        let c = worley(u, v, n, seed);
-        if id_rnd(c.id, 1) > chance {
-            return (0.0, 0.0);
-        }
-        let r = 0.12 + 0.26 * id_rnd(c.id, 2);
-        let rim = smoothstep(0.07, 0.0, (c.f1 - r).abs()) * (0.6 + 0.4 * (-c.dy / r.max(1e-3)).clamp(0.0, 1.0));
-        let inside = smoothstep(r, r * 0.7, c.f1);
-        (rim, inside)
-    };
-    let (r1, i1) = bubble(40, 0.30, 161);
-    let (r2, i2) = bubble(96, 0.22, 163);
-    [height, r1.max(r2), i1.max(i2), reach]
-}
-
 /// A layer's top mip as floats, `size` by `size` (u, v at texel centres).
 fn layer(index: usize, size: usize) -> Vec<[f32; 4]> {
     let f: fn(f32, f32) -> [f32; 4] = match index {
         0 => dust,
-        1 => mud,
-        4 => foam,
+        1 => return picture(MUD, size),
+        4 => return picture(FOAM, size),
         _ => streaks,
     };
     let mut out = Vec::with_capacity(size * size);
     for y in 0..size {
         for x in 0..size {
             out.push(f((x as f32 + 0.5) / size as f32, (y as f32 + 0.5) / size as f32));
+        }
+    }
+    out
+}
+
+static MUD: &[u8] = include_bytes!("../assets/dirt/mud.rgba");
+static FOAM: &[u8] = include_bytes!("../assets/dirt/foam.rgba");
+
+/// A carried picture ([`SIZE`] square, RGBA8, rows top to bottom) at `size` (a power of two up to it): each texel the
+/// average of the block it covers.
+fn picture(bytes: &[u8], size: usize) -> Vec<[f32; 4]> {
+    let step = SIZE / size;
+    let mut out = Vec::with_capacity(size * size);
+    for y in 0..size {
+        for x in 0..size {
+            let mut acc = [0u32; 4];
+            for dy in 0..step {
+                for dx in 0..step {
+                    let i = ((y * step + dy) * SIZE + x * step + dx) * 4;
+                    for c in 0..4 {
+                        acc[c] += u32::from(bytes[i + c]);
+                    }
+                }
+            }
+            out.push(acc.map(|a| a as f32 / (step * step) as f32 / 255.0));
         }
     }
     out
@@ -347,7 +275,7 @@ mod tests {
 
     #[test]
     fn every_layer_meets_itself_at_the_tile_edges() {
-        for f in [dust as fn(f32, f32) -> [f32; 4], mud, streaks, foam] {
+        for f in [dust as fn(f32, f32) -> [f32; 4], streaks] {
             for i in 0..16 {
                 let t = i as f32 / 16.0 + 0.013;
                 let (a, b) = (f(0.0, t), f(1.0, t));
@@ -358,6 +286,12 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_pictures_are_whole() {
+        assert_eq!(MUD.len(), SIZE * SIZE * 4);
+        assert_eq!(FOAM.len(), SIZE * SIZE * 4);
     }
 
     #[test]

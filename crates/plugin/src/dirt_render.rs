@@ -583,21 +583,25 @@ void dirtTri(float3 p, float3 n, float mpp, out float4 a, out float4 b, out floa
 }
 
 // The streak layer from the sides only (a top face takes none): `x` 0 where it faces up.
-// Snow foam (layer 4) from all three sides: a 50 cm tile, mounds of 5 to 15 cm, fingers 1 to 2 cm wide.
-static const float FOAM_TILE = 2.0;
-float4 foamTri(float3 p, float3 n, float mpp) {
-    float3 w = n * n;
-    w *= w;
-    w /= max(w.x + w.y + w.z, 1e-5);
-    float g = mpp * FOAM_TILE;
-    float2 gx = float2(g, 0.0);
-    float2 gy = float2(0.0, g);
-    float4 acc = 0.0;
-    float used = 0.0;
-    [branch] if (w.x > 0.03) { acc += w.x * gDirtTex.SampleGrad(gWrap, float3(float2(p.z, -p.y) * FOAM_TILE, 4.0), gx, gy); used += w.x; }
-    [branch] if (w.y > 0.03) { acc += w.y * gDirtTex.SampleGrad(gWrap, float3(float2(p.x, p.z) * FOAM_TILE + 0.37, 4.0), gx, gy); used += w.y; }
-    [branch] if (w.z > 0.03) { acc += w.z * gDirtTex.SampleGrad(gWrap, float3(float2(p.x, -p.y) * FOAM_TILE + 0.61, 4.0), gx, gy); used += w.z; }
-    return acc / max(used, 1e-5);
+// Snow foam (layer 4): the owner's own picture of foam running down a panel (2026-12-06), 60 cm across. The sheet
+// (R alpha, G brightness) repeats every 31.6 cm down; the curtain of drips (B alpha, A brightness), 57.7 cm long,
+// hangs from the sheet's lower edge and does not repeat. `u` runs along the piece on its sides and across it on its
+// front and back; on a face looking up or down the sheet lies both ways (`x`, `z`).
+static const float FOAM_W = 0.60;
+static const float FOAM_SHEET_H = 0.316;
+static const float FOAM_CURTAIN_H = 0.577;
+float foamU(float3 p, float3 n) {
+    return (abs(n.x) >= abs(n.z) ? p.z : p.x) / FOAM_W;
+}
+float2 foamSheet(float3 p, float3 n, float mpp, float slide) {
+    float2 uv = abs(n.y) > 0.75
+        ? float2(p.x / FOAM_W, p.z / FOAM_SHEET_H)
+        : float2(foamU(p, n), (slide - p.y) / FOAM_SHEET_H);
+    return gDirtTex.SampleGrad(gWrap, float3(uv, 4.0), float2(mpp / FOAM_W, 0.0), float2(0.0, mpp / FOAM_SHEET_H)).rg;
+}
+float2 foamCurtain(float u, float v, float mpp) {
+    float g = mpp / FOAM_CURTAIN_H;
+    return gDirtTex.SampleGrad(gWrap, float3(u, clamp(v, 0.004, 0.996), 4.0), float2(mpp / FOAM_W, 0.0), float2(0.0, g)).ba;
 }
 float4 streakTri(float3 p, float3 n, float mpp) {
     float sx = n.x * n.x;
@@ -1538,46 +1542,67 @@ float4 CompPS(VSOut inp) : SV_Target {
         : 0.0;
     float alpha = saturate(smoothstep(0.04, 0.94, rawAlpha));
 
-    // Snow foam (fase 3, owner 2026-12-06: "textura realista ... e que fique escorrendo"): a creamy coat of packed
-    // bubbles (white domes, thin grey walls, darker pores between them) from our texture, opaque where it lies thick,
-    // a little see-through where thin; under foam it runs down the sides in trails that keep sliding while there is
-    // foam above to feed them, and the bubble tops glint wet.
+    // Snow foam (fase 3, owner 2026-12-06: "textura realista ... e que fique escorrendo"; the drawn foam looked fake,
+    // so his own picture of it, layer 4): where the wash mask holds foam, the picture's sheet, creeping down; under
+    // the sheet's lower edge, the picture's curtain of drips hanging from it, measured from that edge (searched up the
+    // mask), its drips running on down below their roots.
     float foamAlpha = 0.0;
     float3 foamCol = float3(0.95, 0.97, 0.99);
     float foamGloss = 0.0;
     if (foam > 0.025 || foamAbove > 0.05) {
-        // Layer 4 (owner's reference picture, 2026-12-06): R the height of mounds and of the fingers dripping from
-        // their lower edges, G loose bubbles' bright rims, B their see-through middles. More foam lowers the
-        // threshold on the height: the mounds grow and merge; less, they shrink to the fingers and the film. The
-        // whole coat creeps down (~1 cm/s); the light from above (the height 1.2 cm higher) gives it its volume.
+        static const float FOAM_EDGE = 0.10;
+        float t = gRainMeta.z;
+        float3 fp = surfPos + float3(float(unitIdx) * 1.37, 0.0, float(unitIdx) * 2.11);
         float sideFace = saturate((1.0 - abs(nrm.y)) * 1.5);
-        float3 fp = tp + float3(0.0, gRainMeta.z * 0.010, 0.0);
-        float4 tF = foamTri(fp, tn, meterPerPx);
-        float tFu = foamTri(fp + float3(0.0, 0.012, 0.0), tn, meterPerPx).r;
-        float th = lerp(0.80, 0.22, saturate(foam * 1.2));
-        float coat = smoothstep(th, th + 0.10, tF.r) * smoothstep(0.025, 0.10, foam);
-        float shade = clamp(1.0 + 6.0 * (tF.r - tFu), 0.72, 1.22);
-        float depth = lerp(0.86, 1.0, smoothstep(th, 0.95, tF.r));
-        // Below the foam, what slides off it: its own mounds and fingers running down faster (~5 cm/s), fed while
-        // there is foam above.
-        float feed = saturate(foamAbove * 1.4 - foam * 0.5) * sideFace;
-        float run = 0.0;
-        if (feed > 0.01) {
-            float r = foamTri(tp + float3(0.0, gRainMeta.z * 0.05, 0.0), tn, meterPerPx).r;
-            run = smoothstep(0.55, 0.68, r) * feed;
+        // The sheet, creeping down about 4 mm a second.
+        float sheetCover = smoothstep(FOAM_EDGE - 0.005, FOAM_EDGE + 0.015, foam);
+        float2 sheet = sheetCover > 0.0 ? foamSheet(fp, nrm, meterPerPx, t * 0.004) : float2(0.0, 0.9);
+        float sheetA = sheet.r * sheetCover;
+        // The curtain: how far below the sheet's edge this is (5 cm steps up the mask, then halved four times).
+        float curtA = 0.0;
+        float curtG = 0.9;
+        if (foam < FOAM_EDGE + 0.015 && foamAbove > 0.02 && sideFace > 0.2) {
+            float lo = 0.0;
+            float hi = -1.0;
+            [loop] for (int k = 1; k <= 12; k++) {
+                float d = 0.05 * k;
+                float f = gWashMask.SampleLevel(gLinearClamp, float3(washUvw.x, saturate(washUvw.y + d / 3.6), washW), 0.0).g;
+                if (f >= FOAM_EDGE) { hi = d; break; }
+                lo = d;
+            }
+            if (hi > 0.0) {
+                [unroll] for (int i = 0; i < 4; i++) {
+                    float m = 0.5 * (lo + hi);
+                    float f = gWashMask.SampleLevel(gLinearClamp, float3(washUvw.x, saturate(washUvw.y + m / 3.6), washW), 0.0).g;
+                    if (f >= FOAM_EDGE) hi = m; else lo = m;
+                }
+                float edgeD = 0.5 * (lo + hi);
+                float u = foamU(fp, nrm);
+                float v = edgeD / FOAM_CURTAIN_H;
+                if (v < 1.0) {
+                    // The roots stay; below them the drips keep running (~7 mm a second): two copies of the curtain
+                    // half a period apart, each sliding down and fading out as the other fades in (a flow map's trick).
+                    float2 still = foamCurtain(u, v, meterPerPx);
+                    float runK = smoothstep(0.10, 0.22, v);
+                    float2 c = still;
+                    if (runK > 0.0) {
+                        float ph0 = frac(t / 12.0);
+                        float ph1 = frac(t / 12.0 + 0.5);
+                        float w0 = 1.0 - abs(2.0 * ph0 - 1.0);
+                        float2 r0 = foamCurtain(u, max(v - ph0 * 0.15, 0.10), meterPerPx);
+                        float2 r1 = foamCurtain(u + 0.5, max(v - ph1 * 0.15, 0.10), meterPerPx);
+                        float2 run = float2(max(r0.x * saturate(w0 * 1.6), r1.x * saturate((1.0 - w0) * 1.6)),
+                                            lerp(r1.y, r0.y, w0));
+                        c = lerp(still, run, runK);
+                    }
+                    curtA = c.x * sideFace * (1.0 - smoothstep(0.85, 1.0, v));
+                    curtG = c.y;
+                }
+            }
         }
-        // The wet soap film wherever foam is or ran, its loose bubbles in it.
-        float wetSoap = saturate(max(smoothstep(0.02, 0.20, foam), feed));
-        float open = 1.0 - max(coat, run);
-        float rim = tF.g * open * wetSoap;
-        float inside = tF.b * open * wetSoap;
-        foamAlpha = saturate(max(coat * 0.97, run * 0.85) + open * (0.20 * wetSoap + 0.55 * rim + 0.10 * inside));
-        float3 cream = float3(0.975, 0.98, 0.985) * shade * depth;
-        float3 film = float3(0.86, 0.89, 0.92) * (1.0 - 0.18 * inside);
-        float3 openCol = lerp(film, float3(1.0, 1.0, 1.0), saturate(rim * 1.4));
-        float solid = max(coat, run);
-        foamCol = lerp(openCol, cream, saturate(solid * 1.2));
-        foamGloss = saturate(rim * 0.9 + solid * saturate(shade - 1.0) * 3.0 + open * wetSoap * 0.25);
+        foamAlpha = saturate(max(sheetA, curtA));
+        float bright = sheetA >= curtA ? sheet.g : curtG;
+        foamCol = float3(0.97, 0.98, 0.99) * saturate(bright * 1.03);
     }
 
     if (alpha < 0.018 && foamAlpha < 0.018 && !rainAllowed) discard;
@@ -1589,6 +1614,8 @@ float4 CompPS(VSOut inp) : SV_Target {
     // Wet mud darker but still the earth's colour (it was taken down to a third: black splashes, mud gone on rubber).
     float3 mudWet   = gUnitMudCol[unitIdx].rgb * lerp(0.54, 0.78, grain);
     float3 mudCol   = lerp(mudDry, mudWet, max(dirt.w, rainAllowed ? gRainMeta.x * 0.85 : 0.0));
+    // The mud photo's own light and dark (its mean 0.5: far away, the mip's mean, no change).
+    mudCol *= 0.5 + tMud.a;
     float3 grimeCol = lerp(float3(0.11, 0.11, 0.12), float3(0.20, 0.19, 0.20), grain);
     float3 saltCol  = lerp(float3(0.74, 0.74, 0.72), float3(0.86, 0.86, 0.84), grain);
 

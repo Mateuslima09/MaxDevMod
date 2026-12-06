@@ -460,3 +460,23 @@ Pedido: espuma realista e bonita, e que escorra como na vida real.
 - Sob a espuma, o que escorre (os próprios montes e dedos, a ~5 cm/s) desce enquanto há espuma acima.
 - Entre um e outro fica a película molhada com as bolhas.
 - A prévia foi feita fora do jogo com `scratchpad/foam_preview.py`.
+
+### Texturas de foto no lugar das desenhadas (dono, 2026-12-06 noite)
+
+O dono achou as texturas desenhadas por fórmula "muito fake". Prévias fora do jogo (lataria verde, sem instalar) com
+fotos reais aprovadas por ele para a lama; para a espuma, nenhuma biblioteca livre tem espuma escorrendo, e ele liberou
+a imagem que ele mesmo gerou (espuma branca escorrendo em lataria verde) para ir no plugin.
+
+- Fontes: Poly Haven `brown_mud_02` (deslocamento e cor) e `mud_cracked_dry_03` (deslocamento), CC0; a imagem de
+  espuma do dono. `tools/sujeira/fazer_texturas.py` tira o verde da espuma (alfa), emenda as bordas para repetir na
+  horizontal e grava `crates/plugin/assets/dirt/{foam,mud}.rgba` (512², RGBA8), que o plugin carrega no lugar das
+  camadas 1 e 4 (`dirt_tex.rs`).
+- Lama (camada 1): R respingos e torrões, G rachaduras da crosta, B altura (R e B nas médias de antes, 0,153 e 0,208,
+  para o resto da composição não mudar), A a variação de cor da foto, que multiplica a cor da lama (média 0,5 = 1).
+- Espuma (camada 4): R,G a placa (alfa, brilho; a faixa de cima da imagem espelhada para repetir para baixo, 31,6 cm),
+  B,A a cortina de escorridos (57,7 cm, não repete). A imagem tem 60 cm de largura. Onde a máscara de lavagem tem
+  espuma (≥ 0,10), a placa, descendo 4 mm/s; abaixo da borda, a cortina pendurada na borda, a distância medida subindo
+  a máscara (passos de 5 cm e quatro meias); abaixo das raízes os escorridos continuam descendo (~7 mm/s, duas cópias
+  meio período defasadas, truque de flow map).
+- Próximo, se o dono aprovar no jogo: poeira com as imagens dele (a 1ª, véu fino, e a 3ª, poeira grossa; apagar os
+  riscos retos em diagonal, que parecem arranhão).
