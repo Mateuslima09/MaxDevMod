@@ -38,6 +38,8 @@ use math::{analytical_mv, cab_inv_matrix, camera_inside_cab, parked_trailer_fram
 
 /// The dirt drawn with the camera in the cab (`false`: as before, only from outside).
 const DIRT_FROM_CAB: bool = false;
+/// How far out from the truck's middle the camera is past the cab's side (m): the head out of the window.
+const LEANING_OUT_X: f32 = 1.22;
 use renderer::{DRAWING, Drawing, FAILURES, ParticleConstants, classify_depth_mode, depth_mode_name};
 use scene_capture::{
     ACTIVE, ACTIVE_GBUFFER_DSV, BOXES_SNAPSHOT, CAM_AT_GBUFFER, DIAG_START, FRAME_CAM_IMP, FRAME_VIEW_ROT,
@@ -171,10 +173,17 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
     let heartbeat = bridge.plugin.heartbeat.load(Ordering::Acquire);
     let cab_drawn_now =
         (screen_frame > 0 || cab_frame > 0) && heartbeat.saturating_sub(screen_frame.max(cab_frame)) <= 2;
-    // From inside the cab the dirt is drawn now too (owner, 2026-12-06: the bonnet clean from the driver's seat and
-    // the cab clean leaning out, muddy only from outside); its shader keeps the cab's inside clean (`cabHollow`).
-    // The smoke still isn't.
-    let cab_view = !crate::character::walking() && (cab_drawn_now || cam_now.is_some_and(|c| camera_inside_cab(c, &truck)));
+    // The head out of the window (owner, 2026-12-06: the cab clean leaning out, muddy only from outside) is outside:
+    // the dirt is drawn. Inside, not (drawn there it fell on the dash, the wheel and the mirror's glass: the inside
+    // camera's interior isn't where the shader's cab hollow is).
+    let leaning_out = cam_now.is_some_and(|c| {
+        truck.position != [0.0; 3]
+            && math::VehiclePose::new(truck.position, truck.heading, truck.pitch, truck.roll).world_to_local(c)[0].abs()
+                > LEANING_OUT_X
+    });
+    let cab_view = !crate::character::walking()
+        && !leaning_out
+        && (cab_drawn_now || cam_now.is_some_and(|c| camera_inside_cab(c, &truck)));
     if cab_view && !(dirt_active && DIRT_FROM_CAB) {
         drop(sim);
         WORLD_VOTES.lock().unwrap_or_else(|e| e.into_inner()).clear();

@@ -610,3 +610,4 @@ cor r g b | terra N`.
 - Cabine por dentro, 2ª: a caixa vai até as paredes (|x| < ~1,2 m) e até 3,5 m; a parede virada para fora (normal para fora) e a frente do capô/para-brisa de bicudo (virada para a frente sobre o eixo) continuam sujando.
 - Sujeira vista de dentro da cabine (câmera interna, cabeça para fora da janela): antes o passe inteiro era pulado com a câmera na cabine. Agora só a fumaça é (`DIRT_FROM_CAB`); a caixa de dentro da cabine começa 1,4 m à frente do eixo dianteiro, para o painel de um cara-chata.
 - Câmera de dentro: desligada de novo (`DIRT_FROM_CAB = false`). No teste do dono, a sujeira caiu no painel, no volante e no espelho: o interior desenhado na câmera de dentro não cai na caixa da cabine.
+- Cabeça para fora da janela: com a câmera de dentro mais de 1,22 m para o lado do meio do caminhão (`LEANING_OUT_X`), ela já está fora da cabine; aí a sujeira é desenhada como na câmera de fora. Dentro da cabine continua sem sujeira.
