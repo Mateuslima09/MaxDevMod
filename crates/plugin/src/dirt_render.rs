@@ -1467,6 +1467,10 @@ float4 CompPS(VSOut inp) : SV_Target {
     float h = max(surfPos.y - groundY, 0.0);
     float sideMask = saturate(abs(nrm.x) * 1.15);
     float topMask = saturate(abs(nrm.y));
+    // A trailer's top (its tarp, its box's roof, the tipper's rim): the road's dust settles on what faces up, however
+    // high, as a thin film; dust only, never mud (owner 2026-12-06: "só poeira, não lama ... em cima da carreta",
+    // the rain rinsing it off as it does the rest: `raining` below, `dirt.rs` the dust's own).
+    float roofDust = isTrailer ? smoothstep(0.55, 0.85, nrm.y) : 0.0;
 
     // Height gradients modeled from real dirty trucks:
     // - Dense crust on tires, fenders, fuel tanks, steps, lower bumper & chassis (0..1.45m)
@@ -1536,6 +1540,7 @@ float4 CompPS(VSOut inp) : SV_Target {
         lowerCrust * coat * (0.78 + 0.22 * grain)
         + sideSpray * coat * (0.52 + 0.48 * detailSpray) * (0.70 + 0.30 * sideMask)
         + topDust * topMask * coat * 0.45
+        + roofDust * coat * (0.80 + 0.20 * grain) * 0.50
     ));
     // - Mud builds thicker at wheel/tank/bumper height with fine splatters & vertical streaks above.
     //   Thick (owner's test, 2026-12-06: "mesmo no 100% o barro tá ralo"): a crust low down that the coat's clouds
@@ -1543,7 +1548,7 @@ float4 CompPS(VSOut inp) : SV_Target {
     float mudAmt = saturate(dirt.y * 1.30 * (
         lowerCrust * (0.45 + 0.40 * coat + 0.45 * detailSpray) * (0.72 + 0.28 * grain)
         + sideSpray * (0.20 + detailSpray) * 0.85
-    ));
+    ) * (1.0 - roofDust * smoothstep(2.6, 3.2, h)));
     // - A wheel rolls through the mud itself: more of it, thickest where the texture's splashes and crust are (the
     //   owner, 2026-12-06: tyres in mud end up caked).
     //   In rain or on a wet dirt road the tyre picks it up by the lump (the owner, 2026-12-06: "lama com volume").
@@ -1734,13 +1739,16 @@ float4 CompPS(VSOut inp) : SV_Target {
     float3 dustBase = lerp(gUnitBaseDust[unitIdx].rgb, gUnitDustCol[unitIdx].rgb, newCol);
     float3 mudBase = lerp(gUnitBaseMud[unitIdx].rgb, gUnitMudCol[unitIdx].rgb, newCol);
     float3 dustCol  = dustBase * lerp(0.72, 0.98, grain);
-    float3 mudDry   = mudBase * lerp(0.80, 1.21, grain);
+    // A shade under the ground's own, as the dust (owner's Scania 143, 2026-12-06: "as texturas de sujeira tá muito
+    // brilhante"): the ground's colour is read from the picture, already in the sun, and the light below is put on it
+    // again; at 0.80..1.21 the mud came out about a third lighter than the road it came from.
+    float3 mudDry   = mudBase * lerp(0.64, 0.94, grain);
     // Wet mud darker but still the earth's colour (it was taken down to a third: black splashes, mud gone on rubber).
     // (0.54..0.78 still read black on the red road: owner's test 2026-12-06, "a lama continua preta".)
     // Wet earth is deeper in colour, not greyer (owner's Scania 143 on the red road, 2026-12-06: the wet mud a
     // grey-brown beside the vivid road): its colour pushed a little further from its grey.
     float mudLum = dot(mudBase, float3(0.299, 0.587, 0.114));
-    float3 mudWet   = saturate(lerp(float3(mudLum, mudLum, mudLum), mudBase, 1.20)) * lerp(0.74, 0.95, grain);
+    float3 mudWet   = saturate(lerp(float3(mudLum, mudLum, mudLum), mudBase, 1.12)) * lerp(0.58, 0.80, grain);
     float3 mudCol   = lerp(mudDry, mudWet, max(dirt.w, rainAllowed ? gRainMeta.x * 0.85 : 0.0));
     // The mud photo's own light and dark (its mean 0.5: far away, the mip's mean, no change).
     // On a tyre half as much: its blotches over the lumps read as camouflage.
@@ -1809,7 +1817,11 @@ float4 CompPS(VSOut inp) : SV_Target {
         // Nothing written there (sky, glass, light): keep the old guess.
         // Capped at full sun on grey: on black plastic and rubber the ratio runs away (their gloss over a tiny
         // albedo) and lit the dirt up bright (owner, 2026-12-06: the toolbox's dirt shining).
-        if (albLin > 0.004) lightLuma = min(asGrey, 0.40);
+        // Dimmer with less daylight and in rain (owner, 2026-12-06: the dirt's shine "mais nítido quando tá escuro,
+        // principalmente ... chovendo e ... com sombra"): wet paint in the shade mirrors the sky, and that mirror was
+        // taken for light falling on it.
+        float lightCap = 0.40 * lerp(0.55, 1.0, saturate(gSceneMeta.x)) * (1.0 - 0.35 * saturate(gWeather.x));
+        if (albLin > 0.004) lightLuma = min(asGrey, lightCap);
     } else if (isWheel) {
         // No albedo this session (the G-buffer not found: owner's test 2026-12-06, tyres black in mud): a tyre is
         // black rubber (albedo ~0.04), so its pixel's light is its brightness over that, not the brightness itself.
@@ -1821,13 +1833,16 @@ float4 CompPS(VSOut inp) : SV_Target {
     // have elevated `effLuma`; smoothly lift effective illumination so mud, dust, and foam show clearly in the beam
     // while staying naturally dark in unlit midnight shadows!
     float localLit = smoothstep(0.035, 0.26, effLuma);
-    float effDay = max(gSceneMeta.x, lerp(gSceneMeta.x, 1.05, localLit));
+    // At night only: at dusk or under rain clouds it lifted the dirt where the wet paint mirrored the sky (above).
+    float nightK = 1.0 - smoothstep(0.25, 0.60, gSceneMeta.x);
+    float effDay = max(gSceneMeta.x, lerp(gSceneMeta.x, 1.05, localLit * nightK));
     float shadowMatch = lerp(0.30, 1.08, smoothstep(0.015, 0.30, effLuma));
     float hemiLight = 0.76 + 0.24 * saturate(nrm.y * 0.5 + 0.5);
     float effWet = saturate(dirt.w + wetEdge * 0.75 + (rainAllowed ? gRainMeta.x * 0.65 : 0.0));
     col *= shadowMatch * hemiLight * lerp(1.0, 0.90, effWet * 0.55) * effDay;
     // Wet mud glints on the tops of its lumps (the light from above, like the relief's).
-    col += effWet * mudShare * thickness * saturate(reliefUp) * (isWheel ? 0.16 : 0.09) * shadowMatch * effDay;
+    // Faint (owner, 2026-12-06: the mud in the rain "muito brilhante", as plastic): earth soaks the water up.
+    col += effWet * mudShare * thickness * saturate(reliefUp) * (isWheel ? 0.06 : 0.035) * shadowMatch * effDay;
 
     // Bright milky snow-foam stays cleanly legible even in shadows while still adapting to dusk/night.
     float foamShadow = lerp(0.44, 1.06, smoothstep(0.015, 0.30, effLuma));
@@ -1840,7 +1855,8 @@ float4 CompPS(VSOut inp) : SV_Target {
     // Thick dirt hides the paint's gloss: the game's paint under it, its sky reflection most of all, showed through
     // the dust on the shaded side and made it shine (owner's test, 2026-12-06: "o lado que não tem o sol fica
     // brilhando"). Thin dust still lets a little through.
-    float dA = alpha * lerp(0.86, isWheel ? 0.98 : 0.96, saturate(thickness * 1.2));
+    // (0.86..0.96 let the paint's sky reflection shine through thin mud: owner, 2026-12-06, "muito brilhante".)
+    float dA = alpha * lerp(0.92, isWheel ? 0.99 : 0.985, saturate(thickness * 1.2));
     float fA = foamAlpha * lerp(0.91, 0.99, foamFresh);
     float outA = fA + dA * (1.0 - fA);
     float3 outCol = outA > 1e-4
@@ -2032,6 +2048,10 @@ float4 CompPS(VSOut inp) : SV_Target {
             liquidCol += (refrCol * 0.62 + skyTint * 0.28) * lowerCaustic * envLight;
             liquidCol += skyTint * (specPin * 1.65 + specRim) * envLight * lerp(0.60, 1.22, smoothstep(0.02, 0.30, bgLuma));
 
+            // Mud and dust soak the drops up: they bead on the paint, not on the dirt (owner's photo, 2026-12-06: blue
+            // glints all over the mud in the rain).
+            dropMask *= 1.0 - 0.85 * outA;
+            dropShadow *= 1.0 - 0.85 * outA;
             // Combine crisp liquid droplet over shadowed wet paint.
             float3 waterCol = lerp(wetSurf, liquidCol, dropMask);
             float waterAlpha = saturate(max(dropMask * 0.95, max(dropShadow * 0.46, max(trailMask * 0.20, wetCoat * 0.16))));
@@ -3230,6 +3250,16 @@ pub fn invert_m4(m: &M4) -> Option<M4> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The dirt's shaders compile (they're compiled only in the game otherwise: a typo there is no dirt at all).
+    #[test]
+    fn the_dirt_shaders_compile() {
+        for (entry, target) in [(s!("CompVS"), s!("vs_4_0")), (s!("CompPS"), s!("ps_4_0")), (s!("GroundPS"), s!("ps_4_0"))] {
+            if let Err(why) = compile_shader_uncached(COMPOSITE_SHADER_SRC, entry, target) {
+                panic!("{why}");
+            }
+        }
+    }
 
     #[test]
     fn invert_m4_recovers_identity() {
