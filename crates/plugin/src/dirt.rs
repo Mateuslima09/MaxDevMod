@@ -423,7 +423,9 @@ fn soil_hue(c: [f32; 3]) -> Option<[f32; 3]> {
     let [r, g, b] = c;
     let max = r.max(g).max(b);
     let saturation = if max > 0.0 { (max - r.min(g).min(b)) / max } else { 0.0 };
-    (l > 0.04 && r >= g * 0.95 && r > b * 1.12 && g >= b * 0.85 && saturation > 0.12 && saturation < 0.85)
+    // Grey earth too (owner's test, 2026-12-06: from the red road onto a grey one the dirt stayed red): only a
+    // bluish or greenish grey, or one too dark or too vivid, isn't soil.
+    (l > 0.04 && r >= g * 0.95 && r >= b * 0.98 && g >= b * 0.85 && saturation < 0.85)
         .then(|| [r / l, g / l, b / l])
 }
 
@@ -1774,6 +1776,15 @@ mod tests {
             unseen.step_on(0.5, 16.0, dry, SurfaceKind::Gravel, REALISTIC, None);
         }
         assert!(unseen.mud_rgb[0] < unseen.mud_rgb[2] * 1.4, "{:?}", unseen.mud_rgb);
+    }
+
+    #[test]
+    fn a_grey_earth_road_is_soil_but_grass_and_sky_are_not() {
+        // Owner's test (2026-12-06): from the red road onto a grey one the dirt stayed red, the grey not taken as soil.
+        assert!(soil_hue([0.55, 0.53, 0.50]).is_some());
+        assert!(soil_hue([0.66, 0.40, 0.28]).is_some());
+        assert!(soil_hue([0.30, 0.42, 0.20]).is_none());
+        assert!(soil_hue([0.45, 0.55, 0.70]).is_none());
     }
 
     #[test]

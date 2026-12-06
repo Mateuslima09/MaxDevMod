@@ -1030,7 +1030,11 @@ float4 GroundPS(VSOut inp) : SV_Target {
             bestErr = relErr;
             bestCol = gSceneColor.SampleLevel(gLinearClamp, px * gViewport.xy, 0).rgb;
         }
-        if (abs(d - dExp) <= 0.00005 + dExp * 0.15 && tagged < 0.5) {
+        // A tagged pixel right at the ground's depth is the ground all the same: the spots lie 1.2 m off the truck's
+        // sides, its body far nearer the camera than that (owner's test, 2026-12-06: after the first minute every
+        // spot read as the truck, 1 000+ an interval, and the colour stayed red on a grey road for good).
+        bool atGround = abs(d - dExp) <= 0.00005 + dExp * 0.04;
+        if (abs(d - dExp) <= 0.00005 + dExp * 0.15 && (tagged < 0.5 || atGround)) {
             // The ground's own colour (the G-buffer's albedo, shown as on screen) when bound: not darker in shade or
             // brighter in sun; else the picture's.
             float3 c = gSceneColor.SampleLevel(gLinearClamp, px * gViewport.xy, 0).rgb;

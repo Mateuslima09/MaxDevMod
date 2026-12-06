@@ -584,3 +584,12 @@ cor r g b | terra N`.
 - **Pedaço lavado ficava limpo para sempre**: a máscara de lavagem só voltava a sujar quando o total do caminhão
   crescia, e num caminhão já em 100 % não cresce. `step_on` agora devolve o que a estrada jogou e é isso que suja de
   volta o pedaço lavado (na terra molhada, uns 30 s).
+
+## Cor presa no vermelho (sonda, 2026-12-06)
+
+- A sonda mostrou: depois do primeiro minuto, **chao 0** e "so caminhao" 500–1 200 por intervalo. Todos os pixels
+  dos pontos de chão vinham marcados como peça do caminhão, e eram jogados fora. Agora um pixel marcado que está
+  exatamente na distância do chão (±4 %) conta como chão: os pontos ficam a 1,2 m dos lados, e o caminhão está bem
+  mais perto da câmera que isso.
+- `soil_hue` recusava terra cinza (exigia saturação > 0,12 e vermelho 12 % acima do azul): na estrada cinza a cor
+  nunca mudava. Agora o cinza vale; só cinza azulado ou esverdeado (céu, grama) fica de fora.
