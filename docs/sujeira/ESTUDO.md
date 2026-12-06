@@ -605,3 +605,4 @@ cor r g b | terra N`.
   separar com segurança sem saber onde fica o farol de cada caminhão; ficou como está.
 - Lama molhada mais viva (Scania 143 na terra vermelha, 2026-12-06): a cor da lama molhada empurrada 20% para longe do cinza dela, em vez de só escurecer.
 - Sonda do chão desligada (só o registro a cada 30 s; a leitura do chão continua): `GROUND_PROBE_LOG`.
+- Banda do pneu da carreta suja no asfalto: o chão da unidade era o da roda mais suja, e o eixo suspenso (que não toca nada) guardava a terra. Agora vale o chão da maioria das rodas (`most_wheels_on`).

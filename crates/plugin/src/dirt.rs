@@ -971,6 +971,25 @@ impl UnitDirt {
     }
 }
 
+/// The ground most of the wheels are on (a tie: the dirtier). Not the dirtiest of any wheel: a lifted axle's wheels
+/// touch nothing, keep the last ground they rolled on, and kept a rodotrem's tyres "on earth" on the asphalt for good,
+/// their treads never wiped (owner's test, 2026-12-06: the tractor's treads clean, the trailers' muddy).
+fn most_wheels_on<'a>(wheels: impl Iterator<Item = &'a u32>, substances: &HashMap<u32, SurfaceKind>) -> Option<SurfaceKind> {
+    let mut count = [0u32; 6];
+    let mut any = false;
+    for kind in wheels.filter_map(|id| substances.get(id).copied()) {
+        count[(kind as usize).min(5)] += 1;
+        any = true;
+    }
+    if !any {
+        return None;
+    }
+    let best = (0..6).rev().max_by_key(|&i| (count[i], i)).unwrap_or(0);
+    [SurfaceKind::Paved, SurfaceKind::Grass, SurfaceKind::Gravel, SurfaceKind::Dirt, SurfaceKind::Snow, SurfaceKind::Mud]
+        .into_iter()
+        .find(|k| *k as usize == best)
+}
+
 struct State {
     substances: HashMap<u32, SurfaceKind>,
     truck_wheels: [u32; crate::reversing::MOST_WHEELS],
@@ -1478,19 +1497,10 @@ pub fn on_frame_end(speed_mps: f32, paused: bool, trailer_connected: bool) {
         } else {
             let mult = s.intensity.multiplier();
             if mult > 0.0 {
-                let truck_surface = s
-                    .truck_wheels
-                    .iter()
-                    .filter_map(|id| s.substances.get(id).copied())
-                    .max()
-                    .unwrap_or(SurfaceKind::Paved);
+                let truck_surface = most_wheels_on(s.truck_wheels.iter(), &s.substances).unwrap_or(SurfaceKind::Paved);
 
                 let trailer_surface = if trailer_connected {
-                    s.trailer_wheels
-                        .iter()
-                        .filter_map(|id| s.substances.get(id).copied())
-                        .max()
-                        .unwrap_or(truck_surface)
+                    most_wheels_on(s.trailer_wheels.iter(), &s.substances).unwrap_or(truck_surface)
                 } else {
                     SurfaceKind::Paved
                 };
@@ -1838,6 +1848,17 @@ mod tests {
             unit.step_on(0.5, 20.0, dry, SurfaceKind::Dirt, REALISTIC, Some(grey));
         }
         assert!(unit.cover > 0.9 || unit.base_dust_rgb[0] < unit.base_dust_rgb[2] * 1.4, "after 110 s, most of it");
+    }
+
+    #[test]
+    fn a_lifted_axle_doesnt_keep_the_trailer_on_earth() {
+        // Owner's test (2026-12-06): a rodotrem's tyres stayed muddy on asphalt, its lifted axle's wheels still
+        // "on" the earth road they last touched.
+        let subs: HashMap<u32, SurfaceKind> = [(1, SurfaceKind::Paved), (2, SurfaceKind::Dirt)].into_iter().collect();
+        let wheels = [1, 1, 1, 1, 1, 1, 1, 1, 2, 2];
+        assert_eq!(most_wheels_on(wheels.iter(), &subs), Some(SurfaceKind::Paved));
+        assert_eq!(most_wheels_on([1, 2].iter(), &subs), Some(SurfaceKind::Dirt), "a tie: the dirtier");
+        assert_eq!(most_wheels_on([7].iter(), &subs), None);
     }
 
     #[test]
