@@ -400,6 +400,9 @@ struct Renderer {
     wash_tex: ID3D11Texture3D,
     wash_srv: ID3D11ShaderResourceView,
     wash_sampler: ID3D11SamplerState,
+    // Fase 3: our dirt textures (`dirt_tex.rs`) and the sampler that repeats them.
+    dirt_tex_srv: ID3D11ShaderResourceView,
+    wrap_sampler: ID3D11SamplerState,
     wash_versions: [u64; MAX_UNITS],
     ctx_state: Option<ID3DDeviceContextState>,
     // Ground colour read-back: a row of `GROUND_SAMPLES` pixels, copied to a ring of staging textures and read a
@@ -483,7 +486,10 @@ Texture3D<float2> gWashMask   : register(t4);
 // the geometry matched.
 Texture2D<float4> gMatPos     : register(t5);
 Texture2D<float>  gMatDepth   : register(t6);
+// Our own tiling dirt textures (`dirt_tex.rs`): 0 dust, 1 mud, 2 streaks, 3 the relief slopes of dust and mud.
+Texture2DArray<float4> gDirtTex : register(t7);
 SamplerState      gLinearClamp : register(s0);
+SamplerState      gWrap        : register(s1);
 
 struct VSOut {
     float4 pos : SV_Position;
@@ -528,6 +534,62 @@ float fbm3(float3 p) {
     v += a * noise3(p); p *= 2.11; a *= 0.5;
     v += a * noise3(p);
     return v;
+}
+
+// Fase 3 (estudo §3.4): the dirt textures laid on from the three sides of the piece's frame, each side weighted by
+// how much the surface faces it. On the sides `v` runs down, so streaks fall. The mip comes from the pixel's size
+// on the surface (`meterPerPx`), not from screen derivatives, which jump at a piece's edge: far away a smaller mip,
+// already averaged, and nothing to shimmer. `a` dust, `b` mud, `r` relief slopes (same place on the tile as both).
+static const float DIRT_TILE = 0.80;   // tiles per metre: one dust/mud tile covers 1.25 m
+static const float STREAK_TILE = 0.62; // the streaks' tile, 1.6 m
+void dirtTri(float3 p, float3 n, float mpp, out float4 a, out float4 b, out float4 r) {
+    float3 w = n * n;
+    w *= w;
+    w /= max(w.x + w.y + w.z, 1e-5);
+    float g = mpp * DIRT_TILE;
+    float2 gx = float2(g, 0.0);
+    float2 gy = float2(0.0, g);
+    a = 0.0; b = 0.0; r = 0.0;
+    float used = 0.0;
+    [branch] if (w.x > 0.03) {
+        float2 uv = float2(p.z, -p.y) * DIRT_TILE;
+        a += w.x * gDirtTex.SampleGrad(gWrap, float3(uv, 0.0), gx, gy);
+        b += w.x * gDirtTex.SampleGrad(gWrap, float3(uv, 1.0), gx, gy);
+        r += w.x * gDirtTex.SampleGrad(gWrap, float3(uv, 3.0), gx, gy);
+        used += w.x;
+    }
+    [branch] if (w.y > 0.03) {
+        float2 uv = float2(p.x, p.z) * DIRT_TILE + float2(0.31, 0.57);
+        a += w.y * gDirtTex.SampleGrad(gWrap, float3(uv, 0.0), gx, gy);
+        b += w.y * gDirtTex.SampleGrad(gWrap, float3(uv, 1.0), gx, gy);
+        // A top face has no up or down to lean the relief toward: flat slopes.
+        r += w.y * float4(0.5, 0.5, 0.5, 0.5);
+        used += w.y;
+    }
+    [branch] if (w.z > 0.03) {
+        float2 uv = float2(p.x, -p.y) * DIRT_TILE + float2(0.73, 0.19);
+        a += w.z * gDirtTex.SampleGrad(gWrap, float3(uv, 0.0), gx, gy);
+        b += w.z * gDirtTex.SampleGrad(gWrap, float3(uv, 1.0), gx, gy);
+        r += w.z * gDirtTex.SampleGrad(gWrap, float3(uv, 3.0), gx, gy);
+        used += w.z;
+    }
+    float inv = 1.0 / max(used, 1e-5);
+    a *= inv; b *= inv; r *= inv;
+}
+
+// The streak layer from the sides only (a top face takes none): `x` 0 where it faces up.
+float4 streakTri(float3 p, float3 n, float mpp) {
+    float sx = n.x * n.x;
+    float sz = n.z * n.z;
+    float side = sx + sz;
+    if (side < 0.05) return float4(0.0, 0.5, 0.0, 0.0);
+    float g = mpp * STREAK_TILE;
+    float2 gx = float2(g, 0.0);
+    float2 gy = float2(0.0, g);
+    float4 s = 0.0;
+    [branch] if (sx > 0.02) s += sx * gDirtTex.SampleGrad(gWrap, float3(float2(p.z, -p.y) * STREAK_TILE, 2.0), gx, gy);
+    [branch] if (sz > 0.02) s += sz * gDirtTex.SampleGrad(gWrap, float3(float2(p.x, -p.y) * STREAK_TILE + 0.41, 2.0), gx, gy);
+    return s / side * saturate(side * 1.4);
 }
 
 float hash21(float2 p) {
@@ -1351,32 +1413,32 @@ float4 CompPS(VSOut inp) : SV_Target {
     ) - 0.5;
     float3 wp = sp + warp * 0.25;
 
-    // 1) Smooth continuous road-dust coat (like the Volvo FH & 1620 references — NOT big cow-spot blobs!).
+    // Fase 3: our textures (`dirtTri`). Each unit its own place on the tiles, so a semi and its dolly don't wear
+    // the same splashes. A wheel by its width and radius, the same however it spins (`sp` above).
+    float3 tp = wp + float3(float(unitIdx) * 3.71, float(unitIdx) * 1.13, float(unitIdx) * 5.29);
+    float3 tn = isWheel ? float3(0.0, 0.0, 1.0) : nrm;
+    float4 tDust, tMud, tRel;
+    dirtTri(tp, tn, meterPerPx, tDust, tMud, tRel);
+    float4 tStr = isWheel ? float4(0.0, 0.5, 0.0, 0.0) : streakTri(sp + float3(float(unitIdx) * 2.3, 0.0, 0.0), nrm, meterPerPx);
+
+    // 1) Smooth continuous road-dust coat (like the Volvo FH & 1620 references — NOT big cow-spot blobs!): the
+    //    broad noise keeps it from repeating, the texture's coat gives it its texture.
     float broadVar = fbm3(wp * float3(1.6, 1.8, 1.4));
-    float coat = saturate(0.55 + 0.45 * broadVar);
+    float coat = saturate(0.50 + 0.40 * broadVar + 0.30 * (tDust.r - 0.5));
 
     // Analytical Nyquist band-limiting based on screen-space metric footprint (`meterPerPx`):
     // smoothly fades each high-frequency procedural octave toward its exact mean (`0.5`) before it exceeds
     // Nyquist so moving trucks & trailers NEVER shimmer/sparkle/flicker at chase-cam distance while staying
     // razor-sharp when viewed up close in Modo Personagem!
-    float aa58 = smoothstep(0.016, 0.0045, meterPerPx);
-    float aa26 = smoothstep(0.036, 0.010, meterPerPx);
-    float aa22 = smoothstep(0.044, 0.012, meterPerPx);
     float aa11 = smoothstep(0.090, 0.024, meterPerPx);
 
-    // 2) Fine gritty sand/clay micro-grain (band-limited for rock-solid motion stability).
-    float g26 = lerp(0.5, noise3(sp * 26.0), aa26);
-    float g58 = lerp(0.5, noise3(sp * 58.0), aa58);
-    float grain = g26 * 0.55 + g58 * 0.45;
+    // 2) Fine gritty sand/clay micro-grain: the texture's, its mips averaging it far away (no shimmer).
+    float grain = tDust.g;
 
-    // 3) Fine mud speckles & vertical rain/wheel-spray streaks (band-limited against motion shimmer).
-    float speckFine = lerp(0.5, noise3(wp * float3(22.0, 24.0, 20.0)), aa22);
-    float speckMicro = lerp(0.5, noise3(sp * float3(52.0, 56.0, 48.0)), aa58);
-    float dripsRaw = fbm3(wp * float3(11.0, 2.2, 11.0));
-    float drips = lerp(0.52, dripsRaw, aa11);
-    float speckBlend = speckFine * 0.60 + speckMicro * 0.40;
-    float fineSpeckles = lerp(0.32, smoothstep(0.58, 0.78, speckBlend), max(aa22, aa58));
-    float dripStreaks = smoothstep(0.54, 0.76, drips) * (0.55 + 0.45 * sideMask);
+    // 3) Fine mud speckles and splashes & vertical rain/wheel-spray streaks, from the textures.
+    float drips = tStr.r;
+    float fineSpeckles = saturate(tDust.b * 0.80 + tMud.r * 0.65);
+    float dripStreaks = saturate(drips * 1.4) * (0.55 + 0.45 * sideMask);
     float detailSpray = saturate(fineSpeckles * 0.85 + dripStreaks * 0.55);
 
     // Layer weights:
@@ -1400,7 +1462,7 @@ float4 CompPS(VSOut inp) : SV_Target {
     float raining = gWeather.x;
     if (raining > 0.01) {
         float facing = saturate(max(nrm.y, 0.0) + 0.6 * max(-nrm.z, 0.0));
-        float streaks = smoothstep(0.45, 0.62, drips);
+        float streaks = saturate(drips * 1.6);
         dustAmt *= 1.0 - raining * (0.75 * facing + 0.45 * sideMask * (1.0 - streaks));
         saltAmt *= 1.0 - 0.5 * raining * facing;
     }
@@ -1467,6 +1529,15 @@ float4 CompPS(VSOut inp) : SV_Target {
     float wSum = max(dustAmt + mudAmt + grimeAmt + saltAmt, 1e-4);
     float3 col = (dustCol * dustAmt + mudCol * mudAmt + grimeCol * grimeAmt + saltCol * saltAmt) / wSum;
     col *= lerp(1.0, 0.76, fineSpeckles * 0.45);
+
+    // Fase 3 relief: the crust's height and slopes shade it as if lit from above (a ridge's top lighter, its
+    // underside and the hollows darker), where it lies thick; the mips flatten it with distance. Dried mud cracks.
+    float mudShare = saturate(mudAmt / wSum);
+    float reliefH = lerp(tDust.a, tMud.b, mudShare);
+    float reliefUp = (lerp(tRel.g, tRel.a, mudShare) - 0.5) * 2.0;
+    float thickness = saturate(alpha * 1.4);
+    col *= lerp(1.0, lerp(0.86, 1.08, reliefH) * (1.0 + 0.18 * reliefUp), thickness);
+    col *= 1.0 - 0.32 * tMud.g * mudShare * (1.0 - dirt.w) * thickness;
 
     // Match the game's real sunlit vs shadowed pixel luminance so dirt & snow-foam shade naturally and never glow!
     float3 bgCol = gSceneColor.Load(int3(inp.pos.xy, 0)).rgb;
@@ -2036,6 +2107,57 @@ impl Renderer {
             device.CreateSamplerState(&samp_desc, Some(&mut wash_sampler)).map_err(|e| format!("WashSamp: {e}"))?;
             let wash_sampler = wash_sampler.ok_or("WashSamp null")?;
 
+            // Fase 3: the dirt textures, drawn here (half a second, once) and handed to the GPU with every mip.
+            let started = std::time::Instant::now();
+            let layers = crate::dirt_tex::generate(crate::dirt_tex::SIZE);
+            let mip_levels = layers[0].len();
+            let init: Vec<windows::Win32::Graphics::Direct3D11::D3D11_SUBRESOURCE_DATA> = layers
+                .iter()
+                .flat_map(|mips| {
+                    mips.iter().map(|(size, px)| windows::Win32::Graphics::Direct3D11::D3D11_SUBRESOURCE_DATA {
+                        pSysMem: px.as_ptr() as *const c_void,
+                        SysMemPitch: (*size * 4) as u32,
+                        SysMemSlicePitch: 0,
+                    })
+                })
+                .collect();
+            let tex_desc = D3D11_TEXTURE2D_DESC {
+                Width: crate::dirt_tex::SIZE as u32,
+                Height: crate::dirt_tex::SIZE as u32,
+                MipLevels: mip_levels as u32,
+                ArraySize: crate::dirt_tex::LAYERS as u32,
+                Format: windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R8G8B8A8_UNORM,
+                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                Usage: windows::Win32::Graphics::Direct3D11::D3D11_USAGE_IMMUTABLE,
+                BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
+                ..Default::default()
+            };
+            let mut dirt_tex = None;
+            device
+                .CreateTexture2D(&tex_desc, Some(init.as_ptr()), Some(&mut dirt_tex))
+                .map_err(|e| format!("DirtTex: {e}"))?;
+            let dirt_tex = dirt_tex.ok_or("DirtTex null")?;
+            let mut dirt_tex_srv = None;
+            device
+                .CreateShaderResourceView(&dirt_tex, None, Some(&mut dirt_tex_srv))
+                .map_err(|e| format!("DirtTexSRV: {e}"))?;
+            let dirt_tex_srv = dirt_tex_srv.ok_or("DirtTexSRV null")?;
+            drop(init);
+            drop(layers);
+            log::write(&format!("dirt: texturas proprias prontas em {} ms", started.elapsed().as_millis()));
+
+            let wrap_desc = D3D11_SAMPLER_DESC {
+                Filter: D3D11_FILTER_MIN_MAG_MIP_LINEAR,
+                AddressU: windows::Win32::Graphics::Direct3D11::D3D11_TEXTURE_ADDRESS_WRAP,
+                AddressV: windows::Win32::Graphics::Direct3D11::D3D11_TEXTURE_ADDRESS_WRAP,
+                AddressW: windows::Win32::Graphics::Direct3D11::D3D11_TEXTURE_ADDRESS_WRAP,
+                MaxLOD: f32::MAX,
+                ..Default::default()
+            };
+            let mut wrap_sampler = None;
+            device.CreateSamplerState(&wrap_desc, Some(&mut wrap_sampler)).map_err(|e| format!("WrapSamp: {e}"))?;
+            let wrap_sampler = wrap_sampler.ok_or("WrapSamp null")?;
+
             let flags = if device.GetCreationFlags() & D3D11_CREATE_DEVICE_SINGLETHREADED.0 != 0 { 1 } else { 0 };
             let ctx_state = device.cast::<ID3D11Device1>().ok().and_then(|d1| {
                 let mut state = None;
@@ -2071,6 +2193,8 @@ impl Renderer {
                 wash_tex,
                 wash_srv,
                 wash_sampler,
+                dirt_tex_srv,
+                wrap_sampler,
                 wash_versions: [0; MAX_UNITS],
                 ctx_state,
                 ground_ps,
@@ -2649,9 +2773,10 @@ impl Renderer {
                         Some(self.wash_srv.clone()),
                         Some(targets.mat_srv.clone()),
                         Some(targets.mat_depth_srv.clone()),
+                        Some(self.dirt_tex_srv.clone()),
                     ]),
                 );
-                context.PSSetSamplers(0, Some(&[Some(self.wash_sampler.clone())]));
+                context.PSSetSamplers(0, Some(&[Some(self.wash_sampler.clone()), Some(self.wrap_sampler.clone())]));
                 context.PSSetConstantBuffers(0, Some(&[Some(self.comp_cb.clone())]));
                 context.Draw(3, 0);
 
@@ -2675,7 +2800,7 @@ impl Renderer {
                     }
                 }
 
-                context.PSSetShaderResources(0, Some(&[None, None, None, None, None, None, None]));
+                context.PSSetShaderResources(0, Some(&[None, None, None, None, None, None, None, None]));
                 context.OMSetRenderTargets(Some(&[None]), None);
             }
 

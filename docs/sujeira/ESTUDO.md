@@ -315,3 +315,30 @@ material. No composto a geometria ganhava sempre que passava na folga (0,35% da 
 poucos centímetros na frente do pneu. A beirada virava "pixel do desenho do pneu fora do pneu", ou seja, carroceria
 amarela. Agora, quando as duas marcas são vistas, ganha a que está mais na frente (a de material quando passa a de
 geometria por mais de 2e-6 em Z invertido; um decalque IGUAL fica empatado e segue com a geometria).
+
+## 7. Fase 3: texturas e desenho
+
+Ordem combinada (o mais seguro primeiro):
+
+1. **3.1 Texturas próprias com relevo** (feito, 2026-12-05). `crates/plugin/src/dirt_tex.rs` desenha quatro
+   texturas que se repetem sem emenda (testado: a borda esquerda encontra a direita, a de cima a de baixo). São
+   512 px, RGBA8, com todas as mips, cerca de 5,6 MB, geradas quando o efeito começa (o log diz
+   `dirt: texturas proprias prontas em N ms`). Não usamos BC7: a ferramenta de compressão seria mais uma
+   dependência, e o tamanho já está dentro da meta.
+   - 0 poeira: cobertura larga, grão de areia, pintinhas, altura.
+   - 1 barro: respingos de borda irregular com gotinhas em volta, rachadura de crosta seca, altura, anel de gota
+     seca.
+   - 2 escorrido: linhas que descem pela face, detalhe, altura, marca de gota seca.
+   - 3 relevo: a inclinação da altura da poeira e da do barro.
+
+   No composto (`dirtTri`, `streakTri` em `dirt_render.rs`) as texturas entram pelos três lados da peça, no
+   referencial dela. Cada unidade fica num ponto diferente da textura, e a roda é mapeada pela largura e pelo raio.
+   O nível de mip vem do tamanho do pixel na superfície (`meterPerPx`), não de derivada de tela, que salta na borda
+   da peça. De longe a GPU lê a mip já média, e nada cintila.
+   - As texturas substituem o grão, as pintinhas e os escorridos de ruído.
+   - O ruído largo (`broadVar`) ficou para a repetição não aparecer.
+   - O relevo clareia o alto da crosta, escurece a parte de baixo e as cavidades onde a camada é grossa.
+   - As rachaduras aparecem no barro seco.
+2. **3.2 Plano B de brilho:** onde há sujeira, tirar o reflexo da pintura usando a normal e o brilho do G-buffer
+   (`SAVED_GBUF_NORMAL`/`SAVED_GBUF_SPEC`).
+3. **3.3 Sujeira antes da luz:** estudar escrever no G-buffer.
