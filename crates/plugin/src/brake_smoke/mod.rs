@@ -435,6 +435,12 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
                         units,
                         layouts: crate::dirt_render::WheelLayout::of_units(),
                         parked_trailer: parked_trailer_frame(poses[0]),
+                        albedo: SAVED_ALBEDO
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .as_ref()
+                            .filter(|s| s.captured_present == presents)
+                            .map(|s| (s.srv.clone(), s.width, s.height, s.is_linear)),
                     };
                     crate::dirt_render::render_into(sc, &scene);
                 }

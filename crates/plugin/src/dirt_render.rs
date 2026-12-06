@@ -174,6 +174,9 @@ pub struct DirtScene<'a> {
     /// A trailer standing against the truck without being coupled (it has no unit of its own): truck space -> its
     /// space, and its coupling pin there. What of the truck's boxes lies in its body is the trailer, not the truck.
     pub parked_trailer: Option<(M4, [f32; 3], bool)>,
+    /// The G-buffer's albedo this frame (srv, width, height, linear): the surface's own colour before the light, so
+    /// the dirt is lit by the light on the pixel, not by how dark the paint or rubber under it is (fase 3.2).
+    pub albedo: Option<(ID3D11ShaderResourceView, u32, u32, bool)>,
 }
 
 #[repr(C)]
@@ -205,7 +208,7 @@ struct CompositeConstants {
     unit_wheel: [[f32; 4]; MAX_UNITS],  // x = tyre radius, y = half track, z = hub y, w = axle count (0: unknown)
     unit_dust_col: [[f32; 4]; MAX_UNITS], // rgb = dust colour, w = salt
     unit_mud_col: [[f32; 4]; MAX_UNITS], // rgb = mud colour, w = sprayed by a unit ahead (1/0)
-    weather: [f32; 4],                  // x = raining now, y = road wetness
+    weather: [f32; 4],                  // x = raining now, y = road wetness, z = albedo kind
     ground_pts: [[f32; 4]; GROUND_SAMPLES], // xy = screen uv, z = ndc depth, w = 1: a ground spot to read
     parked_trailer: M4,                 // truck space -> an uncoupled trailer's space
     parked_hook: [f32; 4],              // x = its pin's y, y = its pin's z, w = 1: there is one
@@ -466,7 +469,7 @@ cbuffer CompCB : register(b0) {
     float4 gUnitWheel[5];   // x = tyre radius, y = half track (outer tyre middle x), z = hub y, w = axle count (0: unknown)
     float4 gUnitDustCol[5]; // rgb = dust colour (from the ground driven on), w = road salt
     float4 gUnitMudCol[5];  // rgb = mud colour, w = 1: something ahead sprays its front (a coupled trailer)
-    float4 gWeather;        // x = raining now, y = road wetness
+    float4 gWeather;        // x = raining now, y = road wetness, z = albedo in t8 (0 none, 1 linear, 2 sRGB-coded)
     float4 gGroundPts[8];   // xy = screen uv, z = ndc depth, w = 1: a ground spot to read
     row_major float4x4 gParkedTrailer; // truck space -> an uncoupled trailer's space
     float4 gParkedHook;     // x = its pin's y, y = its pin's z, z = 1: coupled, w = 1: there is one
@@ -488,6 +491,8 @@ Texture2D<float4> gMatPos     : register(t5);
 Texture2D<float>  gMatDepth   : register(t6);
 // Our own tiling dirt textures (`dirt_tex.rs`): 0 dust, 1 mud, 2 streaks, 3 the relief slopes of dust and mud.
 Texture2DArray<float4> gDirtTex : register(t7);
+// The G-buffer's albedo (`gWeather.z` says if bound and how coded), at the depth's pixels.
+Texture2D<float4> gAlbedo : register(t8);
 SamplerState      gLinearClamp : register(s0);
 SamplerState      gWrap        : register(s1);
 
@@ -1453,6 +1458,10 @@ float4 CompPS(VSOut inp) : SV_Target {
         lowerCrust * (0.65 * coat + 0.55 * detailSpray) * (0.72 + 0.28 * grain)
         + sideSpray * detailSpray * 0.85
     ));
+    // - A wheel rolls through the mud itself: more of it, thickest where the texture's splashes and crust are (the
+    //   owner, 2026-12-06: tyres in mud end up caked).
+    if (isWheel)
+        mudAmt = saturate(mudAmt + dirt.y * 0.40 * (0.55 + 0.45 * coat) * (0.70 + 0.30 * tMud.r));
     // - Wet-asphalt grime concentrates low on chassis, tanks, and rear.
     float grimeAmt = saturate(dirt.z * lowerCrust * coat * (0.60 + 0.40 * grain));
     // - Winter road salt: where the slush spray reaches, showing white as the brine dries.
@@ -1553,7 +1562,20 @@ float4 CompPS(VSOut inp) : SV_Target {
     float wakeZone = (1.0 - smoothstep(0.65, 1.05, h)) * (isWheel ? 1.0 : smoothstep(0.65, 0.95, abs(chassisPos.x)));
     float dustVeil = gSceneMeta.y * wakeZone * smoothstep(0.18, 0.34, minCh) * (1.0 - smoothstep(0.58, 0.74, maxCh)) * dustTone * 0.55;
 
-    float effLuma = lerp(bgLuma, min(bgLuma, 0.08), dustVeil);
+    // Fase 3.2: the light on the pixel is its colour over the surface's own (the G-buffer's albedo), shown as it
+    // would on a mid-grey (0.30 on screen, 0.071 linear). The pixel's brightness alone took black rubber and dark
+    // plastic for shade and dimmed the mud on them to nothing (owner's video 2026-12-06 01:29: tyres clean in mud).
+    float lightLuma = bgLuma;
+    if (gWeather.z > 0.5) {
+        float3 alb = gAlbedo.Load(int3(dPx, 0)).rgb;
+        if (gWeather.z > 1.5) alb = pow(saturate(alb), 2.2);
+        float albLin = dot(alb, float3(0.2126, 0.7152, 0.0722));
+        float sceneLin = pow(saturate(bgLuma), 2.2);
+        float asGrey = pow(saturate(sceneLin / max(albLin, 0.012) * 0.071), 1.0 / 2.2);
+        // Nothing written there (sky, glass, light): keep the old guess.
+        if (albLin > 0.004) lightLuma = asGrey;
+    }
+    float effLuma = lerp(lightLuma, min(lightLuma, 0.08), dustVeil);
     // At night (`gSceneMeta.x` ~ 0.20), surfaces actively illuminated by our flashlight, headlights, or streetlights
     // have elevated `effLuma`; smoothly lift effective illumination so mud, dust, and foam show clearly in the beam
     // while staying naturally dark in unlit midnight shadows!
@@ -2109,7 +2131,7 @@ impl Renderer {
 
             // Fase 3: the dirt textures, drawn here (half a second, once) and handed to the GPU with every mip.
             let started = std::time::Instant::now();
-            let layers = crate::dirt_tex::generate(crate::dirt_tex::SIZE);
+            let layers = crate::dirt_tex::ready();
             let mip_levels = layers[0].len();
             let init: Vec<windows::Win32::Graphics::Direct3D11::D3D11_SUBRESOURCE_DATA> = layers
                 .iter()
@@ -2143,8 +2165,7 @@ impl Renderer {
                 .map_err(|e| format!("DirtTexSRV: {e}"))?;
             let dirt_tex_srv = dirt_tex_srv.ok_or("DirtTexSRV null")?;
             drop(init);
-            drop(layers);
-            log::write(&format!("dirt: texturas proprias prontas em {} ms", started.elapsed().as_millis()));
+            log::write(&format!("dirt: texturas proprias na GPU (espera {} ms)", started.elapsed().as_millis()));
 
             let wrap_desc = D3D11_SAMPLER_DESC {
                 Filter: D3D11_FILTER_MIN_MAG_MIP_LINEAR,
@@ -2655,6 +2676,17 @@ impl Renderer {
             }
         }
         let weather = crate::dirt::weather();
+        // The albedo only where its pixels are the depth's (the same G-buffer pass); otherwise the old light guess.
+        let albedo_srv = scene
+            .albedo
+            .as_ref()
+            .filter(|(_, w, h, _)| *w == scene.depth_w && *h == scene.depth_h)
+            .map(|(srv, _, _, _)| srv.clone());
+        let albedo_kind = match (&albedo_srv, scene.albedo.as_ref().map(|a| a.3)) {
+            (Some(_), Some(true)) => 1.0,
+            (Some(_), _) => 2.0,
+            _ => 0.0,
+        };
         if !any_unit {
             return;
         }
@@ -2731,7 +2763,7 @@ impl Renderer {
                 unit_wheel,
                 unit_dust_col,
                 unit_mud_col,
-                weather: [weather.raining, weather.road_wet, 0.0, 0.0],
+                weather: [weather.raining, weather.road_wet, albedo_kind, 0.0],
                 ground_pts,
                 parked_trailer: scene.parked_trailer.map_or([[0.0; 4]; 4], |(m, _, _)| m),
                 parked_hook: scene.parked_trailer.map_or([0.0; 4], |(_, h, coupled)| [h[1], h[2], f32::from(u8::from(coupled)), 1.0]),
@@ -2774,6 +2806,7 @@ impl Renderer {
                         Some(targets.mat_srv.clone()),
                         Some(targets.mat_depth_srv.clone()),
                         Some(self.dirt_tex_srv.clone()),
+                        albedo_srv.clone(),
                     ]),
                 );
                 context.PSSetSamplers(0, Some(&[Some(self.wash_sampler.clone()), Some(self.wrap_sampler.clone())]));
@@ -2800,7 +2833,7 @@ impl Renderer {
                     }
                 }
 
-                context.PSSetShaderResources(0, Some(&[None, None, None, None, None, None, None, None]));
+                context.PSSetShaderResources(0, Some(&[None, None, None, None, None, None, None, None, None]));
                 context.OMSetRenderTargets(Some(&[None]), None);
             }
 
@@ -3193,6 +3226,7 @@ mod tests {
                 units,
                 layouts: [None; MAX_UNITS],
                 parked_trailer: None,
+                albedo: None,
             };
             renderer.composite_into_rtv(&context, &color_tex, &color_desc, &rtv, &scene, &inv_proj);
 
@@ -3282,6 +3316,7 @@ mod tests {
                 units,
                 layouts: [None; MAX_UNITS],
                 parked_trailer: None,
+                albedo: None,
             };
             renderer.composite_into_rtv(&context, &color_tex, &color_desc, &rtv, &rain_scene, &inv_proj);
             context.CopyResource(&staging, &color_tex);

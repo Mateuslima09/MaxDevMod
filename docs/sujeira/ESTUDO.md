@@ -342,3 +342,24 @@ Ordem combinada (o mais seguro primeiro):
 2. **3.2 Plano B de brilho:** onde há sujeira, tirar o reflexo da pintura usando a normal e o brilho do G-buffer
    (`SAVED_GBUF_NORMAL`/`SAVED_GBUF_SPEC`).
 3. **3.3 Sujeira antes da luz:** estudar escrever no G-buffer.
+
+### Pneu quase limpo no barro (vídeo 2026-12-06 01:29)
+
+O dono reclamou que no barro o pneu quase não suja, e que na vida real ele fica com crosta de lama. Os quadros do
+vídeo mostram lataria e aro sujos, mas o flanco do pneu quase preto.
+
+**Causa:** o composto estimava a luz pelo brilho do próprio pixel (`shadowMatch`). Borracha preta parecia sombra, e
+o barro sobre ela era escurecido até sumir. O mesmo valia para plástico escuro.
+
+**Correção (3.2):** a luz passa a ser a cor do pixel dividida pela cor da peça antes da luz.
+- A cor da peça vem do albedo do G-buffer, `SAVED_ALBEDO`, a mesma textura da lanterna, ligada em `t8`.
+- `gWeather.z` diz se o albedo está ligado e se está em linear ou em sRGB.
+- A luz é convertida para como apareceria num cinza médio, e o resto da conta segue igual.
+- Sem albedo, ou num pixel onde nada foi escrito, vale a estimativa antiga.
+
+Além disso, a roda recebe mais barro, proporcional ao nível de lama da unidade, concentrado nos respingos da
+textura.
+
+**Texturas sem travar:** criar as texturas levava ~1 s e travava o primeiro quadro (`texturas proprias prontas em
+1062 ms`). Agora são criadas numa thread quando o plugin carrega (`dirt_tex::warm_up`), e o renderer só as envia à
+GPU.

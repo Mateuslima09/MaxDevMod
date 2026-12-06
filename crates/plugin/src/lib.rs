@@ -103,6 +103,7 @@ unsafe fn init(version: u32, params: *const TelemetryInitParamsV100) -> i32 {
 
         log::init();
         shaders::warm_up();
+        dirt_tex::warm_up();
         maybe_launch_app();
         let game_name = cstr(params.common.game_name);
         let game_id = cstr(params.common.game_id);

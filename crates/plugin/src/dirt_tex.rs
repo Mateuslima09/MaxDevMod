@@ -256,6 +256,21 @@ fn mips(top: Vec<[u8; 4]>, size: usize) -> Mips {
     out
 }
 
+static READY: std::sync::OnceLock<Vec<Mips>> = std::sync::OnceLock::new();
+
+/// Draws the textures on a thread of their own when the plugin loads (about a second): the renderer, made on the
+/// game's render thread later, then finds them ready instead of stalling a frame.
+pub fn warm_up() {
+    let _ = std::thread::Builder::new().name("dirt-tex".into()).spawn(|| {
+        let _ = ready();
+    });
+}
+
+/// The textures at [`SIZE`], drawn once (waits if the warm-up thread is still at it).
+pub fn ready() -> &'static [Mips] {
+    READY.get_or_init(|| generate(SIZE))
+}
+
 /// All four layers at `size` (a power of two), each with its mips.
 pub fn generate(size: usize) -> Vec<Mips> {
     let d = layer(0, size);
