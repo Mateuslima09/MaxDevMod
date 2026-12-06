@@ -583,21 +583,23 @@ void dirtTri(float3 p, float3 n, float mpp, out float4 a, out float4 b, out floa
 }
 
 // The streak layer from the sides only (a top face takes none): `x` 0 where it faces up.
-// Snow foam (layer 4): the owner's own picture of foam running down a panel (2026-12-06), 60 cm across. The sheet
-// (R alpha, G brightness) repeats every 31.6 cm down; the curtain of drips (B alpha, A brightness), 57.7 cm long,
-// hangs from the sheet's lower edge and does not repeat. `u` runs along the piece on its sides and across it on its
+// Snow foam (layer 4): the sheet (R alpha, G brightness) a foam photograph repeating every 45 cm both ways; the
+// curtain of drips (B alpha, A brightness), the owner's own picture of foam running down a panel (2026-12-06), 60 cm
+// across and 57.7 cm long, hangs from the sheet's lower edge and does not repeat. `u` runs along the piece on its sides and across it on its
 // front and back; on a face looking up or down the sheet lies both ways (`x`, `z`).
 static const float FOAM_W = 0.60;
-static const float FOAM_SHEET_H = 0.316;
+static const float FOAM_SHEET = 0.45;
 static const float FOAM_CURTAIN_H = 0.577;
 float foamU(float3 p, float3 n) {
     return (abs(n.x) >= abs(n.z) ? p.z : p.x) / FOAM_W;
 }
+// `slide` metres it has crept down (the picture's `v` runs down, so the sample point goes up it).
 float2 foamSheet(float3 p, float3 n, float mpp, float slide) {
     float2 uv = abs(n.y) > 0.75
-        ? float2(p.x / FOAM_W, p.z / FOAM_SHEET_H)
-        : float2(foamU(p, n), (slide - p.y) / FOAM_SHEET_H);
-    return gDirtTex.SampleGrad(gWrap, float3(uv, 4.0), float2(mpp / FOAM_W, 0.0), float2(0.0, mpp / FOAM_SHEET_H)).rg;
+        ? float2(p.x, p.z) / FOAM_SHEET
+        : float2(abs(n.x) >= abs(n.z) ? p.z : p.x, -p.y - slide) / FOAM_SHEET;
+    float g = mpp / FOAM_SHEET;
+    return gDirtTex.SampleGrad(gWrap, float3(uv, 4.0), float2(g, 0.0), float2(0.0, g)).rg;
 }
 float2 foamCurtain(float u, float v, float mpp) {
     float g = mpp / FOAM_CURTAIN_H;
@@ -1602,7 +1604,7 @@ float4 CompPS(VSOut inp) : SV_Target {
         }
         foamAlpha = saturate(max(sheetA, curtA));
         float bright = sheetA >= curtA ? sheet.g : curtG;
-        foamCol = float3(0.97, 0.98, 0.99) * saturate(bright * 1.03);
+        foamCol = float3(0.97, 0.98, 0.99) * saturate(bright * 1.10);
     }
 
     if (alpha < 0.018 && foamAlpha < 0.018 && !rainAllowed) discard;
@@ -1677,6 +1679,11 @@ float4 CompPS(VSOut inp) : SV_Target {
         // Capped at full sun on grey: on black plastic and rubber the ratio runs away (their gloss over a tiny
         // albedo) and lit the dirt up bright (owner, 2026-12-06: the toolbox's dirt shining).
         if (albLin > 0.004) lightLuma = min(asGrey, 0.40);
+    } else if (isWheel) {
+        // No albedo this session (the G-buffer not found: owner's test 2026-12-06, tyres black in mud): a tyre is
+        // black rubber (albedo ~0.04), so its pixel's light is its brightness over that, not the brightness itself.
+        float sceneLin = pow(saturate(bgLuma), 2.2);
+        lightLuma = min(pow(saturate(sceneLin / 0.035 * 0.071), 1.0 / 2.2), 0.40);
     }
     float effLuma = lerp(lightLuma, min(lightLuma, 0.08), dustVeil);
     // At night (`gSceneMeta.x` ~ 0.20), surfaces actively illuminated by our flashlight, headlights, or streetlights

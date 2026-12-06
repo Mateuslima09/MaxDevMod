@@ -480,3 +480,15 @@ a imagem que ele mesmo gerou (espuma branca escorrendo em lataria verde) para ir
   meio período defasadas, truque de flow map).
 - Próximo, se o dono aprovar no jogo: poeira com as imagens dele (a 1ª, véu fino, e a 3ª, poeira grossa; apagar os
   riscos retos em diagonal, que parecem arranhão).
+
+Teste do dono (vídeos 2026-12-06 03:38 e 03:46) e correções:
+- A placa de espuma subia enquanto os escorridos desciam: o sinal do deslize estava trocado (o `v` da imagem cresce
+  para baixo). Corrigido. A placa feita da faixa de cima da imagem espelhada mostrava o espelho (desenho de
+  caleidoscópio): trocada pela foto Foam001 (ambientCG, CC0), que repete sozinha, 45 cm, um pouco mais clara.
+- Pneu sem barro: nessa sessão o G-buffer não foi achado (log: só `0:1920x1080` nos alvos), sem albedo; a luz do
+  pixel voltou a ser o brilho da borracha preta e apagou o barro. Sem albedo, a roda supõe borracha (albedo ~0,035).
+  Também sem albedo não houve cor do chão (nenhum `ground colour` no log): a poeira ficou na cor padrão. Falta achar
+  por que o G-buffer não apareceu nessa sessão.
+- Lama fraca: o tempo estava seco no começo (poeira 1,00) e na chuva a lama subiu 0,30 em 2 min. Lama na terra
+  molhada 2,7x mais rápida (cascalho 0,008 → 0,022, terra 0,014 → 0,030, grama 0,012 → 0,020) e a poeira vira lama
+  2,5x mais rápido.

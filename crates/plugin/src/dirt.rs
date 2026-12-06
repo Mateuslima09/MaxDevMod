@@ -274,7 +274,7 @@ impl SurfaceKind {
                 dust_dry: 0.0030,
                 mud_dry: 0.0010,
                 dust_wet: 0.0,
-                mud_wet: 0.012,
+                mud_wet: 0.020,
                 grime: 0.0008,
                 salt: 0.0,
                 tread_m: -35.0,
@@ -285,7 +285,9 @@ impl SurfaceKind {
                 dust_dry: 0.0120,
                 mud_dry: 0.0006,
                 dust_wet: 0.0,
-                mud_wet: 0.0080,
+                // A wet earth road (the game calls Brazil's red ones gravel) cakes it in mud within a minute or two
+                // (owner's test, 2026-12-06: in the rain on the red road the mud stayed faint).
+                mud_wet: 0.0220,
                 grime: 0.0012,
                 salt: 0.0,
                 tread_m: -45.0,
@@ -296,7 +298,7 @@ impl SurfaceKind {
                 dust_dry: 0.0110,
                 mud_dry: 0.0012,
                 dust_wet: 0.0,
-                mud_wet: 0.0140,
+                mud_wet: 0.0300,
                 grime: 0.0020,
                 salt: 0.0,
                 tread_m: -30.0,
@@ -637,7 +639,7 @@ impl UnitDirt {
         }
         if wet && surface != SurfaceKind::Paved {
             // Wet loose ground: the dust already on turns into mud.
-            let converted = (self.dust * 0.06 * wet_ground * dt).min(self.dust);
+            let converted = (self.dust * 0.15 * wet_ground * dt).min(self.dust);
             self.dust -= converted;
             add_mud += converted;
             add_dust = add_dust.max(0.0);

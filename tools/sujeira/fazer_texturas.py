@@ -3,18 +3,20 @@
 Run with plain Python 3 (no packages); the sources as 24-bit BMPs (any converter: Paint, PowerShell's
 System.Drawing):
 
-    python tools/sujeira/fazer_texturas.py <foam.bmp> <mud_disp.bmp> <mud_diffuse.bmp> <crack_disp.bmp>
+    python tools/sujeira/fazer_texturas.py <foam.bmp> <mud_disp.bmp> <mud_diffuse.bmp> <crack_disp.bmp>         <sheet_colour.bmp> <sheet_opacity.bmp> <sheet_normal.bmp>
 
 - foam: the owner's snow-foam picture (made by him with an image generator, 2026-12-06): white foam running down
   green paint, the sheet at the top, drips below. Its green is taken out (alpha) and its left and right edges blended
   so it repeats across.
+- the foam's sheet: ambientCG's "Foam001" (colour, opacity, normal GL, 1k), CC0 (https://ambientcg.com): it repeats
+  both ways on its own (the owner's picture's top band, mirrored to repeat, showed its mirror: 2026-12-06 test).
 - mud: Poly Haven's "brown_mud_02" (displacement and colour, 1k) and "mud_cracked_dry_03" (displacement), CC0
   (https://polyhaven.com/license): free to use, no credit required.
 
 Out, 512 x 512 RGBA8 each, rows top to bottom:
-- foam.rgba: R,G the sheet (alpha, brightness), its top band mirrored so it repeats down as well as across; B,A the
-  curtain of drips under it (alpha, brightness), from where the sheet ends down to the picture's bottom (it does not
-  repeat down: the composite hangs it from the sheet's edge).
+- foam.rgba: R,G the sheet (alpha, brightness lit from above-left by its normal map), from Foam001; B,A the curtain
+  of drips (alpha, brightness), from the owner's picture where its sheet ends down to its bottom (it does not repeat
+  down: the composite hangs it from the sheet's edge).
 - mud.rgba: R splashes/clumps, G a dried crust's cracks, B relief height, A the mud's colour variation (0.5 its mean),
   R and B brought to the means the composite is tuned to (dirt_render.rs: 0.153, 0.208).
 """
@@ -67,7 +69,31 @@ def resample(img, out_w, out_h, wrap_x=True):
     return res
 
 
-def foam(path):
+def sheet(colour_path, opacity_path, normal_path):
+    col = read_bmp(colour_path)
+    opa = read_bmp(opacity_path)
+    nrm = read_bmp(normal_path)
+    light_dir = (-0.45, 0.55, 0.70)
+    ln = sum(v * v for v in light_dir) ** 0.5
+    light_dir = [v / ln for v in light_dir]
+    alpha = []
+    bright = []
+    for y in range(len(col)):
+        ra = []
+        rb = []
+        for x in range(len(col[0])):
+            po = opa[y][x][0]
+            r, g, b = col[y][x]
+            nx, ny, nz = (nrm[y][x][0] * 2 - 1, nrm[y][x][1] * 2 - 1, max(nrm[y][x][2] * 2 - 1, 0.05))
+            lam = max(0.0, nx * light_dir[0] + ny * light_dir[1] + nz * light_dir[2])
+            ra.append(ss(0.08, 0.38, po + 0.22))
+            rb.append(min(1.0, (0.80 + 0.25 * (r + g + b) / 3) * (0.70 + 0.40 * lam)))
+        alpha.append(ra)
+        bright.append(rb)
+    return resample(alpha, OUT, OUT), resample(bright, OUT, OUT)
+
+
+def foam(path, sheet_paths):
     src = read_bmp(path)
     h = len(src)
     w = len(src[0])
@@ -114,7 +140,8 @@ def foam(path):
     cg = tg[c0:]
     print(f"foam: {tw} px across; sheet tile {len(sa)} rows, curtain {len(ca)} rows "
           f"(heights for a {tw}-px width: {len(sa) / tw:.3f}, {len(ca) / tw:.3f})")
-    chans = [resample(sa, OUT, OUT), resample(sg, OUT, OUT), resample(ca, OUT, OUT), resample(cg, OUT, OUT)]
+    sa, sg = sheet(*sheet_paths)
+    chans = [sa, sg, resample(ca, OUT, OUT), resample(cg, OUT, OUT)]
     return chans
 
 
@@ -166,5 +193,5 @@ def write(chans, path):
 
 if __name__ == '__main__':
     foam_bmp, mud_disp, mud_diff, crack_disp = sys.argv[1:5]
-    write(foam(foam_bmp), 'crates/plugin/assets/dirt/foam.rgba')
+    write(foam(foam_bmp, sys.argv[5:8]), 'crates/plugin/assets/dirt/foam.rgba')
     write(mud(mud_disp, mud_diff, crack_disp), 'crates/plugin/assets/dirt/mud.rgba')
