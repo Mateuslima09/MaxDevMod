@@ -527,3 +527,6 @@ cor r g b | terra N`.
   (cortes só nos vãos) para as pontas não formarem fileiras. E ela começa grossa e opaca e afina sozinha: a espuma
   da máscara cai de 255 até 110 em ~25 s (`WashGrid::age_foam`), e o shader passa de opaca (máscara cheia) para os
   escorridos (máscara baixa), descendo ~1 cm/s.
+- **Espuma fresca** (dono: "a transição ficou excelente", mas fresca "muito brilhante ... tem que ficar mais
+  opaco"): fresca ela cobre quase tudo (alfa 0,95–1, composição até 0,99 em vez de 0,91), fica fosca (brilho
+  0,66–0,79 em vez de 0,86–0,98) e o desenho dos escorridos não aparece nela, só uma variação larga (`fbm3`).

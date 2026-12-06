@@ -1554,6 +1554,7 @@ float4 CompPS(VSOut inp) : SV_Target {
     float foamAlpha = 0.0;
     float3 foamCol = float3(0.95, 0.97, 0.99);
     float foamGloss = 0.0;
+    float foamFresh = 0.0;
     if (foam > 0.025 || foamAbove > 0.05) {
         static const float FOAM_EDGE = 0.10;
         float t = gRainMeta.z;
@@ -1564,9 +1565,14 @@ float4 CompPS(VSOut inp) : SV_Target {
         // sprayed) is thick and opaque; as it stands it thins (`dirt.rs` WashGrid::age_foam, ~25 s) into the drips.
         float sheetCover = smoothstep(FOAM_EDGE - 0.005, FOAM_EDGE + 0.015, foam);
         float2 sheet = sheetCover > 0.0 ? foamSheet(fp, nrm, meterPerPx, t * 0.010) : float2(0.0, 0.9);
+        // Fresh it hides the paint whole and is matte, a soft cream-white with only a broad unevenness (owner's test,
+        // 2026-12-06: fresh it was see-through, too bright, the drips' pattern showing in it, "tem que ficar mais
+        // opaco").
         float fresh = smoothstep(0.50, 0.92, foam);
-        float sheetA = lerp(sheet.r, saturate(0.80 + 0.45 * sheet.r), fresh) * sheetCover;
-        sheet.g = lerp(sheet.g, 0.86 + 0.12 * sheet.g, fresh);
+        foamFresh = fresh * sheetCover;
+        float sheetA = lerp(sheet.r, saturate(0.95 + 0.20 * sheet.r), fresh) * sheetCover;
+        float lump = fbm3(fp * float3(5.0, 3.0, 5.0));
+        sheet.g = lerp(sheet.g, 0.66 + 0.10 * lump + 0.03 * sheet.r, fresh);
         // The curtain: how far below the sheet's edge this is (5 cm steps up the mask, then halved four times).
         float curtA = 0.0;
         float curtG = 0.9;
@@ -1714,7 +1720,7 @@ float4 CompPS(VSOut inp) : SV_Target {
     // Porter-Duff composite: creamy snow-foam sits cleanly over dirt, then dissolves away as water rinses it.
     // A thick crust hides what is under it: a tyre's mud covers the rubber whole.
     float dA = alpha * (isWheel ? lerp(0.86, 0.98, mudShare * thickness) : 0.86);
-    float fA = foamAlpha * 0.91;
+    float fA = foamAlpha * lerp(0.91, 0.99, foamFresh);
     float outA = fA + dA * (1.0 - fA);
     float3 outCol = outA > 1e-4
         ? (foamCol * fA + col * dA * (1.0 - fA)) / max(outA, 1e-4)
