@@ -338,17 +338,13 @@ fn luminance(c: [f32; 3]) -> f32 {
     0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
 }
 
-/// `colour` given the hue of `tint` (a colour of luminance 1) at its own brightness, `weight` of the way.
-fn take_hue(colour: [f32; 3], tint: [f32; 3], weight: f32) -> [f32; 3] {
-    let l = luminance(colour);
-    std::array::from_fn(|i| (colour[i] + (tint[i] * l - colour[i]) * weight).clamp(0.0, 1.0))
-}
-
 impl SurfaceTraits {
-    /// The dust and mud with the hue of the ground actually under the truck (`ground`, from [`ground_tint`]): red
-    /// earth gives red dirt, pale earth pale. Strong on bare earth and mud, a little on grass, none on asphalt.
+    /// The dust and mud in the colour of the ground actually under the truck (`ground`, from [`ground_tint`]): red
+    /// earth gives red dirt, pale earth pale, hue and brightness both (the hue alone at the old palette's brightness
+    /// made a dark brown on the red roads: owner, 2026-12-06, "a cor da lama não segue a da estrada"). Strong on
+    /// bare earth and mud, a little on grass, none on asphalt.
     fn tinted(mut self, surface: SurfaceKind, ground: Option<[f32; 3]>) -> Self {
-        let Some(tint) = ground else { return self };
+        let Some(soil) = ground else { return self };
         let weight = match surface {
             SurfaceKind::Dirt | SurfaceKind::Mud => 0.85,
             SurfaceKind::Gravel => 0.70,
@@ -356,17 +352,22 @@ impl SurfaceTraits {
             SurfaceKind::Paved | SurfaceKind::Snow => 0.0,
         };
         if weight > 0.0 {
-            // Dry dust is paler than the soil it came from; mud keeps the soil's full colour.
-            let dust_tint: [f32; 3] = std::array::from_fn(|i| 1.0 + (tint[i] - 1.0) * 0.8);
-            self.dust_rgb = take_hue(self.dust_rgb, dust_tint, weight);
-            self.mud_rgb = take_hue(self.mud_rgb, tint, weight);
+            // Dry dust is paler and greyer than the soil it came from; mud is the soil a little darker (damp).
+            let l = luminance(soil);
+            let dust: [f32; 3] = std::array::from_fn(|i| soil[i] * 0.80 + l * 0.32);
+            let mud: [f32; 3] = soil.map(|c| c * 0.82);
+            for i in 0..3 {
+                self.dust_rgb[i] = (self.dust_rgb[i] + (dust[i] - self.dust_rgb[i]) * weight).clamp(0.0, 1.0);
+                self.mud_rgb[i] = (self.mud_rgb[i] + (mud[i] - self.mud_rgb[i]) * weight).clamp(0.0, 1.0);
+            }
         }
         self
     }
 }
 
-/// The hue of the ground seen around the truck: an average of what the renderer reads in the picture
-/// ([`observe_ground`]), smoothed over a few seconds. `None` when it hasn't seen earth lately.
+/// The colour of the ground seen around the truck: an average of what the renderer reads (the surface's own
+/// colour, its G-buffer albedo, when it has it; [`observe_ground`]), smoothed over a few seconds. `None` when it
+/// hasn't seen earth lately.
 static GROUND: Mutex<Option<([f32; 3], std::time::Instant)>> = Mutex::new(None);
 
 /// A colour's hue if it looks like soil (red, brown, ochre, beige; not grass, sky, asphalt or a black shadow), as a
@@ -383,12 +384,21 @@ fn soil_hue(c: [f32; 3]) -> Option<[f32; 3]> {
 /// What the renderer saw of the ground around the truck this time (each `rgba`: colour, `a` > 0 when it was the
 /// ground and not something in front of it). Only earth-looking colours count.
 pub fn observe_ground(samples: &[[f32; 4]]) {
-    let hues: Vec<[f32; 3]> = samples.iter().filter(|s| s[3] > 0.0).filter_map(|s| soil_hue([s[0], s[1], s[2]])).collect();
-    if hues.len() < 2 {
+    let soils: Vec<([f32; 3], f32)> = samples
+        .iter()
+        .filter(|s| s[3] > 0.0)
+        .filter_map(|s| {
+            let c = [s[0], s[1], s[2]];
+            soil_hue(c).map(|h| (h, luminance(c)))
+        })
+        .collect();
+    if soils.len() < 2 {
         return;
     }
-    let n = hues.len() as f32;
-    let seen: [f32; 3] = std::array::from_fn(|i| hues.iter().map(|h| h[i]).sum::<f32>() / n);
+    let n = soils.len() as f32;
+    // The hue averaged, at the samples' brightness (kept to what soil can be: a lit picture runs brighter).
+    let bright = (soils.iter().map(|s| s.1).sum::<f32>() / n).clamp(0.10, 0.60);
+    let seen: [f32; 3] = std::array::from_fn(|i| soils.iter().map(|s| s.0[i]).sum::<f32>() / n * bright);
     let Ok(mut ground) = GROUND.lock() else { return };
     let now = std::time::Instant::now();
     let rgb = match *ground {
@@ -399,14 +409,14 @@ pub fn observe_ground(samples: &[[f32; 4]]) {
     if let Ok(mut logged) = LOGGED.lock() {
         let moved = logged.is_none_or(|(l, at)| at.elapsed().as_secs() >= 20 && l.iter().zip(rgb).any(|(a, b)| (a - b).abs() > 0.08));
         if moved {
-            log!("dirt: ground colour {:.2} {:.2} {:.2} ({} of {} samples earth)", rgb[0], rgb[1], rgb[2], hues.len(), samples.len());
+            log!("dirt: ground colour {:.2} {:.2} {:.2} ({} of {} samples earth)", rgb[0], rgb[1], rgb[2], soils.len(), samples.len());
             *logged = Some((rgb, now));
         }
     }
     *ground = Some((rgb, now));
 }
 
-/// The ground's hue for the dirt, if seen in the last few seconds.
+/// The ground's colour for the dirt, if seen in the last few seconds.
 pub fn ground_tint() -> Option<[f32; 3]> {
     GROUND.lock().ok()?.and_then(|(rgb, at)| (at.elapsed().as_secs_f32() < 5.0).then_some(rgb))
 }
@@ -632,8 +642,14 @@ impl UnitDirt {
             add_mud += converted;
             add_dust = add_dust.max(0.0);
         }
-        mix_colour(&mut self.dust_rgb, self.dust, add_dust, t.dust_rgb);
-        mix_colour(&mut self.mud_rgb, self.mud, add_mud, t.mud_rgb);
+        // What lands now lies on top and is what shows: it counts three times its amount in the colour, so the dirt
+        // takes the new road's colour within a few minutes instead of keeping the last one's.
+        mix_colour(&mut self.dust_rgb, self.dust, add_dust * 3.0, t.dust_rgb);
+        mix_colour(&mut self.mud_rgb, self.mud, add_mud * 3.0, t.mud_rgb);
+        if surface != SurfaceKind::Paved && add_mud > 0.0 {
+            // Fresh mud covers the grey road film under it.
+            self.grime = (self.grime - add_mud * 0.6).max(0.0);
+        }
         self.dust = (self.dust + add_dust).clamp(0.0, 1.0);
         self.mud = (self.mud + add_mud).clamp(0.0, 1.0);
         self.grime = (self.grime + add_grime).clamp(0.0, 1.0);
@@ -1428,6 +1444,24 @@ mod tests {
     }
 
     #[test]
+    fn mud_on_a_red_earth_road_takes_the_road_colour_not_a_dark_brown() {
+        // Owner, 2026-12-06: "a cor da lama não segue a da estrada". The road's own colour, bright orange-red.
+        let road = [0.62, 0.33, 0.20];
+        let t = SurfaceKind::Dirt.traits().tinted(SurfaceKind::Dirt, Some(road));
+        let l = luminance(t.mud_rgb);
+        assert!(l > 0.25, "as bright as the soil, a little darker: {:?}", t.mud_rgb);
+        assert!(t.mud_rgb[0] > t.mud_rgb[2] * 2.0, "red, not brown-grey: {:?}", t.mud_rgb);
+        // A truck muddy from elsewhere turns the road's colour within a few minutes of driving it wet.
+        let mut unit = UnitDirt { mud: 0.9, grime: 0.5, mud_rgb: [0.26, 0.23, 0.20], ..UnitDirt::default() };
+        let wet = Weather { road_wet: 1.0, raining: 1.0 };
+        for _ in 0..600 {
+            unit.step_on(0.5, 12.0, wet, SurfaceKind::Dirt, REALISTIC, Some(road));
+        }
+        assert!(unit.mud_rgb[0] > unit.mud_rgb[2] * 1.8, "took the road's red: {:?}", unit.mud_rgb);
+        assert!(unit.grime < 0.3, "fresh mud covers the grey film: {}", unit.grime);
+    }
+
+    #[test]
     fn rain_on_a_dusty_truck_leaves_mud_streaks_of_its_colour() {
         // Owner's test (2026-12-02 22:40): 100 % of red-earth dust, parked in the rain, came out at 27 %, called
         // "dusty" and looking clean. The dust wets into mud of its own colour and that stays.
@@ -1464,7 +1498,9 @@ mod tests {
     #[test]
     fn the_dirt_takes_the_colour_of_the_ground_it_came_from() {
         // Owner's test (2026-12-02): Brazilian red earth gave grey dust.
-        let red_earth = soil_hue([0.62, 0.30, 0.16]).expect("red earth is soil");
+        assert!(soil_hue([0.62, 0.30, 0.16]).is_some(), "red earth is soil");
+        // What `ground_tint` gives: the soil's colour, hue and brightness.
+        let red_earth = [0.62, 0.30, 0.16];
         assert!(soil_hue([0.30, 0.45, 0.20]).is_none(), "grass is not");
         assert!(soil_hue([0.35, 0.35, 0.36]).is_none(), "grey asphalt is not");
         assert!(soil_hue([0.01, 0.01, 0.01]).is_none(), "a black shadow is not");
@@ -1477,8 +1513,10 @@ mod tests {
         }
         let redness = |c: [f32; 3]| c[0] - c[2];
         assert!(redness(tinted.dust_rgb) > redness(plain.dust_rgb) + 0.15, "{:?} vs {:?}", tinted.dust_rgb, plain.dust_rgb);
-        let lum_gap = (luminance(tinted.dust_rgb) - luminance(plain.dust_rgb)).abs();
-        assert!(lum_gap < 0.05, "same brightness, only the hue changes: {lum_gap}");
+        // Its brightness follows the soil's, the dust a little paler (2026-12-06: the hue alone left it dark).
+        let soil_l = luminance(red_earth);
+        let dust_l = luminance(tinted.dust_rgb);
+        assert!(dust_l > soil_l * 0.9 && dust_l < soil_l * 1.4, "{dust_l} for soil {soil_l}");
 
         let (mut road, mut road_tinted) = (UnitDirt::default(), UnitDirt::default());
         road.step_on(0.5, 11.0, DRY, SurfaceKind::Paved, 1.0, None);

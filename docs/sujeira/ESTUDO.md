@@ -363,3 +363,44 @@ textura.
 **Texturas sem travar:** criar as texturas levava ~1 s e travava o primeiro quadro (`texturas proprias prontas em
 1062 ms`). Agora são criadas numa thread quando o plugin carrega (`dirt_tex::warm_up`), e o renderer só as envia à
 GPU.
+
+### Pneu sem lama com volume na chuva (fotos 2026-12-06 12:26)
+
+Pedido do dono: chovendo, em estrada de terra, o pneu tem que ficar carregado de lama com volume, como na vida real.
+As fotos mostram:
+- pneus pretos;
+- respingos pretos na cabine.
+
+**Causas:**
+1. **Barro molhado escuro demais.** O barro molhado era multiplicado por 0,37–0,63 e ainda por 0,68 da luz molhada,
+   ficando com cerca de 1/4 da cor. Sobre borracha preta, sumia.
+2. **Cobertura limitada.** A camada nunca passava de 86% de cobertura.
+3. **Relevo fraco no pneu.**
+
+**Correção:**
+- Barro molhado a 0,54–0,78, e luz molhada a 0,80.
+- Na roda, o barro soma mais quando a roda está molhada ou a estrada está molhada (`gWeather.y`).
+- Cobertura até 98% onde a crosta é grossa.
+- Relevo mais forte na roda.
+- Brilho úmido no alto dos montinhos de barro.
+
+### Cor da lama não segue a da estrada (dono, 2026-12-06)
+
+**Causas:**
+1. **Só o tom era copiado.** `tinted` pegava apenas o tom do chão (`take_hue`) e mantinha o brilho da paleta
+   antiga. Na terra vermelha, isso dava um marrom escuro.
+2. **Cor do chão iluminada.** A cor era lida da imagem final, já com sol e sombra.
+3. **Cor nova lenta.** A lama nova entrava na cor só pela proporção da quantidade. Um caminhão já enlameado
+   guardava por muito tempo a cor da estrada anterior.
+4. **Fuligem cinza.** A fuligem cinza do asfalto molhado seguia misturada na cor.
+
+**Correção:**
+- O `GroundPS` lê o albedo do G-buffer no chão, quando ligado.
+- `observe_ground` guarda tom e brilho; o brilho fica limitado a 0,10–0,60.
+- `tinted` leva a cor da lama e da poeira até a cor da terra:
+  - lama: o solo ×0,82;
+  - poeira: um pouco mais clara e mais cinza.
+- O que cai agora pesa 3× na cor, porque é a camada de cima.
+- Na terra, a lama nova cobre a fuligem.
+
+Teste novo: `mud_on_a_red_earth_road_takes_the_road_colour_not_a_dark_brown`.

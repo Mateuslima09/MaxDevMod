@@ -987,7 +987,15 @@ float4 GroundPS(VSOut inp) : SV_Target {
         int2 tPx = clamp(int2(px * gPieceInfo.xy), int2(0, 0), maxP);
         float tagged = max(gPiecePos.Load(int3(tPx, 0)).a, gMatPos.Load(int3(tPx, 0)).a);
         if (abs(d - dExp) <= 0.00005 + dExp * 0.06 && tagged < 0.5) {
-            sum += gSceneColor.SampleLevel(gLinearClamp, px * gViewport.xy, 0).rgb;
+            // The ground's own colour (the G-buffer's albedo, shown as on screen) when bound: not darker in shade or
+            // brighter in sun; else the picture's.
+            float3 c = gSceneColor.SampleLevel(gLinearClamp, px * gViewport.xy, 0).rgb;
+            if (gWeather.z > 0.5) {
+                float3 a = gAlbedo.Load(int3(clamp(int2(px * gDepthInfo.xy), int2(0, 0), maxD), 0)).rgb;
+                if (gWeather.z < 1.5) a = pow(saturate(a), 1.0 / 2.2);
+                if (dot(a, float3(0.2126, 0.7152, 0.0722)) > 0.02) c = a;
+            }
+            sum += c;
             n += 1.0;
         }
     }
@@ -1460,8 +1468,10 @@ float4 CompPS(VSOut inp) : SV_Target {
     ));
     // - A wheel rolls through the mud itself: more of it, thickest where the texture's splashes and crust are (the
     //   owner, 2026-12-06: tyres in mud end up caked).
+    //   In rain or on a wet dirt road the tyre picks it up by the lump (the owner, 2026-12-06: "lama com volume").
+    float wheelWet = saturate(dirt.w + gWeather.y);
     if (isWheel)
-        mudAmt = saturate(mudAmt + dirt.y * 0.40 * (0.55 + 0.45 * coat) * (0.70 + 0.30 * tMud.r));
+        mudAmt = saturate(mudAmt + dirt.y * (0.40 + 0.45 * wheelWet) * (0.55 + 0.45 * coat) * (0.70 + 0.30 * tMud.r));
     // - Wet-asphalt grime concentrates low on chassis, tanks, and rear.
     float grimeAmt = saturate(dirt.z * lowerCrust * coat * (0.60 + 0.40 * grain));
     // - Winter road salt: where the slush spray reaches, showing white as the brine dries.
@@ -1530,7 +1540,8 @@ float4 CompPS(VSOut inp) : SV_Target {
     // grey-beige gravel, green-brown grass, grey slush); the grain varies it around that, as the old palette did.
     float3 dustCol  = gUnitDustCol[unitIdx].rgb * lerp(0.84, 1.16, grain);
     float3 mudDry   = gUnitMudCol[unitIdx].rgb * lerp(0.80, 1.21, grain);
-    float3 mudWet   = gUnitMudCol[unitIdx].rgb * lerp(0.37, 0.63, grain);
+    // Wet mud darker but still the earth's colour (it was taken down to a third: black splashes, mud gone on rubber).
+    float3 mudWet   = gUnitMudCol[unitIdx].rgb * lerp(0.54, 0.78, grain);
     float3 mudCol   = lerp(mudDry, mudWet, max(dirt.w, rainAllowed ? gRainMeta.x * 0.85 : 0.0));
     float3 grimeCol = lerp(float3(0.11, 0.11, 0.12), float3(0.20, 0.19, 0.20), grain);
     float3 saltCol  = lerp(float3(0.74, 0.74, 0.72), float3(0.86, 0.86, 0.84), grain);
@@ -1545,7 +1556,9 @@ float4 CompPS(VSOut inp) : SV_Target {
     float reliefH = lerp(tDust.a, tMud.b, mudShare);
     float reliefUp = (lerp(tRel.g, tRel.a, mudShare) - 0.5) * 2.0;
     float thickness = saturate(alpha * 1.4);
-    col *= lerp(1.0, lerp(0.86, 1.08, reliefH) * (1.0 + 0.18 * reliefUp), thickness);
+    // A tyre's caked mud stands out more: deeper hollows, brighter tops.
+    float reliefK = isWheel ? 0.32 : 0.18;
+    col *= lerp(1.0, lerp(isWheel ? 0.78 : 0.86, isWheel ? 1.14 : 1.08, reliefH) * (1.0 + reliefK * reliefUp), thickness);
     col *= 1.0 - 0.32 * tMud.g * mudShare * (1.0 - dirt.w) * thickness;
 
     // Match the game's real sunlit vs shadowed pixel luminance so dirt & snow-foam shade naturally and never glow!
@@ -1584,7 +1597,9 @@ float4 CompPS(VSOut inp) : SV_Target {
     float shadowMatch = lerp(0.30, 1.08, smoothstep(0.015, 0.30, effLuma));
     float hemiLight = 0.76 + 0.24 * saturate(nrm.y * 0.5 + 0.5);
     float effWet = saturate(dirt.w + wetEdge * 0.75 + (rainAllowed ? gRainMeta.x * 0.65 : 0.0));
-    col *= shadowMatch * hemiLight * lerp(1.0, 0.68, effWet * 0.55) * effDay;
+    col *= shadowMatch * hemiLight * lerp(1.0, 0.80, effWet * 0.55) * effDay;
+    // Wet mud glints on the tops of its lumps (the light from above, like the relief's).
+    col += effWet * mudShare * thickness * saturate(reliefUp) * (isWheel ? 0.16 : 0.09) * shadowMatch * effDay;
 
     // Bright milky snow-foam stays cleanly legible even in shadows while still adapting to dusk/night.
     float foamShadow = lerp(0.44, 1.06, smoothstep(0.015, 0.30, effLuma));
@@ -1592,7 +1607,8 @@ float4 CompPS(VSOut inp) : SV_Target {
     foamCol *= foamShadow * foamHemi * effDay;
 
     // Porter-Duff composite: creamy snow-foam sits cleanly over dirt, then dissolves away as water rinses it.
-    float dA = alpha * 0.86;
+    // A thick crust hides what is under it: a tyre's mud covers the rubber whole.
+    float dA = alpha * (isWheel ? lerp(0.86, 0.98, mudShare * thickness) : 0.86);
     float fA = foamAlpha * 0.91;
     float outA = fA + dA * (1.0 - fA);
     float3 outCol = outA > 1e-4
