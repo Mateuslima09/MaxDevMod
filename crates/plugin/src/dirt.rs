@@ -605,11 +605,15 @@ impl DirtIntensity {
 }
 
 /// The caked-on mud and road film the rain can't take off (a wash does).
+/// Parked, rain softens the mud only a little: it leaves 85 % (owner's test, 2026-12-06: parked in the rain it
+/// "washed" far more than rain does, 0.50 then). Driving on asphalt in the rain it still runs off down to 0.50
+/// (owner's test, 2026-12-02: driving in the rain should clean).
 const RAIN_LEAVES_MUD: f32 = 0.50;
+const RAIN_LEAVES_MUD_PARKED: f32 = 0.85;
 const RAIN_LEAVES_GRIME: f32 = 0.25;
 /// Of the dust the rain rinses off, the share that turns to mud and stays (up to `RAIN_MUD_CAP`).
-const RAIN_DUST_TO_MUD: f32 = 0.6;
-const RAIN_MUD_CAP: f32 = 0.70;
+const RAIN_DUST_TO_MUD: f32 = 0.85;
+const RAIN_MUD_CAP: f32 = 0.90;
 
 /// How fast the Realistic intensity dirties: the pace the rain's rinsing is measured against.
 const REALISTIC: f32 = 0.28;
@@ -717,9 +721,17 @@ impl UnitDirt {
             // the wet dust turns to mud.
             let splashing = speed >= 0.4 && surface != SurfaceKind::Paved;
             if !splashing {
-                self.mud = (self.mud - (0.0010 + 0.0015 * wind) * rain).max(self.mud.min(RAIN_LEAVES_MUD));
+                let floor = if speed < 0.4 { RAIN_LEAVES_MUD_PARKED } else { RAIN_LEAVES_MUD };
+                self.mud = (self.mud - (0.0010 + 0.0015 * wind) * rain).max(self.mud.min(floor));
             }
-            let share = if splashing { 1.0 } else { RAIN_DUST_TO_MUD };
+            // Parked most of it stays as mud; driving on asphalt the wind and the road's spray take more off.
+            let share = if splashing {
+                1.0
+            } else if speed < 0.4 {
+                RAIN_DUST_TO_MUD
+            } else {
+                0.6
+            };
             // Wet dust doesn't vanish, it turns to mud and runs down in streaks (owner's test, 2026-12-02: after a
             // dusty earth road the rain left the truck looking clean): part of what the rain takes off stays as mud
             // in the dust's own colour, a little darker.
@@ -1547,7 +1559,7 @@ mod tests {
 
     #[test]
     fn rain_rinses_dust_but_a_wet_road_alone_does_not_while_parked() {
-        let start = UnitDirt { dust: 0.6, mud: 0.8, ..UnitDirt::default() };
+        let start = UnitDirt { dust: 0.6, mud: 0.95, ..UnitDirt::default() };
         let mut rained = start;
         let mut wet_road = start;
         drive(&mut rained, 120, 0.0, Weather { road_wet: 0.9, raining: 0.9 }, SurfaceKind::Paved);
@@ -1555,6 +1567,7 @@ mod tests {
         assert!(rained.dust < start.dust - 0.3, "rain falling rinses dust: {}", rained.dust);
         assert!((wet_road.dust - start.dust).abs() < 1e-6, "a wet road doesn't rinse a parked truck");
         assert!(rained.mud < start.mud - 0.05, "parked rain softens the mud and some runs off: {}", rained.mud);
+        assert!(rained.mud >= RAIN_LEAVES_MUD_PARKED - 1e-4, "but leaves most of it: {}", rained.mud);
         assert!(start.dust - rained.dust > start.mud - rained.mud, "but slower than the loose dust");
         assert!((wet_road.mud - start.mud).abs() < 1e-6, "a wet road alone doesn't wash mud off either");
         assert!(rained.wetness > wet_road.wetness, "rain wets it, a wet road under a parked truck barely does");
@@ -1577,7 +1590,7 @@ mod tests {
         for _ in 0..2000 {
             soaked.step(0.5, 0.0, rain, SurfaceKind::Paved, 3.0);
         }
-        assert!(soaked.dust < 0.01 && (soaked.mud - RAIN_LEAVES_MUD).abs() < 1e-4, "{soaked:?}");
+        assert!(soaked.dust < 0.01 && (soaked.mud - RAIN_LEAVES_MUD_PARKED).abs() < 1e-4, "{soaked:?}");
         assert!(soaked.total() > 0.3, "still visibly dirty: {}", soaked.total());
     }
 
@@ -1638,7 +1651,7 @@ mod tests {
             unit.step(0.5, 0.0, rain, SurfaceKind::Paved, REALISTIC);
         }
         assert!(unit.dust < 0.01, "the loose dust is gone: {}", unit.dust);
-        assert!(unit.mud >= RAIN_LEAVES_MUD - 1e-4, "it left mud behind: {}", unit.mud);
+        assert!(unit.mud >= RAIN_DUST_TO_MUD, "it left mud behind: {}", unit.mud);
         assert!(unit.total() > 0.38, "still visibly dirty: {}", unit.total());
         assert!(unit.mud_rgb[0] - unit.mud_rgb[2] > 0.25, "red-earth mud, not grey: {:?}", unit.mud_rgb);
     }

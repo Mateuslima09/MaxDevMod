@@ -530,3 +530,16 @@ cor r g b | terra N`.
 - **Espuma fresca** (dono: "a transição ficou excelente", mas fresca "muito brilhante ... tem que ficar mais
   opaco"): fresca ela cobre quase tudo (alfa 0,95–1, composição até 0,99 em vez de 0,91), fica fosca (brilho
   0,66–0,79 em vez de 0,86–0,98) e o desenho dos escorridos não aparece nela, só uma variação larga (`fbm3`).
+
+#### Lama preta, chuva lavando demais, lama rala, carreta limpa (dono, 2026-12-06 12:43)
+
+- A poeira passou a pegar a cor certa; a lama não. Numa simulação (lama 100 % cinza, chuva, cascalho, chão vermelho
+  visto) a cor da lama vai para 0,46 0,28 0,18, então o preto vinha do shader: lama molhada multiplicada por
+  0,54–0,78 e mais 0,80 da umidade. Agora 0,74–0,95 e 0,90. A sonda passa a mostrar a cor guardada do chão e as
+  cores da sujeira do caminhão.
+- Chuva com o caminhão parado deixa 85 % da lama (`RAIN_LEAVES_MUD_PARKED`; era 50 %), e 85 % do pó que ela tira
+  vira lama (era 60 %). Andando no asfalto na chuva continua lavando como antes.
+- Lama mais grossa: `mudAmt` x1,30 com uma base que o `coat` só varia (0,45 + 0,40·coat + 0,45·detalhe), e a
+  crosta cobre até 0,95 da pintura (era 0,86).
+- Carreta: os lados guardam 0,60 do gradiente antigo de altura (era 0,35), a caçamba alta sobre as rodas ficava
+  quase limpa.

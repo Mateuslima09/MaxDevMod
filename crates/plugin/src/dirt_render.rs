@@ -1442,7 +1442,9 @@ float4 CompPS(VSOut inp) : SV_Target {
             sprayZone = max(sprayZone, 0.75 * smoothstep(0.55, 0.85, -nrm.z) * (1.0 - smoothstep(0.75, 1.55, h)));
         float dustZone = dustExposure(chassisPos, nrm, frontZ, rearZ, h, isTrailer);
         lowerCrust = saturate(0.30 * lowerCrust + 0.95 * sprayZone);
-        sideSpray = saturate(0.35 * sideSpray + 0.85 * max(dustZone, 0.8 * sprayZone));
+        // A trailer's sides keep more of the old gradient: its body rides high over its wheels and was left nearly
+        // clean (owner's test, 2026-12-06: "a carreta também tá sujando muito pouco").
+        sideSpray = saturate((isTrailer ? 0.60 : 0.35) * sideSpray + 0.85 * max(dustZone, 0.8 * sprayZone));
     }
 
     // Gentle 3D domain warp for natural organic flow (no repetitive tiling).
@@ -1490,9 +1492,11 @@ float4 CompPS(VSOut inp) : SV_Target {
         + topDust * topMask * coat * 0.45
     ));
     // - Mud builds thicker at wheel/tank/bumper height with fine splatters & vertical streaks above.
-    float mudAmt = saturate(dirt.y * (
-        lowerCrust * (0.65 * coat + 0.55 * detailSpray) * (0.72 + 0.28 * grain)
-        + sideSpray * detailSpray * 0.85
+    //   Thick (owner's test, 2026-12-06: "mesmo no 100% o barro tá ralo"): a crust low down that the coat's clouds
+    //   only vary, not break up.
+    float mudAmt = saturate(dirt.y * 1.30 * (
+        lowerCrust * (0.45 + 0.40 * coat + 0.45 * detailSpray) * (0.72 + 0.28 * grain)
+        + sideSpray * (0.20 + detailSpray) * 0.85
     ));
     // - A wheel rolls through the mud itself: more of it, thickest where the texture's splashes and crust are (the
     //   owner, 2026-12-06: tyres in mud end up caked).
@@ -1627,7 +1631,8 @@ float4 CompPS(VSOut inp) : SV_Target {
     float3 dustCol  = gUnitDustCol[unitIdx].rgb * lerp(0.84, 1.16, grain);
     float3 mudDry   = gUnitMudCol[unitIdx].rgb * lerp(0.80, 1.21, grain);
     // Wet mud darker but still the earth's colour (it was taken down to a third: black splashes, mud gone on rubber).
-    float3 mudWet   = gUnitMudCol[unitIdx].rgb * lerp(0.54, 0.78, grain);
+    // (0.54..0.78 still read black on the red road: owner's test 2026-12-06, "a lama continua preta".)
+    float3 mudWet   = gUnitMudCol[unitIdx].rgb * lerp(0.74, 0.95, grain);
     float3 mudCol   = lerp(mudDry, mudWet, max(dirt.w, rainAllowed ? gRainMeta.x * 0.85 : 0.0));
     // The mud photo's own light and dark (its mean 0.5: far away, the mip's mean, no change).
     mudCol *= 0.5 + tMud.a;
@@ -1707,7 +1712,7 @@ float4 CompPS(VSOut inp) : SV_Target {
     float shadowMatch = lerp(0.30, 1.08, smoothstep(0.015, 0.30, effLuma));
     float hemiLight = 0.76 + 0.24 * saturate(nrm.y * 0.5 + 0.5);
     float effWet = saturate(dirt.w + wetEdge * 0.75 + (rainAllowed ? gRainMeta.x * 0.65 : 0.0));
-    col *= shadowMatch * hemiLight * lerp(1.0, 0.80, effWet * 0.55) * effDay;
+    col *= shadowMatch * hemiLight * lerp(1.0, 0.90, effWet * 0.55) * effDay;
     // Wet mud glints on the tops of its lumps (the light from above, like the relief's).
     col += effWet * mudShare * thickness * saturate(reliefUp) * (isWheel ? 0.16 : 0.09) * shadowMatch * effDay;
 
@@ -1719,7 +1724,7 @@ float4 CompPS(VSOut inp) : SV_Target {
 
     // Porter-Duff composite: creamy snow-foam sits cleanly over dirt, then dissolves away as water rinses it.
     // A thick crust hides what is under it: a tyre's mud covers the rubber whole.
-    float dA = alpha * (isWheel ? lerp(0.86, 0.98, mudShare * thickness) : 0.86);
+    float dA = alpha * lerp(0.86, isWheel ? 0.98 : 0.95, mudShare * thickness);
     float fA = foamAlpha * lerp(0.91, 0.99, foamFresh);
     float outA = fA + dA * (1.0 - fA);
     float3 outCol = outA > 1e-4
