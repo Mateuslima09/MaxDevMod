@@ -35,6 +35,9 @@ use windows::core::Interface;
 use crate::{bridge, log};
 
 use math::{analytical_mv, cab_inv_matrix, camera_inside_cab, parked_trailer_frame};
+
+/// The dirt drawn with the camera in the cab (`false`: as before, only from outside).
+const DIRT_FROM_CAB: bool = true;
 use renderer::{DRAWING, Drawing, FAILURES, ParticleConstants, classify_depth_mode, depth_mode_name};
 use scene_capture::{
     ACTIVE, ACTIVE_GBUFFER_DSV, BOXES_SNAPSHOT, CAM_AT_GBUFFER, DIAG_START, FRAME_CAM_IMP, FRAME_VIEW_ROT,
@@ -168,7 +171,11 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
     let heartbeat = bridge.plugin.heartbeat.load(Ordering::Acquire);
     let cab_drawn_now =
         (screen_frame > 0 || cab_frame > 0) && heartbeat.saturating_sub(screen_frame.max(cab_frame)) <= 2;
-    if !crate::character::walking() && (cab_drawn_now || cam_now.is_some_and(|c| camera_inside_cab(c, &truck))) {
+    // From inside the cab the dirt is drawn now too (owner, 2026-12-06: the bonnet clean from the driver's seat and
+    // the cab clean leaning out, muddy only from outside); its shader keeps the cab's inside clean (`cabHollow`).
+    // The smoke still isn't.
+    let cab_view = !crate::character::walking() && (cab_drawn_now || cam_now.is_some_and(|c| camera_inside_cab(c, &truck)));
+    if cab_view && !(dirt_active && DIRT_FROM_CAB) {
         drop(sim);
         WORLD_VOTES.lock().unwrap_or_else(|e| e.into_inner()).clear();
         VEHICLE_VOTES.lock().unwrap_or_else(|e| e.into_inner()).clear();
@@ -313,6 +320,9 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
 
     let mut projected = project_particles(&sim.particles, &poses, &unit_mvs, &boxes, cam, &rot, depth_mode == 0);
     drop(sim);
+    if cab_view {
+        projected.clear();
+    }
 
     // Smooth day/night illumination multiplier from in-game clock (`0.20` night .. `1.0` daylight).
     let game_min = bridge.plugin.telemetry.read().map_or(720u32, |t| t.game_time % 1440);

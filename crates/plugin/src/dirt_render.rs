@@ -1637,7 +1637,7 @@ float4 CompPS(VSOut inp) : SV_Target {
         if (!bonnet && !roof && !facesOut && !cowl && nrm.z < 0.55)
             cabHollow = (1.0 - smoothstep(1.14, 1.26, abs(chassisPos.x)))
                 * smoothstep(1.40, 1.50, h) * (1.0 - smoothstep(3.45, 3.60, h))
-                * smoothstep(axleZ - 0.60, axleZ - 0.50, chassisPos.z) * (1.0 - smoothstep(axleZ + 2.15, axleZ + 2.25, chassisPos.z));
+                * smoothstep(axleZ - 1.40, axleZ - 1.30, chassisPos.z) * (1.0 - smoothstep(axleZ + 2.15, axleZ + 2.25, chassisPos.z));
     }
     float rawAlpha = (dirt.x + dirt.y + dirt.z + gUnitDustCol[unitIdx].w > 0.015)
         ? ((dustAmt * 0.82 + mudAmt * 0.92 + grimeAmt * 0.55 + saltAmt * 0.50) * glassGuard * treadKeep * washKeep * (1.0 - cabHollow))
