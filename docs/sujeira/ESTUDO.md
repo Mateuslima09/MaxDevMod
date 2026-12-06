@@ -569,3 +569,7 @@ cor r g b | terra N`.
 - Poeira brilhando do lado da sombra: o reflexo do céu na pintura, forte na sombra, aparecia através da poeira
   meio transparente. Poeira pesa 0,82 no alfa (era 0,72), a sujeira grossa cobre até 0,96 (era 0,86 para o pó), e o
   pó ficou um tom abaixo da cor do chão (0,72–0,98 em vez de 0,84–1,16).
+- **Sombra do caminhão** (ideia do dono): os pontos ao lado das rodas e atrás ficam na sombra e, na média, deixavam
+  a cor lida com metade do brilho (0,27 0,17 0,12 contra 0,57 0,33 0,20 no sol). Agora só contam as amostras com
+  pelo menos 60 % do brilho da mais clara, e quando todas estão na sombra a cor guardada mantém o brilho já
+  conhecido (só o tom conta).

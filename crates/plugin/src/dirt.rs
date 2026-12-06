@@ -590,11 +590,26 @@ pub fn observe_ground(samples: &[[f32; 4]]) {
     if soils.len() < 2 {
         return;
     }
+    // The truck's own shadow (owner, 2026-12-06: "será que não pode ser a sombra do caminhão?"): the spots beside its
+    // wheels and behind it lie in it, and averaged in they made the soil read half as bright (0.27 0.17 0.12 on a road
+    // read 0.57 0.33 0.20 in the sun), so the mud came out dark. Only the sunlit ones count: within 60 % of the
+    // brightest.
+    let top = soils.iter().map(|s| s.1).fold(0.0f32, f32::max);
+    let soils: Vec<([f32; 3], f32)> = soils.into_iter().filter(|s| s.1 >= top * 0.60).collect();
     let n = soils.len() as f32;
     // The hue averaged, at the samples' brightness (kept to what soil can be: a lit picture runs brighter).
-    let bright = (soils.iter().map(|s| s.1).sum::<f32>() / n).clamp(0.10, 0.60);
-    let seen: [f32; 3] = std::array::from_fn(|i| soils.iter().map(|s| s.0[i]).sum::<f32>() / n * bright);
+    let mut bright = (soils.iter().map(|s| s.1).sum::<f32>() / n).clamp(0.10, 0.60);
+    let seen_hue: [f32; 3] = std::array::from_fn(|i| soils.iter().map(|s| s.0[i]).sum::<f32>() / n);
     let Ok(mut ground) = GROUND.lock() else { return };
+    // Every spot in shade this time (parked with the sun behind it): the hue counts, the brightness stays the sunlit
+    // one already known.
+    if let Some((old, _)) = *ground {
+        let known = luminance(old);
+        if bright < known * 0.60 {
+            bright = known;
+        }
+    }
+    let seen: [f32; 3] = seen_hue.map(|h| h * bright);
     let now = std::time::Instant::now();
     let rgb = match *ground {
         Some((old, at)) if at.elapsed().as_secs_f32() < 8.0 => std::array::from_fn(|i| old[i] + (seen[i] - old[i]) * 0.15),
@@ -1712,6 +1727,23 @@ mod tests {
             grid.voxels.chunks_exact(2).zip(&grid.soaped).filter(|(_, s)| **s > 0).all(|(p, s)| p[0] == *s),
             "the soaped part rinsed as clean as it was soaped"
         );
+    }
+
+    #[test]
+    fn the_ground_colour_is_read_in_the_sun_not_in_the_trucks_shadow() {
+        let sun = [0.57, 0.33, 0.20, 1.0];
+        let shade = [0.22, 0.13, 0.08, 1.0];
+        *GROUND.lock().unwrap() = None;
+        observe_ground(&[sun, shade, shade, shade, sun, shade, [0.0; 4], [0.0; 4]]);
+        let first = ground_tint().unwrap();
+        assert!(luminance(first) > 0.30, "the sunlit spots set it: {first:?}");
+        // All in shade next time: the hue may count, the brightness stays.
+        for _ in 0..40 {
+            observe_ground(&[shade, shade, shade, [0.0; 4], [0.0; 4], [0.0; 4], [0.0; 4], [0.0; 4]]);
+        }
+        let later = ground_tint().unwrap();
+        assert!(luminance(later) > luminance(first) * 0.9, "{first:?} -> {later:?}");
+        *GROUND.lock().unwrap() = None;
     }
 
     #[test]
