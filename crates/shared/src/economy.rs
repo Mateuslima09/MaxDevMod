@@ -453,6 +453,21 @@ impl BankAnswer {
 /// Live in-memory fleet/garage snapshot file written atomically by the plugin inside `Documents\WestPlay\`.
 pub const FLEET_FILE: &str = "fleet.json";
 
+/// The photos the plugin takes of the player's own truck and trailers, in MaxDevMod's Documents folder (the phone's
+/// garage app shows them).
+pub const FLEET_PHOTOS_FOLDER: &str = "fotos";
+
+/// A vehicle's photo's file name, by its plate (the SDK and the fleet write a plate each their own way: `"DV 456EZ   "`,
+/// `"FHE - 6715"`; only its letters and digits count). `None` without a plate.
+pub fn fleet_photo_file(country: &str, plate: &str) -> Option<String> {
+    let plate: String = plate.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_uppercase()).collect();
+    if plate.is_empty() {
+        return None;
+    }
+    let country: String = country.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+    Some(format!("{}_{plate}.bmp", country.to_ascii_lowercase()))
+}
+
 /// Phone "Minha Empresa / Garagem" RPC block: browse owned trucks, trailers, and garages, switch trucks,
 /// attach/store owned trailers, and upgrade garage capacity live in memory without restarting the game.
 #[repr(C)]
@@ -539,3 +554,15 @@ unsafe impl Plain for FuelBill {}
 unsafe impl Plain for MoneyEvents {}
 // SAFETY: plain integers and floats only (see `Plain`); counts are bounded by `LIVE_LOANS_MAX` / `LIVE_OFFERS_MAX`.
 unsafe impl Plain for LiveBank {}
+
+#[cfg(test)]
+mod fleet_photo_tests {
+    use super::fleet_photo_file;
+
+    #[test]
+    fn the_sdks_plate_and_the_fleets_name_the_same_photo() {
+        assert_eq!(fleet_photo_file("brasil", "DV 456EZ   "), fleet_photo_file("brasil", "DV456EZ"));
+        assert_eq!(fleet_photo_file("parana", "FHE - 6715").as_deref(), Some("parana_FHE6715.bmp"));
+        assert_eq!(fleet_photo_file("brasil", "  "), None);
+    }
+}

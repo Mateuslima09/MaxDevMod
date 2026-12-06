@@ -8,7 +8,7 @@ import {
   upgradeOwnedGarage,
   useOwnedTrailer,
 } from './bankFleetBridge'
-import { fleetGarageVisual, fleetTrailerVisual, fleetTruckVisual } from './fleetPhotos'
+import { type FleetVisual, fleetGarageVisual, fleetTrailerVisual, fleetTruckVisual } from './fleetPhotos'
 import { Segmented } from './ios'
 import { distance, formatMoney, type Prefs } from './prefs'
 
@@ -163,7 +163,7 @@ export function GarageApp({
             </button>
 
             <div className="garage-detail-hero">
-              <img src={vis.photo} alt={`${truck.brand} ${truck.model}`} />
+              <FleetPhoto visual={vis} alt={`${truck.brand} ${truck.model}`} pt={pt} />
               <div className="garage-photo-scrim" />
               <span className="garage-photo-badge" style={{ borderColor: vis.accent }}>
                 {vis.badge}
@@ -279,7 +279,7 @@ export function GarageApp({
             </button>
 
             <div className="garage-detail-hero">
-              <img src={vis.photo} alt={title} />
+              <FleetPhoto visual={vis} alt={title} pt={pt} />
               <div className="garage-photo-scrim" />
               <span className="garage-photo-badge" style={{ borderColor: vis.accent }}>
                 {vis.badge}
@@ -657,7 +657,7 @@ export function GarageApp({
                       if (e.key === 'Enter' || e.key === ' ') setDetail({ kind: 'truck', ptr: truck.truckPtr })
                     }}
                   >
-                    <img src={vis.photo} alt={`${truck.brand} ${truck.model}`} loading="lazy" />
+                    <FleetPhoto visual={vis} alt={`${truck.brand} ${truck.model}`} pt={pt} lazy />
                     <div className="garage-photo-scrim" />
                     <span className="garage-photo-badge" style={{ borderColor: vis.accent }}>
                       {vis.badge}
@@ -764,7 +764,7 @@ export function GarageApp({
                       if (e.key === 'Enter' || e.key === ' ') setDetail({ kind: 'trailer', ptr: trailer.trailerPtr })
                     }}
                   >
-                    <img src={vis.photo} alt={title} loading="lazy" />
+                    <FleetPhoto visual={vis} alt={title} pt={pt} lazy />
                     <div className="garage-photo-scrim" />
                     <span className="garage-photo-badge" style={{ borderColor: vis.accent }}>
                       {vis.badge}
@@ -1023,4 +1023,29 @@ function fleetErrorText(ans: FleetAnswer, language: 'en' | 'pt'): string {
     default:
       return pt ? 'Não foi possível concluir a operação.' : 'Could not complete the operation.'
   }
+}
+
+/**
+ * A truck's or trailer's picture: the plugin's own photo of it when there is one (the stock picture should it not
+ * load), else the stock picture with how to get the photo: look at it from outside in the game.
+ */
+function FleetPhoto({ visual, alt, pt, lazy }: { visual: FleetVisual; alt: string; pt: boolean; lazy?: boolean }) {
+  const [failed, setFailed] = useState(false)
+  const own = visual.own && !failed
+  return (
+    <>
+      <img
+        src={own || !visual.fallback ? visual.photo : visual.fallback}
+        alt={alt}
+        loading={lazy ? 'lazy' : undefined}
+        className={own ? 'garage-own-photo' : undefined}
+        onError={() => setFailed(true)}
+      />
+      {!visual.own && (
+        <span className="garage-photo-hint">
+          {pt ? 'Olhe ele de fora no jogo para tirar a foto' : 'Look at it from outside in the game to take its photo'}
+        </span>
+      )}
+    </>
+  )
 }

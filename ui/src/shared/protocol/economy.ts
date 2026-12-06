@@ -104,6 +104,8 @@ export interface FleetTruck {
   slotIndex: number
   isPlayer: boolean
   hasAiDriver: boolean
+  /** The plugin's own photo of it (fleet_photo.rs), once it has been seen from outside in the game. */
+  photo?: string
 }
 
 export interface FleetTrailer {
@@ -122,6 +124,8 @@ export interface FleetTrailer {
   axles: number
   wearPct: number
   isAttached: boolean
+  /** The plugin's own photo of it (fleet_photo.rs), once it has been seen from outside in the game. */
+  photo?: string
 }
 
 export interface FleetSnapshot {

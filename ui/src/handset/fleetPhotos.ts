@@ -15,6 +15,15 @@ export interface FleetVisual {
   photo: string
   badge: string
   accent: string
+  /** The picture to show should `photo` not load (the plugin's photo, out of reach of a phone on the network). */
+  fallback?: string
+  /** Whether `photo` is the player's own vehicle, as the plugin took it in the game. */
+  own?: boolean
+}
+
+/** The plugin's photo of the vehicle in place of the stock picture, when it has one. */
+function withOwnPhoto(visual: FleetVisual, photo: string | undefined): FleetVisual {
+  return photo ? { ...visual, photo, fallback: visual.photo, own: true } : { ...visual, own: false }
 }
 
 const AMERICAN_BRANDS = [
@@ -47,7 +56,11 @@ function brandAccent(brand: string): string {
 }
 
 /** Maps any owned truck (ETS2, ATS, or BR/EU mods) to a themed vehicle photo + brand accent. */
-export function fleetTruckVisual(truck: Pick<FleetTruck, 'brand' | 'model' | 'chassis'>): FleetVisual {
+export function fleetTruckVisual(truck: Pick<FleetTruck, 'brand' | 'model' | 'chassis' | 'photo'>): FleetVisual {
+  return withOwnPhoto(stockTruckVisual(truck), truck.photo)
+}
+
+function stockTruckVisual(truck: Pick<FleetTruck, 'brand' | 'model' | 'chassis'>): FleetVisual {
   const text = normalize(`${truck.brand} ${truck.model}`)
   const isAmerican = hasAny(text, AMERICAN_BRANDS)
   const photo = isAmerican ? '/fleet/truck_american.jpg' : '/fleet/truck_euro.jpg'
@@ -64,6 +77,13 @@ export function fleetTruckVisual(truck: Pick<FleetTruck, 'brand' | 'model' | 'ch
  * to a dedicated photorealistic semi-trailer photo under `ui/public/fleet/trailer_*.jpg`.
  */
 export function fleetTrailerVisual(
+  trailer: Pick<FleetTrailer, 'brand' | 'model' | 'body' | 'bodyType' | 'chainType' | 'photo'>,
+  language: 'en' | 'pt',
+): FleetVisual {
+  return withOwnPhoto(stockTrailerVisual(trailer, language), trailer.photo)
+}
+
+function stockTrailerVisual(
   trailer: Pick<FleetTrailer, 'brand' | 'model' | 'body' | 'bodyType' | 'chainType'>,
   language: 'en' | 'pt',
 ): FleetVisual {

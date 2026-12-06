@@ -320,6 +320,11 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
     let customize_dir = config.data_dir.join(customize::FOLDER);
     let _ = std::fs::create_dir_all(&customize_dir);
     webview.map_folder_to_any_page("westplay.customize", &customize_dir)?;
+    // The plugin's photos of the player's truck and trailers (fleet_photo.rs), for the phone's garage app.
+    if let Some(photos) = fleet::photos_folder() {
+        let _ = std::fs::create_dir_all(&photos);
+        webview.map_folder_to_any_page(fleet::PHOTOS_HOST, &photos)?;
+    }
     let (customize_list, customize_listed) = std::sync::mpsc::channel::<String>();
     let mut customize_posted: Option<u64> = None;
     let mut customize_message: Option<String> = None;

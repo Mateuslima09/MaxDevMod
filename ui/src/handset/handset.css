@@ -6783,6 +6783,27 @@ body,
   right: 10px;
 }
 
+/* No photo of the player's own vehicle yet: how to get one, over the stock picture. */
+.garage-photo-hint {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 8px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.55);
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 10px;
+  font-weight: 600;
+  text-align: center;
+}
+
+/* The plugin's photo: the vehicle in the middle of it, as it was framed. */
+.garage-photo-banner img.garage-own-photo,
+.garage-detail-hero img.garage-own-photo {
+  object-position: center;
+}
+
 .garage-card-footer-split {
   display: grid;
   grid-template-columns: auto 1fr;

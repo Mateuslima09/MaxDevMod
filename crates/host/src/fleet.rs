@@ -147,6 +147,28 @@ fn parse_hex_u64(s: &str) -> Option<u64> {
     u64::from_str_radix(hex, 16).ok().filter(|&v| v != 0)
 }
 
+/// Where the cabin page finds the plugin's photos of the player's vehicles ([`photos_folder`]).
+pub const PHOTOS_HOST: &str = "westplay.fotos";
+
+/// The plugin's photos of the player's truck and trailers (`fleet_photo.rs`), in MaxDevMod's Documents folder.
+pub fn photos_folder() -> Option<PathBuf> {
+    Some(
+        westplay_setup::places::documents()?
+            .join(westplay_shared::names::DOCUMENTS_FOLDER)
+            .join(westplay_shared::FLEET_PHOTOS_FOLDER),
+    )
+}
+
+/// A vehicle's photo's address for the page, when the plugin has taken one: its file at [`PHOTOS_HOST`], with its
+/// time so a new photo isn't the old one from the page's cache.
+fn photo_url(folder: Option<&Path>, vehicle: &serde_json::Map<String, Value>) -> Option<String> {
+    let text = |key: &str| vehicle.get(key).and_then(Value::as_str).unwrap_or("");
+    let file = westplay_shared::fleet_photo_file(text("plateCountry"), text("plate"))?;
+    let modified = std::fs::metadata(folder?.join(&file)).and_then(|m| m.modified()).ok()?;
+    let secs = modified.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    Some(format!("https://{PHOTOS_HOST}/{file}?v={secs}"))
+}
+
 fn snapshot_file_path() -> Option<PathBuf> {
     Some(westplay_setup::places::documents()?.join(westplay_shared::names::DOCUMENTS_FOLDER).join(FLEET_FILE))
 }
@@ -193,6 +215,7 @@ fn load_and_enrich_snapshot(cities: &HashMap<String, String>) -> Option<Value> {
     let bytes = std::fs::read(path).ok()?;
     let mut root: Value = serde_json::from_slice(&bytes).ok()?;
     let city_name = |id: &str| cities.get(id).cloned().unwrap_or_else(|| pretty_id(id));
+    let photos = photos_folder();
 
     if let Some(garages) = root.get_mut("garages").and_then(Value::as_array_mut) {
         for g in garages.iter_mut() {
@@ -206,6 +229,9 @@ fn load_and_enrich_snapshot(cities: &HashMap<String, String>) -> Option<Value> {
             let Some(obj) = t.as_object_mut() else { continue };
             let id = obj.get("garageCityId").and_then(Value::as_str).unwrap_or("").to_owned();
             obj.insert("garageCity".into(), Value::String(city_name(&id)));
+            if let Some(url) = photo_url(photos.as_deref(), obj) {
+                obj.insert("photo".into(), Value::String(url));
+            }
         }
     }
     if let Some(trailers) = root.get_mut("trailers").and_then(Value::as_array_mut) {
@@ -213,6 +239,9 @@ fn load_and_enrich_snapshot(cities: &HashMap<String, String>) -> Option<Value> {
             let Some(obj) = tr.as_object_mut() else { continue };
             let id = obj.get("garageCityId").and_then(Value::as_str).unwrap_or("").to_owned();
             obj.insert("garageCity".into(), Value::String(city_name(&id)));
+            if let Some(url) = photo_url(photos.as_deref(), obj) {
+                obj.insert("photo".into(), Value::String(url));
+            }
         }
     }
     Some(root)
