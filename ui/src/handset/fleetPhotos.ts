@@ -17,13 +17,40 @@ export interface FleetVisual {
   accent: string
   /** The picture to show should `photo` not load (the plugin's photo, out of reach of a phone on the network). */
   fallback?: string
-  /** Whether `photo` is the player's own vehicle, as the plugin took it in the game. */
+  /** Whether `photo` is the player's own vehicle (given in the phone's Fotos or the garage's "Trocar foto"). */
   own?: boolean
+  /** The brand as the game names it, drawn large over the stock picture (owner 2026-12-06: "default images of
+   * several brands, so it's never a black screen"). */
+  brand?: string
+  /** The player's own picture for the brand, tried before the stock one: `Documentos\MaxDevModotos\marcas   * <brand>.jpg` ([`brandSlug`]), served by the app; on a phone on the network it isn't there, and the stock shows. */
+  brandImage?: string
 }
 
-/** The plugin's photo of the vehicle in place of the stock picture, when it has one. */
+/** A brand's file name in `fotos\marcas\` (without `.jpg`): `Mercedes-Benz` → `mercedes-benz`, `Kögel` → `kogel`. */
+export function brandSlug(brand: string): string {
+  return normalize(brand)
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+}
+
+/** The brand's art over the stock picture: its name, and the player's own picture for it if they put one. */
+function withBrand(visual: FleetVisual, brand: string | undefined): FleetVisual {
+  const name = (brand ?? '').trim()
+  const slug = brandSlug(name)
+  return slug ? { ...visual, brand: name, brandImage: `https://westplay.fotos/marcas/${slug}.jpg` } : visual
+}
+
+/** The player's photo of the vehicle in place of the stock picture, when it has one. */
 function withOwnPhoto(visual: FleetVisual, photo: string | undefined): FleetVisual {
   return photo ? { ...visual, photo, fallback: visual.photo, own: true } : { ...visual, own: false }
+}
+
+/** The pictures to try for a vehicle, in order: its own photo, the player's picture of its brand, the stock one. */
+export function photoCandidates(visual: FleetVisual): string[] {
+  const stock = visual.own ? visual.fallback : visual.photo
+  return [visual.own ? visual.photo : undefined, visual.brandImage, stock].filter(
+    (src, i, all): src is string => Boolean(src) && all.indexOf(src) === i,
+  )
 }
 
 const AMERICAN_BRANDS = [
@@ -57,7 +84,7 @@ function brandAccent(brand: string): string {
 
 /** Maps any owned truck (ETS2, ATS, or BR/EU mods) to a themed vehicle photo + brand accent. */
 export function fleetTruckVisual(truck: Pick<FleetTruck, 'brand' | 'model' | 'chassis' | 'photo'>): FleetVisual {
-  return withOwnPhoto(stockTruckVisual(truck), truck.photo)
+  return withOwnPhoto(withBrand(stockTruckVisual(truck), truck.brand), truck.photo)
 }
 
 function stockTruckVisual(truck: Pick<FleetTruck, 'brand' | 'model' | 'chassis'>): FleetVisual {
@@ -80,7 +107,7 @@ export function fleetTrailerVisual(
   trailer: Pick<FleetTrailer, 'brand' | 'model' | 'body' | 'bodyType' | 'chainType' | 'photo'>,
   language: 'en' | 'pt',
 ): FleetVisual {
-  return withOwnPhoto(stockTrailerVisual(trailer, language), trailer.photo)
+  return withOwnPhoto(withBrand(stockTrailerVisual(trailer, language), trailer.brand), trailer.photo)
 }
 
 function stockTrailerVisual(

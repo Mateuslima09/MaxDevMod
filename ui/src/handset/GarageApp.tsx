@@ -8,7 +8,13 @@ import {
   upgradeOwnedGarage,
   useOwnedTrailer,
 } from './bankFleetBridge'
-import { type FleetVisual, fleetGarageVisual, fleetTrailerVisual, fleetTruckVisual } from './fleetPhotos'
+import {
+  type FleetVisual,
+  fleetGarageVisual,
+  fleetTrailerVisual,
+  fleetTruckVisual,
+  photoCandidates,
+} from './fleetPhotos'
 import { Segmented } from './ios'
 import { PhotoChooser } from './PhotoApps'
 import { distance, formatMoney, type Prefs } from './prefs'
@@ -1052,18 +1058,33 @@ function fleetErrorText(ans: FleetAnswer, language: 'en' | 'pt'): string {
  * load), else the stock picture with how to put one: "Trocar foto" (PhotoChooser).
  */
 function FleetPhoto({ visual, alt, pt, lazy }: { visual: FleetVisual; alt: string; pt: boolean; lazy?: boolean }) {
-  const [failed, setFailed] = useState(false)
-  const own = visual.own && !failed
+  const candidates = photoCandidates(visual)
+  const [tried, setTried] = useState(0)
+  const key = candidates.join('|')
+  useEffect(() => setTried(0), [key])
+  const src = candidates[Math.min(tried, candidates.length - 1)] ?? visual.photo
+  const own = visual.own && src === visual.photo
+  // The stock picture: the brand's art over it (its colour and its name, large).
+  const stock = !own && src !== visual.brandImage
   return (
     <>
       <img
-        src={own || !visual.fallback ? visual.photo : visual.fallback}
+        src={src}
         alt={alt}
         loading={lazy ? 'lazy' : undefined}
         className={own ? 'garage-own-photo' : undefined}
-        onError={() => setFailed(true)}
+        onError={() => setTried((n) => n + 1)}
       />
-      {!visual.own && (
+      {stock && visual.brand && (
+        <span
+          className="garage-brand-art"
+          style={{ ['--brand' as string]: visual.accent }}
+          aria-hidden
+        >
+          <span>{visual.brand.toUpperCase()}</span>
+        </span>
+      )}
+      {!own && (
         <span className="garage-photo-hint">
           {pt ? 'Toque em "Trocar foto" para pôr a sua' : 'Tap "Change photo" to put your own'}
         </span>

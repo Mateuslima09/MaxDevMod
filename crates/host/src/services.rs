@@ -79,6 +79,8 @@ pub(crate) fn open_handset(cab: &OffscreenWebView, stage: &Stage, root: &Path, m
     // The phone's photos (the fleet's, its Câmera's) and the game's own screenshots (gallery.rs).
     if let Some(photos) = crate::fleet::photos_folder() {
         let _ = std::fs::create_dir_all(photos.join(westplay_shared::GALLERY_FOLDER));
+        // The player's own picture per brand (`marcas\<brand>.jpg`), shown on the garage's cards without a photo.
+        let _ = std::fs::create_dir_all(photos.join("marcas"));
         handset.map_folder_to_any_page(crate::fleet::PHOTOS_HOST, &photos)?;
     }
     if let Some(captures) = crate::gallery::captures_folder() {
