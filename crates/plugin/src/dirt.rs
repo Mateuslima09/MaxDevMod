@@ -729,6 +729,12 @@ pub struct UnitDirt {
     pub dust_rgb: [f32; 3],
     /// The mud's colour, from the ground it came from.
     pub mud_rgb: [f32; 3],
+    /// The colours under it (owner, 2026-12-06: "vai sujando alguns pontos e aí até que suja tudo"): the dirt the
+    /// truck had before, which the new colour (`dust_rgb`, `mud_rgb`) covers patch by patch, the low edges and the
+    /// wheels first, as `cover` grows `0..=1` while driving. At 1 the new colour is all over and becomes the base.
+    pub base_dust_rgb: [f32; 3],
+    pub base_mud_rgb: [f32; 3],
+    pub cover: f32,
 }
 
 impl Default for UnitDirt {
@@ -742,6 +748,9 @@ impl Default for UnitDirt {
             salt: 0.0,
             dust_rgb: DEFAULT_DUST_RGB,
             mud_rgb: DEFAULT_MUD_RGB,
+            base_dust_rgb: DEFAULT_DUST_RGB,
+            base_mud_rgb: DEFAULT_MUD_RGB,
+            cover: 1.0,
         }
     }
 }
@@ -846,6 +855,7 @@ impl UnitDirt {
         let k = dt * speed_factor * mult;
         let dist_m = speed * dt;
         let t = surface.traits().tinted(surface, ground);
+        self.spread_cover(dt * speed_factor, t.dust_rgb);
         let wet = wet_ground > 0.15;
 
         // Treads: rolling on clean hard ground wipes them (faster in the wet), loose ground fills them.
@@ -894,6 +904,20 @@ impl UnitDirt {
         self.grime = (self.grime + add_grime).clamp(0.0, 1.0);
         self.salt = (self.salt + t.salt * (0.5 + 0.5 * wet_ground) * k).clamp(0.0, 1.0);
         add_dust + add_mud + add_grime
+    }
+
+    /// The new colour spreading over the old one ([`Self::cover`]): about a minute and a half at road speed to
+    /// cover all. Once it has, it is the base the next one spreads over. Onto a ground of another colour with the last
+    /// change done (or nearly: what would still jump is small), the spreading starts again from the edges.
+    fn spread_cover(&mut self, drive: f32, ground_dust: [f32; 3]) {
+        let far = |a: [f32; 3], b: [f32; 3]| (0..3).map(|i| (a[i] - b[i]).abs()).fold(0.0f32, f32::max);
+        let left = far(self.dust_rgb, self.base_dust_rgb).max(far(self.mud_rgb, self.base_mud_rgb)) * (1.0 - self.cover);
+        if self.cover >= 1.0 || (far(ground_dust, self.dust_rgb) > 0.10 && left < 0.03) {
+            self.base_dust_rgb = self.dust_rgb;
+            self.base_mud_rgb = self.mud_rgb;
+            self.cover = 0.0;
+        }
+        self.cover = (self.cover + drive / 90.0).min(1.0);
     }
 
     /// Gradually washes the unit over `dt` seconds (for realistic gas-station washing).
@@ -1785,6 +1809,28 @@ mod tests {
         assert!(soil_hue([0.66, 0.40, 0.28]).is_some());
         assert!(soil_hue([0.30, 0.42, 0.20]).is_none());
         assert!(soil_hue([0.45, 0.55, 0.70]).is_none());
+    }
+
+    #[test]
+    fn a_new_grounds_colour_spreads_over_the_old_one_bit_by_bit() {
+        // Owner's test (2026-12-06): from the red road to a grey one the colour changed all at once; it should take
+        // a few spots first, then the rest.
+        let dry = Weather { road_wet: 0.0, raining: 0.0 };
+        let red = [0.66, 0.40, 0.28];
+        let grey = [0.55, 0.53, 0.50];
+        let mut unit = UnitDirt { dust: 1.0, mud: 1.0, ..UnitDirt::default() };
+        for _ in 0..600 {
+            unit.step_on(0.5, 20.0, dry, SurfaceKind::Dirt, REALISTIC, Some(red));
+        }
+        for _ in 0..20 {
+            unit.step_on(0.5, 20.0, dry, SurfaceKind::Dirt, REALISTIC, Some(grey));
+        }
+        assert!(unit.cover < 0.25, "ten seconds in, only a little of the new colour: {}", unit.cover);
+        assert!(unit.base_dust_rgb[0] > unit.base_dust_rgb[2] * 1.6, "the red under it: {:?}", unit.base_dust_rgb);
+        for _ in 0..200 {
+            unit.step_on(0.5, 20.0, dry, SurfaceKind::Dirt, REALISTIC, Some(grey));
+        }
+        assert!(unit.cover > 0.9 || unit.base_dust_rgb[0] < unit.base_dust_rgb[2] * 1.4, "after 110 s, most of it");
     }
 
     #[test]

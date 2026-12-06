@@ -216,6 +216,8 @@ struct CompositeConstants {
     unit_axle_y_b: [[f32; 4]; MAX_UNITS], // axles 4..7
     unit_axle_turn_a: [[f32; 4]; MAX_UNITS], // each axle's wheel rotation (turns), axles 0..3
     unit_axle_turn_b: [[f32; 4]; MAX_UNITS], // axles 4..7
+    unit_base_dust: [[f32; 4]; MAX_UNITS], // rgb = the dust colour under the new one, w = how far the new has spread
+    unit_base_mud: [[f32; 4]; MAX_UNITS],  // rgb = the mud colour under the new one
 }
 
 /// Spots on the ground around the truck whose colour is read back to tint the dirt ([`crate::dirt::observe_ground`]).
@@ -477,6 +479,8 @@ cbuffer CompCB : register(b0) {
     float4 gUnitAxleYB[5];  // axles 4..7
     float4 gUnitAxleTurnA[5]; // each axle's wheel rotation (turns, the SDK's; 0 where it says none), axles 0..3
     float4 gUnitAxleTurnB[5]; // axles 4..7
+    float4 gUnitBaseDust[5];  // rgb = the dust colour the new one spreads over, w = how far it has (0..1)
+    float4 gUnitBaseMud[5];   // rgb = the mud colour under the new one
 };
 
 Texture2D<float>  gDepth      : register(t0);
@@ -1552,7 +1556,9 @@ float4 CompPS(VSOut inp) : SV_Target {
     if (isWheel) {
         float g = meterPerPx * 1.6;
         // Laid flat on the tyre's face (and across the tread by its width), each unit elsewhere on the photo.
-        float2 cuv = float2(wheelFace.y + sp.x * 0.7, -wheelFace.x) * 1.6 + float2(float(unitIdx) * 0.37, float(unitIdx) * 0.61);
+        // Across the tread only (where the face turns outward): on the dished rim the width smeared it in swirls.
+        float onTread = 1.0 - smoothstep(0.20, 0.42, abs(nrm.x));
+        float2 cuv = float2(wheelFace.y + sp.x * 0.7 * onTread, -wheelFace.x) * 1.6 + float2(float(unitIdx) * 0.37, float(unitIdx) * 0.61);
         float4 cm = gDirtTex.SampleGrad(gWrap, float3(cuv, 1.0), float2(g, 0.0), float2(0.0, g));
         // A little higher up on the face: how the lump leans, so its top is lit and its underside in shade.
         float2 cuvUp = cuv + float2(wheelUp.y, -wheelUp.x) * 0.035;
@@ -1560,7 +1566,8 @@ float4 CompPS(VSOut inp) : SV_Target {
         float field = saturate((cm.b - 0.10) * 3.0 + cm.r * 0.6);
         float fieldUp = saturate((cmUp.b - 0.10) * 3.0 + cmUp.r * 0.6);
         float edge = smoothstep(0.33, 0.42, wheelRadius) * (1.0 - smoothstep(0.54, 0.59, wheelRadius));
-        float reach = saturate(dirt.y * 1.5) * (0.80 + 0.20 * wheelWet);
+        // The rim takes a few splashes, the rubber the lumps (owner's test 2026-12-06: the rim patched all over).
+        float reach = saturate(dirt.y * 1.5) * (0.80 + 0.20 * wheelWet) * lerp(0.35, 1.0, smoothstep(0.30, 0.38, wheelRadius));
         // Soft-edged lumps, not cut-out patches.
         wheelClods = smoothstep(0.50, 0.74, field + 0.28 * edge + 0.08 * wheelWet - 0.05) * reach;
         // -1 underside .. +1 top: the lump rising toward up there is its underside, falling away its top.
@@ -1697,14 +1704,25 @@ float4 CompPS(VSOut inp) : SV_Target {
     // grey-beige gravel, green-brown grass, grey slush); the grain varies it around that, as the old palette did.
     // Matte, a shade under the ground's own (0.84..1.16 shone pale on dark paint: owner's test 2026-12-06, "a poeira
     // tá brilhando").
-    float3 dustCol  = gUnitDustCol[unitIdx].rgb * lerp(0.72, 0.98, grain);
-    float3 mudDry   = gUnitMudCol[unitIdx].rgb * lerp(0.80, 1.21, grain);
+    // A new ground's colour spreads patch by patch over the old (owner, 2026-12-06: "de início ... algumas
+    // beiradinhas, e depois vai aumentando"): first low down, by the wheels and in the spray, then the rest, by
+    // how far it has spread (`dirt.rs` UnitDirt::cover).
+    float spreadPatch = saturate(0.5 + fbm3(wp * float3(2.3, 2.0, 2.3) + float3(11.7, 3.1, 7.9)));
+    float spreadField = saturate(0.40 * sprayZone + 0.20 * (1.0 - smoothstep(0.3, 1.6, h)) + 0.55 * spreadPatch - 0.05
+                                 + (isWheel ? 0.35 : 0.0));
+    float spreadAt = 1.0 - gUnitBaseDust[unitIdx].w * 1.3;
+    float newCol = smoothstep(spreadAt - 0.06, spreadAt + 0.06, spreadField);
+    float3 dustBase = lerp(gUnitBaseDust[unitIdx].rgb, gUnitDustCol[unitIdx].rgb, newCol);
+    float3 mudBase = lerp(gUnitBaseMud[unitIdx].rgb, gUnitMudCol[unitIdx].rgb, newCol);
+    float3 dustCol  = dustBase * lerp(0.72, 0.98, grain);
+    float3 mudDry   = mudBase * lerp(0.80, 1.21, grain);
     // Wet mud darker but still the earth's colour (it was taken down to a third: black splashes, mud gone on rubber).
     // (0.54..0.78 still read black on the red road: owner's test 2026-12-06, "a lama continua preta".)
-    float3 mudWet   = gUnitMudCol[unitIdx].rgb * lerp(0.74, 0.95, grain);
+    float3 mudWet   = mudBase * lerp(0.74, 0.95, grain);
     float3 mudCol   = lerp(mudDry, mudWet, max(dirt.w, rainAllowed ? gRainMeta.x * 0.85 : 0.0));
     // The mud photo's own light and dark (its mean 0.5: far away, the mip's mean, no change).
-    mudCol *= 0.5 + tMud.a;
+    // On a tyre half as much: its blotches over the lumps read as camouflage.
+    mudCol *= lerp(0.5 + tMud.a, 1.0, isWheel ? 0.5 : 0.0);
     float3 grimeCol = lerp(float3(0.11, 0.11, 0.12), float3(0.20, 0.19, 0.20), grain);
     float3 saltCol  = lerp(float3(0.74, 0.74, 0.72), float3(0.86, 0.86, 0.84), grain);
 
@@ -1725,8 +1743,8 @@ float4 CompPS(VSOut inp) : SV_Target {
     float reliefUp = (lerp(tRel.g, tRel.a, mudShare) - 0.5) * 2.0;
     float thickness = saturate(alpha * 1.4);
     // A tyre's caked mud stands out more: deeper hollows, brighter tops.
-    float reliefK = isWheel ? 0.32 : 0.18;
-    col *= lerp(1.0, lerp(isWheel ? 0.78 : 0.86, isWheel ? 1.14 : 1.08, reliefH) * (1.0 + reliefK * reliefUp), thickness);
+    float reliefK = isWheel ? 0.24 : 0.18;
+    col *= lerp(1.0, lerp(isWheel ? 0.84 : 0.86, isWheel ? 1.10 : 1.08, reliefH) * (1.0 + reliefK * reliefUp), thickness);
     col *= 1.0 - 0.32 * tMud.g * mudShare * (1.0 - dirt.w) * thickness;
     // A tyre's caked mud (owner, 2026-12-06: "lama grudada no pneu"): clods standing off the rubber. Their tops catch
     // the light; the gaps between them and each clod's rim sit in shade, so the crust reads thick.
@@ -1735,7 +1753,9 @@ float4 CompPS(VSOut inp) : SV_Target {
         // Lit from above like the paint's relief: the film between the lumps a shade darker (wet, thin over the
         // rubber), each lump's top bright, its underside and lower rim in its own shade.
         float rim = saturate(wheelClods * (1.0 - wheelClods) * 4.0);
-        col *= lerp(0.88, 1.0 + 0.22 * wheelClodTop, wheelClods) * (1.0 - 0.18 * rim * saturate(-wheelClodTop + 0.3));
+        // Gentle (owner's test 2026-12-06: light lumps on a dark film read as camouflage): one mud, its lumps only
+        // standing out by their light and shade.
+        col *= lerp(0.95, 1.0 + 0.10 * wheelClodTop, wheelClods) * (1.0 - 0.12 * rim * saturate(-wheelClodTop + 0.3));
     }
 
     // Match the game's real sunlit vs shadowed pixel luminance so dirt & snow-foam shade naturally and never glow!
@@ -2858,6 +2878,8 @@ impl Renderer {
         let mut unit_wheel = [[0.0f32; 4]; MAX_UNITS];
         let mut unit_dust_col = [[0.0f32; 4]; MAX_UNITS];
         let mut unit_mud_col = [[0.0f32; 4]; MAX_UNITS];
+        let mut unit_base_dust = [[0.0f32; 4]; MAX_UNITS];
+        let mut unit_base_mud = [[0.0f32; 4]; MAX_UNITS];
         let mut any_unit = false;
         for (i, u) in scene.units.iter().enumerate() {
             if let Some(info) = u
@@ -2871,6 +2893,10 @@ impl Renderer {
                 let [mr, mg, mb] = info.dirt.mud_rgb;
                 unit_dust_col[i] = [dr, dg, db, info.dirt.salt];
                 unit_mud_col[i] = [mr, mg, mb, if i > 0 { 1.0 } else { 0.0 }];
+                let [br, bg, bb] = info.dirt.base_dust_rgb;
+                let [nr, ng, nb] = info.dirt.base_mud_rgb;
+                unit_base_dust[i] = [br, bg, bb, info.dirt.cover];
+                unit_base_mud[i] = [nr, ng, nb, 0.0];
                 if let Some(l) = scene.layouts[i] {
                     unit_axles_a[i].copy_from_slice(&l.axles[..4]);
                     unit_axles_b[i].copy_from_slice(&l.axles[4..]);
@@ -2981,6 +3007,8 @@ impl Renderer {
                 unit_axle_y_b,
                 unit_axle_turn_a,
                 unit_axle_turn_b,
+                unit_base_dust,
+                unit_base_mud,
             };
             let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
             if context.Map(&self.comp_cb, 0, D3D11_MAP_WRITE_DISCARD, 0, Some(&mut mapped)).is_ok() {

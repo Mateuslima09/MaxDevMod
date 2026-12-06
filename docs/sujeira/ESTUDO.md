@@ -593,3 +593,13 @@ cor r g b | terra N`.
   mais perto da câmera que isso.
 - `soil_hue` recusava terra cinza (exigia saturação > 0,12 e vermelho 12 % acima do azul): na estrada cinza a cor
   nunca mudava. Agora o cinza vale; só cinza azulado ou esverdeado (céu, grama) fica de fora.
+
+## Cor nova aos poucos, pneu mais suave (teste do dono, 2026-12-06)
+
+- A cor trocava no caminhão inteiro de uma vez. Agora cada unidade tem a cor de baixo (`base_dust_rgb`,
+  `base_mud_rgb`) e quanto a nova já cobriu (`cover`, uns 90 s a 80 km/h). No shader a nova aparece primeiro embaixo,
+  perto das rodas e no spray, em manchas (`spreadField`), e vai tomando o resto. Quando cobre tudo, vira a de baixo.
+- Pneu: menos contraste (torrões e filme quase da mesma cor, só luz e sombra), o aro com menos torrões, sem a largura
+  no aro (fazia redemoinhos), metade das manchas da foto da lama.
+- Lama dentro do farol: o vidro do farol não grava profundidade, então a sujeira cai nas peças de dentro. Não dá para
+  separar com segurança sem saber onde fica o farol de cada caminhão; ficou como está.
