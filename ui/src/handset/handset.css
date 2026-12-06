@@ -8012,3 +8012,88 @@ body,
 .garage-detail-hero .garage-brand-art span {
   font-size: 40px;
 }
+
+/* The truck drawn in its brand's colour (BrandTruckArt.tsx), filling the card's picture. */
+.garage-truck-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  background: radial-gradient(120% 90% at 70% 100%, #141a24, #07090d);
+}
+.garage-truck-art-name {
+  font: 800 22px 'Bahnschrift', 'Segoe UI', system-ui, sans-serif;
+  letter-spacing: 0.12em;
+  opacity: 0.9;
+}
+
+/* ===== Arranging the home screen (Home.tsx useArrange): the icons shake, one follows the finger. ===== */
+
+.ios-home {
+  position: relative;
+}
+
+.ios-home.editing .ios-app .ios-icon {
+  animation: ios-wiggle 260ms ease-in-out infinite alternate;
+}
+
+.ios-home.editing .ios-app:nth-child(2n) .ios-icon {
+  animation-delay: -130ms;
+}
+
+.ios-home.editing .ios-app:nth-child(3n) .ios-icon {
+  animation-duration: 300ms;
+}
+
+@keyframes ios-wiggle {
+  from {
+    transform: rotate(-2.2deg);
+  }
+  to {
+    transform: rotate(2.2deg);
+  }
+}
+
+.ios-home.editing .ios-app:active .ios-icon {
+  filter: none;
+}
+
+.ios-home .ios-app.lifted {
+  opacity: 0.25;
+}
+
+.ios-home .ios-app.drop-target .ios-icon {
+  box-shadow:
+    0 0 0 3px rgb(255 255 255 / 0.85),
+    0 2px 8px rgb(0 0 0 / 0.25);
+  transform: scale(0.9);
+  animation: none;
+}
+
+.ios-drag-ghost {
+  position: absolute;
+  z-index: 60;
+  pointer-events: none;
+  transform: translate(-50%, -50%) scale(1.15);
+  filter: drop-shadow(0 8px 14px rgb(0 0 0 / 0.45));
+}
+
+.handset .ios-edit-done {
+  position: absolute;
+  top: 2px;
+  right: 16px;
+  z-index: 50;
+  padding: 5px 14px;
+  border: 0;
+  border-radius: 14px;
+  background: rgb(255 255 255 / 0.32) !important;
+  color: #fff !important;
+  font-size: 13px;
+  font-weight: 600;
+  backdrop-filter: blur(12px);
+}
+
+.ios-home.editing .ios-page {
+  padding-top: 36px;
+}

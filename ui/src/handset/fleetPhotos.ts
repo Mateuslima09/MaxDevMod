@@ -24,7 +24,12 @@ export interface FleetVisual {
   brand?: string
   /** The player's own picture for the brand, tried before the stock one: `Documentos\MaxDevModotos\marcas   * <brand>.jpg` ([`brandSlug`]), served by the app; on a phone on the network it isn't there, and the stock shows. */
   brandImage?: string
+  /** A truck without a photo: drawn in its brand's colour (`BrandTruckArt`), a cab-over or a long nose. */
+  art?: 'cabover' | 'bonnet'
 }
+
+/** The drawn truck in [`photoCandidates`]: no file, the page draws it. */
+export const DRAWN_TRUCK = 'drawn:truck'
 
 /** A brand's file name in `fotos\marcas\` (without `.jpg`): `Mercedes-Benz` → `mercedes-benz`, `Kögel` → `kogel`. */
 export function brandSlug(brand: string): string {
@@ -47,7 +52,7 @@ function withOwnPhoto(visual: FleetVisual, photo: string | undefined): FleetVisu
 
 /** The pictures to try for a vehicle, in order: its own photo, the player's picture of its brand, the stock one. */
 export function photoCandidates(visual: FleetVisual): string[] {
-  const stock = visual.own ? visual.fallback : visual.photo
+  const stock = visual.art ? DRAWN_TRUCK : visual.own ? visual.fallback : visual.photo
   return [visual.own ? visual.photo : undefined, visual.brandImage, stock].filter(
     (src, i, all): src is string => Boolean(src) && all.indexOf(src) === i,
   )
@@ -92,10 +97,13 @@ function stockTruckVisual(truck: Pick<FleetTruck, 'brand' | 'model' | 'chassis'>
   const isAmerican = hasAny(text, AMERICAN_BRANDS)
   const photo = isAmerican ? '/fleet/truck_american.jpg' : '/fleet/truck_euro.jpg'
   const badge = (truck.brand || 'Truck').toUpperCase()
+  // A long nose: the American brands, and the Brazilian "bicudo" Scanias (112/113/142/143 H, the T series).
+  const bicudo = /scania/.test(text) && /\b(t ?1\d\d|11[123]|14[123]|bicud|torpedo)/.test(text)
   return {
     photo,
     badge,
     accent: brandAccent(`${truck.brand} ${truck.model}`),
+    art: isAmerican || bicudo ? 'bonnet' : 'cabover',
   }
 }
 

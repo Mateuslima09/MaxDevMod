@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import type { AlertGroup } from '../shared/host'
+import type { HomeLayout } from './homeLayout'
 
 /**
  * The phone's own settings (its Settings app), kept on the device showing it (the game's WebView2, or the
@@ -35,6 +36,10 @@ export interface Prefs {
   notificationSound: NotificationSound
   /** Whether the first-time phone tutorial has been completed or skipped. */
   tutorialDone: boolean
+  /** The home screen's icons as the player arranged them (Home.tsx), one for the iPhone and one for the iPad;
+   * `null`: as designed. */
+  homePhone: HomeLayout | null
+  homeIpad: HomeLayout | null
 }
 
 const KEY = 'westplay-handset-prefs'
@@ -51,6 +56,8 @@ const DEFAULTS: Prefs = {
   alertsOff: [],
   notificationSound: 'tritone',
   tutorialDone: false,
+  homePhone: null,
+  homeIpad: null,
 }
 
 /** Notification sound styles selectable in Settings (iPhone-inspired tones). */

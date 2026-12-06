@@ -1359,6 +1359,15 @@ function SettingsApp({
           {words.replayTutorial}
         </button>
       </List>
+      <List footer={words.arrangeHint}>
+        <button
+          type="button"
+          className="ios-row ios-row-action"
+          onClick={() => setPrefs({ homePhone: null, homeIpad: null })}
+        >
+          {words.resetHome}
+        </button>
+      </List>
     </>
   )
 }
@@ -1473,6 +1482,7 @@ const WORDS = {
     noJob: 'No job right now',
     noGame: 'The game isn’t running',
     openMap: 'Tap to open the map',
+    editDone: 'Done',
     delivering: 'Delivering',
     pickingUp: 'Picking up',
     weight: 'Weight',
@@ -1642,6 +1652,8 @@ const WORDS = {
     howToText:
       'Alt+4 takes the phone out and puts it away. Hold Alt to use it with the mouse. The key can be changed in MaxDevMod’s Controls.',
     replayTutorial: 'Replay tutorial',
+    resetHome: 'Reset home screen layout',
+    arrangeHint: 'Hold an app on the home screen until the icons shake, then drag it where you want: along its page, to another (hold it at the side), into the dock.',
   },
   pt: {
     home: 'Início',
@@ -1676,6 +1688,7 @@ const WORDS = {
     noJob: 'Nenhum frete agora',
     noGame: 'O jogo não está aberto',
     openMap: 'Toque para abrir o mapa',
+    editDone: 'Pronto',
     delivering: 'Entregando',
     pickingUp: 'Indo buscar',
     weight: 'Peso',
@@ -1845,6 +1858,8 @@ const WORDS = {
     howToText:
       'Alt+4 tira e guarda o celular. Segure o Alt para mexer nele com o mouse. A tecla pode ser trocada em Controles, no MaxDevMod.',
     replayTutorial: 'Ver tutorial novamente',
+    resetHome: 'Restaurar arrumação padrão',
+    arrangeHint: 'Segure um app na tela inicial até os ícones tremerem e arraste para onde quiser: na mesma tela, para outra (segure no canto) ou para o dock.',
   },
 }
 

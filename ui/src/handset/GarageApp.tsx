@@ -13,10 +13,12 @@ import {
   fleetGarageVisual,
   fleetTrailerVisual,
   fleetTruckVisual,
+  DRAWN_TRUCK,
   photoCandidates,
 } from './fleetPhotos'
 import { Segmented } from './ios'
 import { PhotoChooser } from './PhotoApps'
+import { BrandTruckArt } from './BrandTruckArt'
 import { distance, formatMoney, type Prefs } from './prefs'
 
 type Tab = 'trucks' | 'trailers' | 'garages'
@@ -1066,6 +1068,16 @@ function FleetPhoto({ visual, alt, pt, lazy }: { visual: FleetVisual; alt: strin
   const own = visual.own && src === visual.photo
   // The stock picture: the brand's art over it (its colour and its name, large).
   const stock = !own && src !== visual.brandImage
+  if (src === DRAWN_TRUCK) {
+    return (
+      <>
+        <BrandTruckArt brand={visual.brand ?? visual.badge} color={visual.accent} shape={visual.art ?? 'cabover'} />
+        <span className="garage-photo-hint">
+          {pt ? 'Toque em "Trocar foto" para pôr a sua' : 'Tap "Change photo" to put your own'}
+        </span>
+      </>
+    )
+  }
   return (
     <>
       <img

@@ -1,4 +1,4 @@
-import { type PointerEvent, type ReactNode, Suspense, useRef, useState } from 'react'
+import { type PointerEvent, type ReactNode, type RefObject, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { formatGameTime } from '../shared/format'
 import { cabClock } from '../shared/host'
 import { MapView } from './lazy'
@@ -13,16 +13,8 @@ import { useMapData } from '../cabin/maps/mapData'
 import { useLive } from '../cabin/state/store'
 import { useText } from '../cabin/state/text'
 import { type AppId, AppIcon } from './icons'
-import {
-  IPAD_DOCK,
-  IPAD_PAGE_ONE,
-  IPAD_PAGE_TWO,
-  IPHONE_DOCK as DOCK,
-  IPHONE_PAGE_ONE as PAGE_ONE,
-  IPHONE_PAGE_THREE as PAGE_THREE,
-  IPHONE_PAGE_TWO as PAGE_TWO,
-} from './framework/registry'
-import { type Prefs, speed, speedUnit } from './prefs'
+import { arrange, type Device, type HomeLayout, isDefault, move, type Slot } from './homeLayout'
+import { type Prefs, setPrefs, speed, speedUnit, usePrefs } from './prefs'
 import { Scaled } from './Scaled'
 
 /** How much smaller the minimap draws the cab's map. */
@@ -44,6 +36,8 @@ export interface HomeWords {
   days: string[]
   noGame: string
   openMap: string
+  /** Stops arranging the icons. */
+  editDone: string
 }
 
 /**
@@ -66,7 +60,11 @@ export function Home({
   remote: boolean
   ipad?: boolean
 }) {
-  const pageCount = ipad ? 2 : 3
+  const device: Device = ipad ? 'ipad' : 'phone'
+  const prefs = usePrefs()
+  const saved = ipad ? prefs.homeIpad : prefs.homePhone
+  const layout = useMemo(() => arrange(saved, device), [saved, device])
+  const pageCount = layout.pages.length
   const [rawPage, showPage] = useState(lastPage)
   const page = Math.min(rawPage, pageCount - 1)
   const setPage = (next: number) => {
@@ -74,104 +72,36 @@ export function Home({
     lastPage = clamped
     showPage(clamped)
   }
-  const swipe = useSwipe(page, setPage, pageCount)
-
-  if (ipad) {
-    return (
-      <section className="ios-home ipad-home">
-        <div className="ios-pages" {...swipe.handlers}>
-          <div className="ios-track" style={{ transform: `translateX(calc(${-page * 50}% + ${swipe.offset}px))` }}>
-            {/* iPad Page 1: Clean iPadOS widgets + primary apps */}
-            <div className="ios-page ipad-page">
-              <div className="ipad-widgets">
-                <div className="ipad-widgets-top">
-                  <ClockWidget days={words.days} />
-                  <WeatherOrTruckWidget units={units} noGame={words.noGame} />
-                </div>
-                <div className="ipad-widgets-bottom">
-                  <div className="ios-widget ios-widget-music ipad-widget-music">
-                    <NowPlayingWidget onOpenApp={open} />
-                  </div>
-                  <ArrivalWidget />
-                </div>
-              </div>
-              <Icons apps={IPAD_PAGE_ONE} words={words} open={open} />
-            </div>
-
-            {/* iPad Page 2: Live minimap + new/extra apps (and room for future apps) */}
-            <div className="ios-page ipad-page">
-              {remote ? (
-                <button
-                  type="button"
-                  className="ios-widget ios-widget-map ios-map-card ipad-widget-map"
-                  onClick={() => open('maps')}
-                >
-                  <AppIcon id="maps" />
-                  <span className="ios-arrival-title">{words.apps.maps}</span>
-                  <span className="ios-widget-kicker">{words.openMap}</span>
-                </button>
-              ) : (
-                <Scaled scale={0.5} className="ios-widget ios-widget-map ipad-widget-map">
-                  {(page === 1 || swipe.offset !== 0) && (
-                    <Suspense fallback={null}>
-                      <MapView />
-                    </Suspense>
-                  )}
-                </Scaled>
-              )}
-              <Icons apps={IPAD_PAGE_TWO} words={words} open={open} />
-            </div>
-          </div>
-        </div>
-        <div className="ios-dots" role="tablist">
-          <button
-            type="button"
-            className="ios-page-arrow left"
-            aria-label={words.pageBack}
-            disabled={page === 0}
-            onClick={() => setPage(page - 1)}
-          >
-            <svg viewBox="0 0 12 20" aria-hidden>
-              <path d="M9 3 3 10l6 7" />
-            </svg>
-          </button>
-          <button
-            type="button"
-            className="ios-page-arrow right"
-            aria-label={words.pageNext}
-            disabled={page === 1}
-            onClick={() => setPage(page + 1)}
-          >
-            <svg viewBox="0 0 12 20" aria-hidden>
-              <path d="M3 3l6 7-6 7" />
-            </svg>
-          </button>
-          {[0, 1].map((dot) => (
-            <button
-              key={dot}
-              type="button"
-              role="tab"
-              aria-selected={dot === page}
-              aria-label={String(dot + 1)}
-              className={dot === page ? 'on' : undefined}
-              onClick={() => setPage(dot)}
-            />
-          ))}
-        </div>
-        <nav className="ios-dock ipad-dock">
-          {IPAD_DOCK.map((id) => (
-            <button key={id} type="button" className="ios-app" onClick={() => open(id)} aria-label={words.apps[id]}>
-              <AppIcon id={id} />
-            </button>
-          ))}
-        </nav>
-      </section>
-    )
+  const home = useRef<HTMLElement>(null)
+  const pages = useRef<HTMLDivElement>(null)
+  const edit = useArrange({ layout, device, page, setPage, home, pages })
+  const swipe = useSwipe(page, setPage, pageCount, edit.holding)
+  const tap = (app: AppId) => {
+    if (!edit.editing) open(app)
   }
+  const icons = (p: number) => <Icons apps={layout.pages[p] ?? []} page={p} words={words} open={tap} edit={edit} />
+  const dots = Array.from({ length: pageCount }, (_, dot) => dot)
+  const mapCard = (className: string) => (
+    <button type="button" className={`ios-widget ios-widget-map ios-map-card ${className}`} onClick={() => tap('maps')}>
+      <AppIcon id="maps" />
+      <span className="ios-arrival-title">{words.apps.maps}</span>
+      <span className="ios-widget-kicker">{words.openMap}</span>
+    </button>
+  )
   const pageW = `${100 / pageCount}%`
+
   return (
-    <section className="ios-home">
-      <div className="ios-pages" {...swipe.handlers}>
+    <section
+      ref={home}
+      className={`ios-home${ipad ? ' ipad-home' : ''}${edit.editing ? ' editing' : ''}`}
+      {...edit.handlers}
+    >
+      {edit.editing && (
+        <button type="button" className="ios-edit-done" onClick={edit.done}>
+          {words.editDone}
+        </button>
+      )}
+      <div className="ios-pages" ref={pages} {...swipe.handlers}>
         <div
           className="ios-track"
           style={{
@@ -179,42 +109,76 @@ export function Home({
             transform: `translateX(calc(${-(page * 100) / pageCount}% + ${swipe.offset}px))`,
           }}
         >
-          <div className="ios-page" style={{ width: pageW }}>
-            <div className="ios-widget-row">
-              <ClockWidget days={words.days} />
-              <WeatherOrTruckWidget units={units} noGame={words.noGame} />
-            </div>
-            <div className="ios-widget ios-widget-music">
-              <NowPlayingWidget onOpenApp={open} />
-            </div>
-            <ArrivalWidget />
-            <Icons apps={PAGE_ONE} words={words} open={open} />
-          </div>
-          <div className="ios-page" style={{ width: pageW }}>
-            {/* The map following the truck, its route on it (owner 2026-11-02: "a tiny minimap, the route"); drawn
-                only while its page shows (or is swiped to): a map costs the GPU, which the game needs. On the
-                player's own phone, a card that opens Maps: the map drawn as the page was swiped held a phone for
-                seconds (its report: 2.7 s, 2 frames a second). */}
-            {remote ? (
-              <button type="button" className="ios-widget ios-widget-map ios-map-card" onClick={() => open('maps')}>
-                <AppIcon id="maps" />
-                <span className="ios-arrival-title">{words.apps.maps}</span>
-                <span className="ios-widget-kicker">{words.openMap}</span>
-              </button>
-            ) : (
-              <Scaled scale={MINIMAP_SCALE} className="ios-widget ios-widget-map">
-                {(page === 1 || swipe.offset !== 0) && (
-                  <Suspense fallback={null}>
-                    <MapView />
-                  </Suspense>
+          {ipad ? (
+            <>
+              {/* iPad Page 1: Clean iPadOS widgets + primary apps */}
+              <div className="ios-page ipad-page" style={{ width: pageW }}>
+                <div className="ipad-widgets">
+                  <div className="ipad-widgets-top">
+                    <ClockWidget days={words.days} />
+                    <WeatherOrTruckWidget units={units} noGame={words.noGame} />
+                  </div>
+                  <div className="ipad-widgets-bottom">
+                    <div className="ios-widget ios-widget-music ipad-widget-music">
+                      <NowPlayingWidget onOpenApp={open} />
+                    </div>
+                    <ArrivalWidget />
+                  </div>
+                </div>
+                {icons(0)}
+              </div>
+              {/* iPad Page 2: Live minimap + new/extra apps (and room for future apps) */}
+              <div className="ios-page ipad-page" style={{ width: pageW }}>
+                {remote ? (
+                  mapCard('ipad-widget-map')
+                ) : (
+                  <Scaled scale={0.5} className="ios-widget ios-widget-map ipad-widget-map">
+                    {(page === 1 || swipe.offset !== 0) && (
+                      <Suspense fallback={null}>
+                        <MapView />
+                      </Suspense>
+                    )}
+                  </Scaled>
                 )}
-              </Scaled>
-            )}
-            <Icons apps={PAGE_TWO} words={words} open={open} />
-          </div>
-          <div className="ios-page" style={{ width: pageW }}>
-            <Icons apps={PAGE_THREE} words={words} open={open} />
-          </div>
+                {icons(1)}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="ios-page" style={{ width: pageW }}>
+                <div className="ios-widget-row">
+                  <ClockWidget days={words.days} />
+                  <WeatherOrTruckWidget units={units} noGame={words.noGame} />
+                </div>
+                <div className="ios-widget ios-widget-music">
+                  <NowPlayingWidget onOpenApp={open} />
+                </div>
+                <ArrivalWidget />
+                {icons(0)}
+              </div>
+              <div className="ios-page" style={{ width: pageW }}>
+                {/* The map following the truck, its route on it (owner 2026-11-02: "a tiny minimap, the route"); drawn
+                    only while its page shows (or is swiped to): a map costs the GPU, which the game needs. On the
+                    player's own phone, a card that opens Maps: the map drawn as the page was swiped held a phone for
+                    seconds (its report: 2.7 s, 2 frames a second). */}
+                {remote ? (
+                  mapCard('')
+                ) : (
+                  <Scaled scale={MINIMAP_SCALE} className="ios-widget ios-widget-map">
+                    {(page === 1 || swipe.offset !== 0) && (
+                      <Suspense fallback={null}>
+                        <MapView />
+                      </Suspense>
+                    )}
+                  </Scaled>
+                )}
+                {icons(1)}
+              </div>
+              <div className="ios-page" style={{ width: pageW }}>
+                {icons(2)}
+              </div>
+            </>
+          )}
         </div>
       </div>
       <div className="ios-dots" role="tablist">
@@ -241,7 +205,7 @@ export function Home({
             <path d="M3 3l6 7-6 7" />
           </svg>
         </button>
-        {[0, 1, 2].map((dot) => (
+        {dots.map((dot) => (
           <button
             key={dot}
             type="button"
@@ -253,22 +217,57 @@ export function Home({
           />
         ))}
       </div>
-      <nav className="ios-dock">
-        {DOCK.map((id) => (
-          <button key={id} type="button" className="ios-app" onClick={() => open(id)} aria-label={words.apps[id]}>
+      <nav className={`ios-dock${ipad ? ' ipad-dock' : ''}`} data-where="dock">
+        {layout.dock.map((id, index) => (
+          <button
+            key={id}
+            type="button"
+            className={edit.classOf(id, 'ios-app')}
+            onClick={() => tap(id)}
+            aria-label={words.apps[id]}
+            data-app={id}
+            data-where="dock"
+            data-index={index}
+          >
             <AppIcon id={id} />
           </button>
         ))}
       </nav>
+      {edit.drag && (
+        <div className="ios-drag-ghost" style={{ left: edit.drag.x, top: edit.drag.y }} aria-hidden>
+          <AppIcon id={edit.drag.app} />
+        </div>
+      )}
     </section>
   )
 }
 
-function Icons({ apps, words, open }: { apps: readonly AppId[]; words: HomeWords; open: (app: AppId) => void }) {
+function Icons({
+  apps,
+  page,
+  words,
+  open,
+  edit,
+}: {
+  apps: readonly AppId[]
+  page: number
+  words: HomeWords
+  open: (app: AppId) => void
+  edit: Arranging
+}) {
   return (
-    <nav className="ios-grid">
-      {apps.map((id) => (
-        <button key={id} type="button" className="ios-app" onClick={() => open(id)}>
+    <nav className="ios-grid" data-where="page" data-page={page}>
+      {apps.map((id, index) => (
+        <button
+          key={id}
+          type="button"
+          className={edit.classOf(id, 'ios-app')}
+          onClick={() => open(id)}
+          data-app={id}
+          data-where="page"
+          data-page={page}
+          data-index={index}
+        >
           <AppIcon id={id} />
           <span className="ios-app-label">{words.apps[id]}</span>
         </button>
@@ -277,11 +276,201 @@ function Icons({ apps, words, open }: { apps: readonly AppId[]; words: HomeWords
   )
 }
 
+/** How long a finger rests on an icon before the icons shake to be moved, as on the iPhone (ms). */
+const HOLD = 450
+/** How long an icon held at the screen's side waits before the next page comes (ms). */
+const EDGE_WAIT = 550
+/** How close to the screen's side that is (px). */
+const EDGE = 22
+/** How far a held icon moves before it follows the finger (px). */
+const LIFT = 6
+
+type Arranging = ReturnType<typeof useArrange>
+
+/**
+ * Arranging the home screen as on the iPhone (owner 2026-12-06: "take the icon with the finger and put it where I
+ * want, on screen 1 or 2, lower down"): a finger held on an icon makes them all shake; one then follows the finger,
+ * and goes where it's let go: further along its page, onto another (held at the screen's side, the next page comes),
+ * into the dock or out of it. "Done" stops it. Kept in the phone's settings, as the player left it.
+ */
+function useArrange({
+  layout,
+  device,
+  page,
+  setPage,
+  home,
+  pages,
+}: {
+  layout: HomeLayout
+  device: Device
+  page: number
+  setPage: (page: number) => void
+  home: RefObject<HTMLElement | null>
+  pages: RefObject<HTMLDivElement | null>
+}) {
+  const [editing, setEditing] = useState(false)
+  const [drag, setDrag] = useState<{ app: AppId; x: number; y: number; over: string | null } | null>(null)
+  /** The icon under the finger, held or pressed while arranging, and where the finger went down. */
+  const held = useRef<{ app: AppId; x: number; y: number; id: number } | null>(null)
+  const pressStart = useRef<{ app: AppId; x: number; y: number; id: number } | null>(null)
+  const holdTimer = useRef<number | undefined>(undefined)
+  const edgeTimer = useRef<number | undefined>(undefined)
+  const edgeSide = useRef(0)
+  const pageNow = useRef(page)
+  pageNow.current = page
+
+  const clearHold = () => {
+    window.clearTimeout(holdTimer.current)
+    holdTimer.current = undefined
+  }
+  const clearEdge = () => {
+    window.clearTimeout(edgeTimer.current)
+    edgeTimer.current = undefined
+    edgeSide.current = 0
+  }
+  useEffect(
+    () => () => {
+      clearHold()
+      clearEdge()
+    },
+    [],
+  )
+
+  /** Where in the home screen the finger is, in its own pixels (the phone is drawn scaled). */
+  const local = (clientX: number, clientY: number) => {
+    const box = home.current?.getBoundingClientRect()
+    const width = home.current?.offsetWidth || 1
+    if (!box) return { x: clientX, y: clientY }
+    const scale = box.width / width || 1
+    return { x: (clientX - box.left) / scale, y: (clientY - box.top) / scale }
+  }
+
+  /** The place under the finger: an icon's (it goes there), a page's or the dock's free space (at its end). */
+  const slotAt = (clientX: number, clientY: number): Slot | null => {
+    const under = document.elementFromPoint(clientX, clientY) as HTMLElement | null
+    if (!under) return null
+    const icon = under.closest<HTMLElement>('[data-index]')
+    if (icon) {
+      const index = Number(icon.dataset.index)
+      return icon.dataset.where === 'dock'
+        ? { where: 'dock', index }
+        : { where: 'page', page: Number(icon.dataset.page), index }
+    }
+    if (under.closest('[data-where="dock"]')) return { where: 'dock', index: Number.MAX_SAFE_INTEGER }
+    if (under.closest('.ios-pages')) return { where: 'page', page: pageNow.current, index: Number.MAX_SAFE_INTEGER }
+    return null
+  }
+  const keyOf = (slot: Slot | null) =>
+    slot === null ? null : slot.where === 'dock' ? `dock:${slot.index}` : `page:${slot.page}:${slot.index}`
+
+  /** At the screen's side, the next page after a moment (and the one after, held longer). */
+  const watchEdge = (clientX: number) => {
+    const box = pages.current?.getBoundingClientRect()
+    if (!box) return
+    const scale = box.width / (pages.current?.offsetWidth || 1) || 1
+    const side = clientX < box.left + EDGE * scale ? -1 : clientX > box.right - EDGE * scale ? 1 : 0
+    if (side === edgeSide.current) return
+    clearEdge()
+    if (side === 0) return
+    edgeSide.current = side
+    const flip = () => {
+      setPage(pageNow.current + side)
+      edgeTimer.current = window.setTimeout(flip, EDGE_WAIT + 300)
+    }
+    edgeTimer.current = window.setTimeout(flip, EDGE_WAIT)
+  }
+
+  const save = (next: HomeLayout) =>
+    setPrefs(device === 'ipad' ? { homeIpad: isDefault(next, device) ? null : next } : {
+      homePhone: isDefault(next, device) ? null : next,
+    })
+
+  const finish = () => {
+    clearHold()
+    clearEdge()
+    held.current = null
+    setDrag(null)
+  }
+
+  return {
+    editing,
+    drag,
+    done: () => {
+      finish()
+      setEditing(false)
+    },
+    /** Whether a finger holds an icon: the pages don't swipe under it. */
+    holding: () => held.current !== null,
+    classOf: (app: AppId, base: string) =>
+      `${base}${drag?.app === app ? ' lifted' : ''}${drag && drag.app !== app && drag.over === keyOfApp(layout, app) ? ' drop-target' : ''}`,
+    handlers: {
+      onPointerDown: (event: PointerEvent<HTMLElement>) => {
+        const icon = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-app]')
+        if (!icon || event.button > 0) return
+        const app = icon.dataset.app as AppId
+        const press = { app, x: event.clientX, y: event.clientY, id: event.pointerId }
+        if (editing) {
+          held.current = press
+          return
+        }
+        clearHold()
+        holdTimer.current = window.setTimeout(() => {
+          holdTimer.current = undefined
+          held.current = press
+          setEditing(true)
+        }, HOLD)
+        held.current = null
+        pressStart.current = press
+      },
+      onPointerMove: (event: PointerEvent<HTMLElement>) => {
+        const start = pressStart.current
+        if (holdTimer.current !== undefined && start) {
+          if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > DRAG) clearHold()
+          return
+        }
+        const press = held.current
+        if (!press) return
+        if (!drag && Math.hypot(event.clientX - press.x, event.clientY - press.y) < LIFT) return
+        if (!drag) event.currentTarget.setPointerCapture?.(event.pointerId)
+        const at = local(event.clientX, event.clientY)
+        setDrag({ app: press.app, x: at.x, y: at.y, over: keyOf(slotAt(event.clientX, event.clientY)) })
+        watchEdge(event.clientX)
+      },
+      onPointerUp: (event: PointerEvent<HTMLElement>) => {
+        clearHold()
+        pressStart.current = null
+        if (drag) {
+          const slot = slotAt(event.clientX, event.clientY)
+          if (slot) save(move(layout, drag.app, slot, device))
+        }
+        finish()
+      },
+      onPointerCancel: () => {
+        clearHold()
+        pressStart.current = null
+        finish()
+      },
+    },
+  }
+}
+
+/** The place key (as `keyOf` gives) of the icon of `app`, to mark the one a dragged icon is over. */
+function keyOfApp(layout: HomeLayout, app: AppId): string | null {
+  const inDock = layout.dock.indexOf(app)
+  if (inDock >= 0) return `dock:${inDock}`
+  for (const [p, apps] of layout.pages.entries()) {
+    const index = apps.indexOf(app)
+    if (index >= 0) return `page:${p}:${index}`
+  }
+  return null
+}
+
 /**
  * Swiping between pages: the page follows the pointer as it drags sideways, and goes to the next or the last
- * once let go far enough. A drag isn't a tap: the app under it doesn't open.
+ * once let go far enough. A drag isn't a tap: the app under it doesn't open. Not while a finger holds an icon to
+ * move it (`holding`).
  */
-function useSwipe(page: number, setPage: (page: number) => void, pages: number) {
+function useSwipe(page: number, setPage: (page: number) => void, pages: number, holding: () => boolean) {
   const start = useRef<{ x: number; y: number } | null>(null)
   const dragged = useRef(false)
   const [offset, setOffset] = useState(0)
@@ -301,6 +490,11 @@ function useSwipe(page: number, setPage: (page: number) => void, pages: number) 
       },
       onPointerMove: (event: PointerEvent) => {
         if (!start.current) return
+        if (holding()) {
+          start.current = null
+          if (offset !== 0) setOffset(0)
+          return
+        }
         const dx = event.clientX - start.current.x
         const dy = event.clientY - start.current.y
         if (!dragged.current && Math.abs(dx) > DRAG && Math.abs(dx) > Math.abs(dy)) {
