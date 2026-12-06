@@ -646,9 +646,10 @@ impl UnitDirt {
         // takes the new road's colour within a few minutes instead of keeping the last one's.
         mix_colour(&mut self.dust_rgb, self.dust, add_dust * 3.0, t.dust_rgb);
         mix_colour(&mut self.mud_rgb, self.mud, add_mud * 3.0, t.mud_rgb);
-        if surface != SurfaceKind::Paved && add_mud > 0.0 {
-            // Fresh mud covers the grey road film under it.
-            self.grime = (self.grime - add_mud * 0.6).max(0.0);
+        if surface != SurfaceKind::Paved {
+            // Fresh mud covers the grey road film under it; settling dust does too, slower (owner, 2026-12-06: on a
+            // dry earth road the dirt stayed grey).
+            self.grime = (self.grime - add_mud * 0.6 - add_dust * 0.25).max(0.0);
         }
         self.dust = (self.dust + add_dust).clamp(0.0, 1.0);
         self.mud = (self.mud + add_mud).clamp(0.0, 1.0);

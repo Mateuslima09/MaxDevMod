@@ -583,10 +583,8 @@ void dirtTri(float3 p, float3 n, float mpp, out float4 a, out float4 b, out floa
 }
 
 // The streak layer from the sides only (a top face takes none): `x` 0 where it faces up.
-// Snow foam (layer 4): its bubbles from all three sides, finer than the dirt (FOAM_TILE), and its runs from the
-// sides only, sliding down with time.
-static const float FOAM_TILE = 2.5;  // a 40 cm tile: bubbles of 2 to 11 mm
-static const float RUN_TILE = 0.7;
+// Snow foam (layer 4) from all three sides: a 50 cm tile, mounds of 5 to 15 cm, fingers 1 to 2 cm wide.
+static const float FOAM_TILE = 2.0;
 float4 foamTri(float3 p, float3 n, float mpp) {
     float3 w = n * n;
     w *= w;
@@ -601,22 +599,6 @@ float4 foamTri(float3 p, float3 n, float mpp) {
     [branch] if (w.z > 0.03) { acc += w.z * gDirtTex.SampleGrad(gWrap, float3(float2(p.x, -p.y) * FOAM_TILE + 0.61, 4.0), gx, gy); used += w.z; }
     return acc / max(used, 1e-5);
 }
-// How much foam runs down here (`b` of layer 4 scrolled down at ~6 cm/s): 0 on a face looking up or down.
-float foamRuns(float3 p, float3 n, float mpp, float t) {
-    float sx = n.x * n.x;
-    float sz = n.z * n.z;
-    float side = sx + sz;
-    if (side < 0.05) return 0.0;
-    float g = mpp * RUN_TILE;
-    float2 gx = float2(g, 0.0);
-    float2 gy = float2(0.0, g);
-    float slide = t * 0.09;
-    float r = 0.0;
-    [branch] if (sx > 0.02) r += sx * gDirtTex.SampleGrad(gWrap, float3(float2(p.z, -p.y) * RUN_TILE - float2(0.0, slide), 4.0), gx, gy).b;
-    [branch] if (sz > 0.02) r += sz * gDirtTex.SampleGrad(gWrap, float3(float2(p.x, -p.y) * RUN_TILE + float2(0.53, -slide), 4.0), gx, gy).b;
-    return r / side * saturate(side * 1.4);
-}
-
 float4 streakTri(float3 p, float3 n, float mpp) {
     float sx = n.x * n.x;
     float sz = n.z * n.z;
@@ -1469,7 +1451,9 @@ float4 CompPS(VSOut inp) : SV_Target {
     float3 tp = wp + float3(float(unitIdx) * 3.71, float(unitIdx) * 1.13, float(unitIdx) * 5.29);
     float3 tn = isWheel ? float3(0.0, 0.0, 1.0) : nrm;
     float4 tDust, tMud, tRel;
-    dirtTri(tp, tn, meterPerPx, tDust, tMud, tRel);
+    // A tyre's mud in bigger lumps (the tiles 1.7x larger on it): clods, not specks.
+    float tScale = isWheel ? 0.6 : 1.0;
+    dirtTri(tp * tScale, tn, meterPerPx * tScale, tDust, tMud, tRel);
     float4 tStr = isWheel ? float4(0.0, 0.5, 0.0, 0.0) : streakTri(sp + float3(float(unitIdx) * 2.3, 0.0, 0.0), nrm, meterPerPx);
 
     // 1) Smooth continuous road-dust coat (like the Volvo FH & 1620 references — NOT big cow-spot blobs!): the
@@ -1482,8 +1466,11 @@ float4 CompPS(VSOut inp) : SV_Target {
 
     // 3) Fine mud speckles and splashes & vertical rain/wheel-spray streaks, from the textures.
     float drips = tStr.r;
-    float fineSpeckles = saturate(tDust.b * 0.80 + tMud.r * 0.65);
-    float dripStreaks = saturate(drips * 1.4) * (0.55 + 0.45 * sideMask);
+    // Around the far value the old noise had (0.32), the texture only adding its detail: a texture's mip far away
+    // is its mean (0.175 here), and fed straight in it made the sides' dirt thin out whenever the camera drew back
+    // (owner, 2026-12-06: the sides cleaner at speed, dirty again when stopped). The means: `dirt_tex::tests::means`.
+    float fineSpeckles = saturate(0.32 + (tDust.b * 0.80 + tMud.r * 0.65) - 0.175);
+    float dripStreaks = saturate((drips - 0.082) * 1.5) * (0.55 + 0.45 * sideMask);
     float detailSpray = saturate(fineSpeckles * 0.85 + dripStreaks * 0.55);
 
     // Layer weights:
@@ -1559,22 +1546,38 @@ float4 CompPS(VSOut inp) : SV_Target {
     float3 foamCol = float3(0.95, 0.97, 0.99);
     float foamGloss = 0.0;
     if (foam > 0.025 || foamAbove > 0.05) {
-        float4 tF = foamTri(tp, tn, meterPerPx);
-        float fEdge = fbm3(wp * float3(5.2, 3.8, 5.2));
-        float thick = saturate(foam * (0.65 + 0.70 * tF.g));
-        float thresh = lerp(0.56, 0.05, saturate(foam * 1.15));
-        float patch = smoothstep(thresh, thresh + 0.30, fEdge * 0.55 + tF.g * 0.45);
-        float body = smoothstep(0.03, 0.40, foam) * (0.35 + 0.65 * patch);
+        // Layer 4 (owner's reference picture, 2026-12-06): R the height of mounds and of the fingers dripping from
+        // their lower edges, G loose bubbles' bright rims, B their see-through middles. More foam lowers the
+        // threshold on the height: the mounds grow and merge; less, they shrink to the fingers and the film. The
+        // whole coat creeps down (~1 cm/s); the light from above (the height 1.2 cm higher) gives it its volume.
         float sideFace = saturate((1.0 - abs(nrm.y)) * 1.5);
+        float3 fp = tp + float3(0.0, gRainMeta.z * 0.010, 0.0);
+        float4 tF = foamTri(fp, tn, meterPerPx);
+        float tFu = foamTri(fp + float3(0.0, 0.012, 0.0), tn, meterPerPx).r;
+        float th = lerp(0.80, 0.22, saturate(foam * 1.2));
+        float coat = smoothstep(th, th + 0.10, tF.r) * smoothstep(0.025, 0.10, foam);
+        float shade = clamp(1.0 + 6.0 * (tF.r - tFu), 0.72, 1.22);
+        float depth = lerp(0.86, 1.0, smoothstep(th, 0.95, tF.r));
+        // Below the foam, what slides off it: its own mounds and fingers running down faster (~5 cm/s), fed while
+        // there is foam above.
         float feed = saturate(foamAbove * 1.4 - foam * 0.5) * sideFace;
-        float runs = feed > 0.01 ? foamRuns(tp, nrm, meterPerPx, gRainMeta.z) * feed : 0.0;
-        // Inside the coat the runs thicken it into sagging lanes.
-        body = saturate(body * (1.0 + 0.35 * runs * sideFace));
-        foamAlpha = saturate(body * lerp(0.62, 0.97, smoothstep(0.15, 0.65, thick)) + runs * 0.72 * (1.0 - body));
-        float3 bubble = lerp(float3(0.70, 0.75, 0.80), float3(0.985, 0.99, 1.0), tF.r) * (1.0 - 0.30 * tF.a);
-        float3 thin = float3(0.84, 0.89, 0.95);
-        foamCol = lerp(thin, bubble, saturate(body * 1.3));
-        foamGloss = tF.r * tF.r * tF.r * saturate(body + runs * 0.5);
+        float run = 0.0;
+        if (feed > 0.01) {
+            float r = foamTri(tp + float3(0.0, gRainMeta.z * 0.05, 0.0), tn, meterPerPx).r;
+            run = smoothstep(0.55, 0.68, r) * feed;
+        }
+        // The wet soap film wherever foam is or ran, its loose bubbles in it.
+        float wetSoap = saturate(max(smoothstep(0.02, 0.20, foam), feed));
+        float open = 1.0 - max(coat, run);
+        float rim = tF.g * open * wetSoap;
+        float inside = tF.b * open * wetSoap;
+        foamAlpha = saturate(max(coat * 0.97, run * 0.85) + open * (0.20 * wetSoap + 0.55 * rim + 0.10 * inside));
+        float3 cream = float3(0.975, 0.98, 0.985) * shade * depth;
+        float3 film = float3(0.86, 0.89, 0.92) * (1.0 - 0.18 * inside);
+        float3 openCol = lerp(film, float3(1.0, 1.0, 1.0), saturate(rim * 1.4));
+        float solid = max(coat, run);
+        foamCol = lerp(openCol, cream, saturate(solid * 1.2));
+        foamGloss = saturate(rim * 0.9 + solid * saturate(shade - 1.0) * 3.0 + open * wetSoap * 0.25);
     }
 
     if (alpha < 0.018 && foamAlpha < 0.018 && !rainAllowed) discard;
@@ -1589,20 +1592,35 @@ float4 CompPS(VSOut inp) : SV_Target {
     float3 grimeCol = lerp(float3(0.11, 0.11, 0.12), float3(0.20, 0.19, 0.20), grain);
     float3 saltCol  = lerp(float3(0.74, 0.74, 0.72), float3(0.86, 0.86, 0.84), grain);
 
+    // Layers in the order they lie: the road film under the mud, the dust over both, the salt on top. What lies on
+    // top shows (owner, 2026-12-06: fresh red-earth dust looked grey, averaged evenly with old grey mud and film).
     float wSum = max(dustAmt + mudAmt + grimeAmt + saltAmt, 1e-4);
-    float3 col = (dustCol * dustAmt + mudCol * mudAmt + grimeCol * grimeAmt + saltCol * saltAmt) / wSum;
+    float3 col = grimeCol;
+    col = lerp(col, mudCol, saturate(mudAmt / max(mudAmt + 0.45 * grimeAmt, 1e-4)));
+    col = lerp(col, dustCol, saturate(dustAmt * 1.6 / max(dustAmt * 1.6 + mudAmt + 0.45 * grimeAmt, 1e-4)));
+    col = lerp(col, saltCol, saturate(saltAmt / max(wSum, 1e-4)));
     col *= lerp(1.0, 0.76, fineSpeckles * 0.45);
 
     // Fase 3 relief: the crust's height and slopes shade it as if lit from above (a ridge's top lighter, its
     // underside and the hollows darker), where it lies thick; the mips flatten it with distance. Dried mud cracks.
     float mudShare = saturate(mudAmt / wSum);
-    float reliefH = lerp(tDust.a, tMud.b, mudShare);
+    // Centred on the textures' mean heights, so far away (the mip's mean) it neither darkens nor lightens.
+    float reliefH = 0.5 + lerp(tDust.a - 0.369, tMud.b - 0.208, mudShare);
     float reliefUp = (lerp(tRel.g, tRel.a, mudShare) - 0.5) * 2.0;
     float thickness = saturate(alpha * 1.4);
     // A tyre's caked mud stands out more: deeper hollows, brighter tops.
     float reliefK = isWheel ? 0.32 : 0.18;
     col *= lerp(1.0, lerp(isWheel ? 0.78 : 0.86, isWheel ? 1.14 : 1.08, reliefH) * (1.0 + reliefK * reliefUp), thickness);
     col *= 1.0 - 0.32 * tMud.g * mudShare * (1.0 - dirt.w) * thickness;
+    // A tyre's caked mud (owner, 2026-12-06: "lama grudada no pneu"): clods standing off the rubber. Their tops catch
+    // the light; the gaps between them and each clod's rim sit in shade, so the crust reads thick.
+    if (isWheel) {
+        float clod = saturate((tMud.b - 0.10) * 3.0 + tMud.r * 0.6);
+        float crust = saturate(mudShare * thickness * 1.3);
+        float lumpH = clod * crust;
+        float rim = saturate(lumpH * (1.0 - lumpH) * 4.0);
+        col *= lerp(1.0, lerp(0.62, 1.18, lumpH), crust) * (1.0 - 0.30 * rim * crust);
+    }
 
     // Match the game's real sunlit vs shadowed pixel luminance so dirt & snow-foam shade naturally and never glow!
     float3 bgCol = gSceneColor.Load(int3(inp.pos.xy, 0)).rgb;
@@ -1629,7 +1647,9 @@ float4 CompPS(VSOut inp) : SV_Target {
         float sceneLin = pow(saturate(bgLuma), 2.2);
         float asGrey = pow(saturate(sceneLin / max(albLin, 0.012) * 0.071), 1.0 / 2.2);
         // Nothing written there (sky, glass, light): keep the old guess.
-        if (albLin > 0.004) lightLuma = asGrey;
+        // Capped at full sun on grey: on black plastic and rubber the ratio runs away (their gloss over a tiny
+        // albedo) and lit the dirt up bright (owner, 2026-12-06: the toolbox's dirt shining).
+        if (albLin > 0.004) lightLuma = min(asGrey, 0.40);
     }
     float effLuma = lerp(lightLuma, min(lightLuma, 0.08), dustVeil);
     // At night (`gSceneMeta.x` ~ 0.20), surfaces actively illuminated by our flashlight, headlights, or streetlights

@@ -192,30 +192,61 @@ fn streaks(u: f32, v: f32) -> [f32; 4] {
     [mask, fine, mask * (0.45 + 0.25 * fine), mark]
 }
 
-/// Snow foam: bubbles at three sizes packed together, each lit a little on its top, with dark walls where they
-/// meet; lumps where the foam lies thicker; runs where it slides down.
+/// Snow foam, as it looks on a truck's side (owner's reference picture, 2026-12-06): soft creamy mounds, fingers of
+/// foam hanging from them with rounded ends, a thin wet film between, and loose round bubbles in the film.
+/// R height of the foam (mounds and fingers; the composite thresholds it by how much foam there is), G the bubbles'
+/// bright rims, B their insides (darker, see-through), A how far down a finger reaches (0 at its root, 1 at its tip).
 fn foam(u: f32, v: f32) -> [f32; 4] {
-    let bubbles = |n: i32, seed: u32| {
-        let (bu, bv) = warped(u, v, n / 4, 0.25 / n as f32, seed);
-        let c = worley(bu, bv, n, seed);
-        let wall = smoothstep(0.0, 0.12, c.f2 - c.f1);
-        // A dome: brightest a little above its middle (light from above; v runs down).
-        let top = (1.0 - ((c.dx * c.dx + (c.dy + 0.12) * (c.dy + 0.12)).sqrt() / 0.55)).clamp(0.0, 1.0);
-        (wall * (0.78 + 0.22 * top), wall)
+    // Mounds: a smooth field, a little taller than wide, soft-topped.
+    let mound_at = |u: f32, v: f32| {
+        let (wu, wv) = warped(u, v, 4, 0.04, 151);
+        ((fbm(wu, wv, 3, 2, 4, 153) - 0.25) / 0.6).clamp(0.0, 1.0)
     };
-    let (b1, w1) = bubbles(36, 101);
-    let (b2, w2) = bubbles(80, 103);
-    let (b3, _) = bubbles(170, 107);
-    let cells = (0.45 * b1 + 0.35 * b2 + 0.20 * b3).clamp(0.0, 1.0);
-    let pores = ((1.0 - w1) * 0.7).max((1.0 - w2) * 0.5).clamp(0.0, 1.0) * dots(u, v, 120, 0.5, 0.15, 0.35, 109).max(0.5);
-    let lumps = fbm(u, v, 6, 6, 4, 113);
-    // Runs: wide soft trails down the face, each with a rounded head (thicker at the bottom of a run).
-    let column = 0.5 + 0.5 * noise(u * 20.0, 0.5, 20, 1, 127);
-    let along = 0.5 + 0.5 * noise(u * 28.0, v * 3.0, 28, 3, 131);
-    let lane = smoothstep(0.42, 0.78, 0.5 + 0.5 * noise(u * 16.0, v * 1.0, 16, 1, 137))
-        .max(0.8 * smoothstep(0.50, 0.80, 0.5 + 0.5 * noise(u * 34.0, v * 2.0, 34, 2, 139)));
-    let runs = (lane * smoothstep(0.25, 0.65, along) * smoothstep(0.20, 0.55, column)).clamp(0.0, 1.0);
-    [cells, lumps, runs, pores]
+    let mound = mound_at(u, v);
+    // Fingers: the foam's lower edges break into drips. Lanes across, each with its own width and length; a lane
+    // hangs a finger wherever there is a mound above it within that length, round in section, thinning to a drop.
+    let lane_n = 12;
+    let x = u * lane_n as f32;
+    let lane = (x.floor() as i32).rem_euclid(lane_n);
+    let fx = x - x.floor();
+    let mut finger: f32 = 0.0;
+    let mut reach: f32 = 0.0;
+    if rnd(lane, 0, 157) < 0.75 {
+        let centre = 0.5 + (rnd(lane, 1, 157) - 0.5) * 0.3;
+        let width = 0.30 + 0.16 * rnd(lane, 2, 157);
+        let length = 0.05 + 0.22 * rnd(lane, 4, 157);
+        let dx = (fx - centre).abs();
+        if dx < width {
+            // The nearest foam above within the lane's length: the finger's root; how far down from it, its taper.
+            for step in 1..=24 {
+                let t = step as f32 / 24.0;
+                let m = mound_at(u, v - length * t);
+                if m < 0.42 {
+                    continue;
+                }
+                let w = width * (1.0 - 0.30 * t);
+                let section = (1.0 - (dx / w).powi(2)).max(0.0).sqrt();
+                finger = section * (1.0 - 0.25 * t) * smoothstep(0.42, 0.60, m);
+                reach = t;
+                break;
+            }
+        }
+    }
+    let height = mound.max(finger * 0.90);
+    // Loose bubbles: two sizes, a bright rim round a darker see-through middle.
+    let bubble = |n: i32, chance: f32, seed: u32| {
+        let c = worley(u, v, n, seed);
+        if id_rnd(c.id, 1) > chance {
+            return (0.0, 0.0);
+        }
+        let r = 0.12 + 0.26 * id_rnd(c.id, 2);
+        let rim = smoothstep(0.07, 0.0, (c.f1 - r).abs()) * (0.6 + 0.4 * (-c.dy / r.max(1e-3)).clamp(0.0, 1.0));
+        let inside = smoothstep(r, r * 0.7, c.f1);
+        (rim, inside)
+    };
+    let (r1, i1) = bubble(40, 0.30, 161);
+    let (r2, i2) = bubble(96, 0.22, 163);
+    [height, r1.max(r2), i1.max(i2), reach]
 }
 
 /// A layer's top mip as floats, `size` by `size` (u, v at texel centres).
@@ -352,6 +383,16 @@ mod tests {
         let one = layers[3].last().unwrap().1[0];
         for c in 0..4 {
             assert!((i32::from(one[c]) - 128).abs() < 12, "slope {c} mean {}", one[c]);
+        }
+    }
+
+    /// Prints each channel's mean (the 1 px mip): `cargo test -p westplay-plugin --lib dirt_tex::tests::means -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn means() {
+        for (i, l) in generate(256).iter().enumerate() {
+            let m = l.last().unwrap().1[0];
+            println!("layer {i}: {:.3} {:.3} {:.3} {:.3}", m[0] as f32 / 255.0, m[1] as f32 / 255.0, m[2] as f32 / 255.0, m[3] as f32 / 255.0);
         }
     }
 

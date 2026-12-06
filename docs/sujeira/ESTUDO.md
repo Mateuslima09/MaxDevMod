@@ -425,3 +425,38 @@ Pedido: espuma realista e bonita, e que escorra como na vida real.
 - Onde há espuma acima e menos aqui, nas faces laterais, aparecem os filetes de `foamRuns`.
 - Os filetes descem com o tempo (~6 cm/s) enquanto houver espuma acima para alimentá-los.
 - Dentro da camada, os filetes engrossam a espuma, como se ela estivesse cedendo.
+
+### Segunda rodada de fotos (dono, 2026-12-06 12:08–12:39)
+
+**1. Sujeira cinza.**
+- A cor do chão estava sendo lida certa (log: `ground colour 0.51 0.30 0.19`).
+- Mas a cor final era a média das camadas, e a lama velha cinza e a fuligem pesavam igual à poeira nova.
+- Agora as camadas entram na ordem em que estão no caminhão: fuligem, lama, poeira por cima (peso 1,6), sal.
+- Na terra, a poeira também cobre a fuligem.
+
+**2. Lateral menos suja em velocidade.**
+- A câmera se afasta, a mip da textura vira a média dela, e a média entrava direto na conta de quanto sujar.
+- Agora as pintinhas e escorridos entram em volta do valor de longe que o ruído antigo tinha (0,32).
+- A textura só soma o desvio da média dela, e o relevo fica centrado na altura média.
+- As médias são medidas pelo teste `dirt_tex::tests::means`.
+
+**3. Sujeira brilhando na gaveta.**
+- Em peça preta e brilhante, a razão cena/albedo disparava.
+- Agora a luz fica limitada a 0,40, o equivalente a sol pleno no cinza.
+
+**4. Pneu sem lama grudada.**
+- Na roda, a textura é 1,7× maior: torrões, não pintinhas.
+- O alto do torrão fica mais claro (até 1,18×) e o vão mais escuro (0,62×).
+- A borda de cada torrão ganha sombra.
+
+**5. Sabão parecendo pedrinhas e parado.**
+- O dono mandou uma foto de referência.
+- A camada 4 foi refeita a partir das características dela, sem copiar a imagem:
+  - montes cremosos;
+  - dedos que pingam da beirada de baixo de cada monte, com seção redonda, afinando e terminando em gota;
+  - bolhas soltas com borda clara e meio translúcido.
+- No composto, a quantidade de espuma baixa o limiar sobre a altura: os montes crescem e se juntam.
+- A camada desce ~1 cm/s, e a luz de cima vem da diferença de altura 1,2 cm acima.
+- Sob a espuma, o que escorre (os próprios montes e dedos, a ~5 cm/s) desce enquanto há espuma acima.
+- Entre um e outro fica a película molhada com as bolhas.
+- A prévia foi feita fora do jogo com `scratchpad/foam_preview.py`.
