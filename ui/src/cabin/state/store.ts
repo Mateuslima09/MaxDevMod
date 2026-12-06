@@ -874,9 +874,9 @@ function receiveHostMessage(now: () => number): (message: HostMessage) => void {
         }
         // The opening the player chose in the MaxDevMod Launcher (boot/abertura).
         if (isAbertura(message.intro)) useAbertura.setState({ abertura: message.intro })
-        if (message.wallpaper) useCabin.setState({ wallpaperId: message.wallpaper })
-        // Chosen here before WestPlay kept it with its settings: kept now.
-        else if (cabin.wallpaperId !== DEFAULT_WALLPAPER_ID) postToHost({ type: 'wallpaper', id: cabin.wallpaperId })
+        // None is a choice too: the MaxDevMod default (owner, 2026-12-06: "Usar" on the Launcher's default did
+        // nothing, this page sent back the one it remembered, taking None for a setting older than the Launcher's).
+        useCabin.setState({ wallpaperId: message.wallpaper || DEFAULT_WALLPAPER_ID })
         useCabin.setState({
           equalizer: toEqualizer(message.equalizer),
           equalizerCustom: message.equalizerCustom === true,
