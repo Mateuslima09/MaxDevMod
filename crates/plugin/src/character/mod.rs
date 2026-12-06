@@ -106,6 +106,8 @@ struct Walking {
     bump: Option<*mut u8>,
     /// The third shape, bumping into the traffic (`TRAFFIC_LAYER`).
     traffic: Option<*mut u8>,
+    /// The fourth, bumping into the truck's cab (`CAB_LAYER`): the bonnet of a truck with one.
+    cab: Option<*mut u8>,
     /// The game's person on the player's feet (third person), and whether the camera is behind them.
     person: Option<person::Body>,
     third_person: bool,
@@ -1008,6 +1010,7 @@ unsafe fn start(game: &Game, truck: &crate::telemetry::Truck) -> Result<Walking,
             body,
             bump: None,
             traffic: None,
+            cab: None,
             person: None,
             third_person: false,
             hide_body: false,
@@ -1182,6 +1185,11 @@ unsafe fn bump_on(physics: &Physics, walking: &mut Walking) -> Result<(), &'stat
                 if !traffic.is_null() {
                     walking.traffic = Some(traffic);
                 }
+                // And the one bumping into the cab, as it.
+                let cab = (physics.create_shape)(system, body, a, b, margin, &local);
+                if !cab.is_null() {
+                    walking.cab = Some(cab);
+                }
                 shape
             }
         };
@@ -1196,6 +1204,13 @@ unsafe fn bump_on(physics: &Physics, walking: &mut Walking) -> Result<(), &'stat
         {
             std::mem::transmute::<usize, SetShapeLayer>(setter)(traffic, TRAFFIC_LAYER);
             log!("character: bumping into the traffic (a shape on layer {TRAFFIC_LAYER})");
+        }
+        if let Some(cab) = walking.cab
+            && let Some(vtable) = read::<usize>(cab as usize)
+            && let Some(setter) = read::<usize>(vtable + physics.shape_layer_slot)
+        {
+            std::mem::transmute::<usize, SetShapeLayer>(setter)(cab, CAB_LAYER);
+            log!("character: bumping into the cab (a shape on layer {CAB_LAYER})");
         }
         let field = body.add(physics.layer_field).cast::<u32>();
         field.write_unaligned((field.read_unaligned() & !0xfc0) | MIXED_LAYERS << 6);
@@ -2249,7 +2264,7 @@ fn stop(state: &mut State, why: &str, to_cab: bool) {
             && let Some(vtable) = read::<usize>(system as usize)
             && let Some(destroy) = read::<usize>(vtable + physics.destroy_shape_slot)
         {
-            for shape in [walking.bump, walking.traffic].into_iter().flatten() {
+            for shape in [walking.bump, walking.traffic, walking.cab].into_iter().flatten() {
                 std::mem::transmute::<usize, DestroyShape>(destroy)(system, shape);
             }
         }
@@ -2467,5 +2482,9 @@ mod tests {
         // Layer 3: the truck's chassis and the trailer, nothing else of the world.
         assert!(meets(row_3, 6) && meets(row_3, 8) && !meets(row_3, 1));
         assert_eq!((BODY_LAYER, BUMP_LAYER), (9, 3));
+        // Layer 16: only the truck (6, 7) and 9; the truck's listener skips it for damage (`test esi, 0x10008`).
+        let row_16 = (1u32 << 6) | (1 << 7) | (1 << 9);
+        assert!(meets(row_16, 7) && !meets(row_16, 8) && !meets(row_16, 4) && !meets(row_16, 1));
+        assert_eq!(0x10008u32 >> CAB_LAYER & 1, 1, "no damage from it");
     }
 }

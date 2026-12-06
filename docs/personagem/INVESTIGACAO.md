@@ -563,3 +563,7 @@ ponteiro válido) antes de chamar, e o primeiro teste no jogo salvo.
 | 2026-11-04 | sons de passos (FMOD) | não há no jogo |
 | 2026-11-04 | pulo | o jogo não lê `camwalk_jump`; proposta: velocidade da cápsula (`+0x138`/`+0x240`) |
 | 2026-11-04 | aviso na tela | `@@notification_walking_camera@@` é texto da garagem; textos de freio de mão da autoescola (`0xa643f0`); a notificação geral: a achar no jogo |
+
+### 7.12 Capô do bicudo (2026-12-06)
+
+A pé dava para atravessar o capô de um Scania 143: ele é da cabine (camada 7), e a forma da camada 3 só bate no 6 e no 8. Uma quarta forma na **camada 16** (bate só no 6, 7 e 9; o ouvinte do caminhão a isenta de dano, `test esi, 0x10008`) bate na cabine sem dano (`CAB_LAYER`). Falta o teste do dono.

@@ -66,6 +66,10 @@ pub(super) const BUMP_LAYER: u32 = 3;
 /// the game's cars (owner 2026-11-19: "the game's cars have no physics; my person goes inside them"), the truck's
 /// listener never told (no damage there).
 pub(super) const TRAFFIC_LAYER: u32 = 22;
+/// 16: meets only the player's truck (6 chassis, 7 cab) and 9, and the truck's listener skips it for damage: a
+/// fourth shape on it bumps into the cab, which 3 doesn't meet (owner 2026-12-06: walking through a Scania 143's
+/// bonnet, part of its cab).
+pub(super) const CAB_LAYER: u32 = 16;
 /// A body whose shapes have layers of their own (what the game's attach writes when they differ).
 pub(super) const MIXED_LAYERS: u32 = 0x20;
 /// The capsule shape's turn in its body (the start's own: (0.7071, 0.7071, 0, 0)).
