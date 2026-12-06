@@ -72,17 +72,33 @@ impl WashGrid {
     /// The foam thins as it stands (owner, 2026-12-06: "você joga ele é mais denso e aí vai começando a escorrer"):
     /// fresh from the lance it is full (255) and the composite draws it thick and opaque; it drains down to
     /// `FOAM_THINNED` in about 25 s, where the composite draws it as drips running down. Spraying again refreshes it.
-    fn age_foam(&mut self, dt: f32) {
+    ///
+    /// Rain falling (`raining` 0..1) rinses it as the lance's water does, slower (owner, 2026-12-06: "a chuva ...
+    /// vai automaticamente tirando o sabão", and with the soap gone "a sujeira também já vai saindo aos poucos"): the
+    /// foam runs off in about half a minute of steady rain, and the dirt under it comes clean up to where it was
+    /// soaped, as a rinse does. Where it never was soaped the rain alone doesn't wash this mask (the dirt's own rain
+    /// rinsing is [`UnitDirt::step_on`]'s).
+    fn age_foam(&mut self, dt: f32, raining: f32) {
         const FOAM_THINNED: u8 = 110;
-        self.foam_age_acc += dt.clamp(0.0, 0.5) * 6.0;
+        let rain = raining.clamp(0.0, 1.0);
+        self.foam_age_acc += dt.clamp(0.0, 0.5) * (6.0 + 9.0 * rain);
         if self.foam_age_acc < 2.0 {
             return;
         }
         let sub = self.foam_age_acc.floor().min(255.0) as u8;
         self.foam_age_acc -= f32::from(sub);
+        let rinsing = rain > 0.05;
         let mut changed = false;
-        for px in self.voxels.chunks_exact_mut(2) {
-            if px[1] > FOAM_THINNED {
+        for (px, soaped) in self.voxels.chunks_exact_mut(2).zip(&self.soaped) {
+            if rinsing {
+                let foam = px[1].saturating_sub(sub);
+                let washed = px[0].saturating_add(sub).min((*soaped).max(px[0]));
+                if foam != px[1] || washed != px[0] {
+                    px[1] = foam;
+                    px[0] = washed;
+                    changed = true;
+                }
+            } else if px[1] > FOAM_THINNED {
                 px[1] = px[1].saturating_sub(sub).max(FOAM_THINNED);
                 changed = true;
             }
@@ -1330,7 +1346,7 @@ pub fn on_frame_end(speed_mps: f32, paused: bool, trailer_connected: bool) {
     if !paused && let Some(prev) = prev {
         let dt = now.duration_since(prev).as_secs_f32();
         for g in &mut s.wash_grids {
-            g.age_foam(dt);
+            g.age_foam(dt, weather.raining);
         }
         if s.washing {
             if !at_station {
@@ -1610,6 +1626,33 @@ mod tests {
         }
         assert!(unit.mud_rgb[0] > unit.mud_rgb[2] * 1.8, "took the road's red: {:?}", unit.mud_rgb);
         assert!(unit.grime < 0.3, "fresh mud covers the grey film: {}", unit.grime);
+    }
+
+    #[test]
+    fn rain_rinses_the_soap_and_the_soaped_dirt_but_not_the_unsoaped() {
+        let mut grid = WashGrid::default();
+        grid.spray([0.5, 0.3, 0.5], 0.1, false, true);
+        let foamed = grid.voxels.chunks_exact(2).filter(|p| p[1] > 0).count();
+        assert!(foamed > 0);
+        // Dry: the foam only thins.
+        let mut dry = WashGrid { voxels: grid.voxels.clone(), soaped: grid.soaped.clone(), ..WashGrid::default() };
+        for _ in 0..200 {
+            dry.age_foam(0.5, 0.0);
+        }
+        assert!(dry.has_foam(), "standing foam thins, it doesn't vanish");
+        assert!(dry.voxels.chunks_exact(2).all(|p| p[0] == 0), "nothing rinsed");
+        // Rain: it runs off and the soaped dirt comes clean.
+        for _ in 0..200 {
+            grid.age_foam(0.5, 1.0);
+        }
+        assert!(!grid.has_foam(), "the rain took the soap off");
+        for (p, s) in grid.voxels.chunks_exact(2).zip(&grid.soaped) {
+            assert!(p[0] <= *s, "never cleaner than it was soaped");
+        }
+        assert!(
+            grid.voxels.chunks_exact(2).zip(&grid.soaped).filter(|(_, s)| **s > 0).all(|(p, s)| p[0] == *s),
+            "the soaped part rinsed as clean as it was soaped"
+        );
     }
 
     #[test]

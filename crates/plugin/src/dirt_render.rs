@@ -1383,10 +1383,14 @@ float4 CompPS(VSOut inp) : SV_Target {
     // spins. Its rings stay put on a rolling wheel and under a moving camera (owner's videos 2026-12-05: a tyre
     // flickered parked, swapping between two patterns, then while driving, a pattern turned by the SDK's rotation or
     // drawn from the unit's frame shimmering on the spinning tyre).
+    // Where round the tyre (its own frame: a clod turns with the wheel drawn by itself), for the clods of mud.
+    float wheelAngle = 0.0;
+    float wheelRadius = 0.0;
     if (isWheel) {
         bool byDraw = !tyreByCircle && !matTagged;
         float wheelLat = abs(sp.x);
         float wheelRad = length(sp.yz);
+        wheelAngle = atan2(sp.y, sp.z);
         bool onWheel = byDraw;
         if (!byDraw) {
             int tAxle = wheelAxle(unitIdx, chassisPos);
@@ -1394,10 +1398,12 @@ float4 CompPS(VSOut inp) : SV_Target {
                 float3 tl = tyreLocal(unitIdx, chassisPos, tAxle);
                 wheelLat = abs(tl.x);
                 wheelRad = length(tl.yz);
+                wheelAngle = atan2(tl.y, tl.z);
                 onWheel = true;
             }
         }
         if (onWheel) sp = float3(wheelLat, wheelRad, 0.0);
+        wheelRadius = wheelRad;
     }
 
     // 3D per-unit WAP pressure-washer mask: R = washed progress, G = 3D snow-foam coat.
@@ -1502,8 +1508,23 @@ float4 CompPS(VSOut inp) : SV_Target {
     //   owner, 2026-12-06: tyres in mud end up caked).
     //   In rain or on a wet dirt road the tyre picks it up by the lump (the owner, 2026-12-06: "lama com volume").
     float wheelWet = saturate(dirt.w + gWeather.y);
-    if (isWheel)
-        mudAmt = saturate(mudAmt + dirt.y * (0.40 + 0.45 * wheelWet) * (0.55 + 0.45 * coat) * (0.70 + 0.30 * tMud.r));
+    // Clods stuck on the tyre (owner's test, 2026-12-06: "os toletes de lama ... grudada na beirada do pneu", not a
+    // painted film): the mud photo laid round the tyre (4 tiles to a turn, so it meets itself) and out from the hub,
+    // its lumps kept solid where they stand high, most on the tyre's outer edge; between them only a thin film.
+    float wheelClods = 0.0;
+    float wheelClodTop = 0.0;
+    if (isWheel) {
+        float g = meterPerPx * 1.6;
+        float4 cm = gDirtTex.SampleGrad(gWrap, float3(wheelAngle / 6.2831853 * 4.0 + float(unitIdx) * 0.37,
+                                                      (wheelRadius + sp.x) * 1.6, 1.0), float2(g, 0.0), float2(0.0, g));
+        float field = saturate((cm.b - 0.10) * 3.0 + cm.r * 0.6);
+        float edge = smoothstep(0.33, 0.42, wheelRadius) * (1.0 - smoothstep(0.54, 0.59, wheelRadius));
+        float reach = saturate(dirt.y * 1.5) * (0.80 + 0.20 * wheelWet);
+        wheelClods = smoothstep(0.58, 0.70, field + 0.28 * edge + 0.08 * wheelWet - 0.05) * reach;
+        wheelClodTop = saturate((field - 0.45) * 2.5);
+        float film = dirt.y * (0.30 + 0.25 * wheelWet) * (0.55 + 0.45 * coat);
+        mudAmt = saturate(max(mudAmt * 0.55 + film, wheelClods));
+    }
     // - Wet-asphalt grime concentrates low on chassis, tanks, and rear.
     float grimeAmt = saturate(dirt.z * lowerCrust * coat * (0.60 + 0.40 * grain));
     // - Winter road salt: where the slush spray reaches, showing white as the brine dries.
@@ -1520,12 +1541,15 @@ float4 CompPS(VSOut inp) : SV_Target {
 
     // Protect cab upper windows/windshield cleanly (actual door paint runs up to ~1.95 m on high-cab Euro trucks;
     // on untagged fallback pixels keep front windshield & wipers clean above ~1.60 m while side doors dirty up to ~1.95 m).
+    // The windshield's lower limit only on the front's middle, where the glass is, and eased in by the facing: the
+    // cab's front corners took it (it switched at |n.z| 0.55) and showed a clean area cut by a line beside the
+    // headlight (owner's test, 2026-12-06).
+    float windshieldFace = smoothstep(0.45, 0.75, abs(nrm.z)) * (1.0 - smoothstep(0.80, 1.05, abs(chassisPos.x)));
     float glassGuard = isTrailer
         ? 1.0
         : (cabPaintFallback
-            ? (mirrorFallback ? 1.0 : abs(nrm.z) > 0.55
-                ? (1.0 - 0.96 * smoothstep(1.55, 1.82, h))
-                : (1.0 - 0.96 * smoothstep(1.80, 2.10, h)))
+            ? (mirrorFallback ? 1.0 : lerp(1.0 - 0.96 * smoothstep(1.80, 2.10, h),
+                                           1.0 - 0.96 * smoothstep(1.55, 1.82, h), windshieldFace))
             : (1.0 - 0.88 * smoothstep(1.95, 2.35, h)));
     // Tire tread asphalt cleaning: ONLY runs on genuine wheel/tire pieces (`isWheel == true`), combining
     // the wheel's exact local radius (`length(sp.yz)`) with the full 32-bit depth normal `nrm.x` (never
@@ -1662,11 +1686,9 @@ float4 CompPS(VSOut inp) : SV_Target {
     // A tyre's caked mud (owner, 2026-12-06: "lama grudada no pneu"): clods standing off the rubber. Their tops catch
     // the light; the gaps between them and each clod's rim sit in shade, so the crust reads thick.
     if (isWheel) {
-        float clod = saturate((tMud.b - 0.10) * 3.0 + tMud.r * 0.6);
-        float crust = saturate(mudShare * thickness * 1.3);
-        float lumpH = clod * crust;
-        float rim = saturate(lumpH * (1.0 - lumpH) * 4.0);
-        col *= lerp(1.0, lerp(0.62, 1.18, lumpH), crust) * (1.0 - 0.30 * rim * crust);
+        // Each clod's top catches the light, its rim and the rubber round it sit in its shade.
+        float rim = saturate(wheelClods * (1.0 - wheelClods) * 4.0);
+        col *= lerp(0.80, lerp(0.78, 1.25, wheelClodTop), wheelClods) * (1.0 - 0.40 * rim);
     }
 
     // Match the game's real sunlit vs shadowed pixel luminance so dirt & snow-foam shade naturally and never glow!
@@ -1681,7 +1703,9 @@ float4 CompPS(VSOut inp) : SV_Target {
     float dustTone = saturate(1.0 - smoothstep(0.32, 0.55, sat))
         * saturate((bgCol.r - bgCol.b + 0.04) * 12.0);
     float wakeZone = (1.0 - smoothstep(0.65, 1.05, h)) * (isWheel ? 1.0 : smoothstep(0.65, 0.95, abs(chassisPos.x)));
-    float dustVeil = gSceneMeta.y * wakeZone * smoothstep(0.18, 0.34, minCh) * (1.0 - smoothstep(0.58, 0.74, maxCh)) * dustTone * 0.55;
+    // Off (owner's test, 2026-12-06): driving on a dirt road it made the dirt at wheel height up to 90 % see-through,
+    // olive paint taken for the game's dust cloud: the side skirts went clean at speed and came back when stopping.
+    float dustVeil = 0.0 * gSceneMeta.y * wakeZone * smoothstep(0.18, 0.34, minCh) * (1.0 - smoothstep(0.58, 0.74, maxCh)) * dustTone;
 
     // Fase 3.2: the light on the pixel is its colour over the surface's own (the G-buffer's albedo), shown as it
     // would on a mid-grey (0.30 on screen, 0.071 linear). The pixel's brightness alone took black rubber and dark

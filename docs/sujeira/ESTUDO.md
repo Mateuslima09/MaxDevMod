@@ -543,3 +543,18 @@ cor r g b | terra N`.
   crosta cobre até 0,95 da pintura (era 0,86).
 - Carreta: os lados guardam 0,60 do gradiente antigo de altura (era 0,35), a caçamba alta sobre as rodas ficava
   quase limpa.
+
+#### Saia lateral some andando, toletes no pneu, linha na quina, chuva tira o sabão (dono, 2026-12-06 13:00)
+
+- **Saia lateral limpa andando, suja parando:** o "véu da nuvem de poeira" (`dustVeil`, ligado por
+  `gSceneMeta.y` = poeira da estrada ativa ao andar em terra) deixava a sujeira na altura das rodas até 90 %
+  transparente, e a pintura verde-oliva passava por nuvem de poeira. Desligado (fator 0).
+- **Lama no pneu só pintada:** agora há toletes. A foto de lama é posta em volta do pneu (ângulo no próprio quadro
+  da roda, 4 repetições por volta, e distância do cubo), os montes altos dela viram toletes sólidos, mais na
+  beirada de fora do pneu (raio 0,42–0,54 m); entre eles só uma película fina. Topo do tolete claro, borda e
+  borracha em volta na sombra.
+- **Linha na quina da frente da cabine:** a regra do para-brisa (limpa acima de 1,55 m em faces de frente) pegava
+  as quinas e trocava de regra com |n.z| > 0,55, uma linha. Agora só no meio da frente (|x| < ~0,9 m) e com
+  transição suave pela direção da face.
+- **Chuva tira o sabão:** chovendo, a espuma escorre e some em ~30 s e a sujeira por baixo sai até onde estava
+  ensaboada, como o enxágue da lança (`WashGrid::age_foam`).
