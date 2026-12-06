@@ -1628,9 +1628,15 @@ float4 CompPS(VSOut inp) : SV_Target {
         float axleZ = ub.z + 2.20;
         bool bonnet = nrm.y > 0.80 && h < 1.88 && chassisPos.z < axleZ + 0.30;
         bool roof = nrm.y > 0.80 && h > 2.40;
-        if (!bonnet && !roof && nrm.z < 0.55)
-            cabHollow = (1.0 - smoothstep(0.92, 1.04, abs(chassisPos.x)))
-                * smoothstep(1.40, 1.50, h) * (1.0 - smoothstep(2.70, 2.80, h))
+        // A side wall facing out is the shell's; facing in (its normal turned toward the camera, outside), the
+        // inside's: so the hollow can reach right to the walls and up under a high roof (owner's test, 2026-12-06:
+        // a Scania 143's upper corners and pillars still muddy inside).
+        bool facesOut = nrm.x * sign(chassisPos.x) > 0.35;
+        // A bonnet truck's cowl and windshield frame, facing forward over its front axle, are the shell's too.
+        bool cowl = nrm.z < -0.50 && chassisPos.z < axleZ + 0.40;
+        if (!bonnet && !roof && !facesOut && !cowl && nrm.z < 0.55)
+            cabHollow = (1.0 - smoothstep(1.14, 1.26, abs(chassisPos.x)))
+                * smoothstep(1.40, 1.50, h) * (1.0 - smoothstep(3.45, 3.60, h))
                 * smoothstep(axleZ - 0.60, axleZ - 0.50, chassisPos.z) * (1.0 - smoothstep(axleZ + 2.15, axleZ + 2.25, chassisPos.z));
     }
     float rawAlpha = (dirt.x + dirt.y + dirt.z + gUnitDustCol[unitIdx].w > 0.015)

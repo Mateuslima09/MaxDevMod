@@ -607,3 +607,4 @@ cor r g b | terra N`.
 - Sonda do chão desligada (só o registro a cada 30 s; a leitura do chão continua): `GROUND_PROBE_LOG`.
 - Banda do pneu da carreta suja no asfalto: o chão da unidade era o da roda mais suja, e o eixo suspenso (que não toca nada) guardava a terra. Agora vale o chão da maioria das rodas (`most_wheels_on`).
 - Sujeira dentro da cabine (vista pelo vidro): a caixa de dentro da cabine (|x| < ~1 m, 1,45–2,75 m de altura, do eixo dianteiro −0,55 a +2,2 m) fica sem sujeira, menos o topo de um capô (143), um teto baixo e a parede de trás olhando para trás (`cabHollow`).
+- Cabine por dentro, 2ª: a caixa vai até as paredes (|x| < ~1,2 m) e até 3,5 m; a parede virada para fora (normal para fora) e a frente do capô/para-brisa de bicudo (virada para a frente sobre o eixo) continuam sujando.
