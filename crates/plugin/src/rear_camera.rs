@@ -34,6 +34,12 @@ use crate::log;
 const FORWARD: f32 = 14.0;
 /// How far down the camera looks (degrees).
 const PITCH: f32 = 22.0;
+/// A bitrem or rodotrem (2 units coupled or more, owner 2026-12-06: "a camera over the cab, to see the trailers"): the
+/// camera over the cab's roof, behind the driver's head (metres up and back from it), looking back along the rig and
+/// this far down (degrees). The player's moves (`carga:` key) still apply.
+const CARGO_OVER_HEAD: f32 = 1.6;
+const CARGO_BEHIND_HEAD: f32 = 1.3;
+const CARGO_PITCH: f32 = 12.0;
 /// How wide our camera sees across the screen (degrees; owner 2026-11-14: "open it up, like a wider field of
 /// view"), and the screen's picture's shape (wide over tall) for how far it sees up and down.
 const WIDE: f32 = 120.0;
@@ -239,7 +245,7 @@ static MIRROR_SIDE: Mutex<Option<f32>> = Mutex::new(None);
 /// and trailer's (`nudge_key`): metres further back and higher. Kept in the game's WestPlay folder.
 static NUDGES: Mutex<Option<Nudges>> = Mutex::new(None);
 /// The one in use now (f32 bits: back, up, tilt, turn, wide, side, roll), for `plan`.
-static NUDGE_NOW: [std::sync::atomic::AtomicU32; 7] = [const { std::sync::atomic::AtomicU32::new(0) }; 7];
+static NUDGE_NOW: [std::sync::atomic::AtomicU32; 10] = [const { std::sync::atomic::AtomicU32::new(0) }; 10];
 /// One press: 5 cm fine step (owner 2026-11-20), 50 cm fast step for long trailers (owner 2026-11-24: up to 25 m
 /// back for bitrem / rodotrem), and ±6 m for height and sideways offset.
 const NUDGE_STEP: f32 = 0.05;
@@ -257,8 +263,12 @@ const ROLL_MOST: f32 = 45.0;
 const WIDE_STEP: f32 = 5.0;
 const WIDE_LEAST: f32 = -60.0;
 const WIDE_MOST: f32 = 40.0;
-/// What is kept for a truck or trailer: back, up (metres), tilt, turn, wide (degrees), side (metres), roll (degrees).
-type Nudge = [f32; 7];
+/// What is kept for a truck or trailer: back, up (metres), tilt, turn, wide (degrees), side (metres), roll (degrees),
+/// and the parking sensors' back, up and side (metres; owner 2026-12-06: on some trailers they always saw something).
+type Nudge = [f32; 10];
+/// The sensors moved by a press (metres) and the most either way.
+const SENSOR_STEP: f32 = 0.05;
+const SENSOR_MOST: f32 = 3.0;
 
 #[derive(Default)]
 struct Nudges {
@@ -271,13 +281,14 @@ fn nudges_file() -> std::path::PathBuf {
     crate::log::game_dir().join("camera-de-re.txt")
 }
 
-/// Each line `key back up tilt turn wide side roll` (older 2- and 5-number lines still read cleanly).
+/// Each line `key back up tilt turn wide side roll sensor_back sensor_up sensor_side` (older 2-, 5- and 7-number lines
+/// still read cleanly).
 fn read_nudges(text: &str) -> std::collections::BTreeMap<String, Nudge> {
     text.lines()
         .filter_map(|line| {
             let mut words: Vec<&str> = line.trim().split(' ').collect();
             let mut numbers = Vec::new();
-            while numbers.len() < 7 && words.len() > 1 {
+            while numbers.len() < 10 && words.len() > 1 {
                 let Some(number) = words.last().and_then(|w| w.parse::<f32>().ok()).filter(|n| n.is_finite()) else {
                     break;
                 };
@@ -288,7 +299,7 @@ fn read_nudges(text: &str) -> std::collections::BTreeMap<String, Nudge> {
             if key.trim().is_empty() || numbers.len() < 2 {
                 return None;
             }
-            let mut kept = [0.0; 7];
+            let mut kept = [0.0; 10];
             kept[..numbers.len()].copy_from_slice(&numbers);
             Some((key.trim().to_owned(), kept))
         })
@@ -298,8 +309,8 @@ fn read_nudges(text: &str) -> std::collections::BTreeMap<String, Nudge> {
 fn write_nudges(by_key: &std::collections::BTreeMap<String, Nudge>) -> String {
     by_key
         .iter()
-        .map(|(key, [back, up, tilt, turn, wide, side, roll])| {
-            format!("{key} {back} {up} {tilt} {turn} {wide} {side} {roll}\n")
+        .map(|(key, [back, up, tilt, turn, wide, side, roll, s_back, s_up, s_side])| {
+            format!("{key} {back} {up} {tilt} {turn} {wide} {side} {roll} {s_back} {s_up} {s_side}\n")
         })
         .collect()
 }
@@ -307,6 +318,10 @@ fn write_nudges(by_key: &std::collections::BTreeMap<String, Nudge>) -> String {
 /// Which truck or trailer the camera is on: a trailer by its layout (its kingpin, axles and width, to the
 /// centimetre: the SDK names none), the truck alone by its model.
 fn nudge_key(t: &westplay_shared::Telemetry, truck_id: &str) -> String {
+    if t.trailer_units >= 2 {
+        // A bitrem or rodotrem: the camera over the cab, the truck's own (owner 2026-12-06).
+        return format!("carga:{truck_id}");
+    }
     if t.trailer_connected && t.trailer_half_width > 0.0 {
         format!("trailer:{:.2}:{:.2}:{:.2}", t.trailer_hook_z, t.trailer_axle_z, t.trailer_half_width)
     } else {
@@ -314,8 +329,32 @@ fn nudge_key(t: &westplay_shared::Telemetry, truck_id: &str) -> String {
     }
 }
 
-/// A press on the camera's screen: the move kept for this truck or trailer, after it.
+/// A press on the camera's screen: the move kept for this truck or trailer, after it (the sensors' or the camera's).
 fn nudge(now: Nudge, press: u32) -> Nudge {
+    use westplay_shared::{
+        SENSOR_NUDGE_BACK, SENSOR_NUDGE_DOWN, SENSOR_NUDGE_FORWARD, SENSOR_NUDGE_LEFT, SENSOR_NUDGE_RESET,
+        SENSOR_NUDGE_RIGHT, SENSOR_NUDGE_UP,
+    };
+    let mut out = now;
+    let step = |v: f32, by: f32| ((v + by).clamp(-SENSOR_MOST, SENSOR_MOST) * 100.0).round() / 100.0;
+    match press {
+        SENSOR_NUDGE_BACK => out[7] = step(now[7], SENSOR_STEP),
+        SENSOR_NUDGE_FORWARD => out[7] = step(now[7], -SENSOR_STEP),
+        SENSOR_NUDGE_UP => out[8] = step(now[8], SENSOR_STEP),
+        SENSOR_NUDGE_DOWN => out[8] = step(now[8], -SENSOR_STEP),
+        SENSOR_NUDGE_RIGHT => out[9] = step(now[9], SENSOR_STEP),
+        SENSOR_NUDGE_LEFT => out[9] = step(now[9], -SENSOR_STEP),
+        SENSOR_NUDGE_RESET => out[7..].fill(0.0),
+        _ => {
+            let camera: [f32; 7] = std::array::from_fn(|i| now[i]);
+            out[..7].copy_from_slice(&nudge_camera(camera, press));
+        }
+    }
+    out
+}
+
+/// A press on the camera's own (the first seven of a [`Nudge`]).
+fn nudge_camera(now: [f32; 7], press: u32) -> [f32; 7] {
     use westplay_shared::{
         CAMERA_NUDGE_BACK, CAMERA_NUDGE_BACK_FAR, CAMERA_NUDGE_DOWN, CAMERA_NUDGE_FORWARD, CAMERA_NUDGE_FORWARD_FAR,
         CAMERA_NUDGE_LEFT, CAMERA_NUDGE_NARROWER, CAMERA_NUDGE_RESET, CAMERA_NUDGE_RIGHT, CAMERA_NUDGE_ROLL_LEFT,
@@ -350,7 +389,7 @@ fn nudge(now: Nudge, press: u32) -> Nudge {
 /// Once a frame, as the telemetry's published: the player's presses on the camera's screen taken (the host's
 /// `camera_nudge`), and the move for the truck or trailer the camera's on now, for `plan` and the page.
 pub fn nudged(t: &westplay_shared::Telemetry) -> Nudge {
-    let Some(bridge) = crate::bridge::get() else { return [0.0; 7] };
+    let Some(bridge) = crate::bridge::get() else { return [0.0; 10] };
     let truck = bridge.plugin.truck.read().unwrap_or_default();
     let key = nudge_key(t, truck.id.as_str());
     let pressed = bridge.host.camera_nudge.load(Ordering::Acquire);
@@ -359,16 +398,16 @@ pub fn nudged(t: &westplay_shared::Telemetry) -> Nudge {
         seen: None,
         by_key: std::fs::read_to_string(nudges_file()).map(|text| read_nudges(&text)).unwrap_or_default(),
     });
-    let now = nudges.by_key.get(&key).copied().unwrap_or([0.0; 7]);
+    let now = nudges.by_key.get(&key).copied().unwrap_or([0.0; 10]);
     let now = match nudges.seen.replace(pressed) {
         Some(seen) if seen != pressed && pressed != 0 => {
             let moved = nudge(now, pressed & 0xff);
-            if moved == [0.0; 7] {
+            if moved == [0.0; 10] {
                 nudges.by_key.remove(&key);
             } else {
                 nudges.by_key.insert(key.clone(), moved);
             }
-            log!("retrovisor: the camera moved by the player for {key}: {moved:?} (back, up, tilt, turn, wide, side, roll)");
+            log!("retrovisor: the camera moved by the player for {key}: {moved:?} (back, up, tilt, turn, wide, side, roll, sensors back, up, side)");
             if let Err(e) = std::fs::write(nudges_file(), write_nudges(&nudges.by_key)) {
                 log!("retrovisor: the camera's moves not kept ({e})");
             }
@@ -1201,14 +1240,18 @@ fn plan(mirror: &[[f32; 3]; 3]) -> Move {
         (truck_rear, trailer_rear, vehicles.truck.ground_y, vehicles.trailer.ground_y, vehicles.trailer.rear_z)
     };
     // Where our camera goes, from the truck's origin, and which way is back there.
-    let [n_back, n_up, tilt, turn, _, n_side, roll] = nudge_now();
+    let [n_back, n_up, tilt, turn, _, n_side, roll, ..] = nudge_now();
     let trailer = crate::telemetry::trailer();
     let apart: [f32; 3] = std::array::from_fn(|i| (trailer.position[i] - truck.position[i]) as f32);
     let apart_sq = apart[0] * apart[0] + apart[1] * apart[1] + apart[2] * apart[2];
     // Guard against stale/uninitialized trailer telemetry (e.g. after a live truck/trailer swap where
     // `trailer.position` can be kilometres away or at origin): a coupled trailer is always within 30 m.
     let trailer_near = trailer.connected && trailer.placed && apart_sq.is_finite() && apart_sq <= 30.0 * 30.0;
-    let (target, looking_back, camera_up, camera_right) = if trailer_near {
+    let cargo = crate::telemetry::trailer_units() >= 2;
+    let (target, looking_back, camera_up, camera_right) = if cargo {
+        let at = [n_side, truck.head[1] + CARGO_OVER_HEAD + n_up, truck.head[2] + CARGO_BEHIND_HEAD + n_back];
+        (tilted(at), t_behind, t_up, t_right)
+    } else if trailer_near {
         // Tilted as the trailer is (its own pitch and roll, turned the way the truck's parts matched), owner
         // 2026-11-14: "the trailer's too, to be 100%".
         let [r_right, r_up, r_behind] = tilted_axes(trailer.heading, trailer.pitch * pitch_sign, trailer.roll * roll_sign);
@@ -1228,7 +1271,7 @@ fn plan(mirror: &[[f32; 3]; 3]) -> Move {
     };
     let step: [f32; 3] = std::array::from_fn(|i| target[i] - mirror_at[i]);
     // Our camera's turn: looking back and PITCH down (rows: its right, up and -look in the world).
-    let (sin, cos) = (PITCH - tilt).to_radians().sin_cos();
+    let (sin, cos) = (if cargo { CARGO_PITCH } else { PITCH } - tilt).to_radians().sin_cos();
     let look = normal(std::array::from_fn(|i| looking_back[i] * cos - camera_up[i] * sin));
     // Lying on its side in the mirror's picture (rolled a quarter turn): the screen's wide picture along the
     // mirror's tall one, every pixel of it used; the screen turns it back (`mirror::ours_place`).
@@ -1391,15 +1434,15 @@ mod tests {
             CAMERA_NUDGE_RIGHT, CAMERA_NUDGE_ROLL_LEFT, CAMERA_NUDGE_ROLL_RIGHT, CAMERA_NUDGE_TILT_UP,
             CAMERA_NUDGE_TURN_LEFT, CAMERA_NUDGE_UP, CAMERA_NUDGE_WIDER,
         };
-        let moved = nudge(nudge(nudge([0.0; 7], CAMERA_NUDGE_BACK), CAMERA_NUDGE_BACK), CAMERA_NUDGE_UP);
-        assert_eq!(moved, [0.1, 0.05, 0.0, 0.0, 0.0, 0.0, 0.0]);
-        assert_eq!(nudge(moved, CAMERA_NUDGE_DOWN), [0.1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
-        assert_eq!(nudge(moved, CAMERA_NUDGE_RESET), [0.0; 7]);
+        let moved = nudge(nudge(nudge([0.0; 10], CAMERA_NUDGE_BACK), CAMERA_NUDGE_BACK), CAMERA_NUDGE_UP);
+        assert_eq!(moved, [0.1, 0.05, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+        assert_eq!(nudge(moved, CAMERA_NUDGE_DOWN), [0.1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+        assert_eq!(nudge(moved, CAMERA_NUDGE_RESET), [0.0; 10]);
         // Long trailers: can move up to 25 m back (including 50 cm quick steps).
-        assert_eq!(nudge([6.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], CAMERA_NUDGE_BACK_FAR)[0], 6.5);
+        assert_eq!(nudge([6.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], CAMERA_NUDGE_BACK_FAR)[0], 6.5);
         assert_eq!(
-            nudge([NUDGE_BACK_MOST, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], CAMERA_NUDGE_BACK),
-            [NUDGE_BACK_MOST, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+            nudge([NUDGE_BACK_MOST, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], CAMERA_NUDGE_BACK),
+            [NUDGE_BACK_MOST, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
         );
         // Sideways shift and lateral tilt (roll).
         let shifted = nudge(nudge(moved, CAMERA_NUDGE_RIGHT), CAMERA_NUDGE_ROLL_LEFT);
@@ -1409,20 +1452,20 @@ mod tests {
         assert_eq!(nudge(shifted, CAMERA_NUDGE_ROLL_RIGHT)[6], 0.0);
         // Turned: up, left, wider; each stops at its most.
         let turned = nudge(nudge(nudge(moved, CAMERA_NUDGE_TILT_UP), CAMERA_NUDGE_TURN_LEFT), CAMERA_NUDGE_WIDER);
-        assert_eq!(turned, [0.1, 0.05, TILT_STEP, -TURN_STEP, WIDE_STEP, 0.0, 0.0]);
-        assert_eq!(nudge([0.0, 0.0, 0.0, 0.0, WIDE_MOST, 0.0, 0.0], CAMERA_NUDGE_WIDER)[4], WIDE_MOST);
+        assert_eq!(turned, [0.1, 0.05, TILT_STEP, -TURN_STEP, WIDE_STEP, 0.0, 0.0, 0.0, 0.0, 0.0]);
+        assert_eq!(nudge([0.0, 0.0, 0.0, 0.0, WIDE_MOST, 0.0, 0.0, 0.0, 0.0, 0.0], CAMERA_NUDGE_WIDER)[4], WIDE_MOST);
         // Kept as lines, read back the same; the old lines (2 or 5 numbers) still read.
         let mut by_key = std::collections::BTreeMap::new();
-        by_key.insert("trailer:-5.18:3.09:1.12".to_owned(), [12.5, -0.25, 4.0, -6.0, 20.0, 0.35, -3.0]);
-        by_key.insert("truck:vehicle.scania.s_2016".to_owned(), [0.25, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+        by_key.insert("trailer:-5.18:3.09:1.12".to_owned(), [12.5, -0.25, 4.0, -6.0, 20.0, 0.35, -3.0, 0.1, -0.05, 0.15]);
+        by_key.insert("truck:vehicle.scania.s_2016".to_owned(), [0.25, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
         assert_eq!(read_nudges(&write_nudges(&by_key)), by_key);
         assert_eq!(
             read_nudges("truck:vehicle.daf.xf 0.5 -0.25\n")["truck:vehicle.daf.xf"],
-            [0.5, -0.25, 0.0, 0.0, 0.0, 0.0, 0.0]
+            [0.5, -0.25, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
         );
         assert_eq!(
             read_nudges("truck:vehicle.daf.xf 0.5 -0.25 1 2 5\n")["truck:vehicle.daf.xf"],
-            [0.5, -0.25, 1.0, 2.0, 5.0, 0.0, 0.0]
+            [0.5, -0.25, 1.0, 2.0, 5.0, 0.0, 0.0, 0.0, 0.0, 0.0]
         );
         assert!(read_nudges("nonsense\n x y z\n").is_empty());
         // A trailer by its layout, the truck alone by its model.

@@ -698,6 +698,11 @@ unsafe fn cast(original: Casing, world: usize, ray: Ray, layers: u32) -> Option<
 /// The rear's sensors' rays for the rig as the telemetry has it (heights from its placement: the ground's found
 /// by the self-test, added when cast).
 fn sensor_rays(t: &Telemetry) -> Vec<Ray> {
+    // A bitrem or rodotrem: no sensors (owner 2026-12-06: behind so many units, folding as they turn, they only
+    // confuse); the screen shows the camera over the cab instead.
+    if t.trailer_units >= 2 {
+        return Vec::new();
+    }
     let (x, y, z, heading, rear_z, half_width) = if t.trailer_connected && t.trailer_half_width > 0.0 {
         (t.trailer_x, t.trailer_y, t.trailer_z, t.trailer_heading, t.trailer_rear_z, t.trailer_half_width)
     } else {
@@ -708,7 +713,14 @@ fn sensor_rays(t: &Telemetry) -> Vec<Ray> {
     let back = [h.sin(), h.cos()];
     let right = [h.cos(), -h.sin()];
     let half = f64::from(half_width.max(1.0));
-    let rear = [x + back[0] * (f64::from(rear_z) + BEHIND), z + back[1] * (f64::from(rear_z) + BEHIND)];
+    // Where the player moved them (owner 2026-12-06: on some trailers they always saw something, the rear the
+    // rays found short of the body): further back, to the right, higher.
+    let (moved_back, moved_up, moved_side) = (f64::from(t.sensor_back), f64::from(t.sensor_up), f64::from(t.sensor_side));
+    let from_rear = f64::from(rear_z) + BEHIND + moved_back;
+    let rear = [
+        x + back[0] * from_rear + right[0] * moved_side,
+        z + back[1] * from_rear + right[1] * moved_side,
+    ];
     let mut rays = Vec::with_capacity(SENSORS.len() * RAYS_PER_SENSOR * SENSOR_HEIGHTS.len());
     for (across, aim, half_cone, range) in SENSORS {
         let at = [rear[0] + right[0] * half * across, rear[1] + right[1] * half * across];
@@ -720,7 +732,7 @@ fn sensor_rays(t: &Telemetry) -> Vec<Ray> {
                     0.0,
                     back[1] * angle.cos() + right[1] * angle.sin(),
                 ];
-                rays.push(Ray { from: [at[0], y + height, at[1]], along, length: range });
+                rays.push(Ray { from: [at[0], y + height + moved_up, at[1]], along, length: range });
             }
         }
     }

@@ -606,3 +606,10 @@ Resultado 22:00: coisas atrás da câmera sumiam. Dois motivos:
 1. Esconder as peças do caminhão pegava tudo o que estava girado igual a ele a menos de 12 m: muro, cerca, carreta ou caminhão parado em paralelo. Agora só some o que estiver dentro da caixa do caminhão, calculada a partir da origem dele vista do espelho no quadro anterior (ORIGIN_SEEN), nos eixos dele: até 1,7 m para cada lado, de −1,5 a 4,6 m de altura, e de 3,5 m à frente até rear_z + 0,5 atrás.
 2. Limitação: o jogo decide no processador o que desenhar em cada espelho, pelo que esse espelho vê. O que só a câmera veria (rente ao para-choque, escondido pela carroceria vista do espelho) pode não ser desenhado.
 - [ ] Muro ou carreta paralela atrás: aparecem na câmera? A barra do Scania mod continua sumida?
+
+## Bitrem e rodotrem: câmera da carga (06/12)
+Com 2 ou mais unidades engatadas (o dolly conta), a câmera sai de trás da última carreta e vai para cima da cabine, 1,6 m acima e 1,3 m atrás da cabeça do motorista, olhando para trás e para baixo (12°), para ver a composição inteira. Nesse modo não há linhas-guia, bip nem sensor (ray.rs `sensor_rays` devolve vazio com `trailer_units >= 2`). Os ajustes da câmera da carga ficam numa chave própria por caminhão (`carga:<id>`).
+Sensor ajustável: em Ajustar → Sensores, o jogador move o ponto do sensor para trás/frente, cima/baixo e para os lados (5 cm por toque, até 3 m), salvo por caminhão ou carreta, nos 3 últimos números da linha em `camera-de-re.txt`. Serve para carretas cujo próprio para-choque ou peça já disparava o sensor.
+- [ ] Bitrem/rodotrem: a câmera de cima da cabine mostra as carretas? Sem linha e sem bip?
+- [ ] Carreta simples e caminhão sozinho: continuam com linha, bip e sensor?
+- [ ] Ajustar → Sensores: mover para trás para de apitar à toa?

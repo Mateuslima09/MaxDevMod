@@ -157,6 +157,15 @@ pub fn parked_trailer() -> Option<Trailer> {
 }
 
 /// Additional trailers (`trailer.1`..=`trailer.3`) as the SDK last said (any thread).
+/// How many units are coupled behind the truck: the first trailer and those behind it (a rodotrem's dolly counts).
+pub fn trailer_units() -> u8 {
+    let first = u8::from(trailer().connected);
+    if first == 0 {
+        return 0;
+    }
+    first + extra_trailers().iter().filter(|t| t.connected).count() as u8
+}
+
 pub fn extra_trailers() -> [ExtraTrailer; EXTRA_TRAILERS_COUNT] {
     *EXTRA_TRAILERS.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -462,6 +471,10 @@ static SNAPSHOT: Mutex<Telemetry> = Mutex::new(Telemetry {
     hazard_lights: false,
     aux_front_lights: 0,
     aux_roof_lights: 0,
+    trailer_units: 0,
+    sensor_back: 0.0,
+    sensor_up: 0.0,
+    sensor_side: 0.0,
 });
 
 /// Where the driver's head is by default in the truck's cab (the "truck" configuration's `head.position`).
@@ -838,11 +851,9 @@ unsafe fn on_game_event(event: u32, info: *const c_void) {
                         suspension,
                         ..*snapshot
                     };
-                    // The parking sensors through the game's physics: this frame's rays asked for, the last read.
                     let mut published = published;
-                    crate::ray::frame(&mut published);
-                    published.mirror = crate::mirror::seen();
-                    published.camera_ready = crate::rear_camera::ready();
+                    published.trailer_units = trailer_units();
+                    // The sensors' and the camera's moves for this rig first: the rays start where the player put them.
                     [
                         published.camera_back,
                         published.camera_up,
@@ -851,7 +862,14 @@ unsafe fn on_game_event(event: u32, info: *const c_void) {
                         published.camera_wide,
                         published.camera_side,
                         published.camera_roll,
+                        published.sensor_back,
+                        published.sensor_up,
+                        published.sensor_side,
                     ] = crate::rear_camera::nudged(&published);
+                    // The parking sensors through the game's physics: this frame's rays asked for, the last read.
+                    crate::ray::frame(&mut published);
+                    published.mirror = crate::mirror::seen();
+                    published.camera_ready = crate::rear_camera::ready();
                     (published.float_on, published.float_seen, published.float_pose) = crate::float_screen::published(&published);
                     bridge.plugin.telemetry.write(&published);
                     let gb = GEARBOX.lock().unwrap_or_else(|e| e.into_inner()).snapshot(published.displayed_gear);

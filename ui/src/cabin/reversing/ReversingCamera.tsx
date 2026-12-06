@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { cabClock, type CameraNudge, hasVideoUnder, postToHost } from '../../shared/host'
 import { coverLiveMap } from '../maps/liveMap'
 import { mapFrameDue } from '../maps/frameCap'
@@ -111,8 +111,11 @@ function CameraScreen() {
   const host = useRef<HTMLDivElement>(null)
   const data = useMapData()
   const night = useLive((state) => (state.telemetry ? isNight(cabClock(state.telemetry, state.clockShift)) : true))
-  const guides = useReversingSettings((state) => state.guides)
-  const beeps = useReversingSettings((state) => state.beeps)
+  // A bitrem or rodotrem (owner 2026-12-06): the camera over the cab looking back along the rig, no guide lines,
+  // no sensors nor their beeps (behind so many units, folding as they turn, they only confuse).
+  const cargo = useLive((state) => (state.telemetry?.trailerUnits ?? 0) >= 2)
+  const guides = useReversingSettings((state) => state.guides) && !cargo
+  const beeps = useReversingSettings((state) => state.beeps) && !cargo
   const volume = useReversingSettings((state) => BEEP_VOLUMES[state.beepVolume] ?? 1)
   useEffect(() => beeper.setVolume(volume), [volume])
   const [muted, setMuted] = useState(false)
@@ -174,6 +177,7 @@ function CameraScreen() {
       const live = useLive.getState()
       const silent =
         !sound.current.beeps ||
+        (live.telemetry?.trailerUnits ?? 0) >= 2 ||
         sound.current.muted ||
         !live.telemetry ||
         live.telemetry.paused ||
@@ -206,9 +210,9 @@ function CameraScreen() {
       {mirror && <MirrorHole guides={guides} />}
       <div className="reversing-badge">
         <CameraGlyph />
-        <span>{text.reversing.title}</span>
+        <span>{cargo ? text.reversing.cargoTitle : text.reversing.title}</span>
         {/* Which it's on once the first frame says (not "Truck" for a moment on a trailer). */}
-        {frame && (
+        {frame && !cargo && (
           <span className="reversing-where">{frame.trailer ? text.reversing.onTrailer : text.reversing.onTruck}</span>
         )}
       </div>
@@ -227,17 +231,21 @@ function CameraScreen() {
               <AdjustGlyph />
             </button>
           )}
-          <button
-            type="button"
-            className={`reversing-mute${muted || !beeps ? ' off' : ''}`}
-            aria-label={muted ? text.reversing.unmute : text.reversing.mute}
-            onClick={() => setMuted(!muted)}
-          >
-            <SpeakerGlyph off={muted || !beeps} />
-          </button>
+          {!cargo && (
+            <button
+              type="button"
+              className={`reversing-mute${muted || !beeps ? ' off' : ''}`}
+              aria-label={muted ? text.reversing.unmute : text.reversing.mute}
+              onClick={() => setMuted(!muted)}
+            >
+              <SpeakerGlyph off={muted || !beeps} />
+            </button>
+          )}
         </div>
         {adjusting && mirror ? (
-          <AdjustPad done={() => setAdjusting(false)} />
+          <AdjustPad done={() => setAdjusting(false)} sensors={!cargo} />
+        ) : cargo ? (
+          <div className="reversing-distance clear">{text.reversing.cargoNote}</div>
         ) : (
           <>
             <SensorDiagram frame={frame} />
@@ -416,8 +424,9 @@ function nudgeText(metres: number, decimal: string): string {
  * (turning it, too: the phone's Câmera de Ré app); the plugin keeps it for the truck or
  * trailer it's on (rear_camera.rs `nudged`) and says where it is now (the telemetry's `cameraBack`, `cameraUp`).
  */
-function AdjustPad({ done }: { done: () => void }) {
+function AdjustPad({ done, sensors }: { done: () => void; sensors: boolean }) {
   const text = useText()
+  const [which, setWhich] = useState<'camera' | 'sensors'>('camera')
   const back = useLive((state) => state.telemetry?.cameraBack ?? 0)
   const up = useLive((state) => state.telemetry?.cameraUp ?? 0)
   const side = useLive((state) => state.telemetry?.cameraSide ?? 0)
@@ -425,9 +434,20 @@ function AdjustPad({ done }: { done: () => void }) {
   const press = (action: CameraNudge) => postToHost({ type: 'cameraNudge', action })
   const words = text.reversing
   const rollText = `${roll > 0 ? '+' : roll < 0 ? '−' : ''}${Math.abs(Math.round(roll * 10) / 10)}°`
+  const tabs = sensors ? (
+    <div className="reversing-adjust-row">
+      <button type="button" className={which === 'camera' ? '' : 'quiet'} onClick={() => setWhich('camera')}>
+        {words.adjust}
+      </button>
+      <button type="button" className={which === 'sensors' ? '' : 'quiet'} onClick={() => setWhich('sensors')}>
+        {words.adjustSensors}
+      </button>
+    </div>
+  ) : null
+  if (sensors && which === 'sensors') return <SensorPad tabs={tabs} done={done} />
   return (
     <div className="reversing-adjust-pad">
-      <strong>{words.adjust}</strong>
+      {tabs ?? <strong>{words.adjust}</strong>}
       <div className="reversing-adjust-row">
         <button type="button" onClick={() => press('back')}>
           {words.adjustBack}
@@ -481,6 +501,61 @@ function AdjustPad({ done }: { done: () => void }) {
         </button>
       </div>
       <small>{words.adjustNote}</small>
+    </div>
+  )
+}
+
+/**
+ * The parking sensors moved by hand (owner 2026-12-06: on some trailers they always saw something, the rays starting
+ * inside its body): further back or forward, higher or lower, to the sides, 5 cm a press, kept for the truck or
+ * trailer (rear_camera.rs `nudge`, ray.rs `sensor_rays`).
+ */
+function SensorPad({ tabs, done }: { tabs: ReactNode; done: () => void }) {
+  const text = useText()
+  const back = useLive((state) => state.telemetry?.sensorBack ?? 0)
+  const up = useLive((state) => state.telemetry?.sensorUp ?? 0)
+  const side = useLive((state) => state.telemetry?.sensorSide ?? 0)
+  const press = (action: CameraNudge) => postToHost({ type: 'cameraNudge', action })
+  const words = text.reversing
+  return (
+    <div className="reversing-adjust-pad">
+      {tabs}
+      <div className="reversing-adjust-row">
+        <button type="button" onClick={() => press('sensorBack')}>
+          {words.adjustBack}
+        </button>
+        <button type="button" onClick={() => press('sensorForward')}>
+          {words.adjustForward}
+        </button>
+      </div>
+      <span className="reversing-adjust-value">{nudgeText(back, text.decimal)}</span>
+      <div className="reversing-adjust-row">
+        <button type="button" onClick={() => press('sensorUp')}>
+          {words.adjustUp}
+        </button>
+        <button type="button" onClick={() => press('sensorDown')}>
+          {words.adjustDown}
+        </button>
+      </div>
+      <span className="reversing-adjust-value">{nudgeText(up, text.decimal)}</span>
+      <div className="reversing-adjust-row">
+        <button type="button" onClick={() => press('sensorLeft')}>
+          {words.adjustLeft}
+        </button>
+        <button type="button" onClick={() => press('sensorRight')}>
+          {words.adjustRight}
+        </button>
+      </div>
+      <span className="reversing-adjust-value">{nudgeText(side, text.decimal)}</span>
+      <div className="reversing-adjust-row">
+        <button type="button" className="quiet" onClick={() => press('sensorReset')}>
+          {words.adjustReset}
+        </button>
+        <button type="button" className="quiet" onClick={done}>
+          {words.adjustDone}
+        </button>
+      </div>
+      <small>{words.sensorsNote}</small>
     </div>
   )
 }

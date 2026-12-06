@@ -1955,6 +1955,13 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                         "rollRight" => westplay_shared::CAMERA_NUDGE_ROLL_RIGHT,
                         "backFar" => westplay_shared::CAMERA_NUDGE_BACK_FAR,
                         "forwardFar" => westplay_shared::CAMERA_NUDGE_FORWARD_FAR,
+                        "sensorBack" => westplay_shared::SENSOR_NUDGE_BACK,
+                        "sensorForward" => westplay_shared::SENSOR_NUDGE_FORWARD,
+                        "sensorUp" => westplay_shared::SENSOR_NUDGE_UP,
+                        "sensorDown" => westplay_shared::SENSOR_NUDGE_DOWN,
+                        "sensorLeft" => westplay_shared::SENSOR_NUDGE_LEFT,
+                        "sensorRight" => westplay_shared::SENSOR_NUDGE_RIGHT,
+                        "sensorReset" => westplay_shared::SENSOR_NUDGE_RESET,
                         _ => 0,
                     };
                     if press != 0 {
@@ -3596,6 +3603,7 @@ mod tests {
                 "wallpaper": null,
                 "iconSet": null,
                 "iconStyle": "auto",
+                "intro": "ignicao",
                 "equalizer": { "bass": 0, "mid": 0, "treble": 0 },
                 "equalizerCustom": false,
                 "characterPerson": 0,

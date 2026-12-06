@@ -86,6 +86,14 @@ export interface Telemetry {
   cameraTurn?: number
   cameraWide?: number
   cameraRoll?: number
+  /** How many units are coupled behind the truck: 1 a trailer of its own, 2 a bitrem, 3 a rodotrem (its dolly counts).
+   * From 2 the reversing screen shows the camera over the cab, without guide lines nor sensors. Missing from an
+   * older plugin. */
+  trailerUnits?: number
+  /** The parking sensors as the player moved them for this truck or trailer (metres: further back, higher, right). */
+  sensorBack?: number
+  sensorUp?: number
+  sensorSide?: number
   /** MaxDevMod's floating screen (float_screen.rs): switched on, drawn lately (the camera in the cab), and its move in
    * this truck (metres right, up, forward; degrees turned right, tilted up, rolled right). Missing from an older plugin. */
   floatOn?: boolean
@@ -221,6 +229,13 @@ export type CameraNudge =
   | 'rollRight'
   | 'wider'
   | 'narrower'
+  | 'sensorBack'
+  | 'sensorForward'
+  | 'sensorUp'
+  | 'sensorDown'
+  | 'sensorLeft'
+  | 'sensorRight'
+  | 'sensorReset'
 
 
 /** Text typed, or a key with a meaning of its own. */

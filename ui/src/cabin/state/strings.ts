@@ -469,6 +469,12 @@ export interface Strings {
     adjustReset: string
     adjustDone: string
     adjustNote: string
+    /** A bitrem or rodotrem: the camera over the cab, without sensors (owner 2026-12-06). */
+    cargoTitle: string
+    cargoNote: string
+    /** The sensors moved by hand (owner 2026-12-06: on some trailers they always saw something). */
+    adjustSensors: string
+    sensorsNote: string
   }
   settings: {
     appearance: string
@@ -1028,6 +1034,10 @@ export const STRINGS: Record<Language, Strings> = {
       adjustReset: 'Default',
       adjustDone: 'Done',
       adjustNote: 'Kept for this truck or trailer.',
+      cargoTitle: 'Load Camera',
+      cargoNote: 'B-double / road train: no sensors',
+      adjustSensors: 'Sensors',
+      sensorsNote: 'Move them if they always see something.',
     },
     settings: {
       appearance: 'Appearance',
@@ -1593,6 +1603,10 @@ export const STRINGS: Record<Language, Strings> = {
       adjustReset: 'Padrão',
       adjustDone: 'Pronto',
       adjustNote: 'Fica guardado para este caminhão ou carreta.',
+      cargoTitle: 'Câmera da Carga',
+      cargoNote: 'Bitrem / rodotrem: sem sensor',
+      adjustSensors: 'Sensores',
+      sensorsNote: 'Mude de lugar se eles sempre veem alguma coisa.',
     },
     settings: {
       appearance: 'Aparência',
@@ -2159,6 +2173,10 @@ export const STRINGS: Record<Language, Strings> = {
       adjustReset: 'Varsayılan',
       adjustDone: 'Tamam',
       adjustNote: 'Bu kamyon veya dorse için saklanır.',
+      cargoTitle: 'Yük Kamerası',
+      cargoNote: 'Çoklu dorse: sensör yok',
+      adjustSensors: 'Sensörler',
+      sensorsNote: 'Hep bir şey görüyorlarsa yerlerini değiştirin.',
     },
     settings: {
       appearance: 'Görünüm',

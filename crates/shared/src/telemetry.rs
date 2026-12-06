@@ -343,6 +343,15 @@ pub const CAMERA_NUDGE_ROLL_LEFT: u32 = 14;
 pub const CAMERA_NUDGE_ROLL_RIGHT: u32 = 15;
 pub const CAMERA_NUDGE_BACK_FAR: u32 = 16;
 pub const CAMERA_NUDGE_FORWARD_FAR: u32 = 17;
+/// The parking sensors moved by the player (owner 2026-12-06: on some trailers they always saw something), 5 cm a
+/// press: further back or forward, higher or lower, to the left or right, or where they go by themselves.
+pub const SENSOR_NUDGE_BACK: u32 = 18;
+pub const SENSOR_NUDGE_FORWARD: u32 = 19;
+pub const SENSOR_NUDGE_UP: u32 = 20;
+pub const SENSOR_NUDGE_DOWN: u32 = 21;
+pub const SENSOR_NUDGE_LEFT: u32 = 22;
+pub const SENSOR_NUDGE_RIGHT: u32 = 23;
+pub const SENSOR_NUDGE_RESET: u32 = 24;
 
 /// The virtual mirrors shown (`HostBlock::virtual_mirrors`): none, the right one only, the left one only, both.
 pub const VIRTUAL_MIRRORS_NONE: u32 = 1;
@@ -496,6 +505,15 @@ pub struct Telemetry {
     /// Front & roof auxiliary lights (`0` = off, `1` = dimmed, `2` = full).
     pub aux_front_lights: u8,
     pub aux_roof_lights: u8,
+    /// How many units are coupled behind the truck (the SDK's `trailer.0` to `trailer.3`): 1 a trailer of its own, 2
+    /// a bitrem, 3 a rodotrem (its dolly counts); 0 none. From 2 on the reversing screen shows the camera over the
+    /// cab looking back along them, without guide lines nor sensors (owner 2026-12-06).
+    pub trailer_units: u8,
+    /// The parking sensors as the player moved them for this truck or trailer (metres: further back, higher, to the
+    /// right; `SENSOR_NUDGE_*`).
+    pub sensor_back: f32,
+    pub sensor_up: f32,
+    pub sensor_side: f32,
 }
 
 /// Identity of the current truck, from the SDK's "truck" configuration.
