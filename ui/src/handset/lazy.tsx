@@ -17,3 +17,6 @@ export const SpotifyApp = lazy(() =>
 )
 
 export const Keyboard = lazy(() => import('../cabin/keyboard/Keyboard').then((m) => ({ default: m.Keyboard })))
+
+// YouTube (its look, its own font): loaded as it's first opened.
+export const YouTubeApp = lazy(() => import('./youtube/YouTubeApp').then((m) => ({ default: m.IpadYouTubeApp })))

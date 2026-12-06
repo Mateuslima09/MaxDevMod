@@ -1,0 +1,815 @@
+/*
+ * YouTube on the phone/iPad in the game (youtube/YouTubeApp.tsx): YouTube's own look, light or dark as the phone
+ * is (Settings › Appearance). Rewritten 2026-12-06.
+ *
+ * Light on the game: every change on this page is a new picture sent to the game (the host's capture sends one
+ * only when something changed), so nothing here moves on its own for long. No endless animation (no shimmer on the
+ * placeholders, the "playing" bars still), short fades only, and the cards far off screen are left undrawn
+ * (content-visibility) so a long list scrolls as lightly as a short one.
+ */
+
+.yt-app {
+  --yt-bg: #0f0f0f;
+  --yt-bar: #0f0f0f;
+  --yt-raised: rgb(255 255 255 / 0.1);
+  --yt-raised-hover: rgb(255 255 255 / 0.16);
+  --yt-panel: #1b1b1b;
+  --yt-text: #f1f1f1;
+  --yt-text-2: #aaaaaa;
+  --yt-line: rgb(255 255 255 / 0.1);
+  --yt-skeleton: #262626;
+  --yt-chip-on-bg: #f1f1f1;
+  --yt-chip-on-fg: #0f0f0f;
+  --yt-red: #ff0033;
+  --yt-blue: #3ea6ff;
+  --yt-blue-bg: rgb(62 166 255 / 0.15);
+  --yt-shadow: 0 10px 30px rgb(0 0 0 / 0.55);
+
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  color: var(--yt-text);
+  background: transparent;
+  font-family: 'Roboto Variable', 'Inter Variable', system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.appearance-light .yt-app {
+  --yt-bg: #ffffff;
+  --yt-bar: #ffffff;
+  --yt-raised: rgb(0 0 0 / 0.05);
+  --yt-raised-hover: rgb(0 0 0 / 0.1);
+  --yt-panel: #f7f7f7;
+  --yt-text: #0f0f0f;
+  --yt-text-2: #606060;
+  --yt-line: rgb(0 0 0 / 0.1);
+  --yt-skeleton: #ececec;
+  --yt-chip-on-bg: #0f0f0f;
+  --yt-chip-on-fg: #ffffff;
+  --yt-blue: #065fd4;
+  --yt-blue-bg: rgb(6 95 212 / 0.1);
+  --yt-shadow: 0 10px 30px rgb(0 0 0 / 0.18);
+}
+
+.yt-app button {
+  font: inherit;
+  color: inherit;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.yt-app svg {
+  display: block;
+  flex: none;
+}
+
+/* ---------- The phone's frame around YouTube (its video is under the page, seen through the hole) ---------- */
+
+.handset.is-ipad.on-youtube {
+  background: none;
+  box-shadow:
+    inset 0 0 0 1.5px rgb(255 255 255 / 0.22),
+    inset 0 0 0 14px #16171b;
+}
+
+.handset.on-youtube:not(.is-ipad) {
+  background: none;
+  box-shadow:
+    inset 0 0 0 1.5px rgb(255 255 255 / 0.18),
+    inset 0 0 0 7px #1b1c20;
+}
+
+.handset-screen.on-youtube {
+  background: transparent;
+  color: #f1f1f1;
+}
+
+.handset-screen.on-youtube .ios-status {
+  background: #0f0f0f;
+}
+
+.handset.appearance-light .handset-screen.on-youtube {
+  color: #0f0f0f;
+}
+
+.handset.appearance-light .handset-screen.on-youtube .ios-status {
+  background: #ffffff;
+}
+
+.ios-icon-youtube {
+  background: #ffffff;
+  color: #ff0000;
+}
+
+.ios-app-screen.is-youtube {
+  animation: none;
+  background: transparent;
+}
+
+.ios-content-youtube {
+  gap: 0;
+  padding: 0 !important;
+  overflow: hidden;
+  background: transparent;
+}
+
+/* ---------- Top bar ---------- */
+
+.yt-app .yt-header {
+  position: relative;
+  z-index: 5;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 46px;
+  padding: 0 8px 0 4px;
+  background: var(--yt-bar);
+  border-bottom: 1px solid var(--yt-line);
+}
+
+.yt-app .yt-back {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+
+.yt-app .yt-back svg {
+  width: 20px;
+  height: 20px;
+}
+
+.yt-app .yt-back:active {
+  background: var(--yt-raised);
+}
+
+/* The logo only where there's room for it (the iPad). */
+.yt-app .yt-logo {
+  display: none;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  margin-right: 4px;
+  letter-spacing: -0.04em;
+  font-size: 17px;
+}
+
+.yt-app .yt-logo svg {
+  width: 26px;
+  height: 18px;
+}
+
+.handset.is-ipad .yt-logo {
+  display: inline-flex;
+}
+
+.yt-app .yt-search {
+  flex: 1;
+  min-width: 0;
+}
+
+.yt-app .yt-search .text-field,
+.yt-app .yt-search-native {
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 17px;
+  background: var(--yt-raised);
+  color: var(--yt-text);
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: text;
+  border: 1px solid transparent;
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease;
+}
+
+.yt-app .yt-search .text-field svg,
+.yt-app .yt-search-native svg {
+  width: 15px;
+  height: 15px;
+  color: var(--yt-text-2);
+}
+
+.yt-app .yt-search .text-field.typing {
+  border-color: var(--yt-blue);
+  background: var(--yt-bg);
+}
+
+.yt-app .yt-search .text-field-text {
+  font-size: 13px;
+  line-height: 1.2;
+}
+
+.yt-app .yt-search .text-field-clear {
+  width: 20px;
+  height: 20px;
+}
+
+.yt-app .yt-search-native input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.yt-app .yt-out-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 10px 0 8px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--yt-raised);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.yt-app .yt-out-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+.yt-app .yt-out-btn.is-device {
+  background: var(--yt-blue-bg);
+  color: var(--yt-blue);
+}
+
+/* The phone's top bar is narrow: the sound's button shows its picture alone (its name is under the video). */
+.handset:not(.is-ipad) .yt-out-btn {
+  width: 32px;
+  padding: 0;
+  justify-content: center;
+}
+
+.handset:not(.is-ipad) .yt-out-btn span {
+  display: none;
+}
+
+.yt-app .yt-account {
+  position: relative;
+  flex: none;
+}
+
+.yt-app .yt-avatar-btn {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  overflow: hidden;
+  background: #7b1fa2;
+  color: #fff !important;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.yt-app .yt-avatar-btn img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.yt-app .yt-signin {
+  flex: none;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--yt-line);
+  border-radius: 16px;
+  background: transparent;
+  color: var(--yt-blue) !important;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.yt-app .yt-signin.is-solid {
+  border-color: transparent;
+  background: var(--yt-blue);
+  color: #fff !important;
+}
+
+.appearance-dark .yt-signin.is-solid {
+  color: #0f0f0f !important;
+}
+
+.yt-app .yt-signin:disabled {
+  opacity: 0.6;
+}
+
+.yt-app .yt-menu-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 19;
+}
+
+.yt-app .yt-menu {
+  position: absolute;
+  top: 38px;
+  right: 0;
+  z-index: 20;
+  min-width: 120px;
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--yt-panel);
+  box-shadow: var(--yt-shadow);
+  border: 1px solid var(--yt-line);
+  animation: yt-pop 140ms ease-out;
+}
+
+.yt-app .yt-menu button {
+  width: 100%;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.yt-app .yt-menu button:active {
+  background: var(--yt-raised);
+}
+
+/* ---------- The video (in the game: a hole in the page, YouTube's player under it) ---------- */
+
+.yt-app .yt-stage {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  background: transparent;
+}
+
+.yt-app .yt-hole {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 298px;
+  background: transparent;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.yt-app .yt-hole.is-remote {
+  background: #000;
+}
+
+.yt-app .yt-poster {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: #000;
+}
+
+/* Loading: a still ring (a spinning one would send the game a new picture every frame). */
+.yt-app .yt-buffering {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 34px;
+  height: 34px;
+  margin: -17px 0 0 -17px;
+  border-radius: 50%;
+  border: 3px solid rgb(255 255 255 / 0.25);
+  border-top-color: #fff;
+}
+
+.yt-app .yt-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 8px 10px 6px;
+  background: linear-gradient(
+    180deg,
+    rgb(0 0 0 / 0.62) 0%,
+    rgb(0 0 0 / 0.18) 38%,
+    rgb(0 0 0 / 0.18) 60%,
+    rgb(0 0 0 / 0.72) 100%
+  );
+  color: #fff;
+  opacity: 1;
+  transition: opacity 180ms ease;
+}
+
+.yt-app .yt-overlay.is-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.yt-app .yt-overlay-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.yt-app .yt-overlay-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.5);
+}
+
+.yt-app .yt-overlay-mid {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+}
+
+.yt-app .yt-round-btn {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.42);
+  color: #fff !important;
+  cursor: pointer;
+  transition:
+    transform 100ms ease,
+    background-color 120ms ease;
+}
+
+.yt-app .yt-round-btn svg {
+  width: 22px;
+  height: 22px;
+}
+
+.yt-app .yt-round-btn.is-small {
+  width: 30px;
+  height: 30px;
+}
+
+.yt-app .yt-round-btn.is-small svg {
+  width: 16px;
+  height: 16px;
+}
+
+.yt-app .yt-round-btn.is-main {
+  width: 54px;
+  height: 54px;
+  background: rgb(0 0 0 / 0.5);
+}
+
+.yt-app .yt-round-btn.is-main svg {
+  width: 28px;
+  height: 28px;
+}
+
+.yt-app .yt-round-btn:active {
+  transform: scale(0.9);
+  background: rgb(0 0 0 / 0.65);
+}
+
+.yt-app .yt-overlay-bot {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.yt-app .yt-progress-row {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.yt-app .yt-scrub {
+  position: relative;
+  padding: 8px 0;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.yt-app .yt-scrub-track {
+  height: 3px;
+  border-radius: 99px;
+  background: rgb(255 255 255 / 0.3);
+  overflow: hidden;
+  transition: height 120ms ease;
+}
+
+.yt-app .yt-scrub.is-dragging .yt-scrub-track {
+  height: 5px;
+}
+
+.yt-app .yt-scrub-fill {
+  height: 100%;
+  background: var(--yt-red);
+  transform-origin: left center;
+}
+
+/* Between the reports (a second apart) the bar runs on smoothly, only while the controls show. */
+.yt-app .yt-scrub.is-running:not(.is-dragging) .yt-scrub-fill {
+  transition: transform 1s linear;
+}
+
+.yt-app .yt-scrub-knob {
+  position: absolute;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border-radius: 50%;
+  background: var(--yt-red);
+  transform: scale(0.75);
+  transition: transform 120ms ease;
+}
+
+.yt-app .yt-scrub.is-running:not(.is-dragging) .yt-scrub-knob {
+  transition:
+    left 1s linear,
+    transform 120ms ease;
+}
+
+.yt-app .yt-scrub.is-dragging .yt-scrub-knob {
+  transform: scale(1.15);
+}
+
+.yt-app .yt-time {
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.6);
+}
+
+.yt-app .yt-live-dot {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--yt-red);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.yt-app .yt-qual-wrap {
+  position: relative;
+  flex: none;
+  margin-bottom: 1px;
+}
+
+.yt-app .yt-chip-btn {
+  height: 24px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 12px;
+  background: rgb(0 0 0 / 0.5);
+  color: #fff !important;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.yt-app .yt-qual-menu {
+  position: absolute;
+  bottom: 30px;
+  right: 0;
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 96px;
+  padding: 5px;
+  border-radius: 12px;
+  background: rgb(28 28 28 / 0.97);
+  box-shadow: 0 10px 28px rgb(0 0 0 / 0.6);
+  animation: yt-pop 140ms ease-out;
+}
+
+.yt-app .yt-qual-menu button {
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #f1f1f1 !important;
+  font-size: 12px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.yt-app .yt-qual-menu button.active {
+  background: rgb(255 255 255 / 0.16);
+  font-weight: 700;
+}
+
+/* Under the video: title, play, sound. */
+.yt-app .yt-now {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px 10px;
+  background: var(--yt-bg);
+  border-bottom: 1px solid var(--yt-line);
+}
+
+.yt-app .yt-now-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.yt-app .yt-now-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.yt-app .yt-now-copy strong {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.yt-app .yt-now-copy span {
+  font-size: 11.5px;
+  color: var(--yt-text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.yt-app .yt-now-play {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--yt-chip-on-bg);
+  color: var(--yt-chip-on-fg) !important;
+  cursor: pointer;
+  transition: transform 100ms ease;
+}
+
+.yt-app .yt-now-play svg {
+  width: 20px;
+  height: 20px;
+}
+
+.yt-app .yt-now-play:active {
+  transform: scale(0.92);
+}
+
+.yt-app .yt-now-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.yt-app .yt-out-pill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 11px 0 9px;
+  border: 0;
+  border-radius: 15px;
+  background: var(--yt-raised);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.yt-app .yt-out-pill svg {
+  width: 15px;
+  height: 15px;
+}
+
+.yt-app .yt-out-pill.is-device {
+  background: var(--yt-blue-bg);
+  color: var(--yt-blue) !important;
+}
+
+.yt-app .yt-volume {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 8px 0 4px;
+  border-radius: 15px;
+  background: var(--yt-raised);
+}
+
+.yt-app .yt-vol-btn,
+.yt-app .yt-vol-step {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.yt-app .yt-vol-btn svg {
+  width: 17px;
+  height: 17px;
+}
+
+.yt-app .yt-vol-btn:active,
+.yt-app .yt-vol-step:active {
+  background: var(--yt-raised-hover);
+}
+
+.yt-app .yt-vol-slider {
+  flex: 1;
+  min-width: 30px;
+  height: 18px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.yt-app .yt-vol-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 99px;
+  background: linear-gradient(90deg, var(--yt-text) var(--yt-vol, 50%), var(--yt-raised-hover) var(--yt-vol, 50%));
+}
+
+.yt-app .yt-vol-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-top: -4px;
+  border-radius: 50%;
+  background: var(--yt-text);
+}
+
+.yt-app .yt-vol-pct {
+  flex: none;
+  min-width: 30px;
+  font-size: 11px;
+  font-weight: 600;
+  text-align: right;
+  color: var(--yt-text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.handset:not(.is-ipad) .yt-vol-step {
+  display: none;
+}

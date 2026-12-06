@@ -47,7 +47,6 @@ import { ServicesApp } from './ServicesApp'
 import { SERVICES_WORDS } from './servicesWords'
 import { Notifications } from './notifications'
 import { TikTokApp } from './TikTokApp'
-import { IpadYouTubeApp } from './IpadYouTubeApp'
 import { SideKeys } from './SideKeys'
 import { SuspensionApp, SUSPENSION_WORDS } from './SuspensionApp'
 import { FloatScreenApp, FLOAT_SCREEN_WORDS } from './FloatScreenApp'
@@ -63,7 +62,7 @@ import { ScrollThumb } from './ScrollThumb'
 import { Scaled } from './Scaled'
 import { ScreenFitList } from './ScreenFitList'
 import { installDragScroll } from '../cabin/shell/dragScroll'
-import { Keyboard, MapView, SpotifyApp, YouTubeMusicApp } from './lazy'
+import { Keyboard, MapView, SpotifyApp, YouTubeApp, YouTubeMusicApp } from './lazy'
 import '../cabin/dashboard/dashboard.css'
 import '../cabin/apps/apps.css'
 
@@ -256,11 +255,9 @@ export function HandsetApp({ remote }: { remote: boolean }) {
               {app === 'photoCamera' && <PhotoCameraApp language={language === 'pt' ? 'pt' : 'en'} />}
               {app === 'gallery' && <GalleryApp language={language === 'pt' ? 'pt' : 'en'} />}
               {app === 'youtube' && (
-                <IpadYouTubeApp
-                  language={language === 'pt' ? 'pt' : 'en'}
-                  remote={remote}
-                  onHome={home}
-                />
+                <Suspense fallback={null}>
+                  <YouTubeApp language={language === 'pt' ? 'pt' : 'en'} remote={remote} onHome={home} />
+                </Suspense>
               )}
               {app === 'floatScreen' && (
                 <FloatScreenApp

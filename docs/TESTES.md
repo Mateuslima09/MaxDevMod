@@ -23,6 +23,7 @@ Jogando (ETS2, Eldorado):
 - [ ] 6. **Maps** mostra o mapa do Eldorado (Mapa Vivo), com a inclinação e as cores novas.
 - [ ] 6b. **GPS fora da estrada**: com uma rota, sair um pouco da estrada (pátio, gramado): a rota continua no Maps.
 - [ ] 7. **Celular do jogo** (Alt+4) abre; chega uma **notificação** (Nupay, frete ou caminhão).
+- [ ] 7b. **YouTube no celular** (Alt+4): tocar um vídeo, rolar a lista e trocar Ajustes › Aparência entre claro e escuro; o jogo não deve perder FPS com o vídeo tocando.
 - [ ] 8. No Launcher, com o jogo aberto: **trocar o papel de parede** (Multimídia) muda a tela na hora; **Contas** deixa
       entrar e sair sem fechar nada.
 - [ ] 9. **Modo Personagem** (F8): descer do caminhão, andar, voltar.
@@ -70,6 +71,7 @@ Se o item 4 falhar (o jogo abrir o app antigo ou nada), volte para o app antigo 
 | Aviso de radar | 16 | [radar/TESTES.md](radar/TESTES.md) |
 | Volante pelo celular | 49 | [volante/TESTES.md](volante/TESTES.md) |
 | TikTok e LIVE | 37 | [tiktok/TESTES.md](tiktok/TESTES.md) |
+| YouTube no celular/iPad (refeito em 06/12: mais leve, tema claro) | 19 | [youtube-celular/TESTES.md](youtube-celular/TESTES.md) |
 | Notificações no celular do jogo | 24 | [notificacoes/TESTES.md](notificacoes/TESTES.md) |
 | Tela do caminhão (mapa escondido) | 6 | [tela-do-caminhao/TESTES.md](tela-do-caminhao/TESTES.md) |
 | GPS do Maps (rota fora da estrada, estradas do Mapa Vivo) | 7 | [gps/TESTES.md](gps/TESTES.md) |

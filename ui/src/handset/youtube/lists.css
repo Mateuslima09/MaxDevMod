@@ -1,0 +1,656 @@
+/* YouTube on the phone/iPad: the lists under the video (youtube.css says why nothing here moves for long). */
+
+/* ---------- The lists under it ---------- */
+
+.yt-app .yt-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  padding: 0 12px 36px;
+  background: var(--yt-bg);
+  scrollbar-width: none;
+}
+
+.yt-app .yt-body::-webkit-scrollbar {
+  display: none;
+}
+
+.yt-app .yt-page {
+  display: flex;
+  flex-direction: column;
+}
+
+.yt-app .yt-page[hidden] {
+  display: none;
+}
+
+/* The chips: the tabs, then YouTube's topics, in one sliding row that stays at the top as the list scrolls. */
+.yt-app .yt-rail,
+.yt-app .yt-subhead {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  margin: 0 -12px;
+  padding: 10px 12px 10px;
+  background: var(--yt-bg);
+}
+
+.yt-app .yt-rail {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.yt-app .yt-rail::-webkit-scrollbar {
+  display: none;
+}
+
+.yt-app .yt-rail-sep {
+  flex: none;
+  width: 1px;
+  height: 22px;
+  background: var(--yt-line);
+}
+
+.yt-app .yt-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--yt-raised);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    transform 100ms ease;
+}
+
+.yt-app .yt-chip svg {
+  width: 15px;
+  height: 15px;
+}
+
+.yt-app .yt-chip:hover {
+  background: var(--yt-raised-hover);
+}
+
+.yt-app .yt-chip:active {
+  transform: scale(0.96);
+}
+
+.yt-app .yt-chip.active {
+  background: var(--yt-chip-on-bg);
+  color: var(--yt-chip-on-fg) !important;
+}
+
+.yt-app .yt-chip.is-outline {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--yt-line);
+  border-radius: 16px;
+}
+
+.yt-app .yt-chip.is-outline svg {
+  color: var(--yt-text-2);
+}
+
+.yt-app .yt-subhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.yt-app .yt-subhead-title {
+  min-width: 0;
+  font-size: 16px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A new page comes in with a short fade (once, as it opens). */
+.yt-app .yt-content {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 2px;
+  animation: yt-in 200ms ease-out;
+}
+
+@keyframes yt-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@keyframes yt-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+.yt-app .yt-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.yt-app .yt-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.yt-app .yt-section-title {
+  margin-top: 4px;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.yt-app .yt-link-btn {
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--yt-blue) !important;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.yt-app .yt-welcome {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 10px 12px;
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--yt-panel);
+  border: 1px solid var(--yt-line);
+}
+
+.yt-app .yt-welcome-mark svg {
+  width: 40px;
+  height: 28px;
+}
+
+.yt-app .yt-welcome-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.yt-app .yt-welcome-copy strong {
+  font-size: 15px;
+}
+
+.yt-app .yt-welcome-copy span {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--yt-text-2);
+}
+
+.yt-app .yt-welcome .yt-signin {
+  grid-column: 1 / -1;
+  height: 36px;
+  border-radius: 18px;
+}
+
+.yt-app .yt-topics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Cards: the picture across, the channel's face, two lines of title (one a row on the phone, two on the iPad). */
+.yt-app .yt-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px 12px;
+}
+
+.handset.is-ipad .yt-grid {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.yt-app .yt-card {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 260px;
+  transition: transform 100ms ease;
+}
+
+.handset.is-ipad .yt-card {
+  contain-intrinsic-size: auto 210px;
+}
+
+.yt-app .yt-card:active {
+  transform: scale(0.98);
+}
+
+.yt-app .yt-thumb {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 12px;
+  background: var(--yt-skeleton);
+  overflow: hidden;
+}
+
+.yt-app .yt-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  opacity: 0;
+  transition: opacity 220ms ease;
+}
+
+.yt-app .yt-thumb img[data-loaded] {
+  opacity: 1;
+}
+
+.yt-app .yt-badge {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 0.8);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.yt-app .yt-badge.is-live {
+  background: var(--yt-red);
+  font-weight: 700;
+}
+
+.yt-app .yt-badge.is-playing {
+  background: var(--yt-red);
+}
+
+/* The "playing" bars: still on purpose (see the top of this file). */
+.yt-app .yt-eq {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 1.5px;
+  height: 9px;
+}
+
+.yt-app .yt-eq b {
+  width: 2px;
+  height: 100%;
+  border-radius: 1px;
+  background: currentColor;
+}
+
+.yt-app .yt-eq b:nth-child(1) {
+  height: 55%;
+}
+
+.yt-app .yt-eq b:nth-child(3) {
+  height: 75%;
+}
+
+.yt-app .yt-thumb-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: rgb(255 255 255 / 0.35);
+}
+
+.yt-app .yt-thumb-progress span {
+  display: block;
+  height: 100%;
+  background: var(--yt-red);
+  transform-origin: left center;
+}
+
+.yt-app .yt-card.is-playing .yt-thumb {
+  box-shadow: 0 0 0 2px var(--yt-red);
+}
+
+.yt-app .yt-card-info {
+  display: flex;
+  gap: 10px;
+  min-width: 0;
+  padding: 0 2px;
+}
+
+.yt-app .yt-avatar {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--yt-skeleton);
+}
+
+.handset.is-ipad .yt-avatar {
+  width: 30px;
+  height: 30px;
+}
+
+.yt-app .yt-avatar.is-letter {
+  display: grid;
+  place-items: center;
+  color: var(--yt-text-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.yt-app .yt-card-text,
+.yt-app .yt-row-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.yt-app .yt-card-title {
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.handset.is-ipad .yt-card-title {
+  font-size: 13px;
+}
+
+.yt-app .yt-card-meta {
+  font-size: 11.5px;
+  line-height: 1.3;
+  color: var(--yt-text-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* Rows: a small picture, the title beside it (Up next, History, as a search is typed). */
+.yt-app .yt-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.yt-app .yt-row {
+  display: grid;
+  grid-template-columns: 144px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 81px;
+  transition: transform 100ms ease;
+}
+
+.handset:not(.is-ipad) .yt-row {
+  grid-template-columns: 128px minmax(0, 1fr);
+}
+
+.handset.is-ipad .yt-row {
+  grid-template-columns: 176px minmax(0, 1fr);
+  contain-intrinsic-size: auto 99px;
+}
+
+.yt-app .yt-row:active {
+  transform: scale(0.985);
+}
+
+.yt-app .yt-row .yt-thumb {
+  border-radius: 8px;
+}
+
+.yt-app .yt-row .yt-badge {
+  right: 4px;
+  bottom: 4px;
+  font-size: 10px;
+  line-height: 14px;
+}
+
+.yt-app .yt-row.is-playing .yt-card-title {
+  color: var(--yt-red);
+}
+
+.yt-app .yt-row .yt-card-title {
+  font-size: 13px;
+}
+
+/* The shapes of what's coming (still: see the top of this file). */
+.yt-app .is-skeleton {
+  pointer-events: none;
+}
+
+.yt-app .is-skeleton .yt-avatar {
+  display: block;
+}
+
+.yt-app .yt-sk-line {
+  display: block;
+  height: 11px;
+  width: 92%;
+  border-radius: 6px;
+  background: var(--yt-skeleton);
+}
+
+.yt-app .yt-sk-line.is-short {
+  width: 58%;
+}
+
+.yt-app .yt-row .yt-sk-line {
+  margin-top: 3px;
+}
+
+/* Channels and playlists found by a search, before its videos. */
+.yt-app .yt-shelf {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin: 0 -12px;
+  padding: 0 12px;
+}
+
+.yt-app .yt-shelf::-webkit-scrollbar {
+  display: none;
+}
+
+.yt-app .yt-shelf-item {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  max-width: 230px;
+  padding: 7px 12px 7px 7px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--yt-raised);
+  text-align: left;
+  cursor: pointer;
+}
+
+.yt-app .yt-shelf-item img {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.yt-app .yt-shelf-item img.is-pl {
+  width: 52px;
+  height: 30px;
+  border-radius: 6px;
+}
+
+.yt-app .yt-shelf-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.yt-app .yt-shelf-meta strong {
+  font-size: 12.5px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.yt-app .yt-shelf-meta span {
+  font-size: 11px;
+  color: var(--yt-text-2);
+}
+
+/* As a search is typed. */
+.yt-app .yt-suggest {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 8px;
+  animation: yt-in 160ms ease-out;
+}
+
+.yt-app .yt-suggest .yt-section-title {
+  margin: 12px 0 6px;
+}
+
+.yt-app .yt-sug-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 40px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.yt-app .yt-sug-row span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.yt-app .yt-sug-row svg {
+  width: 17px;
+  height: 17px;
+  color: var(--yt-text-2);
+}
+
+.yt-app .yt-sug-row:active {
+  background: var(--yt-raised);
+}
+
+.yt-app .yt-sug-row.is-primary {
+  font-weight: 600;
+}
+
+/* Nothing found, could not load. */
+.yt-app .yt-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 34px 16px;
+  color: var(--yt-text-2);
+  text-align: center;
+}
+
+.yt-app .yt-empty svg {
+  width: 34px;
+  height: 34px;
+  opacity: 0.8;
+}
+
+.yt-app .yt-empty p {
+  margin: 0;
+  font-size: 13px;
+}
+
+.yt-app .yt-note {
+  margin: 22px 0;
+  text-align: center;
+  font-size: 13px;
+  color: var(--yt-text-2);
+}
+
+.yt-app .yt-pill-btn {
+  align-self: center;
+  height: 36px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 18px;
+  background: var(--yt-raised);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.yt-app .yt-pill-btn:active {
+  background: var(--yt-raised-hover);
+}
+
+.yt-app .yt-pill-btn.is-more {
+  margin-top: 4px;
+}
+
+.yt-app .yt-sentinel {
+  height: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .yt-content,
+  .yt-suggest,
+  .yt-menu,
+  .yt-qual-menu {
+    animation: none;
+  }
+}

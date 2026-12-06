@@ -156,7 +156,7 @@ compatibilidade com instalações existentes se feito sem cuidado.
 |---|---|
 | Uma tela nova no Launcher | A função da tela num arquivo `launcher/ui/js/NN-nome.js`, registrada na tabela `TELAS` (`10-navegacao.js`; uma parte posterior pode redefinir uma entrada, como `11-mapas.js` faz com `TELAS.mapas`), a tag `<script>` na ordem certa em `launcher/ui/index.html`, comandos em `launcher/src/*.rs` + `generate_handler!` em `launcher/src/main.rs`. Comando Tauri não pode ser `pub` na raiz de uma lib: ponha num módulo (ex.: `motor::comandos`) |
 | Uma configuração que o Launcher muda | `launcher/src/config_app.rs` (lista `PERMITIDAS`); com o motor ligado ela vale na hora por `maxdev_motor::aplicar` |
-| Um app no celular do jogo | `ui/src/handset/framework/registry.ts` (`MOBILE_APPS`) + a pasta do app em `ui/src/handset/` |
+| Um app no celular do jogo | `ui/src/handset/framework/registry.ts` (`MOBILE_APPS`) + a pasta do app em `ui/src/handset/` (o YouTube está em `ui/src/handset/youtube/`: tela, player, listas, CSS próprio; o estado do vídeo é o mesmo da cabine, `ui/src/cabin/apps/youtube/youtube.ts`, e o player de verdade roda no motor, `crates/host/src/youtube.rs` + `youtube.js`) |
 | A arrumação dos ícones da tela inicial (segurar até tremer e arrastar; Ajustes > Restaurar arrumação padrão) | `ui/src/handset/homeLayout.ts` (onde cabe cada app, a troca de lugar) + `Home.tsx` (`useArrange`); guardada nas preferências do celular (`homePhone`/`homeIpad`). Um app novo entra sozinho na última tela com espaço |
 | Algo na central da cabine | `ui/src/cabin/` (estado em Zustand) |
 | Uma mensagem nova entre motor e página | `crates/host/src/protocol.rs` (Rust) e `ui/src/shared/protocol/*.ts` (TypeScript) |
@@ -201,7 +201,7 @@ cargo clippy --workspace --all-targets
 cd ui; npm test; npx.cmd tsc -b --noEmit
 ```
 
-Hoje: **804 testes Rust** e **532 da interface** passam; clippy sem erros. Testes que precisam de GPU real ou de
+Hoje: **804 testes Rust** e **567 da interface** passam; clippy sem erros. Testes que precisam de GPU real ou de
 elevação pulam quando a variável `CI` existe (GitHub). Mudou comportamento → atualize o teste junto; teste
 desatualizado se corrige, não se apaga.
 
@@ -279,6 +279,12 @@ essencial, entra no **roteiro rápido** de `docs/TESTES.md`. Diga ao dono, em um
 - **Mapas pagos (ModFy/DRM, ex. Eldorado)**: o Maps do jogo fica em branco; por isso existe o Mapa Vivo.
 - **Esconder o motor** escondia o mapa do jogo na tela do caminhão (resolvido na ponte 53; ver `docs/tela-do-caminhao`).
 - **Blender**: fique na 3.6 para exportar com o SCS Blender Tools.
+- **Página que muda = imagem nova para o jogo**: o motor só manda um quadro do celular/tela quando a página muda
+  (`crates/host/src/capture.rs`). Nada de animação infinita (spinner, brilho em placeholder) nem redesenho à toa
+  nas páginas do jogo; num app com dados que chegam toda hora (o player do YouTube manda o estado 1×/s), cada parte
+  da tela escuta só o que mostra (seletores do Zustand, `useShallow`, `memo`). Ver `ui/src/handset/youtube/`.
+- **CSS do celular**: `.shell button` (`cabin/shell/shell.css`) zera fundo, borda e espaçamento de todo botão e
+  ganha de uma classe sozinha (`.minha-classe`). Prefixe as regras do app (ex.: `.yt-app .yt-chip`).
 - **Scripts Bash** neste PC: sem Python; cuidado com crases e apóstrofos dentro de heredoc.
 
 ---
