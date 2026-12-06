@@ -558,3 +558,14 @@ cor r g b | terra N`.
   transição suave pela direção da face.
 - **Chuva tira o sabão:** chovendo, a espuma escorre e some em ~30 s e a sujeira por baixo sai até onde estava
   ensaboada, como o enxágue da lança (`WashGrid::age_foam`).
+
+#### Cor some depois do 1º minuto; poeira brilhando na sombra (dono, 2026-12-06 13:10)
+
+- A sonda nas duas sessões: leitura do chão só no primeiro minuto, depois 18 min com "chao 0"; passados 5 min a cor
+  guardada caía e a sujeira voltava ao cinza do cascalho (`po 0,62 0,58 0,50`). Agora a cor vale 30 min (uma
+  leitura nova substitui). O `GroundPS` devolve, quando nenhum ponto bate, o erro relativo de profundidade mais
+  próximo (alfa = -1 - erro) ou -100 quando tudo era o caminhão; a sonda escreve "sem chao: so caminhao N erro de
+  distancia 10%/mediana/90%" e, sem nenhum exato, aceita os quase (erro < 60 %) que passam no filtro de terra.
+- Poeira brilhando do lado da sombra: o reflexo do céu na pintura, forte na sombra, aparecia através da poeira
+  meio transparente. Poeira pesa 0,82 no alfa (era 0,72), a sujeira grossa cobre até 0,96 (era 0,86 para o pó), e o
+  pó ficou um tom abaixo da cor do chão (0,72–0,98 em vez de 0,84–1,16).

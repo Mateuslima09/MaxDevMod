@@ -441,6 +441,11 @@ struct GroundProbe {
     ground: u32,
     earth: u32,
     sum: [f32; 3],
+    /// Reads with no ground: every spot the truck itself / the spots' relative depth misses (`-1 - a`).
+    all_truck: u32,
+    misses: Vec<f32>,
+    /// Ground taken from near misses (no exact one), see [`observe_ground`].
+    near: u32,
 }
 
 static GROUND_PROBE: Mutex<GroundProbe> = Mutex::new(GroundProbe {
@@ -453,6 +458,9 @@ static GROUND_PROBE: Mutex<GroundProbe> = Mutex::new(GroundProbe {
     ground: 0,
     earth: 0,
     sum: [0.0; 3],
+    all_truck: 0,
+    misses: Vec::new(),
+    near: 0,
 });
 
 fn ground_probe_tick(p: &mut GroundProbe) {
@@ -472,9 +480,20 @@ fn ground_probe_tick(p: &mut GroundProbe) {
             format!(" | po {:.2} {:.2} {:.2} lama {:.2} {:.2} {:.2}", d[0], d[1], d[2], m[0], m[1], m[2])
         },
     );
+    let mut misses = std::mem::take(&mut p.misses);
+    misses.sort_by(f32::total_cmp);
+    let miss = |q: usize| misses.get(misses.len() * q / 100).map_or("-".to_string(), |m| format!("{m:.3}"));
+    let why = format!(
+        " | sem chao: so caminhao {} erro de distancia 10% {} mediana {} 90% {} | perto aceitos {}",
+        p.all_truck,
+        miss(10),
+        miss(50),
+        miss(90),
+        p.near
+    );
     let tint = ground_tint().map_or_else(|| "nenhuma".to_string(), |g| format!("{:.2} {:.2} {:.2}", g[0], g[1], g[2]));
     log!(
-        "dirt sonda chao: luz {:.2} albedo {} | escuro {} sem ponto {} leituras {} | chao {} cor {:.2} {:.2} {:.2} | terra {} | cor guardada {tint}{colours}",
+        "dirt sonda chao: luz {:.2} albedo {} | escuro {} sem ponto {} leituras {} | chao {} cor {:.2} {:.2} {:.2} | terra {} | cor guardada {tint}{colours}{why}",
         p.daylight,
         p.albedo,
         p.dark,
@@ -486,7 +505,20 @@ fn ground_probe_tick(p: &mut GroundProbe) {
         p.sum[2] / n,
         p.earth
     );
-    *p = GroundProbe { since: Some(Instant::now()), daylight: p.daylight, albedo: p.albedo, dark: 0, no_spot: 0, reads: 0, ground: 0, earth: 0, sum: [0.0; 3] };
+    *p = GroundProbe {
+        since: Some(Instant::now()),
+        daylight: p.daylight,
+        albedo: p.albedo,
+        dark: 0,
+        no_spot: 0,
+        reads: 0,
+        ground: 0,
+        earth: 0,
+        sum: [0.0; 3],
+        all_truck: 0,
+        misses: Vec::new(),
+        near: 0,
+    };
 }
 
 /// The renderer's turn to read the ground came: `read` whether it did (enough daylight), `spots` whether it found
@@ -507,8 +539,33 @@ pub fn ground_read_turn(daylight: f32, albedo_kind: f32, read: bool, spots: bool
 /// ground and not something in front of it). Only earth-looking colours count.
 pub fn observe_ground(samples: &[[f32; 4]]) {
     // A read-back not written yet holds anything (the probe saw a green of 2.6e18): only sane colours.
-    let samples: Vec<[f32; 4]> =
-        samples.iter().copied().filter(|s| s.iter().all(|c| c.is_finite() && (0.0..=4.0).contains(c))).collect();
+    let samples: Vec<[f32; 4]> = samples
+        .iter()
+        .copied()
+        .filter(|s| s.iter().all(|c| c.is_finite()) && s[..3].iter().all(|c| (0.0..=4.0).contains(c)) && s[3] >= -101.0)
+        .collect();
+    // No spot matched the ground's depth exactly: the near misses (within 60 %, the depth off on a slope or with the
+    // camera low) count, their colour still filtered as soil (owner's tests 2026-12-06: after the first minute no
+    // ground was read for 18 minutes and the dirt went back to the grey palette).
+    let exact = samples.iter().any(|s| s[3] > 0.0);
+    let near: Vec<[f32; 4]> = if exact {
+        Vec::new()
+    } else {
+        samples.iter().filter(|s| s[3] < 0.0 && s[3] > -1.6).map(|s| [s[0], s[1], s[2], 0.5]).collect()
+    };
+    if let Ok(mut p) = GROUND_PROBE.lock() {
+        for s in samples.iter().filter(|s| s[3] < 0.0) {
+            if s[3] <= -99.0 {
+                p.all_truck += 1;
+            } else if p.misses.len() < 4096 {
+                p.misses.push(-1.0 - s[3]);
+            }
+        }
+        if !near.is_empty() {
+            p.near += 1;
+        }
+    }
+    let samples: Vec<[f32; 4]> = if exact { samples } else { near };
     let samples = samples.as_slice();
     if let Ok(mut p) = GROUND_PROBE.lock() {
         p.reads += 1;
@@ -554,12 +611,14 @@ pub fn observe_ground(samples: &[[f32; 4]]) {
     *ground = Some((rgb, now));
 }
 
-/// The ground's colour for the dirt, if seen in the last five minutes. The reading only catches the ground now and
+/// The ground's colour for the dirt, if seen in the last half hour. The reading only catches the ground now and
 /// then (the owner's test, 2026-12-06: twice in the first minute on the red earth road, then never, with the camera
 /// low by the wheels), and a region's soil is the same for kilometres: with the old 5 s the dirt fell back to the grey
 /// palette between reads and stayed grey.
+/// (Five minutes still lost it: in the owner's next tests no ground was read after the first minute. Kept 30 now; a
+/// new read replaces it.)
 pub fn ground_tint() -> Option<[f32; 3]> {
-    GROUND.lock().ok()?.and_then(|(rgb, at)| (at.elapsed().as_secs_f32() < 300.0).then_some(rgb))
+    GROUND.lock().ok()?.and_then(|(rgb, at)| (at.elapsed().as_secs_f32() < 1800.0).then_some(rgb))
 }
 
 /// The weather as the dirt sees it: how wet the road is and how hard it's raining right now (both `0..=1`).

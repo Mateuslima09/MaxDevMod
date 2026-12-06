@@ -1001,6 +1001,10 @@ float4 GroundPS(VSOut inp) : SV_Target {
     int2 maxP = int2(int(gPieceInfo.z), int(gPieceInfo.w));
     float3 sum = float3(0.0, 0.0, 0.0);
     float n = 0.0;
+    // When nothing matched, why (the probe logs it, owner's tests 2026-12-06: no ground read for minutes): the
+    // closest depth's relative miss among the untagged pixels, and its colour; or all of them the truck.
+    float bestErr = 1e9;
+    float3 bestCol = float3(0.0, 0.0, 0.0);
     [unroll] for (int k = 0; k < 9; k++) {
         float2 off = float2((float)(k % 3) - 1.0, (float)(k / 3) - 1.0) * 5.0;
         float2 px = g.xy / gViewport.xy + off;
@@ -1009,6 +1013,11 @@ float4 GroundPS(VSOut inp) : SV_Target {
         float tagged = max(gPiecePos.Load(int3(tPx, 0)).a, gMatPos.Load(int3(tPx, 0)).a);
         // Loose: on a hill the road leaves the truck's plane a little (2026-12-06: a sloping red road read as never
         // ground); what isn't soil is turned away by its colour afterwards (`dirt::soil_hue`).
+        float relErr = abs(d - dExp) / max(dExp, 1e-6);
+        if (tagged < 0.5 && relErr < bestErr) {
+            bestErr = relErr;
+            bestCol = gSceneColor.SampleLevel(gLinearClamp, px * gViewport.xy, 0).rgb;
+        }
         if (abs(d - dExp) <= 0.00005 + dExp * 0.15 && tagged < 0.5) {
             // The ground's own colour (the G-buffer's albedo, shown as on screen) when bound: not darker in shade or
             // brighter in sun; else the picture's.
@@ -1022,7 +1031,9 @@ float4 GroundPS(VSOut inp) : SV_Target {
             n += 1.0;
         }
     }
-    return n > 0.0 ? float4(sum / n, n / 9.0) : float4(0.0, 0.0, 0.0, 0.0);
+    if (n > 0.0) return float4(sum / n, n / 9.0);
+    // `a` < 0: no match; -1 - its relative depth miss (capped), or -100 when every pixel was the truck.
+    return bestErr < 1e8 ? float4(bestCol, -1.0 - min(bestErr, 50.0)) : float4(0.0, 0.0, 0.0, -100.0);
 }
 
 // "Ver peças": a pixel of the truck the dirt refuses is shown in `col` instead of dropped (white = a tagged piece's
@@ -1571,7 +1582,7 @@ float4 CompPS(VSOut inp) : SV_Target {
     float wetEdge = saturate(washed * (1.0 - washed) * 4.0);
 
     float rawAlpha = (dirt.x + dirt.y + dirt.z + gUnitDustCol[unitIdx].w > 0.015)
-        ? ((dustAmt * 0.72 + mudAmt * 0.92 + grimeAmt * 0.55 + saltAmt * 0.50) * glassGuard * treadKeep * washKeep)
+        ? ((dustAmt * 0.82 + mudAmt * 0.92 + grimeAmt * 0.55 + saltAmt * 0.50) * glassGuard * treadKeep * washKeep)
         : 0.0;
     float alpha = saturate(smoothstep(0.04, 0.94, rawAlpha));
 
@@ -1652,7 +1663,9 @@ float4 CompPS(VSOut inp) : SV_Target {
 
     // Dust and mud take the colour of the ground they came from (`dirt.rs` mixes it as they build up: ochre earth,
     // grey-beige gravel, green-brown grass, grey slush); the grain varies it around that, as the old palette did.
-    float3 dustCol  = gUnitDustCol[unitIdx].rgb * lerp(0.84, 1.16, grain);
+    // Matte, a shade under the ground's own (0.84..1.16 shone pale on dark paint: owner's test 2026-12-06, "a poeira
+    // tá brilhando").
+    float3 dustCol  = gUnitDustCol[unitIdx].rgb * lerp(0.72, 0.98, grain);
     float3 mudDry   = gUnitMudCol[unitIdx].rgb * lerp(0.80, 1.21, grain);
     // Wet mud darker but still the earth's colour (it was taken down to a third: black splashes, mud gone on rubber).
     // (0.54..0.78 still read black on the red road: owner's test 2026-12-06, "a lama continua preta".)
@@ -1748,7 +1761,10 @@ float4 CompPS(VSOut inp) : SV_Target {
 
     // Porter-Duff composite: creamy snow-foam sits cleanly over dirt, then dissolves away as water rinses it.
     // A thick crust hides what is under it: a tyre's mud covers the rubber whole.
-    float dA = alpha * lerp(0.86, isWheel ? 0.98 : 0.95, mudShare * thickness);
+    // Thick dirt hides the paint's gloss: the game's paint under it, its sky reflection most of all, showed through
+    // the dust on the shaded side and made it shine (owner's test, 2026-12-06: "o lado que não tem o sol fica
+    // brilhando"). Thin dust still lets a little through.
+    float dA = alpha * lerp(0.86, isWheel ? 0.98 : 0.96, saturate(thickness * 1.2));
     float fA = foamAlpha * lerp(0.91, 0.99, foamFresh);
     float outA = fA + dA * (1.0 - fA);
     float3 outCol = outA > 1e-4
