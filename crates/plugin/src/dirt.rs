@@ -1567,8 +1567,10 @@ pub fn on_frame_end(speed_mps: f32, paused: bool, trailer_connected: bool) {
             save_all(&s);
         }
 
-        // Independent bodywork rain-droplets & wind-drying physics (runs even when 3D dirt is Off!).
-        let live_rain = rain_drops_cfg.map_or(rain, |(_, _, p)| f32::from(p) / 100.0).max(rain);
+        // Independent bodywork rain-droplets & wind-drying physics (runs even when 3D dirt is Off!). Only rain
+        // falling now wets the body: the road's wetness (both numbers the host sends) stays long after it stops,
+        // and the drops stayed with it (the owner, 2026-12-06).
+        let live_rain = drops_rain(s.weather, rain_drops_cfg.map(|(_, _, p)| p));
         step_rain_drops(&mut s, dt.clamp(0.0, 0.1), speed_mps, live_rain);
     }
 
@@ -1589,6 +1591,14 @@ pub fn on_frame_end(speed_mps: f32, paused: bool, trailer_connected: bool) {
     }
 }
 
+/// How hard it rains on the bodywork (`0..=1`): the host's rain level while the sky rains, nothing once it stops.
+fn drops_rain(weather: Weather, host_pct: Option<u8>) -> f32 {
+    if weather.raining <= 0.0 {
+        return 0.0;
+    }
+    host_pct.map_or(0.0, |p| f32::from(p) / 100.0).max(weather.raining)
+}
+
 /// Advances bodywork wetness, wind airflow, and droplet animation clock for a single unpaused frame.
 fn step_rain_drops(s: &mut State, dt: f32, speed_mps: f32, live_rain: f32) {
     if s.rain_drops_intensity == 0 {
@@ -1607,7 +1617,8 @@ fn step_rain_drops(s: &mut State, dt: f32, speed_mps: f32, live_rain: f32) {
     } else if s.body_wetness > 0.0 {
         // Dry faster at highway speed due to wind evaporation; gentle evaporation while parked.
         let wind_dry = (speed_mps.abs() / 25.0).clamp(0.0, 1.2);
-        let dry_rate = 0.012 + 0.035 * wind_dry;
+        // About 45 s parked, 15 s on the highway, from soaked.
+        let dry_rate = 0.022 + 0.045 * wind_dry;
         s.body_wetness = (s.body_wetness - dry_rate * dt).max(0.0);
     }
 
@@ -2046,5 +2057,20 @@ mod tests {
             parked.body_wetness
         );
         assert!(highway.wind_speed > 0.85, "wind_speed must track forward highway velocity: {}", highway.wind_speed);
+    }
+
+    #[test]
+    fn the_drops_follow_the_rain_not_the_wet_road() {
+        let after = Weather { road_wet: 0.8, raining: 0.0 };
+        assert_eq!(drops_rain(after, Some(80)), 0.0, "a wet road after the rain doesn't wet the body");
+        let now = Weather { road_wet: 0.3, raining: 0.65 };
+        assert!((drops_rain(now, Some(80)) - 0.8).abs() < 1e-6);
+        assert!((drops_rain(now, None) - 0.65).abs() < 1e-6);
+
+        let mut s = State { rain_drops_intensity: 2, body_wetness: 1.0, ..State::default() };
+        for _ in 0..600 {
+            step_rain_drops(&mut s, 0.1, 0.0, drops_rain(after, Some(80)));
+        }
+        assert!(s.body_wetness <= 0.015, "parked, a minute after the rain the drops are gone: {}", s.body_wetness);
     }
 }

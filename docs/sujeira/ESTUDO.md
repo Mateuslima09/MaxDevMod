@@ -611,3 +611,4 @@ cor r g b | terra N`.
 - Sujeira vista de dentro da cabine (câmera interna, cabeça para fora da janela): antes o passe inteiro era pulado com a câmera na cabine. Agora só a fumaça é (`DIRT_FROM_CAB`); a caixa de dentro da cabine começa 1,4 m à frente do eixo dianteiro, para o painel de um cara-chata.
 - Câmera de dentro: desligada de novo (`DIRT_FROM_CAB = false`). No teste do dono, a sujeira caiu no painel, no volante e no espelho: o interior desenhado na câmera de dentro não cai na caixa da cabine.
 - Cabeça para fora da janela: com a câmera de dentro mais de 1,22 m para o lado do meio do caminhão (`LEANING_OUT_X`), ela já está fora da cabine; aí a sujeira é desenhada como na câmera de fora. Dentro da cabine continua sem sujeira.
+- Pingos na lataria ficavam muito depois da chuva: seguiam o molhado da estrada (os dois números do host são esse), que demora a secar. Agora só molham com o céu chovendo (`drops_rain`) e secam em ~45 s parado, ~15 s na estrada.
