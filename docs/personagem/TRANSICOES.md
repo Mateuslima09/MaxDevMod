@@ -473,3 +473,29 @@ abre os braços e volta pro parado". Duas causas, as duas corrigidas:
    dele estivesse. Agora o pulo vai até o fim original (quadro 79, já de pé), e 8 quadros novos levam essa pose ao
    quadro 1 do parado (`tools/personagem/emendar_no_parado.py`). Quando o pulo acaba (parado, não andando), o parado
    começa do quadro 1 (`stand_by`).
+
+## 8. Virada natural e andar ↔ correr no mesmo pé (2026-12-06)
+
+O dono: a animação "está muito robótica". Feitos os itens 1 e 3 da conversa daquele dia (o 2, os pés no chão, espera
+a decisão de andar ~30% mais devagar; o 4, correr → parar suave, precisa de animações novas no Blender).
+
+**Pisadas medidas de novo** (`pisadas2.py`, de passagem: o ponto mais à frente de cada calcanhar, `LeftFoot`/`RightFoot`,
+nas cenas `tatuado_animado.blend` e `mulher_animada.blend`):
+
+| | Andar: esquerdo, direito | Correr: esquerdo, direito | Correr = andar + |
+|---|---|---|---|
+| Homem (todos os homens) | 0,226, 0,710 | 0,238, 0,762 | **0,03** |
+| Mulher (as duas) | 0,241, 0,690 | 0,286, 0,762 | **0,06** |
+
+A mesma ordem dos pés nos dois. **O +0,83 da seção 7.3 para o homem estava errado**: aquela medida (o tornozelo no
+ponto mais baixo) achou o pé errado no andar dele. Com ele, a troca cairia no pé trocado.
+
+**O que mudou no plugin:**
+- `person::place`: o relógio da animação que não aparece segue o da que aparece, no mesmo pé (`to_phase`,
+  `Profile::run_phase`). Antes, o da corrida andava sozinho e a troca caía em qualquer ponto do passo. Ao parar
+  depois de correr, o "parar suave" também escolhe o pedaço certo, porque o relógio do andar acompanhou.
+- `mod.rs`: o corpo vira com aceleração e freio (`ease_turn`: a velocidade de girar é o que falta × 9/s, no máximo
+  7,5 rad/s andando e 6,5 correndo, alcançada em ~0,1 s). Antes eram 10 rad/s do começo ao fim. Meia-volta em ~0,5 s.
+  Na 3ª pessoa, o corpo inclina para dentro da curva (`leaning`): até ~2° andando e ~6° correndo.
+- **A confirmar no jogo:** o lado da inclinação. Se o corpo deitar para fora da curva, o modelo olha para +z e o sinal
+  de `lean` se inverte.

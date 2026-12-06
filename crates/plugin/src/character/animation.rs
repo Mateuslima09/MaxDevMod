@@ -144,6 +144,27 @@ pub(super) struct Profile {
     pub phone: Option<Phone>,
     pub settle: Option<Settle>,
     pub crouch_walk: Option<CrouchWalk>,
+    /// Where running's cycle is when walking's is at the same foot (a fraction of a cycle: running's = walking's +
+    /// this), so a switch between them lands on the same foot (owner 2026-12-06, "more natural"; measured in
+    /// Blender, each heel's most forward point: `docs/personagem/TRANSICOES.md` §8).
+    pub run_phase: f32,
+}
+
+/// Running's cycle after walking's, the same foot ([`Profile::run_phase`]): the man's walking (left heel down at
+/// 0.226 of it, right 0.710) and running (0.238, 0.762); the woman's (0.241, 0.690) and (0.286, 0.762).
+const MAN_RUN_PHASE: f32 = 0.03;
+const WOMAN_RUN_PHASE: f32 = 0.06;
+
+/// Running's phase after walking's ([`Profile::run_phase`]) for the person walking as `walking`; 0 for the game's.
+pub(super) fn run_phase(walking: &str) -> f32 {
+    profile(walking).map_or(0.0, |person| person.run_phase)
+}
+
+/// Seconds to send an animation at `clock` (seconds, on a cycle of `cycle`) on so it's at `fraction` of its cycle:
+/// none if it's there or just past (a whole cycle sent for a hair would be a cycle's steps' sounds for nothing).
+pub(super) fn to_phase(clock: f32, cycle: f32, fraction: f32) -> f32 {
+    let by = (fraction.rem_euclid(1.0) * cycle - clock).rem_euclid(cycle);
+    if by > cycle - 0.01 { 0.0 } else { by }
 }
 
 /// Walking crouched (`<prefix>_cwalk`, looping), the way into it from the knee (`_cstart`) and out of it into the
@@ -229,6 +250,7 @@ pub(super) const PEOPLE: [Profile; 7] = [
         phone: Some(TEXTING),
         settle: Some(MAN_SETTLE),
         crouch_walk: Some(CROUCH_WALKING),
+        run_phase: MAN_RUN_PHASE,
     },
     // The woman (`wm_`, owner 2026-11-05).
     Profile {
@@ -243,6 +265,7 @@ pub(super) const PEOPLE: [Profile; 7] = [
         phone: Some(TEXTING),
         settle: Some(WOMAN_SETTLE),
         crouch_walk: Some(CROUCH_WALKING),
+        run_phase: WOMAN_RUN_PHASE,
     },
     // The cowboy (`wc_`, owner 2026-11-06): his own Mixamo rig ("3 Chain Fingers": the ring fingers turn as the
     // index, `anelar_como_indicador.py`), at the man's height, with all the tattooed man's animations
@@ -259,6 +282,7 @@ pub(super) const PEOPLE: [Profile; 7] = [
         phone: Some(TEXTING),
         settle: Some(MAN_SETTLE),
         crouch_walk: Some(CROUCH_WALKING),
+        run_phase: MAN_RUN_PHASE,
     },
     // The man in black with the wide hat (`wh_`, owner 2026-11-14): made as the cowboy (his own "3 Chain Fingers"
     // rig, the tattooed man's animations): his timings.
@@ -274,6 +298,7 @@ pub(super) const PEOPLE: [Profile; 7] = [
         phone: Some(TEXTING),
         settle: Some(MAN_SETTLE),
         crouch_walk: Some(CROUCH_WALKING),
+        run_phase: MAN_RUN_PHASE,
     },
     // The stout man (`wg_`, owner 2026-11-14): made as the man in black (his own "3 Chain Fingers" rig, the
     // tattooed man's animations): his timings.
@@ -289,6 +314,7 @@ pub(super) const PEOPLE: [Profile; 7] = [
         phone: Some(TEXTING),
         settle: Some(MAN_SETTLE),
         crouch_walk: Some(CROUCH_WALKING),
+        run_phase: MAN_RUN_PHASE,
     },
     // The woman in the hard hat and safety vest (`wo_`, owner 2026-11-20): her own "2 Chain Fingers" rig at the
     // woman's height, with the woman's animations (`reaproveitar_animacoes.py`): the woman's timings.
@@ -304,6 +330,7 @@ pub(super) const PEOPLE: [Profile; 7] = [
         phone: Some(TEXTING),
         settle: Some(WOMAN_SETTLE),
         crouch_walk: Some(CROUCH_WALKING),
+        run_phase: WOMAN_RUN_PHASE,
     },
     // The MaxDevMod branded man (`wx_`, owner 2026-11-29): his own "3 Chain Fingers" rig at the man's height,
     // with the tattooed man's animations (`reaproveitar_animacoes.py`): his timings.
@@ -319,6 +346,7 @@ pub(super) const PEOPLE: [Profile; 7] = [
         phone: Some(TEXTING),
         settle: Some(MAN_SETTLE),
         crouch_walk: Some(CROUCH_WALKING),
+        run_phase: MAN_RUN_PHASE,
     },
 ];
 

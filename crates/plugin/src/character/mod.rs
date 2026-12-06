@@ -119,6 +119,11 @@ struct Walking {
     /// Where the body faces (radians, as the walking camera keeps its heading), and where the player was last
     /// frame (to turn the body where they walk).
     body_yaw: f32,
+    /// How fast the body is turning (radians a second) and how far it leans into the turn (radians, left positive):
+    /// it eases into a turn and out of it, as a person does, not at one speed from start to end (owner 2026-12-06:
+    /// "too robotic"; `docs/personagem/TRANSICOES.md` §8).
+    turn_rate: f32,
+    lean: f32,
     last_at: Option<[f64; 3]>,
     /// Where the player looks: heading (radians, 0..2π, as `yaw_of` reads one) and pitch (radians, up positive).
     look_yaw: f32,
@@ -1015,6 +1020,8 @@ unsafe fn start(game: &Game, truck: &crate::telemetry::Truck) -> Result<Walking,
             third_person: false,
             hide_body: false,
             body_yaw: 0.0,
+            turn_rate: 0.0,
+            lean: 0.0,
             last_at: None,
             look_yaw: look.0,
             look_pitch: look.1,
@@ -1534,8 +1541,15 @@ unsafe fn step(state: &mut State) -> Result<(), &'static str> {
         if went_on {
             // The body turns only as the player walks (owner 2026-11-05: "the camera turns 360° around the
             // character without moving it; I move it only with WASD"): toward where it went.
-            walking.body_yaw = turn_toward(walking.body_yaw, heading_of(went.0, went.1), TURN_SPEED * dt);
+            (walking.body_yaw, walking.turn_rate) =
+                ease_turn(walking.body_yaw, walking.turn_rate, heading_of(went.0, went.1), running, dt);
+        } else {
+            walking.turn_rate *= (-TURN_EASE * dt).exp();
         }
+        // Into the turn, leaning (its top toward the inside), more running; as much as the body turns.
+        let (per_rate, most) = if running { RUN_LEAN } else { WALK_LEAN };
+        let lean_to = if went_on && walking.third_person { (walking.turn_rate * per_rate).clamp(-most, most) } else { 0.0 };
+        walking.lean += (lean_to - walking.lean) * (1.0 - (-LEAN_EASE * dt).exp());
         // A step's sound as a foot of the animation drawn comes down (owner 2026-11-05: "the sound isn't in step
         // with the feet"); in first person, of the one that would be, its clock going only while moving, the first
         // step soon after setting off.
@@ -1568,7 +1582,7 @@ unsafe fn step(state: &mut State) -> Result<(), &'static str> {
         // In first person the headless body turns with the view and stands a little behind the eyes, so looking
         // down shows the chest, the arms and the legs, not the inside of the neck.
         let feet = if walking.third_person {
-            on_feet(&placement, walking.body_yaw, under)
+            leaning(on_feet(&placement, walking.body_yaw, under), walking.lean)
         } else {
             walking.body_yaw = walking.look_yaw;
             let [ahead, right] = walking.crouch_shift.map(f64::from);
@@ -1997,7 +2011,44 @@ const TURNS_ABOVE: f64 = 0.3;
 /// `docs/personagem/TRANSICOES.md` 7.8). If the person blinks stopping again, this is the number to put back.
 const MOVING_AFTER: f32 = 0.08;
 const STILL_AFTER: f32 = 0.05;
-const TURN_SPEED: f32 = 10.0;
+/// Turning, the body eases toward where the player goes: its speed of turning is how far it has left to turn times
+/// `TURN_GAIN` (a second), at most `TURN_MOST` walking or running (radians a second: a turn about in 0.45 s, not at
+/// 10 rad/s from start to end as it was), reached over a moment (`TURN_EASE`, a second).
+const TURN_GAIN: f32 = 9.0;
+const TURN_MOST: (f32, f32) = (7.5, 6.5);
+const TURN_EASE: f32 = 14.0;
+/// Leaning into a turn (radians of lean for each radian a second of turning, and at most): a little walking, more
+/// running; in and out over a moment (`LEAN_EASE`).
+const WALK_LEAN: (f32, f32) = (0.008, 0.03);
+const RUN_LEAN: (f32, f32) = (0.022, 0.1);
+const LEAN_EASE: f32 = 8.0;
+
+/// The body at `yaw` turned toward `to`, turning at `rate` (radians a second) this frame of `dt` seconds: eased
+/// into the turn and out of it ([`TURN_GAIN`], [`TURN_MOST`], [`TURN_EASE`]), never past `to`. The new heading and
+/// rate.
+fn ease_turn(yaw: f32, rate: f32, to: f32, running: bool, dt: f32) -> (f32, f32) {
+    use std::f32::consts::{PI, TAU};
+    let off = (to - yaw + PI).rem_euclid(TAU) - PI;
+    let most = if running { TURN_MOST.1 } else { TURN_MOST.0 };
+    let wanted = (off * TURN_GAIN).clamp(-most, most);
+    let rate = rate + (wanted - rate) * (1.0 - (-TURN_EASE * dt).exp());
+    let step = rate * dt;
+    // Never past where it goes (nor turning away from it).
+    let step = if off >= 0.0 { step.clamp(0.0, off) } else { step.clamp(off, 0.0) };
+    ((yaw + step).rem_euclid(TAU), rate)
+}
+
+/// `feet` leaning `lean` radians about where it faces (its top to the left, positive): a heading of θ is the turn
+/// (cos θ/2, 0, sin θ/2, 0), its forward -z; the lean a turn about that z, after it.
+fn leaning(mut feet: Placement, lean: f32) -> Placement {
+    if lean.abs() < 1e-4 {
+        return feet;
+    }
+    let [w, _, y, _] = feet.rotation;
+    let (c, s) = ((lean / 2.0).cos(), (lean / 2.0).sin());
+    feet.rotation = [w * c, y * s, y * c, w * s];
+    feet
+}
 
 /// The game's person on the player's feet (`under` the eyes), facing `yaw` (radians, as `yaw_of` reads a
 /// heading): `eyes` is where the walking camera is.
@@ -2444,6 +2495,33 @@ mod tests {
         let turned = turn_toward(from, to, 5f32.to_radians());
         assert!((turned - 355f32.to_radians()).abs() < 1e-4);
         assert!((turn_toward(from, to, 1.0) - to).abs() < 1e-4);
+    }
+
+    #[test]
+    fn the_body_eases_into_a_turn_and_out_of_it_never_past_it() {
+        let dt = 1.0 / 60.0;
+        let (mut yaw, mut rate, mut frames, mut fastest) = (0.0f32, 0.0f32, 0, 0.0f32);
+        let mut rates = Vec::new();
+        // Almost half a turn walking: it starts slowly, is turned within about half a second, never overshoots.
+        let to = 170f32.to_radians();
+        while (yaw - to).abs() > 1e-3 && frames < 120 {
+            (yaw, rate) = ease_turn(yaw, rate, to, false, dt);
+            assert!(yaw <= to + 1e-4);
+            fastest = fastest.max(rate);
+            rates.push(rate);
+            frames += 1;
+        }
+        assert!(frames < 50, "{frames} frames");
+        assert!(rates[0] < 2.5, "eased in: {}", rates[0]);
+        assert!(fastest <= TURN_MOST.0 + 1e-3);
+        assert!(*rates.last().unwrap() < fastest, "eased out");
+        // Leaning: none straight on; into the turn, a few degrees at most.
+        let feet = Placement::at([0.0, 0.0, 0.0], 0.1);
+        assert_eq!(leaning(feet, 0.0).rotation, feet.rotation);
+        let leaned = leaning(feet, RUN_LEAN.1).rotation;
+        let norm: f32 = leaned.iter().map(|v| v * v).sum();
+        assert!((norm - 1.0).abs() < 1e-5);
+        assert!((yaw_of(leaned) - 0.1 * std::f32::consts::TAU).abs() < 1e-3, "the heading kept");
     }
 
     #[test]

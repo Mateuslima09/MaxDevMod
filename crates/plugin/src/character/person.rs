@@ -222,6 +222,8 @@ pub(super) struct Body {
     twins: Option<(Person, Person, super::probe::Twins)>,
     settle: Option<Settling>,
     gaits: (Gait, Option<Gait>),
+    /// Running's cycle after walking's at the same foot (`Profile::run_phase`).
+    run_phase: f32,
     /// Whether it's one of WestPlay's own people (`PEOPLE`), not one of the game's.
     own: bool,
     /// Which one was shown last (0 standing, 1 walking, 2 running, 3 jumping, 4 leaping, 5 crouching, 6 stopping, 7 with the phone, 8 walking with it), for the log.
@@ -474,6 +476,7 @@ unsafe fn show_as(game: &Game, placement: &Placement, walking: &str, first: bool
                 .ok()
         };
         let gaits = gaits(walking);
+        let run_phase = run_phase(walking);
         let running_name = own.and_then(|person| person.run.and(named("run")));
         let jumping_name = own.and_then(|person| Some((named("jump")?, person.jump?)));
         let leaping_name = own.and_then(|person| Some((named("jumprun")?, person.jumprun?)));
@@ -604,6 +607,7 @@ unsafe fn show_as(game: &Game, placement: &Placement, walking: &str, first: bool
             text: None,
             was_moving: false,
             gaits,
+            run_phase,
             own: own.is_some(),
             shown: None,
             overlap: 0,
@@ -965,12 +969,26 @@ pub(super) unsafe fn place(
             standing.instance(game)
         });
         let still = if standing.is_none() && !moving { 0.0 } else { seconds };
+        // Walking and running in step (owner 2026-12-06, "more natural"; `TRANSICOES.md` §8): the one drawn goes on,
+        // the other is kept at the same point of the stride, the same foot (`run_phase`), so switching between them
+        // the legs go on as they were, not from wherever the other's own clock was.
+        let (mut walk_by, mut run_by) = (still, seconds);
+        if let (Some(walker), Some(runner), Some(run_gait)) = (body.walking.as_ref(), body.running.as_ref(), body.gaits.1) {
+            let walk_cycle = body.gaits.0.cycle;
+            if role == 2 {
+                let at = (runner.clock + seconds).rem_euclid(run_gait.cycle) / run_gait.cycle;
+                walk_by = to_phase(walker.clock, walk_cycle, at - body.run_phase);
+            } else {
+                let at = (walker.clock + still).rem_euclid(walk_cycle) / walk_cycle;
+                run_by = to_phase(runner.clock, run_gait.cycle, at + body.run_phase);
+            }
+        }
         let walking = body.walking.as_mut().map(|walking| {
-            place_one(game, walking, placement, still);
+            place_one(game, walking, placement, walk_by);
             walking.instance(game)
         });
         let run = body.running.as_mut().map(|run| {
-            place_one(game, run, placement, seconds);
+            place_one(game, run, placement, run_by);
             run.instance(game)
         });
         // Only the jump playing goes on; the other stays where it is.
@@ -1414,6 +1432,12 @@ mod tests {
         assert!((0.3..0.4).contains(&gap) && (0.3..0.4).contains(&(own_run.cycle - gap)));
         assert_eq!(gaits("wt_walk"), (OWN_WALK, Some(own_run)));
         assert_eq!(gaits("m_walk_06"), (GAME_WALK, None));
+        // Walking and running in step: running's clock sent to walking's point plus its phase, a hair past it left.
+        assert!((to_phase(0.1, 0.7, 0.5) - 0.25).abs() < 1e-5);
+        assert_eq!(to_phase(0.351, 0.7, 0.5), 0.0);
+        assert!((to_phase(0.6, 0.7, 1.2) - (0.14 + 0.1)).abs() < 1e-5);
+        assert_eq!(run_phase("wm_walk"), 0.06);
+        assert_eq!(run_phase("m_walk_06"), 0.0);
         assert_eq!(gaits("wm_walk"), (PEOPLE[1].walk, PEOPLE[1].run));
     }
 }

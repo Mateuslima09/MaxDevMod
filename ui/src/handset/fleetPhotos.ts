@@ -52,12 +52,32 @@ const LOGOS: readonly [string, readonly string[]][] = [
   ['mack', ['mack']],
 ]
 
-/** The logo of a truck's brand (its file's name), if there is one: by whole words, so "MAN" isn't found in
- * "Romano". */
-export function brandLogo(brand: string, model = ''): string | undefined {
-  const words = new Set(normalize(`${brand} ${model}`).split(/[^a-z0-9]+/))
-  const byBrand = LOGOS.find(([, names]) => names.some((n) => normalize(brand).split(/[^a-z0-9]+/).includes(n)))
-  return (byBrand ?? LOGOS.find(([, names]) => names.some((n) => words.has(n))))?.[0]
+/**
+ * Mod trucks with a made-up brand (owner 2026-12-06: "Pisc Fh23", "Tcd S 2016"): their brand known by the model's
+ * or the engine's name, as each maker names them (FH and D13 Volvo's, DC16 and 143H Scania's, MX11 DAF's…).
+ */
+const BY_MODEL: readonly [string, RegExp][] = [
+  ['scania', /\b(dc\s?\d{2}|1[1-4][123]\s?[hme]?\d*|r\s?\d{3}|t\s?1\d\d|streamline)\b/],
+  ['volvo', /\b(f[hm]x?\s?\d{0,2}|nh\s?12|vn[lr]\s?\d*|[a-z]*d1[1-7][a-z]?|globetrotter)\b/],
+  ['daf', /\b(x[fg]\s?\d*|cf\s?\d*|mx-?\s?1[13]|paccar)\b/],
+  ['mercedes-benz', /\b(actros|axor|atego|arocs|om\s?\d{3}[a-z]*|ls\s?1\d{3}|lp\s?\d{3,4})\b/],
+  ['man', /\b(tg[xsa]|d\s?2[06]\d*|d\s?38\d*)\b/],
+  ['iveco', /\b(stralis|s-?way|hi-?way|cursor\s?\d*|eurocargo|tector)\b/],
+  ['volkswagen', /\b(constellation|meteor|delivery|titan)\b/],
+  ['ford', /\b(ecotorq|cargo\s?\d*|f-?max)\b/],
+  ['freightliner', /\b(cascadia|columbia|coronado|argosy)\b/],
+  ['kenworth', /\b(w9\d\d[a-z]*|t[268]\d0[a-z]*)\b/],
+  ['peterbilt', /\b(3[5-8]9|5[67]9)\b/],
+  ['mack', /\b(anthem|pinnacle|granite|superliner)\b/],
+]
+
+/** The logo of a truck's brand (its file's name), if there is one: by the brand's name (whole words, so "MAN"
+ * isn't found in "Romano"), else by its model's or its engine's ([`BY_MODEL`]). */
+export function brandLogo(brand: string, model = '', engine = ''): string | undefined {
+  const words = (text: string) => normalize(text).split(/[^a-z0-9]+/)
+  const named = (text: string) => LOGOS.find(([, names]) => names.some((n) => words(text).includes(n)))?.[0]
+  const text = normalize(`${model} ${engine}`)
+  return named(brand) ?? named(model) ?? BY_MODEL.find(([, pattern]) => pattern.test(text))?.[0]
 }
 
 export function logoImage(logo: string, look: 'light' | 'dark'): string {
@@ -121,11 +141,15 @@ function brandAccent(brand: string): string {
 }
 
 /** Maps any owned truck (ETS2, ATS, or BR/EU mods) to a themed vehicle photo + brand accent. */
-export function fleetTruckVisual(truck: Pick<FleetTruck, 'brand' | 'model' | 'chassis' | 'photo'>): FleetVisual {
+export function fleetTruckVisual(
+  truck: Pick<FleetTruck, 'brand' | 'model' | 'chassis' | 'photo'> & Partial<Pick<FleetTruck, 'engine'>>,
+): FleetVisual {
   return withOwnPhoto(withBrand(stockTruckVisual(truck), truck.brand), truck.photo)
 }
 
-function stockTruckVisual(truck: Pick<FleetTruck, 'brand' | 'model' | 'chassis'>): FleetVisual {
+function stockTruckVisual(
+  truck: Pick<FleetTruck, 'brand' | 'model' | 'chassis'> & Partial<Pick<FleetTruck, 'engine'>>,
+): FleetVisual {
   const text = normalize(`${truck.brand} ${truck.model}`)
   const isAmerican = hasAny(text, AMERICAN_BRANDS)
   const photo = isAmerican ? '/fleet/truck_american.jpg' : '/fleet/truck_euro.jpg'
@@ -137,7 +161,7 @@ function stockTruckVisual(truck: Pick<FleetTruck, 'brand' | 'model' | 'chassis'>
     badge,
     accent: brandAccent(`${truck.brand} ${truck.model}`),
     art: isAmerican || bicudo ? 'bonnet' : 'cabover',
-    logo: brandLogo(truck.brand, truck.model),
+    logo: brandLogo(truck.brand, truck.model, truck.engine),
   }
 }
 
