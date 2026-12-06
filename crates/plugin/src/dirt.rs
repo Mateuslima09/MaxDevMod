@@ -448,8 +448,17 @@ fn ground_probe_tick(p: &mut GroundProbe) {
         return;
     }
     let n = p.ground.max(1) as f32;
+    // The truck's dirt colours now (try only: never wait on the dirt state from the render thread).
+    let colours = STATE.try_lock().map_or_else(
+        |_| String::new(),
+        |s| {
+            let (d, m) = (s.truck.dust_rgb, s.truck.mud_rgb);
+            format!(" | po {:.2} {:.2} {:.2} lama {:.2} {:.2} {:.2}", d[0], d[1], d[2], m[0], m[1], m[2])
+        },
+    );
+    let tint = ground_tint().map_or_else(|| "nenhuma".to_string(), |g| format!("{:.2} {:.2} {:.2}", g[0], g[1], g[2]));
     log!(
-        "dirt sonda chao: luz {:.2} albedo {} | escuro {} sem ponto {} leituras {} | chao {} cor {:.2} {:.2} {:.2} | terra {}",
+        "dirt sonda chao: luz {:.2} albedo {} | escuro {} sem ponto {} leituras {} | chao {} cor {:.2} {:.2} {:.2} | terra {} | cor guardada {tint}{colours}",
         p.daylight,
         p.albedo,
         p.dark,
