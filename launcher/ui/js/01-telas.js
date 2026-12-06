@@ -344,6 +344,37 @@ async function gerarDiagnostico() {
   desenhar();
 }
 
+// O sensor de ré (owner 2026-12-06): a proteção do plugin o desliga quando o jogo fecha 3 vezes seguidas durante o
+// teste dele (fechar para atualizar também conta). Aqui se vê e se religa, sem pedir a ninguém.
+function cartaoSensorRe() {
+  const s = estado.sensorRe;
+  if (!s) {
+    estado.sensorRe = { carregando: true };
+    chamar("sensor_re")
+      .then((jogos) => { estado.sensorRe = { jogos }; if (estado.tela === "config") desenhar(); })
+      .catch(() => { estado.sensorRe = { jogos: [] }; });
+  }
+  const jogos = s?.jogos ?? [];
+  const desligados = jogos.filter((j) => j.desligado).map((j) => j.jogo);
+  const situacao = s?.carregando
+    ? ""
+    : desligados.length
+      ? nota("aviso", `Sensor desligado pela proteção (${desligados.join(", ")})`, "O jogo fechou 3 vezes seguidas enquanto o sensor era testado (fechar o jogo para atualizar também conta). Toque em Reativar e abra o jogo de novo.")
+      : "";
+  const pronto = s?.feito
+    ? nota("info", "Sensor reativado", s.feito.length ? `Ele volta na próxima vez que você abrir o jogo (${esc(s.feito.join(", "))}). Se o jogo já estiver aberto, feche e abra de novo.` : "Ele já estava ligado. Se o bip não toca, feche e abra o jogo.")
+    : "";
+  const erro = s?.erro ? nota("erro", "Não deu para reativar", esc(s.erro)) : "";
+  return `<article class="cartao">
+      <div class="cartao-topo"><h3>Sensor de ré</h3>${desligados.length ? etiqueta("aviso", "Desligado") : s?.carregando ? "" : etiqueta("ok", "Ligado")}</div>
+      <p class="suave">O bip da ré parou? Por segurança, o MaxDevMod desliga o sensor se o jogo fechar 3 vezes seguidas enquanto ele ainda está em teste. Este botão religa o sensor.</p>
+      ${situacao}${pronto}${erro}
+      <div class="linha-botoes">
+        <button type="button" class="botao principal" data-acao="reativarSensor" ${s?.reativando ? "disabled" : ""}>${s?.reativando ? "Reativando…" : "Reativar sensor de ré"}</button>
+      </div>
+    </article>`;
+}
+
 function cartaoDiagnostico() {
   const d = estado.diag;
   const r = d.resultado;
@@ -403,6 +434,7 @@ function telaConfig() {
       <label class="opcao"><input type="checkbox" id="atualizar-sozinho" ${estado.preferencias.atualizarSozinho ? "checked" : ""} ${estado.preferencias.avisarVersaoNova ? "" : "disabled"} />
         <span>Instalar sozinho<small>Encontrou versão nova e o jogo está fechado: baixa, confere e instala, com backup. Desligado, ele só avisa e você decide.</small></span></label>
     </article>
+    ${cartaoSensorRe()}
     ${cartaoDiagnostico()}
     <article class="cartao">
       <div class="cartao-topo"><h3>Sobre</h3></div>

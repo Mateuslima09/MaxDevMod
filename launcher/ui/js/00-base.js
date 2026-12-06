@@ -73,6 +73,10 @@ async function chamar(comando, args) {
         [agora - 6, "launcher 0.1.0 iniciado"],
       ];
     }
+    case "sensor_re":
+      return [{ jogo: "ETS2", desligado: true, fechamentos: 3 }];
+    case "reativar_sensor_re":
+      return ["ETS2"];
     case "gerar_diagnostico":
       await new Promise((r) => setTimeout(r, 900));
       return {

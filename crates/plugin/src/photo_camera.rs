@@ -77,11 +77,12 @@ static WAS_LEFT: AtomicBool = AtomicBool::new(false);
 static WAS_RIGHT: AtomicBool = AtomicBool::new(false);
 static SHOTS: AtomicU32 = AtomicU32::new(0);
 
+/// Whether a mouse button is down. Asked straight (not through `hooks::guarded`, which runs nothing when already
+/// inside WestPlay's code, as `Present` is: the clicks were never seen, owner 2026-12-06); from inside WestPlay the
+/// keyboard hook gives the real state.
 fn down(key: u16) -> bool {
-    let mut down = false;
     // SAFETY: a plain query, no pointers.
-    crate::hooks::guarded(|| down = unsafe { GetAsyncKeyState(i32::from(key)) } as u16 & 0x8000 != 0);
-    down
+    (unsafe { GetAsyncKeyState(i32::from(key)) } as u16) & 0x8000 != 0
 }
 
 /// Each frame, in `Present` right after the dirt (before MaxDevMod's own drawings).

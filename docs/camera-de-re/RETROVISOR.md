@@ -613,3 +613,8 @@ Sensor ajustável: em Ajustar → Sensores, o jogador move o ponto do sensor par
 - [ ] Bitrem/rodotrem: a câmera de cima da cabine mostra as carretas? Sem linha e sem bip?
 - [ ] Carreta simples e caminhão sozinho: continuam com linha, bip e sensor?
 - [ ] Ajustar → Sensores: mover para trás para de apitar à toa?
+
+## Religar o sensor pelo Launcher (06/12)
+O guarda do `ray.rs` desligou o sensor de novo ("off 3"): fechar o jogo para atualizar antes do teste terminar também conta. Agora o Launcher tem, em Configurações, o cartão **Sensor de ré**: mostra se o guarda desligou (ETS2 e ATS) e o botão **Reativar sensor de ré** escreve "ok" no `rays.txt` (`launcher/src/sensor_re.rs`). O sensor volta ao abrir o jogo de novo.
+
+Câmera do celular (`photo_camera.rs`): os cliques não eram vistos porque `Present` já roda dentro de `hooks::guarded`, e um `guarded` dentro de outro não roda nada. Agora o botão do mouse é lido direto.

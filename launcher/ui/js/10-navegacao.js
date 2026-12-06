@@ -142,6 +142,13 @@ document.addEventListener("click", async (ev) => {
     escolher();
   } else if (alvo.dataset.acao === "diagnostico") {
     gerarDiagnostico();
+  } else if (alvo.dataset.acao === "reativarSensor") {
+    estado.sensorRe = { ...(estado.sensorRe ?? {}), reativando: true, feito: null, erro: null };
+    desenhar();
+    chamar("reativar_sensor_re")
+      .then((feito) => chamar("sensor_re").then((jogos) => { estado.sensorRe = { jogos, feito }; }))
+      .catch((e) => { estado.sensorRe = { ...(estado.sensorRe ?? {}), reativando: false, erro: String(e) }; })
+      .finally(() => desenhar());
   } else if (alvo.dataset.acao === "registros") {
     chamar("abrir_registros").catch(() => {});
   } else if (alvo.dataset.acao === "procurar") {

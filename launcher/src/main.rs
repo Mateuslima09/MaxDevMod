@@ -227,6 +227,20 @@ fn abrir_link(url: String) -> Result<(), String> {
     std::process::Command::new("explorer.exe").arg(&url).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
+/// Se a proteção do sensor de ré o desligou em algum jogo (`sensor_re.rs`).
+#[tauri::command]
+fn sensor_re() -> Vec<maxdev_launcher::sensor_re::Estado> {
+    maxdev_launcher::sensor_re::estados()
+}
+
+/// Religa o sensor de ré: zera a proteção; ele volta ao abrir o jogo.
+#[tauri::command]
+fn reativar_sensor_re() -> Result<Vec<&'static str>, String> {
+    let zerados = maxdev_launcher::sensor_re::reativar()?;
+    registro::linha(&format!("sensor de ré reativado: {zerados:?}"));
+    Ok(zerados)
+}
+
 /// Abre a pasta de registros no Explorer (para o jogador mandar ao suporte, se quiser).
 #[tauri::command]
 fn abrir_registros() -> Result<(), String> {
@@ -537,6 +551,8 @@ fn main() {
             jogar,
             abrir_link,
             abrir_registros,
+            sensor_re,
+            reativar_sensor_re,
             gerar_diagnostico,
             historico,
             plano_desinstalar,

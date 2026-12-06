@@ -24,6 +24,7 @@ pub mod pacote;
 pub mod papel;
 pub mod publicacao;
 pub mod registro;
+pub mod sensor_re;
 pub mod versao;
 
 use std::path::PathBuf;
