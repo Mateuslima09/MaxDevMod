@@ -4,6 +4,7 @@ Run with plain Python 3 (no packages); the sources as 24-bit BMPs (any converter
 System.Drawing):
 
     python tools/sujeira/fazer_texturas.py <foam.bmp> <mud_disp.bmp> <mud_diffuse.bmp> <crack_disp.bmp>         <sheet_colour.bmp> <sheet_opacity.bmp> <sheet_normal.bmp>
+        <dust_veil.bmp> <dust_thick.bmp>
 
 - foam: the owner's snow-foam picture (made by him with an image generator, 2026-12-06): white foam running down
   green paint, the sheet at the top, drips below. Its green is taken out (alpha) and its left and right edges blended
@@ -13,12 +14,19 @@ System.Drawing):
 - mud: Poly Haven's "brown_mud_02" (displacement and colour, 1k) and "mud_cracked_dry_03" (displacement), CC0
   (https://polyhaven.com/license): free to use, no credit required.
 
+- dust: the owner's two pictures of dust on green paint (made by him with an image generator, 2026-12-06):
+  "Textura Verde Envelhecida com Poeira" (the veil) and "Textura Verde Escura com Lama e Poeira" (the thick dust); their
+  green taken out (how far each pixel sits from the bare paint toward the dust), the whole frame's light-to-dark taken
+  out, crossfaded at the edges to repeat.
+
 Out, 512 x 512 RGBA8 each, rows top to bottom:
 - foam.rgba: R,G the sheet (alpha, brightness lit from above-left by its normal map), from Foam001; B,A the curtain
   of drips (alpha, brightness), from the owner's picture where its sheet ends down to its bottom (it does not repeat
   down: the composite hangs it from the sheet's edge).
 - mud.rgba: R splashes/clumps, G a dried crust's cracks, B relief height, A the mud's colour variation (0.5 its mean),
   R and B brought to the means the composite is tuned to (dirt_render.rs: 0.153, 0.208).
+- dust.rgba: R the coat, G sand grain, B specks, A height, brought to the drawn layer's means (0.502, 0.502, 0.094,
+  0.369) so the composite's balance holds.
 """
 import struct
 import sys
@@ -180,6 +188,98 @@ def mud(disp_path, diff_path, crack_path):
     return [splash, cracks, height, colour]
 
 
+def box(grid, r, wrap=False):
+    """Box blur of radius r (separable, edges clamped or wrapped)."""
+    h = len(grid)
+    w = len(grid[0])
+
+    def run(line, n):
+        out = []
+        acc = sum(line[(i % n) if wrap else min(max(i, 0), n - 1)] for i in range(-r, r + 1))
+        for i in range(n):
+            out.append(acc / (2 * r + 1))
+            a = i + r + 1
+            b = i - r
+            acc += line[(a % n) if wrap else min(a, n - 1)] - line[(b % n) if wrap else max(b, 0)]
+        return out
+    rows = [run(row, w) for row in grid]
+    cols = [run([rows[y][x] for y in range(h)], h) for x in range(w)]
+    return [[cols[x][y] for x in range(w)] for y in range(h)]
+
+
+def amount(path, size=512):
+    """How much dust covers each pixel of a picture of dust on dark green paint: 0 the bare paint (its darkest 5 %),
+    1 the thickest dust (its lightest 5 %), measured along the colour line from one to the other."""
+    src = read_bmp(path)
+    rgb = [[[c[k] for c in row] for row in src] for k in range(3)]
+    rgb = [resample(ch, size, size, wrap_x=False) for ch in rgb]
+    px = [(rgb[0][y][x], rgb[1][y][x], rgb[2][y][x]) for y in range(size) for x in range(size)]
+    order = sorted(px, key=lambda p: sum(p))
+    n = len(order) // 20
+    paint = [sum(p[k] for p in order[:n]) / n for k in range(3)]
+    dust = [sum(p[k] for p in order[-n:]) / n for k in range(3)]
+    axis = [d - p for d, p in zip(dust, paint)]
+    ll = sum(a * a for a in axis)
+    print(f"{path}: paint {paint[0]:.2f} {paint[1]:.2f} {paint[2]:.2f}, dust {dust[0]:.2f} {dust[1]:.2f} {dust[2]:.2f}")
+    amt = [[min(1.0, max(0.0, sum((rgb[k][y][x] - paint[k]) * axis[k] for k in range(3)) / ll)) for x in range(size)]
+           for y in range(size)]
+    lum = [[(rgb[0][y][x] + rgb[1][y][x] + rgb[2][y][x]) / 3 for x in range(size)] for y in range(size)]
+    return amt, lum
+
+
+def seamless(grid, band):
+    """Crossfades the last `band` columns over the first, then the last rows over the first: the tile repeats both
+    ways without a seam (it comes out `band` smaller)."""
+    h = len(grid)
+    w = len(grid[0])
+    tw = w - band
+    g = [[(grid[y][x] * (x / band) + grid[y][tw + x] * (1 - x / band)) if x < band else grid[y][x] for x in range(tw)]
+         for y in range(h)]
+    th = h - band
+    return [[(g[y][x] * (y / band) + g[th + y][x] * (1 - y / band)) if y < band else g[y][x] for x in range(tw)]
+            for y in range(th)]
+
+
+def spread(grid, lo, hi):
+    """Maps the grid's 2nd..98th percentiles to lo..hi."""
+    flat = sorted(v for row in grid for v in row)
+    a = flat[len(flat) * 2 // 100]
+    b = flat[len(flat) * 98 // 100]
+    return [[min(1.0, max(0.0, lo + (hi - lo) * (v - a) / max(b - a, 1e-6))) for v in row] for row in grid]
+
+
+def dust(veil_path, thick_path):
+    """The dust layer: R the coat's clouds and runs (the veil picture: fine dust settled on paint, washed down in
+    vertical runs), G sand grain and B the specks and lumps (the thick picture), A their height. The pictures' own
+    light-to-dark across the whole frame (thicker at the edges, at the top) is taken out: the composite decides where
+    dust lies thick; the texture only how it looks."""
+    S = 512
+    veil, _ = amount(veil_path, S)
+    thick, tlum = amount(thick_path, S)
+    broad = box(box(veil, 48), 48)
+    m = sum(v for row in veil for v in row) / S / S
+    coat = [[veil[y][x] - broad[y][x] + m for x in range(S)] for y in range(S)]
+    fine = box(tlum, 2)
+    grain = [[0.5 + 4.0 * (tlum[y][x] - fine[y][x]) for x in range(S)] for y in range(S)]
+    local = box(box(thick, 7), 7)
+    excess = [[thick[y][x] - local[y][x] for x in range(S)] for y in range(S)]
+    flat = sorted(v for row in excess for v in row)
+    e90 = flat[len(flat) * 90 // 100]
+    e99 = flat[len(flat) * 995 // 1000]
+    speck = [[ss(e90, e99, v) for v in row] for row in excess]
+    band = S // 8
+    coat = spread(seamless(coat, band), 0.05, 0.95)
+    grain = spread(seamless(grain, band), 0.10, 0.90)
+    speck = seamless(speck, band)
+    coat, grain, speck = (resample(c, OUT, OUT) for c in (coat, grain, speck))
+    coat = to_mean(coat, 0.502)
+    grain = to_mean(grain, 0.502)
+    speck = to_mean(speck, 0.094)
+    height = to_mean([[min(1.0, 0.35 * c + 0.30 * g + 0.45 * s) for c, g, s in zip(rc, rg, rs)]
+                      for rc, rg, rs in zip(coat, grain, speck)], 0.369)
+    return [coat, grain, speck, height]
+
+
 def write(chans, path):
     out = bytearray()
     for y in range(OUT):
@@ -195,3 +295,5 @@ if __name__ == '__main__':
     foam_bmp, mud_disp, mud_diff, crack_disp = sys.argv[1:5]
     write(foam(foam_bmp, sys.argv[5:8]), 'crates/plugin/assets/dirt/foam.rgba')
     write(mud(mud_disp, mud_diff, crack_disp), 'crates/plugin/assets/dirt/mud.rgba')
+    if len(sys.argv) > 9:
+        write(dust(sys.argv[8], sys.argv[9]), 'crates/plugin/assets/dirt/dust.rgba')

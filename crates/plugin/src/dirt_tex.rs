@@ -1,10 +1,11 @@
-//! The dirt textures (estudo §3.4, fase 3). Dust and streaks are drawn by this code when the renderer starts; mud and
+//! The dirt textures (estudo §3.4, fase 3). The streaks are drawn by this code when the renderer starts; dust, mud and
 //! snow foam are pictures carried in the plugin (`assets/dirt`, made by `tools/sujeira/fazer_texturas.py`: the owner
-//! found the drawn ones fake, 2026-12-06): real mud photographs (Poly Haven, CC0) and the owner's own foam picture.
+//! found the drawn ones fake, 2026-12-06): the owner's own pictures of dust and of foam, real mud photographs (Poly
+//! Haven, CC0).
 //! Each one tiles across (its left edge meets its right) so the composite can repeat it over a whole trailer.
 //!
 //! Five layers, RGBA8, 512 px with every mip (about 7 MB):
-//! - 0 dust: R broad coat, G sand grain, B speckles, A relief height.
+//! - 0 dust (picture): R broad coat, G sand grain, B speckles, A relief height.
 //! - 1 mud (photo): R splashes and clumps, G cracks of a dried crust, B relief height, A the photo's colour variation
 //!   (0.5 its mean).
 //! - 2 streaks (v runs down the face): R rain/spray streaks, G their fine detail, B relief height, A dried drop marks.
@@ -107,24 +108,6 @@ fn id_rnd(id: u32, k: u32) -> f32 {
     rnd(id as i32, k as i32, 0x2545_f491)
 }
 
-/// A field of round dots: each cell has one with chance `chance`, its radius `r0..r1` of a cell, soft rim.
-fn dots(u: f32, v: f32, n: i32, chance: f32, r0: f32, r1: f32, seed: u32) -> f32 {
-    let c = worley(u, v, n, seed);
-    if id_rnd(c.id, 1) > chance {
-        return 0.0;
-    }
-    let r = r0 + (r1 - r0) * id_rnd(c.id, 2);
-    smoothstep(r, r * 0.65, c.f1)
-}
-
-fn dust(u: f32, v: f32) -> [f32; 4] {
-    let coat = fbm(u, v, 4, 4, 5, 11);
-    let grain = fbm(u, v, 64, 64, 3, 23);
-    let speck = dots(u, v, 40, 0.55, 0.10, 0.32, 31).max(0.8 * dots(u, v, 96, 0.45, 0.12, 0.30, 37));
-    let height = (0.35 * coat + 0.30 * grain + 0.45 * speck).clamp(0.0, 1.0);
-    [coat, grain, speck, height]
-}
-
 /// `u, v` pushed about by a tiling noise, `amount` of the tile: cells and rings come out uneven, not drawn with
 /// a compass.
 fn warped(u: f32, v: f32, cells: i32, amount: f32, seed: u32) -> (f32, f32) {
@@ -155,7 +138,7 @@ fn streaks(u: f32, v: f32) -> [f32; 4] {
 /// A layer's top mip as floats, `size` by `size` (u, v at texel centres).
 fn layer(index: usize, size: usize) -> Vec<[f32; 4]> {
     let f: fn(f32, f32) -> [f32; 4] = match index {
-        0 => dust,
+        0 => return picture(DUST, size),
         1 => return picture(MUD, size),
         4 => return picture(FOAM, size),
         _ => streaks,
@@ -169,6 +152,7 @@ fn layer(index: usize, size: usize) -> Vec<[f32; 4]> {
     out
 }
 
+static DUST: &[u8] = include_bytes!("../assets/dirt/dust.rgba");
 static MUD: &[u8] = include_bytes!("../assets/dirt/mud.rgba");
 static FOAM: &[u8] = include_bytes!("../assets/dirt/foam.rgba");
 
@@ -275,7 +259,7 @@ mod tests {
 
     #[test]
     fn every_layer_meets_itself_at_the_tile_edges() {
-        for f in [dust as fn(f32, f32) -> [f32; 4], streaks] {
+        for f in [streaks as fn(f32, f32) -> [f32; 4]] {
             for i in 0..16 {
                 let t = i as f32 / 16.0 + 0.013;
                 let (a, b) = (f(0.0, t), f(1.0, t));
@@ -290,6 +274,7 @@ mod tests {
 
     #[test]
     fn the_pictures_are_whole() {
+        assert_eq!(DUST.len(), SIZE * SIZE * 4);
         assert_eq!(MUD.len(), SIZE * SIZE * 4);
         assert_eq!(FOAM.len(), SIZE * SIZE * 4);
     }
@@ -305,7 +290,7 @@ mod tests {
         // Not flat: each channel of the colour layers spreads.
         for (i, l) in layers.iter().enumerate().filter(|(i, _)| *i != 3) {
             // A photo's light and shade are softer than the drawn layers' at this small size.
-            let spread = if i == 1 || i == 4 { 30 } else { 60 };
+            let spread = if i == 2 { 60 } else { 30 };
             for c in 0..4 {
                 let (mut lo, mut hi) = (255u8, 0u8);
                 for p in &l[0].1 {

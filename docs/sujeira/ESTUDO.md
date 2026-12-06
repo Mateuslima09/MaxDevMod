@@ -492,3 +492,23 @@ Teste do dono (vídeos 2026-12-06 03:38 e 03:46) e correções:
 - Lama fraca: o tempo estava seco no começo (poeira 1,00) e na chuva a lama subiu 0,30 em 2 min. Lama na terra
   molhada 2,7x mais rápida (cascalho 0,008 → 0,022, terra 0,014 → 0,030, grama 0,012 → 0,020) e a poeira vira lama
   2,5x mais rápido.
+
+#### Poeira das imagens do dono (2026-12-06)
+
+O dono mandou 3 imagens de poeira sobre pintura verde (feitas por ele num gerador de imagens) e pediu para usar. A camada
+0 (poeira) deixou de ser desenhada pelo código e virou figura (`assets/dirt/dust.rgba`, de `fazer_texturas.py`):
+- R (a camada de pó): a imagem "Envelhecida com Poeira" — o quanto cada pixel está longe do verde na direção da cor
+  do pó, com a variação da moldura inteira (mais pó nas bordas e no alto) tirada, porque quem decide onde o pó é
+  grosso é o shader; a figura só dá as nuvens e as escorridas verticais;
+- G (grão), B (pontinhos e torrões), A (altura): a imagem "Verde Escura com Lama e Poeira";
+- a imagem "Metal Verde Desgastado" ficou de fora: tem riscos diagonais que não são de pó.
+As médias ficaram iguais às da camada desenhada (0,502 / 0,502 / 0,094 / 0,369), então de longe nada muda. No shader
+a figura passou a mandar no `coat` (0,90 em vez de 0,30; o ruído largo de 0,40 para 0,30).
+
+#### Sonda da cor do chão (2026-12-06)
+
+Na sessão de teste do dono a poeira ficou cinza na terra vermelha e o registro não teve nenhuma linha `dirt: ground
+colour`. A albedo do G-buffer só é copiada com a lanterna ligada (`scene_capture.rs`), então de dia a leitura do chão usa
+a cor da imagem; ela é pulada com `daylight < 0.55` e só conta amostras que passam em `soil_hue`. Para saber qual dos
+três falha, `dirt.rs` escreve a cada 30 s `dirt sonda chao: luz .. albedo .. | escuro N sem ponto N leituras N | chao N
+cor r g b | terra N`.

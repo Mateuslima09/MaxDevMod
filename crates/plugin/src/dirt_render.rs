@@ -1465,7 +1465,9 @@ float4 CompPS(VSOut inp) : SV_Target {
     // 1) Smooth continuous road-dust coat (like the Volvo FH & 1620 references — NOT big cow-spot blobs!): the
     //    broad noise keeps it from repeating, the texture's coat gives it its texture.
     float broadVar = fbm3(wp * float3(1.6, 1.8, 1.4));
-    float coat = saturate(0.50 + 0.40 * broadVar + 0.30 * (tDust.r - 0.5));
+    // The owner's dust picture (2026-12-06) gives the coat its clouds and runs down the sides, so it leads now; its
+    // mean is 0.5, so far away (the mip's mean) the coat is what it was.
+    float coat = saturate(0.50 + 0.30 * broadVar + 0.90 * (tDust.r - 0.5));
 
     // 2) Fine gritty sand/clay micro-grain: the texture's, its mips averaging it far away (no shimmer).
     float grain = tDust.g;
@@ -2807,6 +2809,9 @@ impl Renderer {
         self.ground_frame = self.ground_frame.wrapping_add(1);
         let read_ground = self.ground_frame % GROUND_EVERY == 0 && scene.daylight >= 0.55;
         let ground_pts = if read_ground { ground_spots(scene) } else { [[0.0; 4]; GROUND_SAMPLES] };
+        if self.ground_frame % GROUND_EVERY == 0 {
+            crate::dirt::ground_read_turn(scene.daylight, albedo_kind, read_ground, ground_pts.iter().any(|p| p[3] > 0.5));
+        }
 
         // Upload any modified 3D per-unit WAP wash/foam-mask slices (12 KB each, only when sprayed).
         for u in 0..MAX_UNITS {

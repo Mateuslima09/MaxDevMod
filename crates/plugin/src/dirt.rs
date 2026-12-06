@@ -383,9 +383,88 @@ fn soil_hue(c: [f32; 3]) -> Option<[f32; 3]> {
         .then(|| [r / l, g / l, b / l])
 }
 
+/// Probe (owner, 2026-12-06: the dust on the red earth road stayed grey, and no `ground colour` line in that
+/// session's log): every 30 s, what the ground reading did in them. `dark` reads skipped for too little daylight,
+/// `no_spot` with no ground spot on screen, `reads` copies that came back, `ground` their samples that were the ground,
+/// their mean colour, and `earth` how many of those passed as soil ([`soil_hue`]).
+struct GroundProbe {
+    since: Option<Instant>,
+    daylight: f32,
+    albedo: f32,
+    dark: u32,
+    no_spot: u32,
+    reads: u32,
+    ground: u32,
+    earth: u32,
+    sum: [f32; 3],
+}
+
+static GROUND_PROBE: Mutex<GroundProbe> = Mutex::new(GroundProbe {
+    since: None,
+    daylight: 0.0,
+    albedo: 0.0,
+    dark: 0,
+    no_spot: 0,
+    reads: 0,
+    ground: 0,
+    earth: 0,
+    sum: [0.0; 3],
+});
+
+fn ground_probe_tick(p: &mut GroundProbe) {
+    let Some(since) = p.since else {
+        p.since = Some(Instant::now());
+        return;
+    };
+    if since.elapsed().as_secs() < 30 {
+        return;
+    }
+    let n = p.ground.max(1) as f32;
+    log!(
+        "dirt sonda chao: luz {:.2} albedo {} | escuro {} sem ponto {} leituras {} | chao {} cor {:.2} {:.2} {:.2} | terra {}",
+        p.daylight,
+        p.albedo,
+        p.dark,
+        p.no_spot,
+        p.reads,
+        p.ground,
+        p.sum[0] / n,
+        p.sum[1] / n,
+        p.sum[2] / n,
+        p.earth
+    );
+    *p = GroundProbe { since: Some(Instant::now()), daylight: p.daylight, albedo: p.albedo, dark: 0, no_spot: 0, reads: 0, ground: 0, earth: 0, sum: [0.0; 3] };
+}
+
+/// The renderer's turn to read the ground came: `read` whether it did (enough daylight), `spots` whether it found
+/// ground on screen to read. For the probe.
+pub fn ground_read_turn(daylight: f32, albedo_kind: f32, read: bool, spots: bool) {
+    let Ok(mut p) = GROUND_PROBE.lock() else { return };
+    p.daylight = daylight;
+    p.albedo = albedo_kind;
+    if !read {
+        p.dark += 1;
+    } else if !spots {
+        p.no_spot += 1;
+    }
+    ground_probe_tick(&mut p);
+}
+
 /// What the renderer saw of the ground around the truck this time (each `rgba`: colour, `a` > 0 when it was the
 /// ground and not something in front of it). Only earth-looking colours count.
 pub fn observe_ground(samples: &[[f32; 4]]) {
+    if let Ok(mut p) = GROUND_PROBE.lock() {
+        p.reads += 1;
+        for s in samples.iter().filter(|s| s[3] > 0.0) {
+            p.ground += 1;
+            for i in 0..3 {
+                p.sum[i] += s[i];
+            }
+            if soil_hue([s[0], s[1], s[2]]).is_some() {
+                p.earth += 1;
+            }
+        }
+    }
     let soils: Vec<([f32; 3], f32)> = samples
         .iter()
         .filter(|s| s[3] > 0.0)
