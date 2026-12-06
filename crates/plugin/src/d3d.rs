@@ -508,6 +508,10 @@ unsafe fn on_present(swapchain: *mut c_void) {
         crate::keybinds::on_frame();
         // 3D brake smoke in the scene, behind UI overlays (floating screen, phone, HUD).
         crate::brake_smoke::on_present(swapchain);
+        // The phone's Câmera: the game's view as it is, before MaxDevMod draws over it.
+        if let Some(sc) = IDXGISwapChain::from_raw_borrowed(&swapchain) {
+            crate::photo_camera::on_present(sc);
+        }
         // The floating screen under the phone and the hints (they're over the cab, it's in it).
         crate::float_screen::on_present(swapchain);
         crate::handset::on_present(swapchain);

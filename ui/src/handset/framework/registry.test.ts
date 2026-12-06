@@ -16,9 +16,9 @@ import {
 } from './registry'
 
 describe('MAXDEV MOBILE AppRegistry', () => {
-  it('registers all 21 current handset apps with valid manifests', () => {
+  it('registers all 23 current handset apps with valid manifests', () => {
     const ids = Object.keys(MOBILE_APPS)
-    expect(ids).toHaveLength(21)
+    expect(ids).toHaveLength(23)
     for (const id of ids) {
       const manifest = getAppManifest(id as keyof typeof MOBILE_APPS)
       expect(manifest.id).toBe(id)
@@ -31,7 +31,7 @@ describe('MAXDEV MOBILE AppRegistry', () => {
     for (const id of [...iphoneAll, ...ipadAll]) {
       expect(MOBILE_APPS[id]).toBeDefined()
     }
-    expect(new Set(iphoneAll).size).toBe(21)
+    expect(new Set(iphoneAll).size).toBe(23)
   })
 
   it('preserves exact chrome rules for compact, own-header, and custom-chrome apps', () => {

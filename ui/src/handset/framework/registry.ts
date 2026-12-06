@@ -4,7 +4,7 @@ import type { MobileAppCategory, MobileAppManifest } from './types'
 /**
  * MAXDEV MOBILE — Declarative Application Registry.
  *
- * Centralizes metadata, chrome rules, and home-screen placement for all 21 current apps so adding
+ * Centralizes metadata, chrome rules, and home-screen placement for all 23 current apps so adding
  * MAXDEV MOD 3.0 apps (MAX Social, MAX Chat, MAX GPS, MAX Bank, MAX Music, MAX Jobs) does not require
  * scattering hardcoded conditionals across `HandsetApp.tsx` and `Home.tsx`.
  */
@@ -158,6 +158,20 @@ export const MOBILE_APPS: Record<AppId, MobileAppManifest> = {
     supportsIpad: true,
     supportsRemote: true,
   },
+  photoCamera: {
+    id: 'photoCamera',
+    category: 'life',
+    chrome: 'standard',
+    supportsIpad: true,
+    supportsRemote: false,
+  },
+  gallery: {
+    id: 'gallery',
+    category: 'life',
+    chrome: 'standard',
+    supportsIpad: true,
+    supportsRemote: false,
+  },
   settings: {
     id: 'settings',
     category: 'system',
@@ -180,7 +194,15 @@ export const IPHONE_PAGE_TWO: readonly AppId[] = [
   'tiktok',
   'suspension',
 ]
-export const IPHONE_PAGE_THREE: readonly AppId[] = ['camera', 'floatScreen', 'brakes', 'gears', 'lights']
+export const IPHONE_PAGE_THREE: readonly AppId[] = [
+  'camera',
+  'floatScreen',
+  'brakes',
+  'gears',
+  'lights',
+  'photoCamera',
+  'gallery',
+]
 
 /** Default iPadOS home-screen layout (dock + 2 pages), preserving exact v2.5.3 order. */
 export const IPAD_DOCK: readonly AppId[] = ['maps', 'youtube', 'youtubeMusic', 'spotify', 'jobMarket', 'settings']
@@ -205,6 +227,8 @@ export const IPAD_PAGE_TWO: readonly AppId[] = [
   'brakes',
   'gears',
   'lights',
+  'photoCamera',
+  'gallery',
 ]
 
 export function getAppManifest(id: AppId): MobileAppManifest {

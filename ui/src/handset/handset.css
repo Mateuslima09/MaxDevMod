@@ -7757,3 +7757,225 @@ body,
   grid-column: 2;
   grid-row: 3;
 }
+
+/* The reversing camera app's tabs: options, camera, sensor (owner 2026-12-06). */
+.ios-camera-tabs {
+  margin: 4px 16px 14px;
+}
+.ios-camera-tabs > * {
+  width: 100%;
+}
+
+/* The phone's Câmera and Fotos apps, and the garage's "Trocar foto" (owner 2026-12-06). */
+.ios-icon-photoCamera {
+  background: linear-gradient(180deg, #f2f2f7, #c7c7cc);
+}
+.ios-icon-gallery {
+  background: #ffffff;
+}
+.photo-app {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  padding: 4px 16px 24px;
+}
+.photo-viewfinder {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #000;
+}
+.photo-viewfinder img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.photo-viewfinder-empty {
+  width: 100%;
+  height: 100%;
+  background: radial-gradient(circle at 50% 45%, #2c2c2e, #000);
+}
+.photo-viewfinder-label {
+  position: absolute;
+  left: 10px;
+  bottom: 8px;
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+}
+.photo-corner {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  border: 0 solid #ffd60a;
+}
+.photo-corner.tl { top: 10px; left: 10px; border-top-width: 3px; border-left-width: 3px; }
+.photo-corner.tr { top: 10px; right: 10px; border-top-width: 3px; border-right-width: 3px; }
+.photo-corner.bl { bottom: 10px; left: 10px; border-bottom-width: 3px; border-left-width: 3px; }
+.photo-corner.br { bottom: 10px; right: 10px; border-bottom-width: 3px; border-right-width: 3px; }
+.photo-shutter {
+  align-self: center;
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  border: 4px solid var(--ios-label, #fff);
+  background: transparent;
+  padding: 5px;
+  cursor: pointer;
+}
+.photo-shutter span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: var(--ios-label, #fff);
+  transition: transform 0.12s;
+}
+.photo-shutter:active span {
+  transform: scale(0.88);
+}
+.photo-shutter:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.photo-help {
+  margin: 0;
+  color: var(--ios-secondary, #8e8e93);
+  font-size: 13px;
+  text-align: center;
+  line-height: 1.35;
+}
+.photo-help.small {
+  font-size: 11px;
+}
+.photo-status {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+  color: var(--ios-tint, #0a84ff);
+}
+.photo-status.failed {
+  color: var(--ios-red, #ff453a);
+}
+.photo-status.ok {
+  color: var(--ios-green, #30d158);
+}
+.photo-tabs > * {
+  width: 100%;
+}
+.photo-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3px;
+}
+.photo-thumb {
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  background: #1c1c1e;
+  overflow: hidden;
+  cursor: pointer;
+}
+.photo-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.photo-back {
+  align-self: flex-start;
+  border: 0;
+  background: none;
+  color: var(--ios-tint, #0a84ff);
+  font-size: 15px;
+  padding: 0;
+  cursor: pointer;
+}
+.photo-large {
+  width: 100%;
+  border-radius: 12px;
+  display: block;
+}
+.photo-large.small {
+  max-height: 140px;
+  object-fit: cover;
+}
+.photo-actions {
+  display: flex;
+  gap: 8px;
+}
+.photo-actions.column {
+  flex-direction: column;
+}
+.photo-actions > * {
+  flex: 1;
+}
+.photo-button {
+  border: 0;
+  border-radius: 12px;
+  padding: 11px 12px;
+  font-size: 14px;
+  font-weight: 600;
+  background: var(--ios-fill, rgba(120, 120, 128, 0.24));
+  color: var(--ios-label, #fff);
+  cursor: pointer;
+}
+.photo-button.primary {
+  background: var(--ios-tint, #0a84ff);
+  color: #fff;
+}
+.photo-button.danger {
+  color: var(--ios-red, #ff453a);
+}
+.photo-confirm {
+  border-radius: 12px;
+  padding: 12px;
+  background: var(--ios-group, rgba(120, 120, 128, 0.16));
+  text-align: center;
+}
+.photo-confirm p {
+  margin: 0 0 10px;
+  font-size: 13px;
+}
+.photo-heading {
+  margin: 4px 0 0;
+  font-size: 17px;
+}
+.photo-subheading {
+  margin: 6px 0 0;
+  font-size: 12px;
+  text-transform: uppercase;
+  color: var(--ios-secondary, #8e8e93);
+}
+.photo-vehicle {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  border: 0;
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--ios-group, rgba(120, 120, 128, 0.16));
+  color: var(--ios-label, #fff);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.photo-vehicle span {
+  color: var(--ios-secondary, #8e8e93);
+}
+.photo-vehicle:disabled {
+  opacity: 0.5;
+}
+.photo-chooser {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 10px 0 4px;
+}

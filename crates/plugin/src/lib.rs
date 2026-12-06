@@ -22,7 +22,7 @@ mod dirt_tex;
 mod dirt_trace;
 mod fade;
 mod fleet;
-mod fleet_photo;
+mod photo_camera;
 mod float_screen;
 mod frame;
 mod fuel_bubble;

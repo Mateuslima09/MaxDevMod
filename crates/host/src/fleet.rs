@@ -147,10 +147,11 @@ fn parse_hex_u64(s: &str) -> Option<u64> {
     u64::from_str_radix(hex, 16).ok().filter(|&v| v != 0)
 }
 
-/// Where the cabin page finds the plugin's photos of the player's vehicles ([`photos_folder`]).
+/// Where the pages find the photos of the player's vehicles and the phone's gallery ([`photos_folder`]).
 pub const PHOTOS_HOST: &str = "westplay.fotos";
 
-/// The plugin's photos of the player's truck and trailers (`fleet_photo.rs`), in MaxDevMod's Documents folder.
+/// The player's photos of their truck and trailers (given in the phone's Fotos or garage app, gallery.rs), and the
+/// phone's gallery inside it, in MaxDevMod's Documents folder.
 pub fn photos_folder() -> Option<PathBuf> {
     Some(
         westplay_setup::places::documents()?
@@ -159,7 +160,7 @@ pub fn photos_folder() -> Option<PathBuf> {
     )
 }
 
-/// A vehicle's photo's address for the page, when the plugin has taken one: its file at [`PHOTOS_HOST`], with its
+/// A vehicle's photo's address for the page, when the player gave it one: its file at [`PHOTOS_HOST`], with its
 /// time so a new photo isn't the old one from the page's cache.
 fn photo_url(folder: Option<&Path>, vehicle: &serde_json::Map<String, Value>) -> Option<String> {
     let text = |key: &str| vehicle.get(key).and_then(Value::as_str).unwrap_or("");

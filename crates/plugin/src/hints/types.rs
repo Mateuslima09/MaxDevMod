@@ -49,13 +49,17 @@ pub enum Action {
     SwitchToSoap,
     /// Right Mouse Button while holding the tactical flashlight: cycle Normal / Turbo / Warm focus.
     FlashlightMode,
+    /// Left Mouse Button while the phone's Câmera aims (`photo_camera`): the photo taken.
+    TakePhoto,
+    /// Right Mouse Button while it aims: back to the phone without one.
+    PhotoBack,
 }
 
 impl Action {
     /// Concise action label in the game's language (two letters), English otherwise.
     pub(crate) fn words(self, language: &str) -> &'static str {
         let i = self as usize;
-        let words: [&str; 26] = match language {
+        let words: [&str; 28] = match language {
             "pt" => [
                 "Sair do caminhão",
                 "Entrar no caminhão",
@@ -83,6 +87,8 @@ impl Action {
                 "Modo água",
                 "Modo sabão",
                 "Foco da lanterna",
+                "Tirar foto",
+                "Voltar ao celular",
             ],
             "es" => [
                 "Bajar del camión",
@@ -111,6 +117,8 @@ impl Action {
                 "Modo agua",
                 "Modo jabón",
                 "Modo de luz",
+                "Tomar foto",
+                "Volver al móvil",
             ],
             "de" => [
                 "Aussteigen",
@@ -139,6 +147,8 @@ impl Action {
                 "Wassermodus",
                 "Schaummodus",
                 "Lichtmodus",
+                "Foto machen",
+                "Zurück zum Handy",
             ],
             "fr" => [
                 "Descendre du camion",
@@ -167,6 +177,8 @@ impl Action {
                 "Mode eau",
                 "Mode savon",
                 "Mode lampe",
+                "Prendre la photo",
+                "Retour au téléphone",
             ],
             "it" => [
                 "Scendi dal camion",
@@ -195,6 +207,8 @@ impl Action {
                 "Modalità acqua",
                 "Modalità sapone",
                 "Fascio luce",
+                "Scatta la foto",
+                "Torna al telefono",
             ],
             "pl" => [
                 "Wysiądź",
@@ -223,6 +237,8 @@ impl Action {
                 "Tryb wody",
                 "Tryb piany",
                 "Tryb światła",
+                "Zrób zdjęcie",
+                "Wróć do telefonu",
             ],
             "ru" => [
                 "Выйти",
@@ -251,6 +267,8 @@ impl Action {
                 "Режим воды",
                 "Режим пены",
                 "Режим луча",
+                "Сделать фото",
+                "Назад к телефону",
             ],
             "tr" => [
                 "Tırdan in",
@@ -279,6 +297,8 @@ impl Action {
                 "Su modu",
                 "Köpük modu",
                 "Işık modu",
+                "Fotoğraf çek",
+                "Telefona dön",
             ],
             "nl" => [
                 "Uitstappen",
@@ -307,6 +327,8 @@ impl Action {
                 "Watermodus",
                 "Zeepmodus",
                 "Lichtstand",
+                "Foto maken",
+                "Terug naar telefoon",
             ],
             "cs" => [
                 "Vystoupit",
@@ -335,6 +357,8 @@ impl Action {
                 "Režim vody",
                 "Režim pěny",
                 "Režim světla",
+                "Vyfotit",
+                "Zpět do telefonu",
             ],
             _ => [
                 "Get out",
@@ -363,6 +387,8 @@ impl Action {
                 "Water mode",
                 "Soap mode",
                 "Beam mode",
+                "Take photo",
+                "Back to phone",
             ],
         };
         words[i]

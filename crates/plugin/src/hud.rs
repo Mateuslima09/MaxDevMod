@@ -1042,6 +1042,17 @@ fn icon_sdf(u: f32, v: f32, w: f32, action: Action) -> f32 {
                 base
             }
         }
+        Action::TakePhoto => {
+            // Camera body + lens ring + shutter button
+            box_outline(0.16, 0.28, 0.84, 0.78, 0.08)
+                .min(line(0.36, 0.20, 0.64, 0.20))
+                .min(ring(0.50, 0.53, 0.14))
+                .min(disc(0.74, 0.38, 0.04))
+        }
+        Action::PhotoBack => {
+            // Arrow back (left)
+            line(0.22, 0.50, 0.78, 0.50).min(line(0.22, 0.50, 0.44, 0.30)).min(line(0.22, 0.50, 0.44, 0.70))
+        }
         Action::Camera => {
             // Camera body + lens ring
             box_outline(0.16, 0.28, 0.84, 0.78, 0.08)

@@ -100,6 +100,16 @@ pub(crate) enum HandsetMessage {
     FuelPaid { id: u32, amount: i64, detail: String },
     /// The fuel's bill put down without paying.
     FuelPutDown { id: u32 },
+    /// The phone's Câmera: the phone put away for the player to frame the game's view and click (gallery.rs).
+    PhotoAim,
+    /// The phone's Fotos: its photos and the game's screenshots, please.
+    GalleryList,
+    /// One of the phone's own photos deleted (`galeria/<file>`).
+    GalleryDelete { id: String },
+    /// A photo given to the truck or trailer with this plate, as its picture in the garage app.
+    GalleryUse { id: String, country: String, plate: String },
+    /// The truck's or trailer's picture taken away (its brand's again).
+    GalleryForget { country: String, plate: String },
 }
 
 /// `{"type":"paper","stage":"pickup"}`: the cargo's paper for the phone's page to show in place of the phone

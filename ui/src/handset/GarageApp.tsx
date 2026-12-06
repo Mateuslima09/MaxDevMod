@@ -10,6 +10,7 @@ import {
 } from './bankFleetBridge'
 import { type FleetVisual, fleetGarageVisual, fleetTrailerVisual, fleetTruckVisual } from './fleetPhotos'
 import { Segmented } from './ios'
+import { PhotoChooser } from './PhotoApps'
 import { distance, formatMoney, type Prefs } from './prefs'
 
 type Tab = 'trucks' | 'trailers' | 'garages'
@@ -64,6 +65,13 @@ export function GarageApp({
   useEffect(() => {
     void load()
   }, [load])
+
+  // A photo changed (PhotoChooser): the fleet read again, its new photo's address with it, without the spinner.
+  const reloadQuietly = useCallback(() => {
+    void refreshFleet().then((res) => {
+      if (res.answer === 'ok' && res.data) setSnap(res.data)
+    })
+  }, [])
 
   useEffect(() => {
     if (!toast) return
@@ -185,6 +193,13 @@ export function GarageApp({
               </div>
             </div>
 
+            <PhotoChooser
+              vehicle={{ country: truck.plateCountry ?? '', plate: truck.plate ?? '' }}
+              own={Boolean(truck.photo)}
+              language={language}
+              changed={reloadQuietly}
+            />
+
             {toast && (
               <div className={`garage-banner ${toast.kind}`} role="status">
                 {toast.text}
@@ -297,6 +312,13 @@ export function GarageApp({
                 </p>
               </div>
             </div>
+
+            <PhotoChooser
+              vehicle={{ country: trailer.plateCountry ?? '', plate: trailer.plate ?? '' }}
+              own={Boolean(trailer.photo)}
+              language={language}
+              changed={reloadQuietly}
+            />
 
             {toast && (
               <div className={`garage-banner ${toast.kind}`} role="status">
@@ -1026,8 +1048,8 @@ function fleetErrorText(ans: FleetAnswer, language: 'en' | 'pt'): string {
 }
 
 /**
- * A truck's or trailer's picture: the plugin's own photo of it when there is one (the stock picture should it not
- * load), else the stock picture with how to get the photo: look at it from outside in the game.
+ * A truck's or trailer's picture: the player's own photo of it when there is one (the stock picture should it not
+ * load), else the stock picture with how to put one: "Trocar foto" (PhotoChooser).
  */
 function FleetPhoto({ visual, alt, pt, lazy }: { visual: FleetVisual; alt: string; pt: boolean; lazy?: boolean }) {
   const [failed, setFailed] = useState(false)
@@ -1043,7 +1065,7 @@ function FleetPhoto({ visual, alt, pt, lazy }: { visual: FleetVisual; alt: strin
       />
       {!visual.own && (
         <span className="garage-photo-hint">
-          {pt ? 'Olhe ele de fora no jogo para tirar a foto' : 'Look at it from outside in the game to take its photo'}
+          {pt ? 'Toque em "Trocar foto" para pôr a sua' : 'Tap "Change photo" to put your own'}
         </span>
       )}
     </>

@@ -1,4 +1,4 @@
-//! Shared-memory [`Bridge`] layout (`WPB7` v63) and Windows file-mapping lifecycle ([`BridgeMapping`]).
+//! Shared-memory [`Bridge`] layout (`WPB7` v64) and Windows file-mapping lifecycle ([`BridgeMapping`]).
 
 use std::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
 
@@ -20,7 +20,7 @@ pub fn bridge_name() -> String {
     format!("Local\\MaxDevMod.Bridge.v{BRIDGE_VERSION}")
 }
 pub const BRIDGE_MAGIC: u32 = u32::from_le_bytes(*b"WPB7");
-pub const BRIDGE_VERSION: u32 = 63;
+pub const BRIDGE_VERSION: u32 = 64;
 
 #[repr(C)]
 pub struct Bridge {
@@ -95,6 +95,9 @@ pub struct PluginBlock {
     /// packed by [`crate::pack_gearbox_state`] (shifter type, forward/reverse gear counts, range/caixa,
     /// splitter reduzida/normal, H-shifter slot, RPM limit).
     pub gearbox_state: AtomicU32,
+    /// The phone's Câmera app (owner 2026-12-06): the photos taken in the game's view, [`crate::photo_state`]
+    /// (a count of them above the low byte, the last one's outcome in it: [`crate::PHOTO_SAVED`]…).
+    pub photo_state: AtomicU32,
 }
 
 impl PluginBlock {
@@ -263,6 +266,9 @@ pub struct HostBlock {
     /// `pad_devices`, [`crate::pad::PadButton::device`]. Pressed alone, never with the interaction key.
     pub pad_buttons: [AtomicU32; KEYBIND_COUNT],
     pub pad_devices: [AtomicU32; KEYBIND_COUNT],
+    /// The phone's Câmera app aiming (owner 2026-12-06): 1 while the phone is put away for the player to frame the
+    /// game's view with the mouse and click to take it; 0 otherwise.
+    pub photo_mode: AtomicU32,
 }
 
 impl HostBlock {

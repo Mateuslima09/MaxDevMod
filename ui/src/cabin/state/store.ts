@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { receiveGallery, receiveGalleryUsed, receivePhotoTaken } from './gallery'
 import { isAbertura, useAbertura } from '../boot/abertura/escolha'
 import { createJSONStorage, persist } from 'zustand/middleware'
 import { applyPhoneFit, fitKey, readFit, useShownFit } from './screenFit'
@@ -755,6 +756,15 @@ function receiveHostMessage(now: () => number): (message: HostMessage) => void {
         break
       case 'bankAnswer':
         receiveBankAnswer(message.id, message.answer)
+        break
+      case 'gallery':
+        receiveGallery(message.photos, message.captures, message.taken)
+        break
+      case 'photoTaken':
+        receivePhotoTaken(message.outcome)
+        break
+      case 'galleryUsed':
+        receiveGalleryUsed(message.plate, message.answer)
         break
       case 'fleetSnapshot':
         receiveFleetSnapshot(message.id, message.answer, message.data)

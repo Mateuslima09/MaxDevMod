@@ -15,6 +15,7 @@ mod cursor;
 pub mod customize;
 pub mod fitted;
 mod fleet;
+mod gallery;
 mod game_settings;
 mod gpu;
 pub mod graphics;
@@ -320,7 +321,7 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
     let customize_dir = config.data_dir.join(customize::FOLDER);
     let _ = std::fs::create_dir_all(&customize_dir);
     webview.map_folder_to_any_page("westplay.customize", &customize_dir)?;
-    // The plugin's photos of the player's truck and trailers (fleet_photo.rs), for the phone's garage app.
+    // The photos of the player's truck and trailers (gallery.rs), for the garage app.
     if let Some(photos) = fleet::photos_folder() {
         let _ = std::fs::create_dir_all(&photos);
         webview.map_folder_to_any_page(fleet::PHOTOS_HOST, &photos)?;
@@ -356,6 +357,13 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
     host.phone_width.store(phone_dims.0, Ordering::Release);
     host.phone_height.store(phone_dims.1, Ordering::Release);
     let mut handset_shown = false;
+    // The phone's Câmera aiming (gallery.rs; the plugin's photo_camera.rs): the phone put away for the player to
+    // frame the game's view, since when; the plugin's photos' state as last seen; the photos made JPGs off this
+    // thread, told to the phone as they're ready.
+    let mut photo_aiming: Option<Instant> = None;
+    let mut photo_seen = bridge.bridge().plugin.photo_state.load(Ordering::Acquire);
+    let (photo_developed, photo_ready) = std::sync::mpsc::channel::<String>();
+    host.photo_mode.store(0, Ordering::Release);
     // The phone's top showing for a notification while it's put away (owner 2026-11-11: as GTA RP's phones),
     // until then.
     let mut handset_peek: Option<Instant> = None;
@@ -762,6 +770,49 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                 let _ = app.out(handset_shown && !large);
             }
             log!("[handset] {}", if bill.is_some() { "the fuel's bill to pay" } else { "the fuel's bill put away" });
+        }
+        // The phone's Câmera: the plugin took the photo (or the player went back, or the game's menu opened), or
+        // the phone came out by its key meanwhile, or nothing came for long (the game gone): the phone back out.
+        let photo_state = bridge.bridge().plugin.photo_state.load(Ordering::Acquire);
+        let photo_told = photo_state != photo_seen;
+        photo_seen = photo_state;
+        if let Some(since) = photo_aiming
+            && (photo_told || handset_shown || since.elapsed() >= Duration::from_secs(300))
+        {
+            photo_aiming = None;
+            host.photo_mode.store(0, Ordering::Release);
+            let outcome = if photo_told { photo_state & 0xFF } else { westplay_shared::PHOTO_CANCELLED };
+            if let Some(handset) = &handset {
+                if !handset_shown {
+                    handset_shown = true;
+                    handset_peek = None;
+                    let _ = handset.show(true);
+                    host.phone_shown.store(1, Ordering::Release);
+                    if let Some(app) = &tiktok {
+                        let _ = app.out(true);
+                    }
+                }
+                if outcome == westplay_shared::PHOTO_SAVED {
+                    let _ = handset.post_json(r#"{"type":"photoTaken","outcome":"developing"}"#);
+                    let developed = photo_developed.clone();
+                    std::thread::spawn(move || {
+                        let name = gallery::develop();
+                        let mut message: serde_json::Value = serde_json::from_str(&gallery::list_message())
+                            .unwrap_or_else(|_| serde_json::json!({ "type": "gallery" }));
+                        message["taken"] = serde_json::json!(name.map(|n| format!("galeria/{n}")));
+                        let _ = developed.send(message.to_string());
+                    });
+                } else {
+                    let said = if outcome == westplay_shared::PHOTO_FAILED { "failed" } else { "cancelled" };
+                    let _ = handset.post_json(&serde_json::json!({ "type": "photoTaken", "outcome": said }).to_string());
+                }
+            }
+            log!("[camera] aiming over ({outcome})");
+        }
+        while let Ok(message) = photo_ready.try_recv() {
+            if let Some(handset) = &handset {
+                let _ = handset.post_json(&message);
+            }
         }
         // A notification's time on a phone put away is up: away again.
         if handset_peek.is_some_and(|until| Instant::now() >= until) {
@@ -1417,6 +1468,57 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                     }
                 }
                 // The phone's page loaded (anew): the paper again, and TikTok's account.
+                // The phone's Câmera: put away for the player to aim (the plugin takes the click).
+                Ok(HandsetMessage::PhotoAim) => {
+                    if let Some(handset) = &handset
+                        && handset_paper.is_none()
+                        && handset_bill.is_none()
+                    {
+                        handset_shown = false;
+                        handset_peek = None;
+                        let _ = handset.show(false);
+                        host.phone_shown.store(0, Ordering::Release);
+                        if let Some(app) = &tiktok {
+                            let _ = app.out(false);
+                        }
+                        host.photo_mode.store(1, Ordering::Release);
+                        photo_aiming = Some(Instant::now());
+                        log!("[camera] aiming");
+                    }
+                }
+                // The phone's Fotos: its photos and the game's screenshots, one deleted, one given to a vehicle.
+                Ok(HandsetMessage::GalleryList) => {
+                    if let Some(handset) = &handset {
+                        let _ = handset.post_json(&gallery::list_message());
+                    }
+                }
+                Ok(HandsetMessage::GalleryDelete { id }) => {
+                    let deleted = gallery::delete(&id);
+                    log!("[gallery] {id} {}", if deleted { "deleted" } else { "not deleted" });
+                    if let Some(handset) = &handset {
+                        let _ = handset.post_json(&gallery::list_message());
+                    }
+                }
+                Ok(HandsetMessage::GalleryUse { id, country, plate }) => {
+                    let answer = match gallery::use_for_vehicle(&id, &country, &plate) {
+                        Ok(()) => "ok",
+                        Err(e) => {
+                            log!("[gallery] {id} not given to {plate}: {e}");
+                            "failed"
+                        }
+                    };
+                    if let Some(handset) = &handset {
+                        let message = serde_json::json!({ "type": "galleryUsed", "plate": plate, "answer": answer });
+                        let _ = handset.post_json(&message.to_string());
+                    }
+                }
+                Ok(HandsetMessage::GalleryForget { country, plate }) => {
+                    gallery::forget_vehicle(&country, &plate);
+                    if let Some(handset) = &handset {
+                        let message = serde_json::json!({ "type": "galleryUsed", "plate": plate, "answer": "ok" });
+                        let _ = handset.post_json(&message.to_string());
+                    }
+                }
                 Ok(HandsetMessage::Ready) => {
                     if let (Some(handset), Some(_)) = (&handset, handset_paper) {
                         let _ = handset.post_json(&paper_message(handset_paper));

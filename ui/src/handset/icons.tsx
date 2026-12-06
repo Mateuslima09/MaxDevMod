@@ -23,6 +23,8 @@ export type AppId =
   | 'jobMarket'
   | 'garage'
   | 'youtube'
+  | 'photoCamera'
+  | 'gallery'
 
 /**
  * The apps that are the cab's too: their real icons (owner 2026-11-03: "the apps' real logos"), the cab's light
@@ -143,6 +145,27 @@ const GLYPHS: Record<AppId, ReactNode> = {
       <rect x="3" y="4.5" width="18" height="11" rx="2" fill="none" stroke="#ffffff" strokeWidth={1.8} />
       <rect x="5.5" y="7" width="13" height="6" rx="1" fill="#ff453a" />
       <path d="M12 15.5v3.5M8 19.5h8" {...STROKE} stroke="#ffffff" strokeWidth={1.8} />
+    </>
+  ),
+  // The phone's Câmera (owner 2026-12-06): a camera, its lens and flash.
+  photoCamera: (
+    <>
+      <path d="M3.5 8.5a2 2 0 0 1 2-2h2.2L9.3 4.5h5.4l1.6 2h2.2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2Z" fill="none" stroke="#3a3a3c" strokeWidth={1.8} strokeLinejoin="round" />
+      <circle cx="12" cy="13" r="3.6" fill="none" stroke="#3a3a3c" strokeWidth={1.8} />
+      <circle cx="17.4" cy="9.4" r="0.9" fill="#3a3a3c" />
+    </>
+  ),
+  // The phone's Fotos (owner 2026-12-06): a flower of colours, as a gallery's.
+  gallery: (
+    <>
+      <ellipse cx="12" cy="6.6" rx="2.4" ry="3.6" fill="#ff9f0a" />
+      <ellipse cx="12" cy="17.4" rx="2.4" ry="3.6" fill="#0a84ff" />
+      <ellipse cx="6.6" cy="12" rx="3.6" ry="2.4" fill="#30d158" />
+      <ellipse cx="17.4" cy="12" rx="3.6" ry="2.4" fill="#ff375f" />
+      <ellipse cx="8.2" cy="8.2" rx="2.4" ry="3.6" transform="rotate(-45 8.2 8.2)" fill="#ffd60a" opacity="0.9" />
+      <ellipse cx="15.8" cy="15.8" rx="2.4" ry="3.6" transform="rotate(-45 15.8 15.8)" fill="#5e5ce6" opacity="0.9" />
+      <ellipse cx="15.8" cy="8.2" rx="2.4" ry="3.6" transform="rotate(45 15.8 8.2)" fill="#ff453a" opacity="0.9" />
+      <ellipse cx="8.2" cy="15.8" rx="2.4" ry="3.6" transform="rotate(45 8.2 15.8)" fill="#64d2ff" opacity="0.9" />
     </>
   ),
   camera: (

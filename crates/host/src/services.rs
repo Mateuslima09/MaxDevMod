@@ -76,6 +76,15 @@ pub(crate) fn open_handset(cab: &OffscreenWebView, stage: &Stage, root: &Path, m
     let handset = cab.beside(stage, westplay_shared::PHONE_WIDTH, westplay_shared::PHONE_HEIGHT)?;
     handset.map_folder("westplay.cabin", root)?;
     handset.map_folder_to_any_page("westplay.maps", maps)?;
+    // The phone's photos (the fleet's, its Câmera's) and the game's own screenshots (gallery.rs).
+    if let Some(photos) = crate::fleet::photos_folder() {
+        let _ = std::fs::create_dir_all(photos.join(westplay_shared::GALLERY_FOLDER));
+        handset.map_folder_to_any_page(crate::fleet::PHOTOS_HOST, &photos)?;
+    }
+    if let Some(captures) = crate::gallery::captures_folder() {
+        let _ = std::fs::create_dir_all(&captures);
+        handset.map_folder_to_any_page(crate::gallery::CAPTURES_HOST, &captures)?;
+    }
     handset.navigate("https://westplay.cabin/handset.html")?;
     handset.show(false)?;
     Ok(handset)

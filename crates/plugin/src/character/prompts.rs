@@ -22,6 +22,14 @@ pub(super) fn publish_hints(state: &State) {
         0 => westplay_shared::DEFAULT_INTERACTION_KEY,
         key => key,
     };
+    // The phone's Câmera aiming: only its two buttons.
+    if crate::photo_camera::aiming() {
+        let (lmb, rmb) = if language() == "pt" { ("Mouse Esq", "Mouse Dir") } else { ("LMB", "RMB") };
+        hints.push(Hint::single(lmb.into(), 0x01, Action::TakePhoto));
+        hints.push(Hint::single(rmb.into(), 0x02, Action::PhotoBack));
+        crate::hints::set(hints);
+        return;
+    }
     match &state.walking {
         Some(walking) if walking.climb.is_some() || walking.descend.is_some() => {
             crate::hints::set(hints);

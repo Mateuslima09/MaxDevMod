@@ -56,6 +56,7 @@ import { GearsApp, GEARS_WORDS } from './GearsApp'
 import { LightsApp, LIGHTS_WORDS } from './LightsApp'
 import { JobMarketApp, JOB_MARKET_WORDS } from './JobMarketApp'
 import { GarageApp } from './GarageApp'
+import { GalleryApp, PhotoCameraApp } from './PhotoApps'
 import { TutorialOverlay } from './TutorialOverlay'
 import { cancelActiveJob } from './jobMarketBridge'
 import { ScrollThumb } from './ScrollThumb'
@@ -252,6 +253,8 @@ export function HandsetApp({ remote }: { remote: boolean }) {
                   units={prefs.units}
                 />
               )}
+              {app === 'photoCamera' && <PhotoCameraApp language={language === 'pt' ? 'pt' : 'en'} />}
+              {app === 'gallery' && <GalleryApp language={language === 'pt' ? 'pt' : 'en'} />}
               {app === 'youtube' && (
                 <IpadYouTubeApp
                   language={language === 'pt' ? 'pt' : 'en'}
@@ -799,6 +802,21 @@ function TruckApp({ words, units, language }: { words: Words; units: Prefs['unit
  */
 function CameraApp({ words }: { words: Words }) {
   const t = useLive((state) => state.telemetry)
+  // Its own tabs (owner 2026-12-06: "a separate tab"): the options, the camera's place, the sensor's.
+  const [tab, setTab] = useState<'options' | 'camera' | 'sensor'>('options')
+  const tabs = (
+    <div className="ios-camera-tabs">
+      <Segmented
+        options={[
+          ['options', words.cameraTabOptions],
+          ['camera', words.cameraTabCamera],
+          ['sensor', words.cameraTabSensor],
+        ]}
+        chosen={tab}
+        choose={(v) => setTab(v as 'options' | 'camera' | 'sensor')}
+      />
+    </div>
+  )
   const rev = useReversingSettings()
   const beepPct = Math.round((BEEP_VOLUMES[rev.beepVolume] ?? 1) * 100)
   const stepBeep = (delta: number) => {
@@ -874,24 +892,75 @@ function CameraApp({ words }: { words: Words }) {
     </List>
   )
 
+  if (tab === 'options') {
+    return (
+      <>
+        {tabs}
+        {controls}
+        {!t && <Empty>{words.noGame}</Empty>}
+      </>
+    )
+  }
   if (!t) {
     return (
       <>
-        {controls}
+        {tabs}
         <Empty>{words.noGame}</Empty>
       </>
     )
   }
   const press = (action: CameraNudge) => postToHost({ type: 'cameraNudge', action })
   const language = words === WORDS.pt ? 'pt' : 'en'
+  const cargo = (t.trailerUnits ?? 0) >= 2
+  if (tab === 'sensor') {
+    if (cargo) {
+      return (
+        <>
+          {tabs}
+          <Empty>{words.sensorCargo}</Empty>
+        </>
+      )
+    }
+    return (
+      <>
+        {tabs}
+        <List header={t.trailerConnected ? words.sensorForTrailer : words.sensorForTruck} footer={words.sensorNote}>
+          <CameraTurnRow
+            name={words.cameraDistance}
+            value={signedMetres(t.sensorBack ?? 0, language)}
+            less={{ label: words.cameraForward, press: () => press('sensorForward') }}
+            more={{ label: words.cameraBack, press: () => press('sensorBack') }}
+          />
+          <CameraTurnRow
+            name={words.cameraHeight}
+            value={signedMetres(t.sensorUp ?? 0, language)}
+            less={{ label: words.cameraDown, press: () => press('sensorDown') }}
+            more={{ label: words.cameraUp, press: () => press('sensorUp') }}
+          />
+          <CameraTurnRow
+            name={words.cameraSide}
+            value={signedMetres(t.sensorSide ?? 0, language)}
+            less={{ label: words.cameraTurnLeft, press: () => press('sensorLeft') }}
+            more={{ label: words.cameraTurnRight, press: () => press('sensorRight') }}
+          />
+        </List>
+        <List>
+          <button type="button" className="ios-row ios-row-action" onClick={() => press('sensorReset')}>
+            {words.cameraReset}
+          </button>
+        </List>
+      </>
+    )
+  }
   const back = t.cameraBack ?? 0
   const up = t.cameraUp ?? 0
   const side = t.cameraSide ?? 0
+  const kicker = cargo ? words.cameraForCargo : t.trailerConnected ? words.cameraForTrailer : words.cameraForTruck
   return (
     <>
-      {controls}
+      {tabs}
       <article className="ios-hero ios-camera-hero">
-        <div className="ios-hero-kicker">{t.trailerConnected ? words.cameraForTrailer : words.cameraForTruck}</div>
+        <div className="ios-hero-kicker">{kicker}</div>
         <div className="ios-camera-pad">
           <button type="button" className="ios-camera-key up" onClick={() => press('up')}>
             <span aria-hidden>▲</span>
@@ -1396,6 +1465,8 @@ const WORDS = {
       lights: 'Headlights',
       jobMarket: 'Jobs',
       garage: 'Company',
+      photoCamera: 'Camera',
+      gallery: 'Photos',
       youtube: 'YouTube',
     } satisfies Record<AppId, string>,
     days: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],
@@ -1434,6 +1505,15 @@ const WORDS = {
     cameraReset: 'Back to default',
     cameraForTrailer: 'Adjusting for the trailer coupled now',
     cameraForTruck: 'Adjusting for the truck alone',
+    cameraForCargo: 'Adjusting the cargo camera (B-double / road train)',
+    cameraTabOptions: 'Options',
+    cameraTabCamera: 'Camera',
+    cameraTabSensor: 'Sensor',
+    sensorForTruck: 'Sensor of the truck alone',
+    sensorForTrailer: 'Sensor of the trailer coupled now',
+    sensorCargo: 'B-double / road train: no sensor, no beep and no guide lines',
+    sensorNote:
+      'If the sensor beeps with nothing behind, move it back or up. Kept for each truck and each trailer.',
     cameraTurning: 'Turn and view',
     cameraTilt: 'Tilt',
     cameraTiltUp: 'Up',
@@ -1588,6 +1668,8 @@ const WORDS = {
       lights: 'Faróis',
       jobMarket: 'Cargas',
       garage: 'Empresa',
+      photoCamera: 'Câmera',
+      gallery: 'Fotos',
       youtube: 'YouTube',
     } satisfies Record<AppId, string>,
     days: ['Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado', 'Domingo'],
@@ -1626,6 +1708,15 @@ const WORDS = {
     cameraReset: 'Voltar ao padrão',
     cameraForTrailer: 'Ajustando para a carreta engatada',
     cameraForTruck: 'Ajustando para o caminhão sozinho',
+    cameraForCargo: 'Ajustando a câmera da carga (bitrem / rodotrem)',
+    cameraTabOptions: 'Opções',
+    cameraTabCamera: 'Câmera',
+    cameraTabSensor: 'Sensor',
+    sensorForTruck: 'Sensor do caminhão sozinho',
+    sensorForTrailer: 'Sensor da carreta engatada agora',
+    sensorCargo: 'Bitrem / rodotrem: sem sensor, sem bip e sem linhas-guia',
+    sensorNote:
+      'Se o sensor apita sem ter nada atrás, mova-o para trás ou para cima. Fica salvo para cada caminhão e cada carreta.',
     cameraTurning: 'Girar e campo de visão',
     cameraTilt: 'Inclinação',
     cameraTiltUp: 'Para cima',

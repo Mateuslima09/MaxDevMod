@@ -1218,12 +1218,6 @@ pub fn trailer_key(id: &str, plate: &str, plate_country: &str) -> String {
     }
 }
 
-/// The coupled trailer's key in `slot` (0 = the first; [`trailer_key`]), empty when none.
-pub fn trailer_key_of(slot: usize) -> String {
-    let s = STATE.lock().unwrap_or_else(|e| e.into_inner());
-    s.trailer_keys.get(slot).cloned().unwrap_or_default()
-}
-
 /// Switches persisted dirt state when the player changes trucks.
 pub fn truck_changed(truck_id: &str) {
     if truck_id.is_empty() {

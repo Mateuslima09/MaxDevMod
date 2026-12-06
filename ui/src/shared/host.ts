@@ -46,6 +46,7 @@ import type {
   WalletEntry,
   WalletLoan,
   WalletLoanOffer,
+  GalleryPhoto,
 } from './protocol/economy'
 import type {
   AppleMusicAnswers,
@@ -104,6 +105,12 @@ export type HostMessage =
     }
   /** Live in-memory Nupay bank RPC result. */
   | { type: 'bankAnswer'; id: number; action: string; answer: BankAnswer }
+  /** The phone's Fotos: its own photos and the game's screenshots, newest first (`taken`: the one just taken). */
+  | { type: 'gallery'; photos: GalleryPhoto[]; captures: GalleryPhoto[]; taken?: string | null }
+  /** The phone's Câmera: the photo taken (being made a JPG; the gallery follows), or none. */
+  | { type: 'photoTaken'; outcome: 'developing' | 'cancelled' | 'failed' }
+  /** A photo given to (or taken from) the truck or trailer with `plate`. */
+  | { type: 'galleryUsed'; plate: string; answer: 'ok' | 'failed' }
   /** Live in-memory Fleet / Garage snapshot. */
   | { type: 'fleetSnapshot'; id: number; answer: FleetAnswer; data?: FleetSnapshot }
   /** Live in-memory Fleet / Garage action result (includes refreshed snapshot on `ok`). */
@@ -449,6 +456,16 @@ export type PageMessage =
   | { type: 'fuelPaid'; id: number; amount: number; detail: string }
   /** The fuel's bill put down without paying. */
   | { type: 'fuelPutDown'; id: number }
+  /** The phone's Câmera: put away for the player to frame the game's view and click. */
+  | { type: 'photoAim' }
+  /** The phone's Fotos: its photos and the game's screenshots, please. */
+  | { type: 'galleryList' }
+  /** One of the phone's own photos deleted. */
+  | { type: 'galleryDelete'; id: string }
+  /** A photo as the picture of the truck or trailer with this plate. */
+  | { type: 'galleryUse'; id: string; country: string; plate: string }
+  /** The truck's or trailer's picture back to its brand's. */
+  | { type: 'galleryForget'; country: string; plate: string }
   /** The cargo's papers, on or off (the phone's Settings). */
   | { type: 'freightPapers'; on: boolean }
   /** Manual trailer coupling on foot, on or off (the phone's Settings). */

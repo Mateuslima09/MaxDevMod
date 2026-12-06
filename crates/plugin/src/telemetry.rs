@@ -1047,7 +1047,6 @@ unsafe fn on_truck(configuration: &ConfigurationEvent) {
         }
         crate::screens::truck_changed(truck.id.as_str());
         crate::dirt::truck_changed(truck.id.as_str());
-        crate::fleet_photo::set_truck(truck.plate_country.as_str(), truck.plate.as_str());
     }
 }
 

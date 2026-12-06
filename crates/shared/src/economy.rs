@@ -456,6 +456,24 @@ pub const FLEET_FILE: &str = "fleet.json";
 /// The photos the plugin takes of the player's own truck and trailers, in MaxDevMod's Documents folder (the phone's
 /// garage app shows them).
 pub const FLEET_PHOTOS_FOLDER: &str = "fotos";
+/// The phone's gallery (its Câmera app's photos), inside [`FLEET_PHOTOS_FOLDER`].
+pub const GALLERY_FOLDER: &str = "galeria";
+
+/// The last photo taken in the game's view: saved in [`GALLERY_FOLDER`], the player went back without one, or it
+/// couldn't be taken (`PluginBlock::photo_state`'s low byte).
+pub const PHOTO_SAVED: u32 = 1;
+pub const PHOTO_CANCELLED: u32 = 2;
+pub const PHOTO_FAILED: u32 = 3;
+
+/// `PluginBlock::photo_state` after `previous`, with `outcome` ([`PHOTO_SAVED`]…): one more photo.
+pub fn photo_state(previous: u32, outcome: u32) -> u32 {
+    (((previous >> 8).wrapping_add(1)) << 8) | (outcome & 0xFF)
+}
+
+/// A gallery photo's file name for the moment it was taken (`2026-12-06_15-58-03`), without its extension.
+pub fn gallery_photo_name(year: u32, month: u32, day: u32, hour: u32, minute: u32, second: u32) -> String {
+    format!("{year:04}-{month:02}-{day:02}_{hour:02}-{minute:02}-{second:02}")
+}
 
 /// A vehicle's photo's file name, by its plate (the SDK and the fleet write a plate each their own way: `"DV 456EZ   "`,
 /// `"FHE - 6715"`; only its letters and digits count). `None` without a plate.
@@ -465,7 +483,7 @@ pub fn fleet_photo_file(country: &str, plate: &str) -> Option<String> {
         return None;
     }
     let country: String = country.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
-    Some(format!("{}_{plate}.bmp", country.to_ascii_lowercase()))
+    Some(format!("{}_{plate}.jpg", country.to_ascii_lowercase()))
 }
 
 /// Phone "Minha Empresa / Garagem" RPC block: browse owned trucks, trailers, and garages, switch trucks,
@@ -562,7 +580,9 @@ mod fleet_photo_tests {
     #[test]
     fn the_sdks_plate_and_the_fleets_name_the_same_photo() {
         assert_eq!(fleet_photo_file("brasil", "DV 456EZ   "), fleet_photo_file("brasil", "DV456EZ"));
-        assert_eq!(fleet_photo_file("parana", "FHE - 6715").as_deref(), Some("parana_FHE6715.bmp"));
+        assert_eq!(fleet_photo_file("parana", "FHE - 6715").as_deref(), Some("parana_FHE6715.jpg"));
+        assert_eq!(super::photo_state(super::photo_state(0, super::PHOTO_SAVED), super::PHOTO_CANCELLED), 0x202);
+        assert_eq!(super::gallery_photo_name(2026, 12, 6, 15, 8, 3), "2026-12-06_15-08-03");
         assert_eq!(fleet_photo_file("brasil", "  "), None);
     }
 }

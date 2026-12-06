@@ -468,38 +468,6 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
     }
     crate::dirt_render::end_frame();
 
-    // The garage app's photos of the truck and its trailers (fleet_photo.rs): seen from outside, by day, with
-    // nothing in hand. After the dirt, so the photo shows it as it looks.
-    {
-        let may = daylight >= 0.6 && !flashlight_active && !wap_active && !crate::wash_mode::is_active();
-        let mut rects = [None; crate::dirt_render::MAX_UNITS];
-        if may {
-            for (idx, body) in boxes.iter().enumerate().take(crate::dirt_render::MAX_UNITS) {
-                let mv = unit_mvs[idx].or_else(|| {
-                    let pose = poses.get(idx).and_then(|o| *o)?;
-                    Some(analytical_mv(&pose, cam, &rot))
-                });
-                // From where it shows: the truck from ahead of its middle (from behind its trailer hides it), a
-                // trailer from its side (from ahead the truck hides it, from straight behind it's only its doors).
-                let seen_from = poses.get(idx).and_then(|o| *o).map(|p| p.world_to_local(cam));
-                let mid_z = (body.min[2] + body.max[2]) * 0.5;
-                let good_angle = seen_from.is_some_and(|c| {
-                    if idx == 0 { c[2] < mid_z } else { c[0].abs() > body.max[0] + 2.0 && c[2] > body.min[2] + 1.0 }
-                });
-                if !good_angle {
-                    continue;
-                }
-                rects[idx] = mv.and_then(|mv| crate::fleet_photo::screen_rect(&mv, &proj, body.min, body.max));
-            }
-        }
-        // SAFETY: live swapchain on the game's render thread inside Present.
-        unsafe {
-            if let Some(sc) = IDXGISwapChain::from_raw_borrowed(&swapchain) {
-                crate::fleet_photo::on_present(sc, &rects);
-            }
-        }
-    }
-
     // 1st-person tactical LED flashlight — Pass 2 (Sculpted 3D handheld torch on top of the lit & dirtied world).
     if let Some((ref saved_albedo, ref saved_normal, ref saved_spec, rain_mist)) = flashlight_saved
         && let Some((ref depth_srv, depth_w, depth_h, _, _, z_min, z_max)) = saved_depth

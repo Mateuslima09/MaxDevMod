@@ -89,6 +89,14 @@ export interface FleetGarage {
   slotStates: number[]
 }
 
+/** A photo in the phone's Fotos: its own (`galeria/…`, its Câmera's) or the game's screenshot (`capturas/…`). */
+export interface GalleryPhoto {
+  id: string
+  url: string
+  /** When it was taken, in seconds since 1970. */
+  at: number
+}
+
 export interface FleetTruck {
   truckPtr: string
   brand: string

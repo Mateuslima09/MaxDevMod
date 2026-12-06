@@ -108,7 +108,7 @@ Documentos na raiz: `README.md` (página do GitHub, para jogadores), `CHANGELOG.
  │maxdevmod.dll (crates/plugin) │                 │ janela + bandeja (launcher/src, ui/)      │
  │  - telemetria SCS            │  memória        │ maxdev-motor (crates/motor)               │
  │  - hooks de Present (D3D11)  │◄─compartilhada─►│  └─ westplay-host (crates/host)           │
- │  - Modo Personagem, HUDs     │  Bridge v63     │      - WebView2 offscreen (ui/dist)       │
+ │  - Modo Personagem, HUDs     │  Bridge v64     │      - WebView2 offscreen (ui/dist)       │
  │  - desenha as texturas       │◄─texturas GPU──►│      - YouTube, Spotify, Apple, TikTok    │
  └──────────────────────────────┘  compartilhadas │      - servidor do celular/volante (QR)   │
                                                   └───────────────────────────────────────────┘
@@ -118,7 +118,7 @@ Documentos na raiz: `README.md` (página do GitHub, para jogadores), `CHANGELOG.
   (`d3d::on_present`), desenha na cena as texturas que o motor produziu (tela da cabine, celular, HUDs).
 - O **motor** (`crates/host`, ligado por `crates/motor`) roda **fora** do jogo: desenha as páginas React num WebView2
   invisível, copia o resultado para texturas DirectX compartilhadas e responde aos comandos vindos da ponte.
-- A ponte é a memória compartilhada `Local\MaxDevMod.Bridge.v63` (lock-free, `SeqLock`; até a Etapa 7 era
+- A ponte é a memória compartilhada `Local\MaxDevMod.Bridge.v64` (lock-free, `SeqLock`; até a Etapa 7 era
   `Local\WestPlay.Bridge.v61`), mais texturas DX11 compartilhadas por nome com `KeyedMutex`, mais alguns arquivos em
   `Documents\MaxDevMod`. Os nomes ficam em `crates/shared/src/names.rs`.
 - O mutex `Local\MaxDevMod.Instance` garante **um motor por vez**; o plugin confere esse mutex.
@@ -139,7 +139,7 @@ Documentos na raiz: `README.md` (página do GitHub, para jogadores), `CHANGELOG.
 | `%LOCALAPPDATA%\Programs\MaxDevMod` | Launcher instalado (`MaxDevMod.exe` desde a Etapa 5, antes `maxdev-launcher.exe`; `ui/`, `westplay.dll`), atalhos "MaxDevMod Launcher" |
 | `%APPDATA%\app.westplay` (depois da Etapa 6: `%APPDATA%\MaxDevMod`) | `settings.json` (preferências), `setup.json` |
 | `%LOCALAPPDATA%\app.westplay` (depois da Etapa 6: `%LOCALAPPDATA%\MaxDevMod Dados`) | Mapas gerados, perfis WebView2 (logins das contas), carteira |
-| `Documents\MaxDevMod` (antes da Etapa 7: `Documents\WestPlay`, que fica como cópia; + `\ets2` para o ETS2; a raiz é do ATS) | `auto_launch.txt`, `job_market.json`, `fleet.json`, `mod_screens.txt`, `maxdevmod.scs` (telas de mod, tablet, personagens…; o plugin monta sozinho), `maxdevmod_suspensao.scs`, `maxdevmod_farois.scs`, logs do plugin, `fotos\` (fotos do caminhão e das carretas do jogador, tiradas pelo plugin quando ele os vê de fora, pela placa: o app Garagem mostra; `fleet_photo.rs`). O Desinstalar tira só esses arquivos quando há outras coisas na pasta (no PC do dono, o código do projeto também fica em `Documentos\MaxDevMod`) |
+| `Documents\MaxDevMod` (antes da Etapa 7: `Documents\WestPlay`, que fica como cópia; + `\ets2` para o ETS2; a raiz é do ATS) | `auto_launch.txt`, `job_market.json`, `fleet.json`, `mod_screens.txt`, `maxdevmod.scs` (telas de mod, tablet, personagens…; o plugin monta sozinho), `maxdevmod_suspensao.scs`, `maxdevmod_farois.scs`, logs do plugin, `fotos\` (a foto de cada caminhão e carreta do jogador, pela placa, escolhida no app Fotos ou em "Trocar foto" na Garagem; `fotos\galeria\`: as fotos do app Câmera do celular, tiradas do jogo pelo plugin em `photo_camera.rs` e reveladas em JPG pelo app em `host/src/gallery.rs`; o app Fotos mostra também as capturas do próprio jogo, `Documents\<jogo>\screenshot`). O Desinstalar tira só esses arquivos quando há outras coisas na pasta (no PC do dono, o código do projeto também fica em `Documentos\MaxDevMod`) |
 | `%LOCALAPPDATA%\WestPlay\personagem` | Arquivos dos personagens (vêm **embutidos no exe** e são extraídos ao abrir) |
 | `%LOCALAPPDATA%\MaxDevMod Launcher\registro` | Registro de operações do Launcher |
 | Pasta do jogo `bin\win_x64\plugins` | `maxdevmod.dll` (o `westplay.dll` antigo fica ao lado como `westplay.dll.antigo`, que o jogo não carrega) |
