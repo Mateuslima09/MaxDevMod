@@ -978,6 +978,11 @@ impl UnitDirt {
 /// The ground most of the wheels are on (a tie: the dirtier). Not the dirtiest of any wheel: a lifted axle's wheels
 /// touch nothing, keep the last ground they rolled on, and kept a rodotrem's tyres "on earth" on the asphalt for good,
 /// their treads never wiped (owner's test, 2026-12-06: the tractor's treads clean, the trailers' muddy).
+/// A wheel slot the vehicle doesn't have: no substance, so it doesn't count. The slots were 0 before, the index of
+/// the game's `static` (asphalt): a 3-axle truck's ten empty slots outvoted its six wheels on the earth road and its
+/// treads went black there (owner's test, 2026-12-06, Paraná earth road).
+const NO_WHEEL: u32 = u32::MAX;
+
 fn most_wheels_on<'a>(wheels: impl Iterator<Item = &'a u32>, substances: &HashMap<u32, SurfaceKind>) -> Option<SurfaceKind> {
     let mut count = [0u32; 6];
     let mut any = false;
@@ -1035,8 +1040,8 @@ impl Default for State {
     fn default() -> Self {
         Self {
             substances: HashMap::new(),
-            truck_wheels: [0; crate::reversing::MOST_WHEELS],
-            trailer_wheels: [0; crate::reversing::MOST_WHEELS],
+            truck_wheels: [NO_WHEEL; crate::reversing::MOST_WHEELS],
+            trailer_wheels: [NO_WHEEL; crate::reversing::MOST_WHEELS],
             truck_id: String::new(),
             trailer_keys: Default::default(),
             truck: UnitDirt::default(),
@@ -1228,6 +1233,7 @@ pub fn truck_changed(truck_id: &str) {
     s.last_frame = None;
     s.last_logged_bucket = 0;
     s.wash_grids[0].reset();
+    s.truck_wheels = [NO_WHEEL; crate::reversing::MOST_WHEELS];
     if let Some(saved) = load_saved('T', truck_id) {
         s.truck = saved;
         log!("dirt: restored saved state for {truck_id} (truck {:.0}%)", s.truck.total() * 100.0);
@@ -1249,6 +1255,9 @@ pub fn trailer_changed(slot: usize, key: &str) {
     save_all(&s);
     s.trailer_keys[slot] = key.to_owned();
     s.wash_grids[slot + 1].reset();
+    if slot == 0 {
+        s.trailer_wheels = [NO_WHEEL; crate::reversing::MOST_WHEELS];
+    }
     s.trailers[slot] = if key.is_empty() { UnitDirt::default() } else { load_saved('R', key).unwrap_or_default() };
     if !key.is_empty() {
         log!("dirt: trailer {} is {key} ({:.0}% dirty)", slot + 1, s.trailers[slot].total() * 100.0);
@@ -1874,6 +1883,16 @@ mod tests {
         assert_eq!(most_wheels_on(wheels.iter(), &subs), Some(SurfaceKind::Paved));
         assert_eq!(most_wheels_on([1, 2].iter(), &subs), Some(SurfaceKind::Dirt), "a tie: the dirtier");
         assert_eq!(most_wheels_on([7].iter(), &subs), None);
+    }
+
+    #[test]
+    fn empty_wheel_slots_dont_outvote_the_wheels() {
+        // Owner's test (2026-12-06): on the earth road the treads went black, the empty slots counted as asphalt.
+        let subs: HashMap<u32, SurfaceKind> = [(0, SurfaceKind::Paved), (3, SurfaceKind::Dirt)].into_iter().collect();
+        let mut wheels = [NO_WHEEL; crate::reversing::MOST_WHEELS];
+        wheels[..6].fill(3);
+        assert_eq!(most_wheels_on(wheels.iter(), &subs), Some(SurfaceKind::Dirt));
+        assert_eq!(State::default().truck_wheels, [NO_WHEEL; crate::reversing::MOST_WHEELS]);
     }
 
     #[test]
