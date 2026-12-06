@@ -26,10 +26,43 @@ export interface FleetVisual {
   brandImage?: string
   /** A truck without a photo: drawn in its brand's colour (`BrandTruckArt`), a cab-over or a long nose. */
   art?: 'cabover' | 'bonnet'
+  /** The brand's logo (`/fleet/logos/<logo>-light.png` and `-dark.png`, by the phone's look), shown before the
+   * drawn truck (owner 2026-12-06: "instead of a truck, put the logo"). */
+  logo?: string
 }
 
 /** The drawn truck in [`photoCandidates`]: no file, the page draws it. */
 export const DRAWN_TRUCK = 'drawn:truck'
+/** The brand's logo in [`photoCandidates`]: the page shows it as the phone's look is ([`logoImage`]). */
+export const BRAND_LOGO = 'drawn:logo'
+
+/** The logos there are (`ui/public/fleet/logos/`), and the words that name each in a truck's brand or model. */
+const LOGOS: readonly [string, readonly string[]][] = [
+  ['scania', ['scania']],
+  ['volvo', ['volvo']],
+  ['mercedes-benz', ['mercedes', 'actros', 'axor', 'atego']],
+  ['daf', ['daf']],
+  ['iveco', ['iveco']],
+  ['man', ['man']],
+  ['volkswagen', ['volkswagen', 'vw', 'constellation', 'meteor']],
+  ['ford', ['ford', 'cargo']],
+  ['freightliner', ['freightliner']],
+  ['kenworth', ['kenworth']],
+  ['peterbilt', ['peterbilt']],
+  ['mack', ['mack']],
+]
+
+/** The logo of a truck's brand (its file's name), if there is one: by whole words, so "MAN" isn't found in
+ * "Romano". */
+export function brandLogo(brand: string, model = ''): string | undefined {
+  const words = new Set(normalize(`${brand} ${model}`).split(/[^a-z0-9]+/))
+  const byBrand = LOGOS.find(([, names]) => names.some((n) => normalize(brand).split(/[^a-z0-9]+/).includes(n)))
+  return (byBrand ?? LOGOS.find(([, names]) => names.some((n) => words.has(n))))?.[0]
+}
+
+export function logoImage(logo: string, look: 'light' | 'dark'): string {
+  return `/fleet/logos/${logo}-${look}.png`
+}
 
 /** A brand's file name in `fotos\marcas\` (without `.jpg`): `Mercedes-Benz` → `mercedes-benz`, `Kögel` → `kogel`. */
 export function brandSlug(brand: string): string {
@@ -52,7 +85,7 @@ function withOwnPhoto(visual: FleetVisual, photo: string | undefined): FleetVisu
 
 /** The pictures to try for a vehicle, in order: its own photo, the player's picture of its brand, the stock one. */
 export function photoCandidates(visual: FleetVisual): string[] {
-  const stock = visual.art ? DRAWN_TRUCK : visual.own ? visual.fallback : visual.photo
+  const stock = visual.logo ? BRAND_LOGO : visual.art ? DRAWN_TRUCK : visual.own ? visual.fallback : visual.photo
   return [visual.own ? visual.photo : undefined, visual.brandImage, stock].filter(
     (src, i, all): src is string => Boolean(src) && all.indexOf(src) === i,
   )
@@ -104,6 +137,7 @@ function stockTruckVisual(truck: Pick<FleetTruck, 'brand' | 'model' | 'chassis'>
     badge,
     accent: brandAccent(`${truck.brand} ${truck.model}`),
     art: isAmerican || bicudo ? 'bonnet' : 'cabover',
+    logo: brandLogo(truck.brand, truck.model),
   }
 }
 

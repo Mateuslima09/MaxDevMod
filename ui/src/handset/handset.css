@@ -8097,3 +8097,38 @@ body,
 .ios-home.editing .ios-page {
   padding-top: 36px;
 }
+
+/* ===== The brand's logo on a truck's card without a photo (GarageApp FleetPhoto), as the phone's look is. ===== */
+
+.garage-logo-art {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(90% 80% at 50% 55%, color-mix(in srgb, var(--brand) 22%, transparent), transparent 70%),
+    linear-gradient(180deg, #f7f8fb, #e6e9ef);
+}
+
+.appearance-dark .garage-logo-art {
+  background:
+    radial-gradient(90% 80% at 50% 55%, color-mix(in srgb, var(--brand) 30%, transparent), transparent 70%),
+    linear-gradient(180deg, #141821, #07090d);
+}
+
+.garage-logo-art img {
+  position: absolute;
+  left: 20%;
+  top: 12%;
+  width: 60%;
+  height: 58%;
+  object-fit: contain;
+  filter: drop-shadow(0 4px 10px rgb(0 0 0 / 0.18));
+}
+
+.garage-logo-art .garage-logo-dark,
+.appearance-dark .garage-logo-art .garage-logo-light {
+  display: none;
+}
+
+.appearance-dark .garage-logo-art .garage-logo-dark {
+  display: block;
+}

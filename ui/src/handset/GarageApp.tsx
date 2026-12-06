@@ -13,7 +13,9 @@ import {
   fleetGarageVisual,
   fleetTrailerVisual,
   fleetTruckVisual,
+  BRAND_LOGO,
   DRAWN_TRUCK,
+  logoImage,
   photoCandidates,
 } from './fleetPhotos'
 import { Segmented } from './ios'
@@ -1068,6 +1070,20 @@ function FleetPhoto({ visual, alt, pt, lazy }: { visual: FleetVisual; alt: strin
   const own = visual.own && src === visual.photo
   // The stock picture: the brand's art over it (its colour and its name, large).
   const stock = !own && src !== visual.brandImage
+  if (src === BRAND_LOGO && visual.logo) {
+    // Both looks' logo: the phone's look shows one (handset.css, `.appearance-dark`).
+    return (
+      <>
+        <span className="garage-logo-art" style={{ ['--brand' as string]: visual.accent }} aria-hidden>
+          <img className="garage-logo-light" src={logoImage(visual.logo, 'light')} alt="" />
+          <img className="garage-logo-dark" src={logoImage(visual.logo, 'dark')} alt="" />
+        </span>
+        <span className="garage-photo-hint">
+          {pt ? 'Toque em "Trocar foto" para pôr a sua' : 'Tap "Change photo" to put your own'}
+        </span>
+      </>
+    )
+  }
   if (src === DRAWN_TRUCK) {
     return (
       <>
