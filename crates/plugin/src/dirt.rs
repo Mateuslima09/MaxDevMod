@@ -465,7 +465,14 @@ static GROUND_PROBE: Mutex<GroundProbe> = Mutex::new(GroundProbe {
     near: 0,
 });
 
+/// Off now (owner, 2026-12-06): the ground is read fine, the probe was only to find out why it wasn't. `true` to
+/// bring the 30 s line back.
+const GROUND_PROBE_LOG: bool = false;
+
 fn ground_probe_tick(p: &mut GroundProbe) {
+    if !GROUND_PROBE_LOG {
+        return;
+    }
     let Some(since) = p.since else {
         p.since = Some(Instant::now());
         return;
