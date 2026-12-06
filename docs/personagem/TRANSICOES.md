@@ -499,3 +499,7 @@ ponto mais baixo) achou o pé errado no andar dele. Com ele, a troca cairia no p
   Na 3ª pessoa, o corpo inclina para dentro da curva (`leaning`): até ~2° andando e ~6° correndo.
 - **A confirmar no jogo:** o lado da inclinação. Se o corpo deitar para fora da curva, o modelo olha para +z e o sinal
   de `lean` se inverte.
+- **Teste do dono (vídeo, 2026-12-06 21:14): "muito escorregadia".** A virada a 9/s (no máximo 7,5 rad/s) deixava o corpo
+  atrasado em relação a para onde ele ia: por um instante andava de lado. Voltou a ser quase tão rápida quanto antes
+  (16/s, no máximo 12 andando e 11 correndo, alcançada em ~0,03 s), suave só no começo e no fim. O resto do escorregar
+  é o da seção 7.8 (o corpo 44% mais rápido que os passos): o item 2, que espera a decisão do dono.

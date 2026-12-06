@@ -1813,7 +1813,34 @@ float4 CompPS(VSOut inp) : SV_Target {
         if (gWeather.z > 1.5) alb = pow(saturate(alb), 2.2);
         float albLin = dot(alb, float3(0.2126, 0.7152, 0.0722));
         float sceneLin = pow(saturate(bgLuma), 2.2);
-        float asGrey = pow(saturate(sceneLin / max(albLin, 0.012) * 0.071), 1.0 / 2.2);
+        // The light falling on it, without the sky it mirrors (owner's tests, 2026-12-06: the dirt in the shade
+        // "brilha bastante", the fuel tank most): glossy paint and chrome in the shade mirror the bright sky, and
+        // that was taken for sunlight. Two ways to tell them apart:
+        // 1) A reflection runs in streaks and spots, the shade is even: the darkest of the pixel and four
+        //    neighbours of the same material (the same albedo), as light.
+        float3 sceneC = pow(saturate(bgCol), 2.2);
+        [unroll] for (int k = 0; k < 4; k++) {
+            float2 o = float2(k == 0 ? 9.0 : (k == 1 ? -9.0 : 0.0), k == 2 ? 9.0 : (k == 3 ? -9.0 : 0.0));
+            int2 nPx = clamp(int2((inp.pos.xy + o) * gDepthInfo.xy), int2(0, 0), maxD);
+            float3 nAlb = gAlbedo.Load(int3(nPx, 0)).rgb;
+            if (gWeather.z > 1.5) nAlb = pow(saturate(nAlb), 2.2);
+            float3 nCol = pow(saturate(gSceneColor.Load(int3(inp.pos.xy + o, 0)).rgb), 2.2);
+            float sameMat = 1.0 - smoothstep(0.03, 0.08, max(abs(nAlb.r - alb.r), max(abs(nAlb.g - alb.g), abs(nAlb.b - alb.b))));
+            float3 lower = min(sceneC, nCol);
+            sceneC = lerp(sceneC, lower, sameMat);
+        }
+        float ratio = dot(sceneC, float3(0.2126, 0.7152, 0.0722)) / max(albLin, 0.012);
+        // 2) The sky's reflection has hardly any colour, the light keeps the paint's: the picture as the paint's
+        //    colour times the light plus a grey, solved for both (least squares over r, g, b); where the paint has
+        //    colour enough to tell (not a grey tank), the light without the grey.
+        float am = (alb.r + alb.g + alb.b) / 3.0;
+        float sm = (sceneC.r + sceneC.g + sceneC.b) / 3.0;
+        float3 da = alb - am;
+        float va = dot(da, da);
+        float lsLight = dot(da, sceneC - sm) / max(va, 1e-6);
+        float trust = smoothstep(0.002, 0.02, va) * step(0.0, sm - lsLight * am);
+        float lightOnly = lerp(ratio, clamp(lsLight, 0.0, ratio), trust);
+        float asGrey = pow(saturate(lightOnly * 0.071), 1.0 / 2.2);
         // Nothing written there (sky, glass, light): keep the old guess.
         // Capped at full sun on grey: on black plastic and rubber the ratio runs away (their gloss over a tiny
         // albedo) and lit the dirt up bright (owner, 2026-12-06: the toolbox's dirt shining).

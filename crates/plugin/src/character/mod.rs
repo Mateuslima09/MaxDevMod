@@ -2012,11 +2012,13 @@ const TURNS_ABOVE: f64 = 0.3;
 const MOVING_AFTER: f32 = 0.08;
 const STILL_AFTER: f32 = 0.05;
 /// Turning, the body eases toward where the player goes: its speed of turning is how far it has left to turn times
-/// `TURN_GAIN` (a second), at most `TURN_MOST` walking or running (radians a second: a turn about in 0.45 s, not at
-/// 10 rad/s from start to end as it was), reached over a moment (`TURN_EASE`, a second).
-const TURN_GAIN: f32 = 9.0;
-const TURN_MOST: (f32, f32) = (7.5, 6.5);
-const TURN_EASE: f32 = 14.0;
+/// `TURN_GAIN` (a second), at most `TURN_MOST` walking or running (radians a second), reached over a moment
+/// (`TURN_EASE`, a second): about as quick as the 10 rad/s it was, eased only at its start and end. Slower (9/s, at
+/// most 7.5) the body lagged where the player went and walked sideways for a moment: "muito escorregadia" (owner's
+/// video, 2026-12-06).
+const TURN_GAIN: f32 = 16.0;
+const TURN_MOST: (f32, f32) = (12.0, 11.0);
+const TURN_EASE: f32 = 30.0;
 /// Leaning into a turn (radians of lean for each radian a second of turning, and at most): a little walking, more
 /// running; in and out over a moment (`LEAN_EASE`).
 const WALK_LEAN: (f32, f32) = (0.008, 0.03);
@@ -2511,8 +2513,8 @@ mod tests {
             rates.push(rate);
             frames += 1;
         }
-        assert!(frames < 50, "{frames} frames");
-        assert!(rates[0] < 2.5, "eased in: {}", rates[0]);
+        assert!(frames < 30, "{frames} frames");
+        assert!(rates[0] < 0.5 * TURN_MOST.0, "eased in: {}", rates[0]);
         assert!(fastest <= TURN_MOST.0 + 1e-3);
         assert!(*rates.last().unwrap() < fastest, "eased out");
         // Leaning: none straight on; into the turn, a few degrees at most.
