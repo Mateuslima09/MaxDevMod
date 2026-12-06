@@ -583,12 +583,12 @@ void dirtTri(float3 p, float3 n, float mpp, out float4 a, out float4 b, out floa
 }
 
 // The streak layer from the sides only (a top face takes none): `x` 0 where it faces up.
-// Snow foam (layer 4): the sheet (R alpha, G brightness) a foam photograph repeating every 45 cm both ways; the
+// Snow foam (layer 4): the sheet (R alpha, G brightness) the owner's drips repeating every 60 cm across, 33.3 cm down; the
 // curtain of drips (B alpha, A brightness), the owner's own picture of foam running down a panel (2026-12-06), 60 cm
 // across and 57.7 cm long, hangs from the sheet's lower edge and does not repeat. `u` runs along the piece on its sides and across it on its
 // front and back; on a face looking up or down the sheet lies both ways (`x`, `z`).
 static const float FOAM_W = 0.60;
-static const float FOAM_SHEET = 0.45;
+static const float FOAM_SHEET = 0.333; // the drips' tile: 60 cm across, 33.3 cm down (its picture 1045 x 580 px)
 static const float FOAM_CURTAIN_H = 0.577;
 float foamU(float3 p, float3 n) {
     return (abs(n.x) >= abs(n.z) ? p.z : p.x) / FOAM_W;
@@ -596,10 +596,9 @@ float foamU(float3 p, float3 n) {
 // `slide` metres it has crept down (the picture's `v` runs down, so the sample point goes up it).
 float2 foamSheet(float3 p, float3 n, float mpp, float slide) {
     float2 uv = abs(n.y) > 0.75
-        ? float2(p.x, p.z) / FOAM_SHEET
-        : float2(abs(n.x) >= abs(n.z) ? p.z : p.x, -p.y - slide) / FOAM_SHEET;
-    float g = mpp / FOAM_SHEET;
-    return gDirtTex.SampleGrad(gWrap, float3(uv, 4.0), float2(g, 0.0), float2(0.0, g)).rg;
+        ? float2(p.x / FOAM_W, p.z / FOAM_SHEET)
+        : float2((abs(n.x) >= abs(n.z) ? p.z : p.x) / FOAM_W, (-p.y - slide) / FOAM_SHEET);
+    return gDirtTex.SampleGrad(gWrap, float3(uv, 4.0), float2(mpp / FOAM_W, 0.0), float2(0.0, mpp / FOAM_SHEET)).rg;
 }
 float2 foamCurtain(float u, float v, float mpp) {
     float g = mpp / FOAM_CURTAIN_H;
@@ -1008,7 +1007,9 @@ float4 GroundPS(VSOut inp) : SV_Target {
         float d = gDepth.Load(int3(clamp(int2(px * gDepthInfo.xy), int2(0, 0), maxD), 0));
         int2 tPx = clamp(int2(px * gPieceInfo.xy), int2(0, 0), maxP);
         float tagged = max(gPiecePos.Load(int3(tPx, 0)).a, gMatPos.Load(int3(tPx, 0)).a);
-        if (abs(d - dExp) <= 0.00005 + dExp * 0.06 && tagged < 0.5) {
+        // Loose: on a hill the road leaves the truck's plane a little (2026-12-06: a sloping red road read as never
+        // ground); what isn't soil is turned away by its colour afterwards (`dirt::soil_hue`).
+        if (abs(d - dExp) <= 0.00005 + dExp * 0.15 && tagged < 0.5) {
             // The ground's own colour (the G-buffer's albedo, shown as on screen) when bound: not darker in shade or
             // brighter in sun; else the picture's.
             float3 c = gSceneColor.SampleLevel(gLinearClamp, px * gViewport.xy, 0).rgb;
@@ -1558,10 +1559,14 @@ float4 CompPS(VSOut inp) : SV_Target {
         float t = gRainMeta.z;
         float3 fp = surfPos + float3(float(unitIdx) * 1.37, 0.0, float(unitIdx) * 2.11);
         float sideFace = saturate((1.0 - abs(nrm.y)) * 1.5);
-        // The sheet, creeping down about 4 mm a second.
+        // The sheet: the owner's picture's drips over the whole foamed face (2026-12-06: "igual tá ali embaixo, no
+        // chassi, escorrendo daquele jeitinho"), running down about 1 cm a second. Fresh foam (the mask full, just
+        // sprayed) is thick and opaque; as it stands it thins (`dirt.rs` WashGrid::age_foam, ~25 s) into the drips.
         float sheetCover = smoothstep(FOAM_EDGE - 0.005, FOAM_EDGE + 0.015, foam);
-        float2 sheet = sheetCover > 0.0 ? foamSheet(fp, nrm, meterPerPx, t * 0.004) : float2(0.0, 0.9);
-        float sheetA = sheet.r * sheetCover;
+        float2 sheet = sheetCover > 0.0 ? foamSheet(fp, nrm, meterPerPx, t * 0.010) : float2(0.0, 0.9);
+        float fresh = smoothstep(0.50, 0.92, foam);
+        float sheetA = lerp(sheet.r, saturate(0.80 + 0.45 * sheet.r), fresh) * sheetCover;
+        sheet.g = lerp(sheet.g, 0.86 + 0.12 * sheet.g, fresh);
         // The curtain: how far below the sheet's edge this is (5 cm steps up the mask, then halved four times).
         float curtA = 0.0;
         float curtG = 0.9;
@@ -2977,9 +2982,11 @@ fn ground_spots(scene: &DirtScene<'_>) -> [[f32; 4]; GROUND_SAMPLES] {
         (truck, [0.0, y, min_z - 4.0]),
         (truck, [-1.3, y, min_z - 7.0]),
         (truck, [1.3, y, min_z - 7.0]),
-        (truck, [0.0, y, min_z - 11.0]),
+        // Beside the rear axles, where a low camera by the wheels still sees the road (owner's test, 2026-12-06:
+        // the spots ahead out of sight or off a sloping road's plane, no ground read for minutes).
+        (truck, [min_x - 1.2, y, truck.bounds[3] - 1.0]),
         (truck, [min_x - 1.0, y, min_z + 1.2]),
-        (truck, [max_x + 1.0, y, min_z + 1.2]),
+        (truck, [max_x + 1.2, y, truck.bounds[3] - 1.0]),
         (last, [-0.8, last.ground_y + 0.02, back_z + 2.5]),
         (last, [0.8, last.ground_y + 0.02, back_z + 2.5]),
     ];

@@ -10,7 +10,8 @@
 //!   (0.5 its mean).
 //! - 2 streaks (v runs down the face): R rain/spray streaks, G their fine detail, B relief height, A dried drop marks.
 //! - 3 relief slopes: R,G the dust height's slope along u,v; B,A the mud's. 0.5 is flat.
-//! - 4 snow foam (picture): R,G the sheet (alpha, brightness; repeats down too), B,A the curtain of drips hanging
+//! - 4 snow foam (picture): R,G the sheet (alpha, brightness: the curtain's running drips made to repeat down, each
+//!   drip shifted its own way so their tips don't line up), B,A the curtain of drips hanging
 //!   from its lower edge (alpha, brightness; v from the edge down, not repeating).
 //!
 //! The mips are what keeps the pattern still under a moving camera: far away the composite samples a smaller one,

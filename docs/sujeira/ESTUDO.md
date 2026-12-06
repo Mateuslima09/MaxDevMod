@@ -512,3 +512,18 @@ colour`. A albedo do G-buffer só é copiada com a lanterna ligada (`scene_captu
 a cor da imagem; ela é pulada com `daylight < 0.55` e só conta amostras que passam em `soil_hue`. Para saber qual dos
 três falha, `dirt.rs` escreve a cada 30 s `dirt sonda chao: luz .. albedo .. | escuro N sem ponto N leituras N | chao N
 cor r g b | terra N`.
+
+#### Teste do dono com a poeira nova e a espuma (2026-12-06 manhã)
+
+- **Cor:** a sonda mostrou a cor do chão lida (0,65 0,41 0,29) duas vezes no primeiro minuto e depois nunca mais
+  ("chao 0": os pontos à frente fora da vista ou fora do plano na estrada em subida). O caminhão já estava 100 % de
+  lama de uma estrada de cascalho cinza (`dirt_state.txt`: 0,40 0,36 0,30) e a cor só mudava com sujeira nova, que
+  com 100 % quase não entra. Correções: a cor do chão vale por 5 min (era 5 s); com o chão visto, a camada de cima
+  renova a cor andando (~1,5 min); a estrada classificada como cascalho pega 0,85 da cor do chão (era 0,70); a poeira
+  seca menos cinza (0,88·solo + 0,18·luz); dois pontos de leitura do lado dos eixos de trás; tolerância de
+  profundidade 15 % (era 6 %); leituras com números absurdos descartadas.
+- **Espuma:** o dono quer em tudo o jeito que ela escorre no chassi (a cortina da imagem dele), não a placa de foto
+  ("textura estranha"). A placa agora é a própria cortina, repetindo para baixo, cada escorrido deslocado na vertical
+  (cortes só nos vãos) para as pontas não formarem fileiras. E ela começa grossa e opaca e afina sozinha: a espuma
+  da máscara cai de 255 até 110 em ~25 s (`WashGrid::age_foam`), e o shader passa de opaca (máscara cheia) para os
+  escorridos (máscara baixa), descendo ~1 cm/s.

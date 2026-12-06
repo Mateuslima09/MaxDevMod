@@ -20,7 +20,9 @@ System.Drawing):
   out, crossfaded at the edges to repeat.
 
 Out, 512 x 512 RGBA8 each, rows top to bottom:
-- foam.rgba: R,G the sheet (alpha, brightness lit from above-left by its normal map), from Foam001; B,A the curtain
+- foam.rgba: R,G the sheet (alpha, brightness): the curtain's upper part, its drips running, made to repeat down
+  (2026-12-06: the owner wanted the whole foam as it runs on the chassis; Foam001's sheet, `sheet()`, looked like a
+  strange texture: kept for reference, unused; the sheet arguments are ignored); B,A the curtain
   of drips (alpha, brightness), from the owner's picture where its sheet ends down to its bottom (it does not repeat
   down: the composite hangs it from the sheet's edge).
 - mud.rgba: R splashes/clumps, G a dried crust's cracks, B relief height, A the mud's colour variation (0.5 its mean),
@@ -148,8 +150,46 @@ def foam(path, sheet_paths):
     cg = tg[c0:]
     print(f"foam: {tw} px across; sheet tile {len(sa)} rows, curtain {len(ca)} rows "
           f"(heights for a {tw}-px width: {len(sa) / tw:.3f}, {len(ca) / tw:.3f})")
-    sa, sg = sheet(*sheet_paths)
-    chans = [sa, sg, resample(ca, OUT, OUT), resample(cg, OUT, OUT)]
+    # The sheet (owner, 2026-12-06: the foam photo's sheet looked like a strange texture; he wants it everywhere as
+    # it runs on the chassis, the drips of his picture over the dark paint): the curtain's upper part, where every
+    # drip is running (down to where most have ended, so their tips don't line up in rows), made to repeat down by crossfading its last rows over its first.
+    n = len(ca)
+    s0 = int(n * 0.03)
+    s1 = int(n * 0.80)
+    band = (s1 - s0) // 4
+    strip_a = ca[s0:s1]
+    strip_g = cg[s0:s1]
+    th = len(strip_a) - band
+    sa = [[max(strip_a[y][x] * ss(0, 0.6, y / band), strip_a[th + y][x] * ss(1, 0.4, y / band)) for x in range(tw)]
+          if y < band else strip_a[y] for y in range(th)]
+    sg = [[strip_g[y][x] if strip_a[y][x] * (y / band) >= strip_a[th + y][x] * (1 - y / band) else strip_g[th + y][x]
+           for x in range(tw)] if y < band else strip_g[y] for y in range(th)]
+    # Each drip moved down its own way (cut only in the gaps between drips, the columns with least foam, so none is
+    # sheared), so their tips and the crossfade's band don't line up in rows across the panel.
+    import random
+    rng = random.Random(7)
+    col = [sum(sa[y][x] for y in range(th)) / th for x in range(tw)]
+    cuts = [x for x in range(2, tw - 2) if col[x] == min(col[x - 2:x + 3]) and col[x] < 0.35]
+    pruned = []
+    for x in cuts:
+        if not pruned or x - pruned[-1] >= tw // 40:
+            pruned.append(x)
+    off = []
+    seg_off = rng.randrange(th)
+    first_off = seg_off
+    for x in range(tw):
+        if pruned and x in pruned:
+            seg_off = rng.randrange(th)
+        off.append(seg_off)
+    # The last segment wraps into the first: the same shift, so the tile still meets itself across.
+    if pruned:
+        for x in range(pruned[-1], tw):
+            off[x] = first_off
+    print(f"foam sheet: {len(pruned)} drips shifted")
+    sa = [[sa[(y + off[x]) % th][x] for x in range(tw)] for y in range(th)]
+    sg = [[sg[(y + off[x]) % th][x] for x in range(tw)] for y in range(th)]
+    print(f"foam sheet: {tw} x {th} px (height for a {tw}-px width: {th / tw:.3f})")
+    chans = [resample(sa, OUT, OUT), resample(sg, OUT, OUT), resample(ca, OUT, OUT), resample(cg, OUT, OUT)]
     return chans
 
 

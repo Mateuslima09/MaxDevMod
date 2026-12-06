@@ -39,6 +39,8 @@ struct WashGrid {
     soaped: Vec<u8>,
     version: u64,
     dirty_acc: f32,
+    /// What [`Self::age_foam`] has to take off still (under one step).
+    foam_age_acc: f32,
 }
 
 impl Default for WashGrid {
@@ -48,6 +50,7 @@ impl Default for WashGrid {
             soaped: vec![0u8; WASH_VOXELS],
             version: 1,
             dirty_acc: 0.0,
+            foam_age_acc: 0.0,
         }
     }
 }
@@ -64,6 +67,29 @@ impl WashGrid {
 
     fn has_foam(&self) -> bool {
         self.voxels.chunks_exact(2).any(|px| px[1] > 4)
+    }
+
+    /// The foam thins as it stands (owner, 2026-12-06: "você joga ele é mais denso e aí vai começando a escorrer"):
+    /// fresh from the lance it is full (255) and the composite draws it thick and opaque; it drains down to
+    /// `FOAM_THINNED` in about 25 s, where the composite draws it as drips running down. Spraying again refreshes it.
+    fn age_foam(&mut self, dt: f32) {
+        const FOAM_THINNED: u8 = 110;
+        self.foam_age_acc += dt.clamp(0.0, 0.5) * 6.0;
+        if self.foam_age_acc < 2.0 {
+            return;
+        }
+        let sub = self.foam_age_acc.floor().min(255.0) as u8;
+        self.foam_age_acc -= f32::from(sub);
+        let mut changed = false;
+        for px in self.voxels.chunks_exact_mut(2) {
+            if px[1] > FOAM_THINNED {
+                px[1] = px[1].saturating_sub(sub).max(FOAM_THINNED);
+                changed = true;
+            }
+        }
+        if changed {
+            self.version = self.version.wrapping_add(1);
+        }
     }
 
     /// Gradually fades previously washed/soaped voxels back to 0 when new road dirt builds up on top.
@@ -349,14 +375,16 @@ impl SurfaceTraits {
         let Some(soil) = ground else { return self };
         let weight = match surface {
             SurfaceKind::Dirt | SurfaceKind::Mud => 0.85,
-            SurfaceKind::Gravel => 0.70,
+            // The red earth roads read as gravel too (2026-12-06): what the ground reading saw is earth anyway.
+            SurfaceKind::Gravel => 0.85,
             SurfaceKind::Grass => 0.35,
             SurfaceKind::Paved | SurfaceKind::Snow => 0.0,
         };
         if weight > 0.0 {
             // Dry dust is paler and greyer than the soil it came from; mud is the soil a little darker (damp).
             let l = luminance(soil);
-            let dust: [f32; 3] = std::array::from_fn(|i| soil[i] * 0.80 + l * 0.32);
+            // (0.80 + 0.32 grey made the red road's dust a pinkish beige: owner's test 2026-12-06, "não identifica a cor".)
+            let dust: [f32; 3] = std::array::from_fn(|i| soil[i] * 0.88 + l * 0.18);
             let mud: [f32; 3] = soil.map(|c| c * 0.82);
             for i in 0..3 {
                 self.dust_rgb[i] = (self.dust_rgb[i] + (dust[i] - self.dust_rgb[i]) * weight).clamp(0.0, 1.0);
@@ -453,6 +481,10 @@ pub fn ground_read_turn(daylight: f32, albedo_kind: f32, read: bool, spots: bool
 /// What the renderer saw of the ground around the truck this time (each `rgba`: colour, `a` > 0 when it was the
 /// ground and not something in front of it). Only earth-looking colours count.
 pub fn observe_ground(samples: &[[f32; 4]]) {
+    // A read-back not written yet holds anything (the probe saw a green of 2.6e18): only sane colours.
+    let samples: Vec<[f32; 4]> =
+        samples.iter().copied().filter(|s| s.iter().all(|c| c.is_finite() && (0.0..=4.0).contains(c))).collect();
+    let samples = samples.as_slice();
     if let Ok(mut p) = GROUND_PROBE.lock() {
         p.reads += 1;
         for s in samples.iter().filter(|s| s[3] > 0.0) {
@@ -497,9 +529,12 @@ pub fn observe_ground(samples: &[[f32; 4]]) {
     *ground = Some((rgb, now));
 }
 
-/// The ground's colour for the dirt, if seen in the last few seconds.
+/// The ground's colour for the dirt, if seen in the last five minutes. The reading only catches the ground now and
+/// then (the owner's test, 2026-12-06: twice in the first minute on the red earth road, then never, with the camera
+/// low by the wheels), and a region's soil is the same for kilometres: with the old 5 s the dirt fell back to the grey
+/// palette between reads and stayed grey.
 pub fn ground_tint() -> Option<[f32; 3]> {
-    GROUND.lock().ok()?.and_then(|(rgb, at)| (at.elapsed().as_secs_f32() < 5.0).then_some(rgb))
+    GROUND.lock().ok()?.and_then(|(rgb, at)| (at.elapsed().as_secs_f32() < 300.0).then_some(rgb))
 }
 
 /// The weather as the dirt sees it: how wet the road is and how hard it's raining right now (both `0..=1`).
@@ -727,6 +762,15 @@ impl UnitDirt {
         // takes the new road's colour within a few minutes instead of keeping the last one's.
         mix_colour(&mut self.dust_rgb, self.dust, add_dust * 3.0, t.dust_rgb);
         mix_colour(&mut self.mud_rgb, self.mud, add_mud * 3.0, t.mud_rgb);
+        if ground.is_some() && surface != SurfaceKind::Paved {
+            // A truck already full of dirt keeps taking on the new ground's: its top layer is renewed as it drives,
+            // even when the amounts can't grow (owner's test, 2026-12-06: at 100 % mud from an old gravel road it
+            // stayed grey on the red earth, the 3x mix above too small against a full coat). About a minute and a
+            // half at road speed to come most of the way.
+            let renew = (dt * speed_factor / 45.0).clamp(0.0, 1.0);
+            mix_colour(&mut self.dust_rgb, 1.0 - renew, renew, t.dust_rgb);
+            mix_colour(&mut self.mud_rgb, 1.0 - renew, renew, t.mud_rgb);
+        }
         if surface != SurfaceKind::Paved {
             // Fresh mud covers the grey road film under it; settling dust does too, slower (owner, 2026-12-06: on a
             // dry earth road the dirt stayed grey).
@@ -1264,6 +1308,9 @@ pub fn on_frame_end(speed_mps: f32, paused: bool, trailer_connected: bool) {
 
     if !paused && let Some(prev) = prev {
         let dt = now.duration_since(prev).as_secs_f32();
+        for g in &mut s.wash_grids {
+            g.age_foam(dt);
+        }
         if s.washing {
             if !at_station {
                 // Drove away before finishing wash.
@@ -1541,6 +1588,33 @@ mod tests {
         }
         assert!(unit.mud_rgb[0] > unit.mud_rgb[2] * 1.8, "took the road's red: {:?}", unit.mud_rgb);
         assert!(unit.grime < 0.3, "fresh mud covers the grey film: {}", unit.grime);
+    }
+
+    #[test]
+    fn a_truck_already_full_of_grey_dirt_turns_red_on_red_earth() {
+        // Owner's test (2026-12-06): at 100 % dust and mud from an old gravel road, two minutes on the red earth road
+        // (dry, sunny) left it the gravel's grey.
+        let dry = Weather { road_wet: 0.0, raining: 0.0 };
+        let road = [0.65, 0.41, 0.29];
+        let grey = UnitDirt {
+            dust: 1.0,
+            mud: 1.0,
+            dust_rgb: [0.62, 0.58, 0.50],
+            mud_rgb: [0.40, 0.36, 0.30],
+            ..UnitDirt::default()
+        };
+        let mut unit = grey;
+        for _ in 0..240 {
+            unit.step_on(0.5, 16.0, dry, SurfaceKind::Gravel, REALISTIC, Some(road));
+        }
+        assert!(unit.dust_rgb[0] > unit.dust_rgb[2] * 1.6, "red dust: {:?}", unit.dust_rgb);
+        assert!(unit.mud_rgb[0] > unit.mud_rgb[2] * 1.6, "red mud: {:?}", unit.mud_rgb);
+        // Without the ground seen, the old colours stay.
+        let mut unseen = grey;
+        for _ in 0..240 {
+            unseen.step_on(0.5, 16.0, dry, SurfaceKind::Gravel, REALISTIC, None);
+        }
+        assert!(unseen.mud_rgb[0] < unseen.mud_rgb[2] * 1.4, "{:?}", unseen.mud_rgb);
     }
 
     #[test]
