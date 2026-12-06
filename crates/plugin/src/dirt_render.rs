@@ -918,6 +918,18 @@ int wheelAxle(uint u, float3 p) {
 // A tyre pixel's place on its wheel (`i`: its axle): from the hub, x out, turning with the wheel by the SDK's rotation
 // where it says it. Every pixel of a tyre gets its pattern here, whatever recognised it (the wheel's draw, or its
 // circle): one pattern, not two swapping frame to frame (owner's video 2026-12-05: tyres flickering).
+// Axle `i`'s wheel rotation (turns), as `tyreLocal` turns by it.
+float wheelTurn(uint u, int i) {
+    float4 ta4 = gUnitAxleTurnA[u];
+    float4 tb4 = gUnitAxleTurnB[u];
+    float turn[8] = { ta4.x, ta4.y, ta4.z, ta4.w, tb4.x, tb4.y, tb4.z, tb4.w };
+    float t = 0.0;
+    [unroll] for (int k = 0; k < 8; k++) {
+        if (k == i) t = turn[k];
+    }
+    return t;
+}
+
 float3 tyreLocal(uint u, float3 p, int i) {
     float4 za4 = gUnitAxlesA[u];
     float4 zb4 = gUnitAxlesB[u];
@@ -1395,13 +1407,19 @@ float4 CompPS(VSOut inp) : SV_Target {
     // flickered parked, swapping between two patterns, then while driving, a pattern turned by the SDK's rotation or
     // drawn from the unit's frame shimmering on the spinning tyre).
     // Where round the tyre (its own frame: a clod turns with the wheel drawn by itself), for the clods of mud.
+    // The tyre's face flat in its own frame (`wheelFace`) and which way is up on it (`wheelUp`): the textures laid
+    // on that face, not by radius alone, which drew them as rings round the hub and streaks on the rim (owner's
+    // test in mud, 2026-12-06: "a textura do pneu ficou estranha").
     float wheelAngle = 0.0;
     float wheelRadius = 0.0;
+    float2 wheelFace = float2(0.0, 0.0);
+    float2 wheelUp = float2(1.0, 0.0);
     if (isWheel) {
         bool byDraw = !tyreByCircle && !matTagged;
         float wheelLat = abs(sp.x);
         float wheelRad = length(sp.yz);
         wheelAngle = atan2(sp.y, sp.z);
+        wheelFace = sp.yz;
         bool onWheel = byDraw;
         if (!byDraw) {
             int tAxle = wheelAxle(unitIdx, chassisPos);
@@ -1410,10 +1428,13 @@ float4 CompPS(VSOut inp) : SV_Target {
                 wheelLat = abs(tl.x);
                 wheelRad = length(tl.yz);
                 wheelAngle = atan2(tl.y, tl.z);
+                wheelFace = tl.yz;
+                float turnA = wheelTurn(unitIdx, tAxle) * 6.2831853;
+                wheelUp = float2(cos(turnA), sin(turnA));
                 onWheel = true;
             }
         }
-        if (onWheel) sp = float3(wheelLat, wheelRad, 0.0);
+        if (onWheel) sp = float3(wheelLat, wheelFace.x, wheelFace.y);
         wheelRadius = wheelRad;
     }
 
@@ -1475,7 +1496,7 @@ float4 CompPS(VSOut inp) : SV_Target {
     // Fase 3: our textures (`dirtTri`). Each unit its own place on the tiles, so a semi and its dolly don't wear
     // the same splashes. A wheel by its width and radius, the same however it spins (`sp` above).
     float3 tp = wp + float3(float(unitIdx) * 3.71, float(unitIdx) * 1.13, float(unitIdx) * 5.29);
-    float3 tn = isWheel ? float3(0.0, 0.0, 1.0) : nrm;
+    float3 tn = isWheel ? float3(1.0, 0.0, 0.0) : nrm;
     float4 tDust, tMud, tRel;
     // A tyre's mud in bigger lumps (the tiles 1.7x larger on it): clods, not specks.
     float tScale = isWheel ? 0.6 : 1.0;
@@ -1526,14 +1547,21 @@ float4 CompPS(VSOut inp) : SV_Target {
     float wheelClodTop = 0.0;
     if (isWheel) {
         float g = meterPerPx * 1.6;
-        float4 cm = gDirtTex.SampleGrad(gWrap, float3(wheelAngle / 6.2831853 * 4.0 + float(unitIdx) * 0.37,
-                                                      (wheelRadius + sp.x) * 1.6, 1.0), float2(g, 0.0), float2(0.0, g));
+        // Laid flat on the tyre's face (and across the tread by its width), each unit elsewhere on the photo.
+        float2 cuv = float2(wheelFace.y + sp.x * 0.7, -wheelFace.x) * 1.6 + float2(float(unitIdx) * 0.37, float(unitIdx) * 0.61);
+        float4 cm = gDirtTex.SampleGrad(gWrap, float3(cuv, 1.0), float2(g, 0.0), float2(0.0, g));
+        // A little higher up on the face: how the lump leans, so its top is lit and its underside in shade.
+        float2 cuvUp = cuv + float2(wheelUp.y, -wheelUp.x) * 0.035;
+        float4 cmUp = gDirtTex.SampleGrad(gWrap, float3(cuvUp, 1.0), float2(g, 0.0), float2(0.0, g));
         float field = saturate((cm.b - 0.10) * 3.0 + cm.r * 0.6);
+        float fieldUp = saturate((cmUp.b - 0.10) * 3.0 + cmUp.r * 0.6);
         float edge = smoothstep(0.33, 0.42, wheelRadius) * (1.0 - smoothstep(0.54, 0.59, wheelRadius));
         float reach = saturate(dirt.y * 1.5) * (0.80 + 0.20 * wheelWet);
-        wheelClods = smoothstep(0.58, 0.70, field + 0.28 * edge + 0.08 * wheelWet - 0.05) * reach;
-        wheelClodTop = saturate((field - 0.45) * 2.5);
-        float film = dirt.y * (0.30 + 0.25 * wheelWet) * (0.55 + 0.45 * coat);
+        // Soft-edged lumps, not cut-out patches.
+        wheelClods = smoothstep(0.50, 0.74, field + 0.28 * edge + 0.08 * wheelWet - 0.05) * reach;
+        // -1 underside .. +1 top: the lump rising toward up there is its underside, falling away its top.
+        wheelClodTop = saturate(0.5 + (field - fieldUp) * 4.0) * 2.0 - 1.0;
+        float film = dirt.y * (0.40 + 0.25 * wheelWet) * (0.55 + 0.45 * coat);
         mudAmt = saturate(max(mudAmt * 0.55 + film, wheelClods));
     }
     // - Wet-asphalt grime concentrates low on chassis, tanks, and rear.
@@ -1700,8 +1728,10 @@ float4 CompPS(VSOut inp) : SV_Target {
     // the light; the gaps between them and each clod's rim sit in shade, so the crust reads thick.
     if (isWheel) {
         // Each clod's top catches the light, its rim and the rubber round it sit in its shade.
+        // Lit from above like the paint's relief: the film between the lumps a shade darker (wet, thin over the
+        // rubber), each lump's top bright, its underside and lower rim in its own shade.
         float rim = saturate(wheelClods * (1.0 - wheelClods) * 4.0);
-        col *= lerp(0.80, lerp(0.78, 1.25, wheelClodTop), wheelClods) * (1.0 - 0.40 * rim);
+        col *= lerp(0.88, 1.0 + 0.22 * wheelClodTop, wheelClods) * (1.0 - 0.18 * rim * saturate(-wheelClodTop + 0.3));
     }
 
     // Match the game's real sunlit vs shadowed pixel luminance so dirt & snow-foam shade naturally and never glow!

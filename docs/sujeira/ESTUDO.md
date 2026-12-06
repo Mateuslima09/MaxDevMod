@@ -573,3 +573,14 @@ cor r g b | terra N`.
   a cor lida com metade do brilho (0,27 0,17 0,12 contra 0,57 0,33 0,20 no sol). Agora só contam as amostras com
   pelo menos 60 % do brilho da mais clara, e quando todas estão na sombra a cor guardada mantém o brilho já
   conhecido (só o tom conta).
+
+## Pneu em lama e pedaço lavado (teste do dono, 2026-12-06)
+
+- **Pneu "estranho"**: no pneu as texturas eram postas só pela distância ao cubo (`sp = (lado, raio, 0)`), o que
+  desenhava anéis em volta do cubo e riscos no aro; os toletes, pela volta e pelo raio, viravam manchas lisas tipo
+  camuflagem, escuras. Agora tudo vai plano na face do pneu, no próprio giro dele (`wheelFace`), os toletes com borda
+  macia e luz de cima (o topo claro, a parte de baixo na sombra, medidos a 3,5 cm acima na face: `wheelUp`), e o
+  filme entre eles um pouco mais grosso.
+- **Pedaço lavado ficava limpo para sempre**: a máscara de lavagem só voltava a sujar quando o total do caminhão
+  crescia, e num caminhão já em 100 % não cresce. `step_on` agora devolve o que a estrada jogou e é isso que suja de
+  volta o pedaço lavado (na terra molhada, uns 30 s).

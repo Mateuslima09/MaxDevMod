@@ -773,9 +773,9 @@ impl UnitDirt {
         surface: SurfaceKind,
         mult: f32,
         ground: Option<[f32; 3]>,
-    ) {
+    ) -> f32 {
         if dt <= 0.0 || !dt.is_finite() || mult <= 0.0 {
-            return;
+            return 0.0;
         }
         let dt = dt.min(0.5);
         let speed = speed_mps.abs();
@@ -838,7 +838,7 @@ impl UnitDirt {
 
         // Moving factor: 0 while stopped (< ~1.5 km/h), ramps smoothly up to highway speed (~80 km/h).
         if speed < 0.4 {
-            return;
+            return 0.0;
         }
         let speed_factor = (speed / 22.2).clamp(0.08, 1.4);
         let k = dt * speed_factor * mult;
@@ -891,6 +891,7 @@ impl UnitDirt {
         self.mud = (self.mud + add_mud).clamp(0.0, 1.0);
         self.grime = (self.grime + add_grime).clamp(0.0, 1.0);
         self.salt = (self.salt + t.salt * (0.5 + 0.5 * wet_ground) * k).clamp(0.0, 1.0);
+        add_dust + add_mud + add_grime
     }
 
     /// Gradually washes the unit over `dt` seconds (for realistic gas-station washing).
@@ -1463,8 +1464,10 @@ pub fn on_frame_end(speed_mps: f32, paused: bool, trailer_connected: bool) {
 
                 let before_truck = s.truck.total();
                 let ground = ground_tint();
-                s.truck.step_on(dt, speed_mps, weather, truck_surface, mult, ground);
-                let delta_truck = (s.truck.total() - before_truck).max(0.0);
+                let thrown = s.truck.step_on(dt, speed_mps, weather, truck_surface, mult, ground);
+                // What the road throws dirties a washed patch again even on a truck already full of dirt, whose
+                // amounts can't grow (owner's test, 2026-12-06: a patch washed stayed clean for good).
+                let delta_truck = (s.truck.total() - before_truck).max(thrown).max(0.0);
                 if delta_truck > 0.0 {
                     s.wash_grids[0].decay(delta_truck * 1.4);
                 }
@@ -1476,8 +1479,8 @@ pub fn on_frame_end(speed_mps: f32, paused: bool, trailer_connected: bool) {
                             continue;
                         }
                         let before_t = s.trailers[i].total();
-                        s.trailers[i].step_on(dt, speed_mps, weather, trailer_surface, mult, ground);
-                        let dt_val = (s.trailers[i].total() - before_t).max(0.0);
+                        let thrown = s.trailers[i].step_on(dt, speed_mps, weather, trailer_surface, mult, ground);
+                        let dt_val = (s.trailers[i].total() - before_t).max(thrown).max(0.0);
                         if dt_val > 0.0 {
                             s.wash_grids[i + 1].decay(dt_val * 1.4);
                         }
@@ -1771,6 +1774,21 @@ mod tests {
             unseen.step_on(0.5, 16.0, dry, SurfaceKind::Gravel, REALISTIC, None);
         }
         assert!(unseen.mud_rgb[0] < unseen.mud_rgb[2] * 1.4, "{:?}", unseen.mud_rgb);
+    }
+
+    #[test]
+    fn a_full_truck_still_throws_dirt_on_a_washed_patch() {
+        // Owner's test (2026-12-06): a patch washed on a truck already full of mud stayed clean for good, the patch
+        // only fading back as the truck's total grew, and a full truck's can't.
+        let rain = Weather { road_wet: 1.0, raining: 1.0 };
+        let mut unit = UnitDirt { mud: 1.0, dust: 1.0, ..UnitDirt::default() };
+        let mut thrown = 0.0;
+        for _ in 0..120 {
+            thrown += unit.step_on(0.5, 12.0, rain, SurfaceKind::Dirt, REALISTIC, None);
+        }
+        assert!(thrown > 0.05, "a minute on a wet earth road throws {thrown}");
+        // Parked, nothing is thrown.
+        assert_eq!(unit.step_on(0.5, 0.0, rain, SurfaceKind::Dirt, REALISTIC, None), 0.0);
     }
 
     #[test]
