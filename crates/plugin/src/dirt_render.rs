@@ -1718,7 +1718,10 @@ float4 CompPS(VSOut inp) : SV_Target {
     float3 mudDry   = mudBase * lerp(0.80, 1.21, grain);
     // Wet mud darker but still the earth's colour (it was taken down to a third: black splashes, mud gone on rubber).
     // (0.54..0.78 still read black on the red road: owner's test 2026-12-06, "a lama continua preta".)
-    float3 mudWet   = mudBase * lerp(0.74, 0.95, grain);
+    // Wet earth is deeper in colour, not greyer (owner's Scania 143 on the red road, 2026-12-06: the wet mud a
+    // grey-brown beside the vivid road): its colour pushed a little further from its grey.
+    float mudLum = dot(mudBase, float3(0.299, 0.587, 0.114));
+    float3 mudWet   = saturate(lerp(float3(mudLum, mudLum, mudLum), mudBase, 1.20)) * lerp(0.74, 0.95, grain);
     float3 mudCol   = lerp(mudDry, mudWet, max(dirt.w, rainAllowed ? gRainMeta.x * 0.85 : 0.0));
     // The mud photo's own light and dark (its mean 0.5: far away, the mip's mean, no change).
     // On a tyre half as much: its blotches over the lumps read as camouflage.
