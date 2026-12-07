@@ -180,6 +180,10 @@ struct LightCB {
     tint: [f32; 4],         // rgb = linear light tint, w = volumetric_haze
     atten: [f32; 4],        // x = kLin, y = kQuad, z = night_boost, w = has_albedo (0/1)
     extra: [f32; 4],        // x = time, yzw = unused
+    /// x = 1 for the cab's ceiling light: only the cab's interior lit, its depth read in its own range (y..z: the
+    /// game draws the interior past the world's range, `viewport.w`..1, with the interior's projection); 0 the
+    /// flashlight (every pixel, the world's range).
+    interior: [f32; 4],
 }
 
 #[repr(C)]
@@ -203,6 +207,7 @@ cbuffer LightCB : register(b0) {
     float4 gTint;        // rgb = light color, w = hazeStrength
     float4 gAtten;       // x = kLin, y = kQuad, z = nightBoost, w = hasAlbedo
     float4 gExtra;       // x = time, y = albedoIsLinearHdr, z = hasNormal, w = hasSpec
+    float4 gInterior;    // x = interior only (the cab's light), y..z = the interior's depth range
 };
 
 Texture2D<float>  gDepth      : register(t0);
@@ -246,10 +251,16 @@ float4 LightPS(VSOut inp) : SV_Target {
     if (rayDir.z > 0.0) rayDir = -rayDir;
 
     bool isSky = (rawD <= gViewport.z + 1e-5);
+    float ndcZ = (rawD - gViewport.z) / zSpan;
+    if (gInterior.x > 0.5) {
+        // The cab's light: the world (the road, the mirrors, the bonnet through the glass) is left as it is; the
+        // interior's depth is in its own range, past the world's.
+        if (rawD <= gViewport.w + 1e-5) return float4(bgCol, 1.0);
+        ndcZ = (rawD - gInterior.y) / max(gInterior.z - gInterior.y, 1e-5);
+    }
     float sceneDist = 100.0;
     float3 viewPos = rayDir * 100.0;
     if (!isSky) {
-        float ndcZ = (rawD - gViewport.z) / zSpan;
         float4 viewH = mul(gInvProj, float4(ndcXY, ndcZ, 1.0));
         if (abs(viewH.w) >= 1e-6) {
             viewPos = viewH.xyz / viewH.w;
@@ -1143,6 +1154,7 @@ impl FlashlightRenderer {
                 if has_normal { 1.0 } else { 0.0 },
                 if has_spec { 1.0 } else { 0.0 },
             ],
+            interior: [0.0; 4],
         };
 
         // SAFETY: live immediate context, RTV, and SRVs on the game's render thread; state restored via DeviceContextState.
@@ -1308,6 +1320,9 @@ impl FlashlightRenderer {
                 if has_normal { 1.0 } else { 0.0 },
                 if has_spec { 1.0 } else { 0.0 },
             ],
+            // Measured 2026-12-06 (the log): the world's range 0.01..0.90, and the interior's projection's depth past
+            // it (in the cab, the light read with the world's range put the dash 10 cm from the eye).
+            interior: [1.0, frame.z_max, 1.0, 0.0],
         };
         // SAFETY: live immediate context, RTV, and SRVs on the game's render thread; state restored via DeviceContextState.
         unsafe {
