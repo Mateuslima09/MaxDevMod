@@ -1,3 +1,9 @@
+## Pasta certa
+
+A versão atual é esta pasta, **`Documents\MaxDevMod\etapa7`**, branch **`mapa/vivo-rapido`**: compile, teste e instale
+só daqui. `Documents\MaxDevMod\codigo` (`launcher/prototipo`) é antiga, e o `main` está atrás. Detalhes em
+`Documents\MaxDevMod\CLAUDE.md`.
+
 ## Leia primeiro
 
 O guia do projeto está em `docs/GUIA.md`: o que é, como funciona, onde fica cada coisa, como compilar/testar/instalar/publicar e as regras de ouro (o dono não programa, release só quando ele pedir, nunca rodar o Desinstalar, Bridge v65, TruckersMP). Leia antes da primeira mudança e corrija-o no mesmo commit quando algo nele mudar.

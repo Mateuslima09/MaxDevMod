@@ -71,7 +71,7 @@ No PC do dono **não há Python**: scripts auxiliares em **Node** ou **PowerShel
 
 ## 3. Mapa do repositório
 
-A pasta do código hoje é `Documents\MaxDevMod\codigo` (vai virar `Documents\MaxDevMod\codigo`, ver seção 9).
+A pasta do código hoje é **`Documents\MaxDevMod\etapa7`**, branch **`mapa/vivo-rapido`** (06/12/2026). Compile e instale só daqui. `Documents\MaxDevMod\codigo` (`launcher/prototipo`) é uma versão antiga: instalar dela volta o jogo para trás. O aviso para as próximas sessões está em `Documents\MaxDevMod\CLAUDE.md`.
 
 | Caminho | O que é | Tamanho aprox. |
 |---|---|---|
@@ -266,7 +266,7 @@ essencial, entra no **roteiro rápido** de `docs/TESTES.md`. Diga ao dono, em um
 **Tamanho**: arquivo novo passou de ~1.000 linhas, divida por assunto.
 
 **Git**
-- Branch de trabalho: `main` (desde 02/12/2026, com o Launcher 0.4.0; `launcher/prototipo` foi incorporado). Cada mudança em um branch próprio e PR para o `main`.
+- Branch de trabalho: **`mapa/vivo-rapido`**, na pasta `etapa7` (06/12/2026). Ele contém todo o `main` e está à frente dele; o `main` só alcança quando o dono pedir o merge. Não comece trabalho a partir do `main` nem da pasta `codigo`.
 - Mensagens em português com prefixo: `feat(área):`, `fix:`, `docs:`, `style:`, `refactor:`, `chore:`, `ci:`.
 - Um assunto por commit. Commite só o que é seu. Push só com o dono de acordo; tag/release só quando ele pedir.
 
