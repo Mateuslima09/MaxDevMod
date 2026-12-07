@@ -213,7 +213,10 @@ function telaControles() {
 // Captura de tecla (como a janela do app faz): Shift, Ctrl e Alt valem quando soltos sozinhos (AltGr manda Ctrl
 // junto com Alt direito); os botões laterais do mouse também valem. Esc cancela.
 const LADO = { ShiftLeft: 0xa0, ShiftRight: 0xa1, ControlLeft: 0xa2, ControlRight: 0xa3, AltLeft: 0xa4, AltRight: 0xa5, MetaLeft: 0x5b, MetaRight: 0x5c };
-const teclaDo = (e) => LADO[e.code] ?? (e.keyCode > 0 && e.keyCode < 0xff ? e.keyCode : null);
+// O teclado numérico pelo lugar da tecla (dono, 2026-12-06: não aceitava): com o Num Lock desligado o Windows o manda
+// como Home, setas, End...; vale como Num 0 a 9 (e o ponto), que o plugin reconhece com o Num Lock ligado ou não.
+const NUMERICO = (code) => (/^Numpad[0-9]$/.test(code) ? 0x60 + Number(code.slice(6)) : code === "NumpadDecimal" ? 0x6e : undefined);
+const teclaDo = (e) => LADO[e.code] ?? NUMERICO(e.code) ?? (e.keyCode > 0 && e.keyCode < 0xff ? e.keyCode : null);
 const ligavel = (k) => ![0x01, 0x02, 0x04, 0x5b, 0x5c, 0x1b].includes(k);
 let modificador = null;
 function escolherTecla(k) {

@@ -445,8 +445,7 @@ const RIGHT_MODIFIERS: [u32; 2] = [0x36, 0x9d];
 /// Whether `key` is down, as it really is (the keyboard hooks leave the plugin's own calls alone).
 fn really_down(key: VIRTUAL_KEY) -> bool {
     let mut down = false;
-    // SAFETY: a plain query, no pointers.
-    crate::hooks::guarded(|| down = unsafe { GetAsyncKeyState(i32::from(key.0)) } as u16 & 0x8000 != 0);
+    crate::hooks::guarded(|| down = crate::input::key_down(u32::from(key.0)));
     down
 }
 

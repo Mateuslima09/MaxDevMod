@@ -1076,9 +1076,15 @@ pub fn interaction_key_down() -> bool {
         Some(key) if key != 0 => key,
         _ => DEFAULT_INTERACTION_KEY,
     };
+    key_down(key) && keyboard_down(key) != Some(false)
+}
+
+/// Whether `key` is down, as Windows says; a number pad key also as the game's window was sent it, with Num Lock off
+/// (Windows has it as Home, an arrow...: `keybinds::sided` tells them apart).
+pub fn key_down(key: u32) -> bool {
     // SAFETY: a plain query, no pointers.
     let windows = unsafe { GetAsyncKeyState(key as i32) as u16 & 0x8000 != 0 };
-    windows && keyboard_down(key) != Some(false)
+    windows || (crate::keybinds::is_numpad(key) && keyboard_down(key) == Some(true))
 }
 
 /// The keys the game's window was last sent down (and not up), by virtual key (each side's, `keybinds::sided`), and

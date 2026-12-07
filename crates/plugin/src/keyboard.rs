@@ -150,7 +150,7 @@ fn filter(msg: &mut MSG) {
     // The walking keys while walking (`character`): the truck neither steers, speeds up nor brakes with them.
     let walking = !typed
         && matches!(msg.message, WM_KEYDOWN | WM_SYSKEYDOWN)
-        && crate::character::takes(keybinds::sided(key, msg.lParam.0));
+        && (crate::character::takes(keybinds::sided(key, msg.lParam.0)) || crate::character::takes(key));
     if typed || bound || walking {
         msg.message = WM_NULL;
         msg.wParam = WPARAM(0);

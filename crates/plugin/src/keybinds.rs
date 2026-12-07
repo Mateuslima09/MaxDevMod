@@ -44,8 +44,7 @@ pub fn on_frame() {
             WAS_DOWN[i].store(false, Ordering::Release);
             continue;
         };
-        // SAFETY: a plain query, no pointers.
-        let down = unsafe { GetAsyncKeyState(key as i32) } as u16 & 0x8000 != 0;
+        let down = input::key_down(key);
         // First: every frame's key state is kept, whether the press counts or not.
         if input::newly_down(&WAS_DOWN[i], down) && in_game && counts(with_interaction_key) {
             press(bridge, keybind, "key");
@@ -176,7 +175,9 @@ fn sides(key: u32) -> [u32; 2] {
 }
 
 /// The side of a key message's Shift, Ctrl or Alt (its `wParam` is the generic one), from its `lParam`:
-/// right Ctrl and Alt are extended keys, right Shift has its own scan code. Any other key as it is.
+/// right Ctrl and Alt are extended keys, right Shift has its own scan code. The number pad's keys with Num Lock off
+/// (Windows sends them as Home, the arrows, End...; not extended, as the arrows' own keys are) as the number pad's
+/// (owner 2026-12-06: a keybind on the number pad wasn't taken). Any other key as it is.
 pub fn sided(key: u32, lparam: isize) -> u32 {
     let extended = (lparam >> 24) & 1 != 0;
     let scancode = (lparam >> 16) & 0xff;
@@ -184,8 +185,32 @@ pub fn sided(key: u32, lparam: isize) -> u32 {
         k if k == vk(VK_SHIFT) => vk(if scancode == 0x36 { VK_RSHIFT } else { VK_LSHIFT }),
         k if k == vk(VK_CONTROL) => vk(if extended { VK_RCONTROL } else { VK_LCONTROL }),
         k if k == vk(VK_MENU) => vk(if extended { VK_RMENU } else { VK_LMENU }),
+        k if !extended => numpad_of(k).unwrap_or(k),
         k => k,
     }
+}
+
+/// The number pad's key (`VK_NUMPAD0` to 9, its decimal point) a key is with Num Lock off, if it's one of those.
+pub fn numpad_of(key: u32) -> Option<u32> {
+    Some(match key {
+        0x2d => 0x60, // Insert: 0
+        0x23 => 0x61, // End: 1
+        0x28 => 0x62, // Down: 2
+        0x22 => 0x63, // Page Down: 3
+        0x25 => 0x64, // Left: 4
+        0x0c => 0x65, // Clear: 5
+        0x27 => 0x66, // Right: 6
+        0x24 => 0x67, // Home: 7
+        0x26 => 0x68, // Up: 8
+        0x21 => 0x69, // Page Up: 9
+        0x2e => 0x6e, // Delete: the decimal point
+        _ => return None,
+    })
+}
+
+/// Whether the number pad's key `key` is one (with Num Lock on or off).
+pub fn is_numpad(key: u32) -> bool {
+    (0x60..=0x69).contains(&key) || key == 0x6e
 }
 
 fn vk(key: VIRTUAL_KEY) -> u32 {
@@ -211,6 +236,11 @@ mod tests {
         assert_eq!(sided(0x10, 0x2a << 16), 0xa0);
         // Any other key as it is.
         assert_eq!(sided(0x31, 0x02 << 16), 0x31);
+        // The number pad with Num Lock off (not extended) is the number pad's; the arrows' own keys (extended) aren't.
+        assert_eq!(sided(0x23, 0x4f << 16), 0x61);
+        assert_eq!(sided(0x26, 0x48 << 16), 0x68);
+        assert_eq!(sided(0x26, 1 << 24 | 0x48 << 16), 0x26);
+        assert_eq!(sided(0x2e, 0x53 << 16), 0x6e);
     }
 
     #[test]

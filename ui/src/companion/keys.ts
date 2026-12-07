@@ -24,6 +24,11 @@ const SIDED: Record<string, KeyCode> = {
 export function keyOf(event: KeyboardEvent): KeyCode | null {
   const sided = SIDED[event.code]
   if (sided !== undefined) return sided
+  // The number pad by where the key is (owner 2026-12-06: it wasn't taken): with Num Lock off Windows sends it as
+  // Home, the arrows, End...; it's Num 0 to 9 (and the point), which the plugin knows with Num Lock on or off.
+  const digit = /^Numpad([0-9])$/.exec(event.code)
+  if (digit) return 0x60 + Number(digit[1])
+  if (event.code === 'NumpadDecimal') return 0x6e
   return event.keyCode > 0 && event.keyCode < 0xff ? event.keyCode : null
 }
 
