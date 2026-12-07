@@ -928,13 +928,13 @@ fn from_door(walking: &Walking, truck: &crate::telemetry::Truck) -> Option<f64> 
 }
 
 /// The seat's probe (test build, `seat_probe`): made once the camera manager is there (tried every 5 s), then a
-/// sample now and then, in the cab only (not walking, not paused).
+/// sample now and then, in the cab only (not walking; paused too: the game's F4 adjuster may pause it).
 static SEAT_PROBE: Mutex<(Option<seat_probe::SeatProbe>, Option<Instant>)> = Mutex::new((None, None));
 
 /// # Safety
 /// On the game's main thread.
-unsafe fn seat_probe_frame(state: &mut State, paused: bool) {
-    if paused || state.walking.is_some() {
+unsafe fn seat_probe_frame(state: &mut State, _paused: bool) {
+    if state.walking.is_some() {
         return;
     }
     let mut probe = SEAT_PROBE.lock().unwrap_or_else(|e| e.into_inner());
