@@ -52,6 +52,7 @@ mod meter;
 mod notice;
 pub(crate) mod person;
 mod probe;
+mod seat_probe;
 pub(crate) mod refuel;
 pub(crate) mod steps;
 
@@ -485,6 +486,8 @@ pub fn on_frame_end() {
     // Refuelling by hand: the pump's key in the cab, the tank on foot.
     // SAFETY: on the game's main thread, at the end of a frame.
     unsafe { refuel::frame(state) };
+    // SAFETY: on the game's main thread, at the end of a frame.
+    unsafe { seat_probe_frame(state, paused) };
     publish_hints(state);
     if let Some(bridge) = crate::bridge::get() {
         bridge.plugin.on_foot.store(u32::from(state.walking.is_some()), Ordering::Release);
@@ -922,6 +925,41 @@ fn from_door(walking: &Walking, truck: &crate::telemetry::Truck) -> Option<f64> 
     let at = unsafe { read::<Placement>(walking.camera as usize + PLACEMENT) }?.world();
     let door = door(truck);
     Some((at[0] - door[0]).hypot(at[2] - door[2]))
+}
+
+/// The seat's probe (test build, `seat_probe`): made once the camera manager is there (tried every 5 s), then a
+/// sample now and then, in the cab only (not walking, not paused).
+static SEAT_PROBE: Mutex<(Option<seat_probe::SeatProbe>, Option<Instant>)> = Mutex::new((None, None));
+
+/// # Safety
+/// On the game's main thread.
+unsafe fn seat_probe_frame(state: &mut State, paused: bool) {
+    if paused || state.walking.is_some() {
+        return;
+    }
+    let mut probe = SEAT_PROBE.lock().unwrap_or_else(|e| e.into_inner());
+    if probe.0.is_none() {
+        if probe.1.is_some_and(|at| at.elapsed().as_secs() < 5) {
+            return;
+        }
+        probe.1 = Some(Instant::now());
+        // SAFETY: on the game's main thread; `locate` only reads the game's code.
+        let Some(game) = state.game.get_or_insert_with(|| unsafe { locate() }).as_ref() else { return };
+        // SAFETY: reads guarded.
+        let Some(core) = (unsafe { read::<usize>(game.core) }).filter(|&c| c != 0) else { return };
+        // SAFETY: `core` is the game's core object.
+        match unsafe { seat_probe::SeatProbe::new(&game.image, core) } {
+            Ok(made) => probe.0 = Some(made),
+            Err(why) => log!("seat probe: not yet: {why}"),
+        }
+        return;
+    }
+    let head = crate::telemetry::truck().head;
+    let default = crate::telemetry::head_default();
+    let offset = std::array::from_fn(|i| head[i] - default[i]);
+    if let Some(made) = probe.0.as_mut() {
+        made.frame(offset);
+    }
 }
 
 /// Makes the walking camera at the driver's door and gives it the input.
