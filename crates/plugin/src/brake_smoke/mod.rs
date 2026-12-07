@@ -286,6 +286,10 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
         return;
     };
     let (rot, proj) = (pick.rot, pick.proj);
+    if crate::cab_light::is_on() && presents % 600 == 0 {
+        // Against the cab's (`draw_cab_light`'s log): the world's projection, from outside the cab.
+        log!("luz da cabine: world projection {proj:.4?}");
+    }
     let (unit_mvs, cam_gpu, truck_phase) = take_unit_mvs(&rot, truck.speed.abs());
     // Smoothly track the exact SDK-vs-GPU longitudinal phase offset (seconds) from the verified tractor chassis lock,
     // so Draw #0 of the next moving frame already knows the exact GPU vehicle position within a few centimetres!
@@ -649,11 +653,13 @@ unsafe fn draw_cab_light(swapchain: *mut c_void, presents: u64, bridge: &westpla
         said.2 += u32::from(lamp.is_some() && saved_depth.is_some());
         if said.0 >= 600 {
             log!(
-                "luz da cabine: 10 s: {} frames in the cab, cab found in {}, drawn in {}; lamp at {:.2?}",
+                "luz da cabine: 10 s: {} frames in the cab, cab found in {}, drawn in {}; lamp at {:.2?}; cab projection {:.4?}; depth range {:.4?}",
                 said.0,
                 said.1,
                 said.2,
-                lamp.map(|(l, _)| l.at)
+                lamp.map(|(l, _)| l.at),
+                lamp.map(|(_, p)| p),
+                saved_depth.as_ref().map(|s| (s.3, s.4, s.1, s.2))
             );
             *said = (0, 0, 0);
         }

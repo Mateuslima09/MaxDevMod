@@ -303,6 +303,24 @@ unsafe extern "system" fn get_head_lights_data_detour(truck: *mut c_void) -> *mu
             fresh
         };
         let patched = apply_config(&orig, low_bits, high_bits);
+        // For the log (owner 2026-12-06: low and high beams not lighting the road): what's written, against the OEM.
+        log!(
+            "headlights: applied: low pitch {:.3}/{:.3} -> {:.3}/{:.3}, rgb {:.3?} -> {:.3?}, range {:.0} -> {:.0}, angle {:.0} -> {:.0}; high pitch {:.3} -> {:.3}, rgb {:.3?} -> {:.3?}",
+            orig.beams[0].left_rot_pitch,
+            orig.beams[0].right_rot_pitch,
+            patched.beams[0].left_rot_pitch,
+            patched.beams[0].right_rot_pitch,
+            orig.beams[0].color,
+            patched.beams[0].color,
+            orig.beams[0].range,
+            patched.beams[0].range,
+            orig.beams[0].angle,
+            patched.beams[0].angle,
+            orig.beams[1].left_rot_pitch,
+            patched.beams[1].left_rot_pitch,
+            orig.beams[1].color,
+            patched.beams[1].color
+        );
         // SAFETY: `data` validated by `read_snapshot` and owned by the game on this thread.
         unsafe { write_snapshot(data, &patched) };
         LAST_PTR.store(ptr_addr, Ordering::Release);

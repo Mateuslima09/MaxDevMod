@@ -25,8 +25,12 @@ $repo = 'Mateuslima09/MaxDevMod'
 Write-Host "MaxDevMod Launcher $versao (tag $tag, canal $Canal, Launcher mínimo $LauncherMinimo)"
 
 if (-not $SoPreparar) {
+    # O "release not found" do gh vai para o stderr: com 'Stop' o PowerShell 5.1 o tomaria por erro e pararia aqui.
+    $ErrorActionPreference = 'Continue'
     gh release view $tag -R $repo *> $null
-    if ($LASTEXITCODE -eq 0) { throw "A release $tag já existe. Suba a versão em launcher\Cargo.toml e launcher\tauri.conf.json." }
+    $existe = $LASTEXITCODE -eq 0
+    $ErrorActionPreference = 'Stop'
+    if ($existe) { throw "A release $tag já existe. Suba a versão em launcher\Cargo.toml e launcher\tauri.conf.json." }
 }
 
 # 1. Compilar e montar o instalador.
