@@ -663,6 +663,57 @@ body,
   transform-origin: 0 0;
 }
 
+/* The cab's music screens in the phone: a size container, so a tall page (the iPhone's) can stand them up. */
+.handset-cab .handset-scaled-page {
+  container: handset-page / size;
+}
+
+/* YT Music's player standing up on the iPhone (owner 2026-12-09: made for the cab's wide screen, it had the cover
+   beside the song, squeezed, the repeat button cut off): the cover on top, as wide as the page, the song under it. */
+@container handset-page (max-aspect-ratio: 2 / 3) {
+  .handset.shell .ytm-now-main {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
+    gap: clamp(24px, 4cqh, 48px);
+    padding: 8px 6px 18px;
+  }
+
+  .handset.shell .ytm-now-art {
+    align-self: center;
+    width: min(100cqw, 50cqh);
+  }
+
+  .handset.shell .ytm-now-art.video {
+    width: 100cqw;
+  }
+
+  .handset.shell .ytm-now-song {
+    flex: none;
+    gap: clamp(14px, 2.2cqh, 26px);
+  }
+
+  .handset.shell .ytm-now-title {
+    font-size: calc(38px * var(--text-scale, 1));
+    -webkit-line-clamp: 1;
+  }
+
+  .handset.shell .ytm-app .ytm-now-artist {
+    font-size: calc(24px * var(--text-scale, 1));
+  }
+
+  .handset.shell .ytm-app .ytm-controls button.ytm-round {
+    width: 84px;
+    height: 84px;
+  }
+
+  .handset.shell .ytm-app button.ytm-play {
+    flex: none;
+    width: 110px;
+    height: 110px;
+  }
+}
+
 /* ===== Lists (ios.tsx): iOS's grouped, inset rows. ===== */
 
 .ios-section {
