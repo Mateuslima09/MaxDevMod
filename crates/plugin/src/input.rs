@@ -638,6 +638,19 @@ unsafe fn on_device_state(device: *mut c_void, size: u32, state: *mut u8) {
                         at.write_unaligned(0);
                     }
                 }
+                // The wheel too: the third-person camera's distance (`character::wheel`), none of it the game's.
+                if let Some(offset) = layout.wheel
+                    && offset + 4 <= size
+                {
+                    let at = state.add(offset as usize) as *mut i32;
+                    if immediate_moves(
+                        BUFFERED_READ.lock().unwrap_or_else(|e| e.into_inner()).get(&(device as usize)).copied(),
+                        Instant::now(),
+                    ) {
+                        crate::character::wheel(at.read_unaligned());
+                    }
+                    at.write_unaligned(0);
+                }
                 if crate::wash_mode::is_active() {
                     for offset in [layout.buttons[0], layout.buttons[1]].into_iter().flatten() {
                         if offset < size {
@@ -851,6 +864,12 @@ unsafe fn on_device_data(
                         Some(MouseObject::Y) => {
                             if !peek {
                                 crate::character::look(1, word(at + 4) as i32);
+                            }
+                            events[at + 4..at + 8].copy_from_slice(&0i32.to_le_bytes());
+                        }
+                        Some(MouseObject::Wheel) => {
+                            if !peek {
+                                crate::character::wheel(word(at + 4) as i32);
                             }
                             events[at + 4..at + 8].copy_from_slice(&0i32.to_le_bytes());
                         }

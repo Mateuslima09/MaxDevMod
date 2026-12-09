@@ -115,6 +115,9 @@ struct Walking {
     /// How far out the third-person camera is, of the way to where it would be (0..1): in at once where a thing is
     /// in the way, back out slowly (`CAMERA_BACK`).
     camera_reach: f64,
+    /// The third-person camera's distance now (metres), easing to the one chosen with the mouse wheel
+    /// (`ZOOM_CHOSEN_MM`); 0 until the first frame behind.
+    zoom: f64,
     /// Climbing in from behind the person: the camera reached their eyes, the body to be hidden.
     hide_body: bool,
     /// Where the body faces (radians, as the walking camera keeps its heading), and where the player was last
@@ -1104,6 +1107,7 @@ unsafe fn start(game: &Game, truck: &crate::telemetry::Truck) -> Result<Walking,
             wash_was_third: None,
             flashlight_was_third: None,
             camera_reach: 0.0,
+            zoom: 0.0,
             pushed_for: 0.0,
             skip_descend: false,
         };
@@ -1467,9 +1471,18 @@ unsafe fn step(state: &mut State) -> Result<(), &'static str> {
             let down = under - eyes + f64::from(walking.crouch_depth);
             Placement { rotation: placement.rotation, ..Placement::at([ex, ey - down, ez], 0.0) }
         };
+        // The wheel's turns since last frame: in third person they bring the camera nearer or farther; in first
+        // person they're dropped (none saved up for the next V).
+        let wheel = ZOOM_WHEEL.swap(0, Ordering::AcqRel);
         let drawn_from = if walking.third_person {
+            if wheel != 0 {
+                let chosen = zoomed(zoom_chosen(), wheel);
+                ZOOM_CHOSEN_MM.store((chosen * 1000.0).round() as u32, Ordering::Relaxed);
+            }
+            let chosen = zoom_chosen();
+            walking.zoom = if walking.zoom == 0.0 { chosen } else { eased(walking.zoom, chosen, dt) };
             let held = Placement { rotation: placement.rotation, ..Placement::at([ex, camera_y, ez], 0.0) };
-            let behind = behind(&held, under);
+            let behind = behind(&held, under, walking.zoom);
             let [x, y, z] = pulled_in(walking, [ex, camera_y - under + PIVOT_OVER_FEET, ez], behind.world(), dt);
             Placement {
                 rotation: behind.rotation,
@@ -1995,6 +2008,50 @@ unsafe fn feet_under(walking: &Walking, physics: Option<&Physics>) -> f64 {
 const BEHIND: f64 = 4.8;
 const LIFT: f64 = 0.5;
 
+/// The mouse wheel's zoom in third person (owner 2026-12-09, `docs/personagem/ZOOM.md`, option A): the camera's
+/// distance behind the chest, from `ZOOM_NEAREST` to `ZOOM_FARTHEST` metres (`BEHIND` at first), each notch of the
+/// wheel (120 counts) `ZOOM_STEP` of it nearer (forward) or farther (back), eased to it over about 0.15 s
+/// (`ZOOM_EASE`, the time constant). Near, the camera goes up to `ZOOM_SHOULDER` higher, over the shoulder, so the
+/// head doesn't hide everything. The camera kept out of things (`pulled_in`) still has the last word: the distance
+/// chosen is the most.
+const ZOOM_NEAREST: f64 = 1.5;
+const ZOOM_FARTHEST: f64 = 8.0;
+const ZOOM_STEP: f64 = 0.88;
+const ZOOM_EASE: f64 = 0.05;
+const ZOOM_SHOULDER: f64 = 0.25;
+const WHEEL_NOTCH: f64 = 120.0;
+/// The least the camera behind is over the feet (metres).
+const OVER_FEET_LEAST: f64 = 0.3;
+/// The wheel's turns while walking, kept from the game (counts), until the next frame.
+static ZOOM_WHEEL: AtomicI32 = AtomicI32::new(0);
+/// The distance chosen (millimetres), kept while the game's open, as the third person is (`THIRD_PERSON_LAST`).
+static ZOOM_CHOSEN_MM: AtomicU32 = AtomicU32::new((BEHIND * 1000.0) as u32);
+
+/// The mouse wheel turned (counts: 120 a notch, forward positive) while the mouse is the plugin's.
+pub fn wheel(counts: i32) {
+    ZOOM_WHEEL.fetch_add(counts, Ordering::AcqRel);
+}
+
+/// The distance chosen with the wheel (metres).
+fn zoom_chosen() -> f64 {
+    (f64::from(ZOOM_CHOSEN_MM.load(Ordering::Relaxed)) / 1000.0).clamp(ZOOM_NEAREST, ZOOM_FARTHEST)
+}
+
+/// The distance `from` after the wheel turned `counts` (forward nearer), within the limits.
+fn zoomed(from: f64, counts: i32) -> f64 {
+    (from * ZOOM_STEP.powf(f64::from(counts) / WHEEL_NOTCH)).clamp(ZOOM_NEAREST, ZOOM_FARTHEST)
+}
+
+/// `now` eased toward `to` over `dt` seconds.
+fn eased(now: f64, to: f64, dt: f32) -> f64 {
+    now + (to - now) * (1.0 - (-f64::from(dt.max(0.0)) / ZOOM_EASE).exp())
+}
+
+/// How far over the chest the camera is at `distance` behind it: `LIFT`, and up to `ZOOM_SHOULDER` more near.
+fn lift_at(distance: f64) -> f64 {
+    LIFT + ZOOM_SHOULDER * ((BEHIND - distance) / (BEHIND - ZOOM_NEAREST)).clamp(0.0, 1.0)
+}
+
 /// The look's speed (radians per mouse count, at 100% sensitivity), how far it pitches down and up (radians: up
 /// less, the camera behind would go under the ground), and the pitch it starts at (a little down).
 const LOOK_RATE: f32 = 0.004;
@@ -2153,14 +2210,18 @@ fn turn_toward(from: f32, to: f32, step: f32) -> f32 {
     (from + off.clamp(-step, step)).rem_euclid(TAU)
 }
 
-/// Camera 0 behind the player's chest, looking where they look (the mouse turns it about them).
-fn behind(eyes: &Placement, under: f64) -> Placement {
+/// Camera 0 `distance` behind the player's chest, looking where they look (the mouse turns it about them).
+fn behind(eyes: &Placement, under: f64, distance: f64) -> Placement {
     // Where the rotation (w, x, y, z) looks: the camera's -z turned by it.
     let [w, x, y, z] = eyes.rotation.map(f64::from);
     let forward = [-2.0 * (x * z + w * y), 2.0 * (w * x - y * z), -(1.0 - 2.0 * (x * x + y * y))];
     let [ex, ey, ez] = eyes.world();
     let pivot = ey - under + PIVOT_OVER_FEET;
-    let at = [ex - BEHIND * forward[0], pivot + LIFT - BEHIND * forward[1], ez - BEHIND * forward[2]];
+    // Looking up from far (the wheel's farthest), the camera would go under the ground: never under the feet and
+    // `OVER_FEET_LEAST` (it rises, still looking the same way).
+    let lowest = ey - under + OVER_FEET_LEAST;
+    let y = (pivot + lift_at(distance) - distance * forward[1]).max(lowest);
+    let at = [ex - distance * forward[0], y, ez - distance * forward[2]];
     Placement { rotation: eyes.rotation, ..Placement::at(at, 0.0) }
 }
 
@@ -2515,17 +2576,43 @@ mod tests {
     }
 
     #[test]
+    fn the_wheel_brings_the_camera_nearer_and_farther_within_limits() {
+        // A notch forward: 12 % nearer; back: farther; never past the limits.
+        assert!((zoomed(BEHIND, 120) - BEHIND * ZOOM_STEP).abs() < 1e-9);
+        assert!(zoomed(BEHIND, -120) > BEHIND);
+        assert_eq!(zoomed(BEHIND, 120 * 40), ZOOM_NEAREST);
+        assert_eq!(zoomed(BEHIND, -120 * 40), ZOOM_FARTHEST);
+        // A fine wheel (a few counts at a time) adds up as one notch.
+        let fine = (0..12).fold(BEHIND, |d, _| zoomed(d, 10));
+        assert!((fine - zoomed(BEHIND, 120)).abs() < 1e-9);
+        // Eased: most of the way in 0.15 s, never past it, nothing with no time.
+        let mut d = BEHIND;
+        for _ in 0..9 {
+            d = eased(d, 2.0, 1.0 / 60.0);
+        }
+        assert!(d > 2.0 && d < 2.2, "{d}");
+        assert_eq!(eased(3.0, 2.0, 0.0), 3.0);
+        // Near, over the shoulder; at the usual distance and farther, as before.
+        assert!(lift_at(ZOOM_NEAREST) > lift_at(BEHIND));
+        assert_eq!(lift_at(BEHIND), LIFT);
+        assert_eq!(lift_at(ZOOM_FARTHEST), LIFT);
+        // The camera at the distance chosen.
+        let eyes = Placement::at([100.0, 10.0, 200.0], 0.0);
+        assert!((behind(&eyes, FEET_UNDER_EYES, 2.0).world()[2] - 202.0).abs() < 1e-3);
+    }
+
+    #[test]
     fn the_third_person_camera_is_behind_and_over_the_eyes() {
         // Looking north (-z, no turn): the camera south of the eyes (+z), over them, looking the same way.
         let eyes = Placement::at([100.0, 10.0, 200.0], 0.0);
-        let cam = behind(&eyes, FEET_UNDER_EYES).world();
+        let cam = behind(&eyes, FEET_UNDER_EYES, BEHIND).world();
         let pivot = 10.0 - FEET_UNDER_EYES + PIVOT_OVER_FEET;
         assert!((cam[2] - (200.0 + BEHIND)).abs() < 1e-3 && (cam[1] - (pivot + LIFT)).abs() < 1e-3);
-        assert!((cam[0] - 100.0).abs() < 1e-3 && behind(&eyes, FEET_UNDER_EYES).rotation == eyes.rotation);
+        assert!((cam[0] - 100.0).abs() < 1e-3 && behind(&eyes, FEET_UNDER_EYES, BEHIND).rotation == eyes.rotation);
         // A quarter turn (looking west, -x, as the walking camera's heading reads it): the camera to the east.
         let turned = Placement::at([100.0, 10.0, 200.0], 0.25);
         assert!((yaw_of(turned.rotation) - std::f32::consts::FRAC_PI_2).abs() < 1e-4);
-        assert!((behind(&turned, FEET_UNDER_EYES).world()[0] - (100.0 + BEHIND)).abs() < 1e-3);
+        assert!((behind(&turned, FEET_UNDER_EYES, BEHIND).world()[0] - (100.0 + BEHIND)).abs() < 1e-3);
         // The person on the feet, turned the same way.
         let feet = on_feet(&turned, yaw_of(turned.rotation), FEET_UNDER_EYES);
         assert!((feet.world()[1] - (10.0 - FEET_UNDER_EYES)).abs() < 1e-3);
@@ -2584,8 +2671,11 @@ mod tests {
         }
         // Looking up, the camera behind goes lower than the eyes, but not under the feet.
         let eyes = Placement { rotation: look_rotation(0.0, PITCH_UP), ..Placement::at([0.0, 10.0, 0.0], 0.0) };
-        let cam = behind(&eyes, FEET_UNDER_EYES).world();
+        let cam = behind(&eyes, FEET_UNDER_EYES, BEHIND).world();
         assert!(cam[1] < 10.0 && cam[1] > 10.0 - FEET_UNDER_EYES);
+        // Nor from the wheel's farthest.
+        let far = behind(&eyes, FEET_UNDER_EYES, ZOOM_FARTHEST).world();
+        assert!(far[1] >= 10.0 - FEET_UNDER_EYES + OVER_FEET_LEAST - 1e-9, "{}", far[1]);
     }
 
     #[test]
