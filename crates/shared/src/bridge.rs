@@ -1,4 +1,4 @@
-//! Shared-memory [`Bridge`] layout (`WPB7` v67) and Windows file-mapping lifecycle ([`BridgeMapping`]).
+//! Shared-memory [`Bridge`] layout (`WPB7` v68) and Windows file-mapping lifecycle ([`BridgeMapping`]).
 
 use std::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
 
@@ -20,7 +20,7 @@ pub fn bridge_name() -> String {
     format!("Local\\MaxDevMod.Bridge.v{BRIDGE_VERSION}")
 }
 pub const BRIDGE_MAGIC: u32 = u32::from_le_bytes(*b"WPB7");
-pub const BRIDGE_VERSION: u32 = 67;
+pub const BRIDGE_VERSION: u32 = 68;
 
 #[repr(C)]
 pub struct Bridge {
@@ -98,12 +98,15 @@ pub struct PluginBlock {
     /// The phone's Câmera app (owner 2026-12-06): the photos taken in the game's view, [`crate::photo_state`]
     /// (a count of them above the low byte, the last one's outcome in it: [`crate::PHOTO_SAVED`]…).
     pub photo_state: AtomicU32,
+    /// Presses of `Keybind::Backpack` (owner 2026-12-08).
+    pub backpack_presses: AtomicU32,
 }
 
 impl PluginBlock {
     pub fn keybind_press_slot(&self, keybind: Keybind) -> &AtomicU32 {
         match keybind {
             Keybind::RoughRoad => &self.rough_road_presses,
+            Keybind::Backpack => &self.backpack_presses,
             other => &self.keybind_presses[other as usize],
         }
     }
@@ -277,12 +280,22 @@ pub struct HostBlock {
     pub dirt_rates: [AtomicU32; 2],
     /// How long the ground stays muddy after the rain stops (game minutes): [`crate::dirt_rates::pack_mud_after`].
     pub dirt_mud_after: AtomicU32,
+    /// Keybind for `Keybind::Backpack` (owner 2026-12-08).
+    pub backpack_key: AtomicU32,
+    /// Per-item visibility bitmask for the bottom key-hints HUD bar (owner 2026-12-08):
+    /// bit 31 = configured, bit 0 = GetOut, bit 1 = Screen, bit 2 = Phone, bit 3 = Character, bit 4 = Backpack, bit 5 = HideBar.
+    pub hints_mask: AtomicU32,
+    /// Weigh-station / Police inspection system (owner 2026-12-08): 1 = on, 2 = off, 0 = default on.
+    pub police_inspection: AtomicU32,
+    /// Monotonic counter incremented when the player requests a manual police inspection test from the phone.
+    pub police_trigger: AtomicU32,
 }
 
 impl HostBlock {
     pub fn keybind_slot(&self, keybind: Keybind) -> &AtomicU32 {
         match keybind {
             Keybind::RoughRoad => &self.rough_road_key,
+            Keybind::Backpack => &self.backpack_key,
             other => &self.keybinds[other as usize],
         }
     }

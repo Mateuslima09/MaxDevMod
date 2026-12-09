@@ -48,6 +48,7 @@ pub(crate) mod behavior;
 pub(crate) mod climb;
 pub(crate) mod driver;
 pub(crate) mod freight;
+mod inspection;
 mod meter;
 mod notice;
 pub(crate) mod person;
@@ -212,12 +213,15 @@ struct State {
     freight: Option<freight::Freight>,
     /// Refuelling by hand (`refuel`), once the game has run a frame with it on.
     refuel: Option<refuel::Refuel>,
+    /// Weigh-station / Police Officer (Guardinha PRF) inspection system.
+    inspection: Option<inspection::Inspection>,
     /// Post-climb head-movement & shudder animation running in Camera 1 (after the cab interior has loaded).
     cab_settle: Option<climb::CabSettle>,
 }
 
-// SAFETY: game objects (the clerk's person), used only on its main thread.
+// SAFETY: game objects (the clerk's / officer's person), used only on its main thread.
 unsafe impl Send for freight::Freight {}
+unsafe impl Send for inspection::Inspection {}
 
 /// Latest world position `[x, y, z]` of the walking character while Modo Personagem is active (`None` in cab).
 static PLAYER_WORLD_POS: Mutex<Option<[f64; 3]>> = Mutex::new(None);
@@ -242,6 +246,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     held_since: None,
     freight: None,
     refuel: None,
+    inspection: None,
     cab_settle: None,
 });
 /// On foot, held where they stand (signing the cargo's papers, coupling the trailer): the walking keys as let go.
@@ -390,8 +395,8 @@ fn enabled() -> bool {
 /// Whether the game is kept from `key` (a virtual key; the generic Shift and Ctrl stand for both sides): the
 /// walking keys, while walking.
 pub fn takes(key: u32) -> bool {
-    // The cargo's papers' keys, in the cab too (`freight`).
-    if freight::takes(key) || refuel::takes(key) {
+    // The cargo's papers' keys, in the cab too (`freight`), and the police inspection's.
+    if freight::takes(key) || refuel::takes(key) || inspection::takes(key) {
         return true;
     }
     if !WALKING.load(Ordering::Acquire) {
@@ -432,6 +437,7 @@ pub fn takes_scancode(scancode: u32) -> bool {
     let wash_active = crate::wash_mode::is_active() || crate::dirt::can_use_wap();
     freight::takes_scancode(scancode)
         || refuel::takes_scancode(scancode)
+        || inspection::takes_scancode(scancode)
         || WALKING.load(Ordering::Acquire)
             && (CAMERA_SCANCODES.contains(&scancode)
                 || (wash_active && scancode == WASH_KEY.1)
@@ -444,6 +450,11 @@ pub fn takes_scancode(scancode: u32) -> bool {
 
 /// DirectInput's right Shift and right Ctrl: kept from the game while walking too, as their left ones are.
 const RIGHT_MODIFIERS: [u32; 2] = [0x36, 0x9d];
+
+/// Whether `vk` is physically down right now (bypasses the plugin's own keyboard hook).
+pub(crate) fn really_down_vk(vk: u16) -> bool {
+    really_down(VIRTUAL_KEY(vk))
+}
 
 /// Whether `key` is down, as it really is (the keyboard hooks leave the plugin's own calls alone).
 fn really_down(key: VIRTUAL_KEY) -> bool {
@@ -488,6 +499,9 @@ pub fn on_frame_end() {
     // Refuelling by hand: the pump's key in the cab, the tank on foot.
     // SAFETY: on the game's main thread, at the end of a frame.
     unsafe { refuel::frame(state) };
+    // Weigh-station / Police Officer (Guardinha PRF) inspection system.
+    // SAFETY: on the game's main thread, at the end of a frame.
+    unsafe { inspection::frame(state) };
     // SAFETY: on the game's main thread, at the end of a frame.
     unsafe { seat_probe_frame(state, paused) };
     publish_hints(state);
@@ -640,8 +654,12 @@ pub fn on_frame_end() {
             state.held_since = None;
         } else if state.held_since.is_some_and(|since| since.elapsed() >= HOLD_TO_LEAVE) {
             state.held_since = None;
-            stop(state, "F8 held", true);
-            return;
+            if inspection::is_impounded() {
+                inspection::show_impound_blocked_notice(state);
+            } else {
+                stop(state, "F8 held", true);
+                return;
+            }
         }
         // 3D Tactical LED Flashlight toggle (`F` key while on foot; separate from `L` WAP pressure washer).
         if let (Some(Some(game)), Some(walking)) = (&state.game, &mut state.walking) {
@@ -717,7 +735,10 @@ pub fn on_frame_end() {
             (!w.third_person, spd)
         });
         crate::flashlight_mode::update_input(can_tool_input, fl_first_person, fl_speed);
-        if pressed && let Some(far) = far {
+        if pressed && inspection::is_impounded() {
+            log!("character: truck impounded by police — blocking cab entry");
+            inspection::show_impound_blocked_notice(state);
+        } else if pressed && let Some(far) = far {
             log!("character: {far:.1} m from the driver's door: walk up to it to get in (or hold F8)");
             tell(state, notice::Why::FarFromDoor);
         } else if pressed {
@@ -796,6 +817,7 @@ pub fn shutdown() {
     let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
     freight::shutdown(&mut state);
     refuel::shutdown(&mut state);
+    inspection::shutdown(&mut state);
     if state.walking.is_some() {
         stop(&mut state, "the plugin is unloaded", false);
     }
@@ -1495,13 +1517,29 @@ unsafe fn step(state: &mut State) -> Result<(), &'static str> {
             }
             bob(walking, &first_person_eyes, dt)
         };
+        let (cam_yaw, cam_pitch) = (walking.look_yaw, walking.look_pitch);
         (walking.debug.add(PLACEMENT) as *mut Placement).write_unaligned(drawn_from);
         // And camera 0's own angles (it works its turn out of them each frame: heading, then pitch, both
         // radians 0..2π), so it keeps the plugin's.
         (walking.debug.add(CAMERA_ANGLES) as *mut [f32; 2])
-            .write_unaligned([walking.look_yaw, walking.look_pitch.rem_euclid(std::f32::consts::TAU)]);
-        // Update floating 3D speech bubble above the fuel attendant (payment) or freight clerk (Nota Fiscal).
-        if let Some((world, total, gallons, in_range, distance_m)) =
+            .write_unaligned([cam_yaw, cam_pitch.rem_euclid(std::f32::consts::TAU)]);
+        // Update floating 3D speech bubble above the police officer (PRF), fuel attendant, or freight clerk.
+        if let Some((world, detail_text, in_range, distance_m)) =
+            inspection::bubble_target(state.inspection.as_ref(), placement.world())
+        {
+            let lang = notice::language();
+            crate::fuel_bubble::set(Some(crate::fuel_bubble::BubbleState {
+                kind: crate::fuel_bubble::BubbleKind::PoliceInspection,
+                world,
+                cam_pos: drawn_from.world(),
+                cam_yaw: walking.look_yaw,
+                cam_pitch: walking.look_pitch,
+                detail_text,
+                language: lang.to_owned(),
+                in_range,
+                distance_m,
+            }));
+        } else if let Some((world, total, gallons, in_range, distance_m)) =
             refuel::bubble_target(state.refuel.as_ref(), placement.world())
         {
             let lang = notice::language();

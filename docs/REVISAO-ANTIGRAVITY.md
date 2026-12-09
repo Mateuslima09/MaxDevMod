@@ -1,5 +1,14 @@
 # Revisão do trabalho feito com o Antigravity (09/12/2026)
 
+## Juntado em 09/12/2026 (o dono pediu)
+
+Tudo foi trazido para a `etapa7` **menos o minigame das mangueiras** (fica no branch para ser polido depois; o engate
+continua como antes). Bridge refeito como **v68** sobre a v67 (sondas e sujeira + tecla da mochila, barra de dicas,
+PRF). A chave única "diagnóstico" foi descartada (as chaves por sonda, com senha, já cobrem). Corrigido na PRF: só o
+aviso de pesagem do jogo chama o policial (não "fiscal"/"peso" soltos nem os avisos do próprio MaxDevMod); o botão de
+teste não chama o policial ao reabrir o jogo; o policial anda no mesmo ritmo em qualquer FPS; a escolha ligada/desligada
+do celular vale ao abrir o jogo. Continua: tecla E fixa (como no frete e no abastecimento) e multa sempre em reais.
+
 ## Onde estava
 
 Tudo **sem commit**, dentro da própria `etapa7` (arquivos de 08/12 às 00:30 de 09/12): 88 arquivos, ~15 mil linhas.

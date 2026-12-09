@@ -1,7 +1,7 @@
 //! Pure 3D pose, matrix, AABB occlusion, and camera-extraction math shared by scene capture and smoke projection.
 
-pub(super) type M3 = [[f32; 3]; 3];
-pub(super) type M4 = [[f32; 4]; 4];
+pub(crate) type M3 = [[f32; 3]; 3];
+pub(crate) type M4 = [[f32; 4]; 4];
 
 /// Maximum distance (metres) from the driver's head considered inside the cab (no main-view smoke/dirt/rain over dashboard).
 pub(super) const CAB_CAMERA_MAX_DIST: f64 = 1.75;
@@ -45,20 +45,20 @@ pub(super) fn camera_inside_cab(cam: [f64; 3], truck: &crate::telemetry::Truck) 
 // Vehicle poses & fallback OBB visibility (used only when ETS2 scaling != 100% prevents binding the G-buffer DSV).
 
 #[derive(Clone, Copy)]
-pub(super) struct VehiclePose {
-    pub(super) origin: [f64; 3],
+pub(crate) struct VehiclePose {
+    pub(crate) origin: [f64; 3],
     heading: f32,
     pitch: f32,
     roll: f32,
-    pub(super) axes: M3,
+    pub(crate) axes: M3,
 }
 
 impl VehiclePose {
-    pub(super) fn new(origin: [f64; 3], heading: f32, pitch: f32, roll: f32) -> Self {
+    pub(crate) fn new(origin: [f64; 3], heading: f32, pitch: f32, roll: f32) -> Self {
         Self { origin, heading, pitch, roll, axes: tilted_axes(heading, pitch, roll) }
     }
 
-    pub(super) fn local_to_world(&self, local: [f32; 3]) -> [f64; 3] {
+    pub(crate) fn local_to_world(&self, local: [f32; 3]) -> [f64; 3] {
         to_world(self.origin, self.heading, self.pitch, self.roll, local)
     }
 

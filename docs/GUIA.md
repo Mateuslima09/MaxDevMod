@@ -20,7 +20,7 @@ Quando algo aqui ficar desatualizado, corrija este arquivo no mesmo commit da mu
 5. **TruckersMP:** escrita na memória do jogo, Modo Personagem e Bolsa de Fretes/Garagem/Nupay ao vivo ficam
    **desligados** quando `core_ets2mp.dll` / `core_atsmp.dll` estão carregadas. Não remova essa proteção.
 6. **Contrato da ponte (`Bridge`)**: mudou a forma de `PluginBlock`/`HostBlock`, sobe `BRIDGE_VERSION`
-   (`crates/shared/src/bridge.rs`, hoje **67**). Plugin e motor só conversam se a versão for igual, e o jogo precisa
+   (`crates/shared/src/bridge.rs`, hoje **68**). Plugin e motor só conversam se a versão for igual, e o jogo precisa
    ser reiniciado para carregar o plugin novo.
 7. **Licença GPL-3.0-or-later.** O MaxDevMod é um fork do **WestPlay** (de enes-less): o crédito fica em Sobre e no
    `LICENSE`. Não remova.
@@ -113,7 +113,7 @@ Documentos na raiz: `README.md` (página do GitHub, para jogadores), `CHANGELOG.
  │maxdevmod.dll (crates/plugin) │                 │ janela + bandeja (launcher/src, ui/)      │
  │  - telemetria SCS            │  memória        │ maxdev-motor (crates/motor)               │
  │  - hooks de Present (D3D11)  │◄─compartilhada─►│  └─ westplay-host (crates/host)           │
- │  - Modo Personagem, HUDs     │  Bridge v67     │      - WebView2 offscreen (ui/dist)       │
+ │  - Modo Personagem, HUDs     │  Bridge v68     │      - WebView2 offscreen (ui/dist)       │
  │  - desenha as texturas       │◄─texturas GPU──►│      - YouTube, Spotify, Apple, TikTok    │
  └──────────────────────────────┘  compartilhadas │      - servidor do celular/volante (QR)   │
                                                   └───────────────────────────────────────────┘
@@ -123,7 +123,7 @@ Documentos na raiz: `README.md` (página do GitHub, para jogadores), `CHANGELOG.
   (`d3d::on_present`), desenha na cena as texturas que o motor produziu (tela da cabine, celular, HUDs).
 - O **motor** (`crates/host`, ligado por `crates/motor`) roda **fora** do jogo: desenha as páginas React num WebView2
   invisível, copia o resultado para texturas DirectX compartilhadas e responde aos comandos vindos da ponte.
-- A ponte é a memória compartilhada `Local\MaxDevMod.Bridge.v67` (lock-free, `SeqLock`; até a Etapa 7 era
+- A ponte é a memória compartilhada `Local\MaxDevMod.Bridge.v68` (lock-free, `SeqLock`; até a Etapa 7 era
   `Local\WestPlay.Bridge.v61`), mais texturas DX11 compartilhadas por nome com `KeyedMutex`, mais alguns arquivos em
   `Documents\MaxDevMod`. Os nomes ficam em `crates/shared/src/names.rs`.
 - O mutex `Local\MaxDevMod.Instance` garante **um motor por vez**; o plugin confere esse mutex.
@@ -173,6 +173,7 @@ compatibilidade com instalações existentes se feito sem cuidado.
 | Um personagem novo | Siga `docs/personagem/INCLUIR_PERSONAGEM.md` (padrão de 41 ossos, alturas, um Profile por pessoa) |
 | O mapa (Mapa Vivo) | `crates/mapdata` + `launcher/src/mapas.rs` + `launcher/ui/js/11-mapas.js`; estudo em `docs/gps/` |
 | O aviso de radar | Radares do mapa em `crates/mapdata/src/radars.rs` (vira `radars.json`; nos mapas protegidos, linhas `S` do `mapa_vivo_dump.rs`); aviso, voz e Ajustes › Radar em `ui/src/cabin/radar/`; testes em `docs/radar/TESTES.md` |
+| Fiscalização da PRF na balança, mochila, CNH Digital (trabalho do Antigravity) | PRF: `crates/plugin/src/character/inspection.rs` (quando começa, o policial) e `ui/src/handset/Inspection.tsx`; mochila: `ui/src/handset/backpack/` (tecla I, `Keybind::Backpack`); CNH e CRV: `ui/src/handset/cnh/`; revisão em `docs/REVISAO-ANTIGRAVITY.md` |
 | O site | `site/` (ver seção 6.6) |
 
 Para achar código: `graphify query "<pergunta>"` primeiro (regra do `CLAUDE.md`), depois leitura direta.

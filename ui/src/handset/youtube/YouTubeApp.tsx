@@ -1,5 +1,5 @@
 import '@fontsource-variable/roboto'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import {
   postToHost,
@@ -28,6 +28,7 @@ import {
 import { usePrefs } from '../prefs'
 import { AlertIcon, ChevronLeftIcon, HistoryIcon, PhoneIcon, SearchIcon, TruckIcon, YouTubeMark } from './icons'
 import { mergeVideos, questionFor, watchedFraction, type BrowseView, type Tab } from './logic'
+import { MiniPlayer, type MiniRect } from './MiniPlayer'
 import { SkeletonGrid, SkeletonRows, VideoGrid, VideoRows } from './VideoList'
 import { VideoStage } from './VideoStage'
 import { CATEGORY_CHIPS, QUICK_TOPICS, WORDS, type CategoryChip, type Words } from './words'
@@ -49,20 +50,36 @@ interface Results {
 
 const NO_RESULTS: Results = { videos: [], channels: [], playlists: [], more: null, loading: false, failed: false }
 
+/** Rounded-rectangle cutout mask over `.yt-body-wrap` so the live video under the page shines through `MiniPlayer`. */
+function miniHoleMask(x: number, y: number, width: number, height: number, radius = 12): CSSProperties {
+  const shape = `<svg xmlns='http://www.w3.org/2000/svg' width='${width}' height='${height}'><rect width='${width}' height='${height}' rx='${radius}'/></svg>`
+  return {
+    maskImage: `linear-gradient(#000 0 0), url("data:image/svg+xml,${encodeURIComponent(shape)}")`,
+    maskPosition: `0 0, ${x}px ${y}px`,
+    maskSize: `100% 100%, ${width}px ${height}px`,
+    maskRepeat: 'no-repeat',
+    maskComposite: 'exclude',
+  }
+}
+
 /**
  * YouTube on the phone and iPad in the game (and on the player's own phone, `remote`): YouTube's look (its chips,
- * cards, player), light or dark as the phone is. Rewritten 2026-12-06 to be light on the game: each part listens
- * only to what it shows (the store's player reports reach the video's own controls, not the lists), the cards are
- * drawn again only when theirs changes, small thumbnails, nothing moving on the page that doesn't have to.
+ * cards, watch screen, floating corner miniplayer), light or dark as the phone is. Rewritten 2026-12-06 to be light
+ * on the game: each part listens only to what it shows (the store's player reports reach the video's own controls,
+ * not the lists), the cards are drawn again only when theirs changes, small thumbnails, nothing moving on the page
+ * that doesn't have to.
  */
 export function IpadYouTubeApp({
   language = 'pt',
   remote = false,
   onHome,
+  onHoleChange,
 }: {
   language?: 'en' | 'pt'
   remote?: boolean
   onHome: () => void
+  /** Tells `HandsetApp` whether a live video hole is open right now (opaque otherwise, preventing first-open flash). */
+  onHoleChange?: (open: boolean) => void
 }) {
   const words = WORDS[language]
   const labels = useMemo(() => ({ live: words.live, nowPlaying: words.nowPlaying }), [words])
@@ -87,18 +104,40 @@ export function IpadYouTubeApp({
   const [results, setResults] = useState<Results>(NO_RESULTS)
   const [loadingMore, setLoadingMore] = useState(false)
   const [accountMenu, setAccountMenu] = useState(false)
+  const [watchOpen, setWatchOpen] = useState(false)
+  const [miniRect, setMiniRect] = useState<MiniRect | null>(null)
   const typing = useKeyboard((s) => s.field?.id === FIELD_ID)
   const reqSeq = useRef(0)
+  const bodyWrapRef = useRef<HTMLDivElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
   const sentinelRef = useRef<HTMLDivElement>(null)
+
+  const showWatch = current !== null && watchOpen && !typing
+  const showMini = current !== null && !watchOpen && !typing
+  const hasActiveHole = !remote && (showWatch || showMini)
+
+  useEffect(() => {
+    if (!current) setWatchOpen(false)
+  }, [current])
+
+  // Tells HandsetApp whether a live video hole is open right now (keeps the phone opaque until a video is shown).
+  useLayoutEffect(() => {
+    onHoleChange?.(hasActiveHole)
+  }, [hasActiveHole, onHoleChange])
+
+  // Hides the host video only when no hole is open (switching between Watch and MiniPlayer keeps it visible smoothly).
+  useEffect(() => {
+    if (!remote && !hasActiveHole) command({ action: 'hide' })
+  }, [remote, hasActiveHole])
 
   // YouTube in the cab's language; the video hidden again on leaving the app.
   useEffect(() => {
     setLanguage(language)
     return () => {
+      onHoleChange?.(false)
       if (!remote) command({ action: 'hide' })
     }
-  }, [language, remote])
+  }, [language, remote, onHoleChange])
 
   // A page's videos, asked for as the page or tab changes (the answer to an older ask is dropped).
   const loadContent = useCallback(
@@ -211,10 +250,15 @@ export function IpadYouTubeApp({
     } else {
       play(video, false)
     }
+    setWatchOpen(true)
   }, [])
 
   const handleBack = () => {
     useKeyboard.getState().detach(FIELD_ID)
+    if (watchOpen) {
+      setWatchOpen(false)
+      return
+    }
     if (view.kind !== 'tabs') {
       setActiveChip(null)
       setView({ kind: 'tabs' })
@@ -227,10 +271,24 @@ export function IpadYouTubeApp({
     const next = nextVideo()
     if (next) play(next, false)
   }, [])
+  const onMinimize = useCallback(() => setWatchOpen(false), [])
+  const onExpand = useCallback(() => setWatchOpen(true), [])
   const onStop = useCallback(() => {
     stopVideo()
+    setWatchOpen(false)
     if (!remote) command({ action: 'hide' })
   }, [remote])
+
+  const miniMaskStyle = useMemo<CSSProperties>(() => {
+    if (!showMini || remote || !miniRect || !bodyWrapRef.current) return {}
+    const wrap = bodyWrapRef.current.getBoundingClientRect()
+    return miniHoleMask(
+      Math.round(miniRect.left - wrap.left),
+      Math.round(miniRect.top - wrap.top),
+      miniRect.width,
+      miniRect.height,
+    )
+  }, [showMini, remote, miniRect])
 
   const hasVideo = current !== null
   const activeId = current?.video
@@ -240,7 +298,7 @@ export function IpadYouTubeApp({
 
   return (
     <div className="yt-app">
-      <header className="yt-header">
+      <header className="yt-header" hidden={showWatch}>
         <button
           type="button"
           className="yt-back"
@@ -327,21 +385,28 @@ export function IpadYouTubeApp({
         </div>
       </header>
 
-      {current && (
-        <VideoStage
-          video={current}
-          audioOutput={audioOutput}
-          audioLabel={audioLabel}
-          onToggleAudioOutput={toggleAudioOutput}
-          remote={remote}
-          words={words}
-          onNext={onNext}
-          onStop={onStop}
-          compact={typing}
-        />
+      {showWatch && current && (
+        <div className="yt-watch">
+          <VideoStage
+            video={current}
+            audioOutput={audioOutput}
+            audioLabel={audioLabel}
+            onToggleAudioOutput={toggleAudioOutput}
+            remote={remote}
+            words={words}
+            onNext={onNext}
+            onMinimize={onMinimize}
+            onStop={onStop}
+          />
+          <div className="yt-watch-next">
+            <div className="yt-section-title">{words.tabUpNext}</div>
+            <UpNextList words={words} labels={labels} sharp={remote} onPick={pickVideo} />
+          </div>
+        </div>
       )}
 
-      <div className="yt-body" ref={bodyRef}>
+      <div className="yt-body-wrap" ref={bodyWrapRef} hidden={showWatch} style={miniMaskStyle}>
+        <div className={`yt-body${showMini ? ' has-mini' : ''}`} ref={bodyRef}>
         {typing && (
           <SearchPanel
             query={query}
@@ -547,6 +612,18 @@ export function IpadYouTubeApp({
           </div>
         </div>
       </div>
+      </div>
+
+      {showMini && current && (
+        <MiniPlayer
+          video={current}
+          remote={remote}
+          words={words}
+          onExpand={onExpand}
+          onStop={onStop}
+          onRectChange={setMiniRect}
+        />
+      )}
     </div>
   )
 }

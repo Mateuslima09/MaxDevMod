@@ -67,6 +67,13 @@ Novos (09/12/2026):
 - [ ] 26. **Mapa Vivo com as sondas desligadas**: depois de uns 30 s dirigindo, o `plugin.log` tem
       `mapa vivo: mapa gravado em ...` mesmo com a chave "Mapa Vivo" desligada (só o relatório `mapa-vivo-sonda-5.txt`
       precisa dela).
+- [ ] 27. **PRF na balança**: parar numa balança e ver o aviso do jogo: o motor trava, o policial aparece; descer (F8),
+      chegar perto e apertar E abre a fiscalização; ao liberar, ele vai embora. Num posto ou com a nota fiscal na
+      tela **não** deve aparecer. Testar pelo celular (CNH › Serviços) e reabrir o jogo: o policial **não** volta sozinho.
+      Desligar a PRF no celular e reabrir o jogo: continua desligada.
+- [ ] 28. **Mochila**: tecla I abre e fecha a mochila (a pé à direita; na cabine com o porta-luvas). CNH e CRV tirados
+      no app CNH Digital aparecem nela. Controles do Launcher: escolher o que aparece na barra de dicas do jogo.
+- [ ] 29. **Engate**: continua como antes (sem o minigame das mangueiras, que ficou para depois).
 
 Se o item 4 falhar (o jogo abrir o app antigo ou nada), volte para o app antigo com:
 `powershell -ExecutionPolicy Bypass -File launcher\tools\etapa.ps1 -Etapa 4 -Acao voltar`

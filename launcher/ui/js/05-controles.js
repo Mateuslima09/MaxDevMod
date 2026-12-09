@@ -20,6 +20,7 @@ const ATALHOS = [
   ["character", "Celular no app Personagem"],
   ["hints", "Dicas de teclas", "Mostra ou esconde a barra de dicas"],
   ["roughRoad", "Suspensão de emergência", "Levanta a suspensão na estrada ruim"],
+  ["backpack", "Mochila", "Abre a mochila (e o porta-luvas dentro do caminhão)"],
 ];
 const RECURSOS = [
   ["/brakeFade", "Fadiga de freio", "Os freios esquentam e perdem força"],
@@ -27,6 +28,14 @@ const RECURSOS = [
   ["/brakeHud", "HUD de freio", "Temperatura dos freios na tela"],
   ["/gearHud/enabled", "HUD de câmbio", "Marcha, RPM e modo do câmbio"],
   ["/suspensionAuto", "Suspensão automática", "Baixa na estrada, sobe na cidade e no ruim"],
+];
+const ITENS_HUD = [
+  ["/hintsItems/getOut", "Sair do caminhão", "Mostra o atalho F8 quando o caminhão está parado"],
+  ["/hintsItems/screen", "Usar a tela", "Mostra o atalho da multimídia na cabine"],
+  ["/hintsItems/phone", "Abrir celular", "Mostra o atalho do celular na barra"],
+  ["/hintsItems/character", "Personagem", "Mostra o atalho do app Personagem"],
+  ["/hintsItems/backpack", "Mochila", "Mostra o atalho da mochila / porta-luvas"],
+  ["/hintsItems/hideBar", "Ocultar HUD", "Mostra o atalho para esconder a barra de dicas"],
 ];
 
 const ler = (obj, caminho) => caminho.split("/").slice(1).reduce((o, k) => o?.[k], obj);
@@ -156,6 +165,7 @@ function telaControles() {
       </div></div>`;
   }).join("");
   const recursos = RECURSOS.map(([p, nome, dica]) => `<div class="ajuste"><div><b>${nome}</b><small>${dica}</small></div>${chave(p, bloq)}</div>`).join("");
+  const itensHud = ITENS_HUD.map(([p, nome, dica]) => `<div class="ajuste"><div><b>${nome}</b><small>${dica}</small></div>${chave(p, bloq)}</div>`).join("");
   const aviso = estado.cfgAviso;
   const resultado = aviso?.ok ? nota("info", "Configurações salvas", "Já valem na próxima vez que o MaxDevMod abrir.")
     : aviso?.erro === "appAberto" ? nota("aviso", "Feche o MaxDevMod para salvar", "Com ele aberto, ele regravaria as configurações dele por cima.")
@@ -197,6 +207,11 @@ function telaControles() {
         <div class="ajuste"><div><b>Tecla para descer / subir</b></div>${botaoTecla("/character/key", c.character.key)}</div>
         <div class="ajuste"><div><b>Dicas na tela</b></div>${chave("/character/hints", bloq)}</div>
       </div>
+    </article>
+    <article class="cartao">
+      <div class="cartao-topo"><h3>Itens na barra HUD</h3></div>
+      <p class="miudo">Escolha exatamente quais atalhos aparecem na barra inferior dentro do jogo.</p>
+      <div class="ajustes">${itensHud}</div>
     </article>
     <article class="cartao">
       <div class="cartao-topo"><h3>Recursos</h3></div>

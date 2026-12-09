@@ -674,12 +674,14 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
                 }
             }
         }
-        // Which mirrors the game drew, when that changes (looking about, zooming: a mirror out of view isn't drawn).
-        let drawn = if state.0.mirrors_now.0 == now { state.0.mirrors_now.1.clone() } else { String::new() };
-        if drawn != state.0.mirrors_logged && now.saturating_sub(state.0.mirrors_logged_at) >= 30 {
-            state.0.mirrors_logged_at = now;
-            log!("retrovisor: the game drew these mirrors this frame:{}", if drawn.is_empty() { " none" } else { &drawn });
-            state.0.mirrors_logged = drawn;
+        // Which mirrors the game drew, when that changes (diagnostic log only, gated for max FPS).
+        if crate::probes::on(crate::probes::Probe::Mirror) {
+            let drawn = if state.0.mirrors_now.0 == now { state.0.mirrors_now.1.clone() } else { String::new() };
+            if drawn != state.0.mirrors_logged && now.saturating_sub(state.0.mirrors_logged_at) >= 30 {
+                state.0.mirrors_logged_at = now;
+                log!("retrovisor: the game drew these mirrors this frame:{}", if drawn.is_empty() { " none" } else { &drawn });
+                state.0.mirrors_logged = drawn;
+            }
         }
     }
     let frame = FRAME.fetch_add(1, Ordering::Relaxed) + 1;

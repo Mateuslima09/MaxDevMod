@@ -32,8 +32,11 @@ use super::math::{M3, M4, VehiclePose, extract_view_and_proj, mul3, rot_close, r
 use super::renderer::IN_DRAW;
 use super::sim::SIM;
 
-/// Maximum G-buffer constant-buffer blocks inspected per frame for the main view while smoke/dirt is active.
+/// Maximum G-buffer constant-buffer blocks inspected per frame for the main view while dirt/rain is active.
 const MAX_READS: u32 = 48000;
+/// Lighter cap when dirt & rain are OFF (only camera & truck pose needed for brake smoke / cab light):
+/// avoids tens of thousands of slow Write-Combined GPU `Map()` readbacks in dense farms & cities.
+const MAX_READS_LIGHT: u32 = 1500;
 /// Maximum constants in an object transform block in ETS2/ATS (`b0`).
 /// Standard meshes use <=24 constants, while painted cab/bumper/trailer meshes (`eut2.truckpaint`)
 /// carry extra paintjob/metallic parameters in the same `b0` block (>24 constants).
@@ -818,6 +821,12 @@ pub unsafe fn after_set_render_targets(context: *mut c_void) {
 ///
 /// # Safety
 /// The game's live context and arguments: `count` buffers, and as many firsts and counts if not null.
+/// Fast atomic pre-check for `VSSetConstantBuffers*` hooks.
+#[inline]
+pub fn wants_vs_cb() -> bool {
+    ACTIVE.load(Ordering::Relaxed) && IN_MAIN_GBUFFER.load(Ordering::Relaxed)
+}
+
 pub unsafe fn on_vs_constant_buffers1(
     context: *mut c_void,
     start: u32,
@@ -851,7 +860,12 @@ pub unsafe fn on_vs_constant_buffers1(
     if trace {
         crate::dirt_trace::on_read();
     }
-    if READS.fetch_add(1, Ordering::Relaxed) >= MAX_READS {
+    let cap = if crate::dirt::has_visible_surface_fx() || crate::dirt::show_pieces() {
+        MAX_READS
+    } else {
+        MAX_READS_LIGHT
+    };
+    if READS.fetch_add(1, Ordering::Relaxed) >= cap {
         if trace {
             crate::dirt_trace::on_read_cap();
         }

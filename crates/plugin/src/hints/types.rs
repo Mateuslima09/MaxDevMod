@@ -53,13 +53,15 @@ pub enum Action {
     TakePhoto,
     /// Right Mouse Button while it aims: back to the phone without one.
     PhotoBack,
+    /// Opens or closes the driver's backpack / cabin glovebox overlay (owner 2026-12-08).
+    Backpack,
 }
 
 impl Action {
     /// Concise action label in the game's language (two letters), English otherwise.
     pub(crate) fn words(self, language: &str) -> &'static str {
         let i = self as usize;
-        let words: [&str; 28] = match language {
+        let words: [&str; 29] = match language {
             "pt" => [
                 "Sair do caminhão",
                 "Entrar no caminhão",
@@ -89,6 +91,7 @@ impl Action {
                 "Foco da lanterna",
                 "Tirar foto",
                 "Voltar ao celular",
+                "Mochila",
             ],
             "es" => [
                 "Bajar del camión",
@@ -119,6 +122,7 @@ impl Action {
                 "Modo de luz",
                 "Tomar foto",
                 "Volver al móvil",
+                "Mochila",
             ],
             "de" => [
                 "Aussteigen",
@@ -149,6 +153,7 @@ impl Action {
                 "Lichtmodus",
                 "Foto machen",
                 "Zurück zum Handy",
+                "Rucksack",
             ],
             "fr" => [
                 "Descendre du camion",
@@ -179,6 +184,7 @@ impl Action {
                 "Mode lampe",
                 "Prendre la photo",
                 "Retour au téléphone",
+                "Sac à dos",
             ],
             "it" => [
                 "Scendi dal camion",
@@ -209,6 +215,7 @@ impl Action {
                 "Fascio luce",
                 "Scatta la foto",
                 "Torna al telefono",
+                "Zaino",
             ],
             "pl" => [
                 "Wysiądź",
@@ -239,6 +246,7 @@ impl Action {
                 "Tryb światła",
                 "Zrób zdjęcie",
                 "Wróć do telefonu",
+                "Plecak",
             ],
             "ru" => [
                 "Выйти",
@@ -269,6 +277,7 @@ impl Action {
                 "Режим луча",
                 "Сделать фото",
                 "Назад к телефону",
+                "Рюкзак",
             ],
             "tr" => [
                 "Tırdan in",
@@ -299,6 +308,7 @@ impl Action {
                 "Işık modu",
                 "Fotoğraf çek",
                 "Telefona dön",
+                "Çanta",
             ],
             "nl" => [
                 "Uitstappen",
@@ -329,6 +339,7 @@ impl Action {
                 "Lichtstand",
                 "Foto maken",
                 "Terug naar telefoon",
+                "Rugzak",
             ],
             "cs" => [
                 "Vystoupit",
@@ -359,6 +370,7 @@ impl Action {
                 "Režim světla",
                 "Vyfotit",
                 "Zpět do telefonu",
+                "Batoh",
             ],
             _ => [
                 "Get out",
@@ -389,6 +401,7 @@ impl Action {
                 "Beam mode",
                 "Take photo",
                 "Back to phone",
+                "Backpack",
             ],
         };
         words[i]

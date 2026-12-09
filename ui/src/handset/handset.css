@@ -4565,6 +4565,50 @@ body,
   font-size: 13.5px;
 }
 
+.ios-icon-backpack {
+  background: linear-gradient(155deg, #e53935 0%, #8e1b1b 100%);
+  color: #fff;
+}
+
+/* ===== YouTube loading cover (always loaded before lazy YouTubeApp chunk so the first open never flashes a transparent bezel) ===== */
+.handset-screen.on-youtube {
+  background: #0f0f0f;
+  color: #f1f1f1;
+}
+
+.handset.appearance-light .handset-screen.on-youtube {
+  background: #ffffff;
+  color: #0f0f0f;
+}
+
+.handset-screen.on-youtube .ios-status {
+  background: #0f0f0f;
+}
+
+.handset.appearance-light .handset-screen.on-youtube .ios-status {
+  background: #ffffff;
+}
+
+.ios-app-screen.is-youtube {
+  animation: none;
+}
+
+.ios-content-youtube {
+  gap: 0;
+  padding: 0 !important;
+  overflow: hidden;
+}
+
+.yt-loading-cover {
+  flex: 1;
+  min-height: 0;
+  background: #0f0f0f;
+}
+
+.appearance-light .yt-loading-cover {
+  background: #ffffff;
+}
+
 /* ===== iPad Bezel Ring when TikTok cuts a transparent video hole (YouTube's: youtube/youtube.css) ===== */
 .handset.is-ipad.on-tiktok {
   background: none;
@@ -6915,6 +6959,9 @@ body,
 }
 .ios-icon-gallery {
   background: #ffffff;
+}
+.ios-icon-cnh {
+  background: linear-gradient(155deg, #16a34a 0%, #0d6e43 52%, #0b4a9c 100%);
 }
 .photo-app {
   display: flex;

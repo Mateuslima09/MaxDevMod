@@ -172,6 +172,13 @@ export const MOBILE_APPS: Record<AppId, MobileAppManifest> = {
     supportsIpad: true,
     supportsRemote: false,
   },
+  cnh: {
+    id: 'cnh',
+    category: 'life',
+    chrome: 'ownHeader',
+    supportsIpad: true,
+    supportsRemote: true,
+  },
   settings: {
     id: 'settings',
     category: 'system',
@@ -202,6 +209,7 @@ export const IPHONE_PAGE_THREE: readonly AppId[] = [
   'lights',
   'photoCamera',
   'gallery',
+  'cnh',
 ]
 
 /** Default iPadOS home-screen layout (dock + 2 pages), preserving exact v2.5.3 order. */
@@ -229,6 +237,7 @@ export const IPAD_PAGE_TWO: readonly AppId[] = [
   'lights',
   'photoCamera',
   'gallery',
+  'cnh',
 ]
 
 export function getAppManifest(id: AppId): MobileAppManifest {

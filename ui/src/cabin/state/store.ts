@@ -437,6 +437,8 @@ export interface LiveState {
   /** Whether WestPlay's screen is in the game's view (crates/host camera.rs `Unseen`: not with the camera outside
    * the cab, nor in the game's menu; no game: as if it were). Out of view, the map and the animations hold still. */
   screenSeen: boolean
+  /** Whether the driver is currently walking on foot in Modo Personagem (outside the cab). */
+  onFoot: boolean
   /** The game's menu gone while it's still paused (the music comes back then, not 1.5 s later). */
   menuGone: boolean
   /** The keybind last pressed in the game, and how many so far (each press a new one). */
@@ -599,11 +601,16 @@ export const usePhoneNotification = create<{ latest: PhoneNotification | null; c
 
 /** The cargo's paper the phone in the game's page shows in place of the phone (handset/Paper.tsx), as the host
  * last said: `null`, none. Not kept. */
-export const usePaper = create<{ stage: 'pickup' | 'delivery' | 'lockPull' | 'lockPush' | 'legsUp' | 'legsDown' | null }>()(() => ({ stage: null }))
+export const usePaper = create<{
+  stage: 'pickup' | 'delivery' | 'lockPull' | 'lockPush' | 'legsUp' | 'legsDown' | 'inspection' | null
+}>()(() => ({ stage: null }))
 
 /** The fuel's bill the phone in the game's page shows to pay (handset/FuelBill.tsx), as the host last said: `null`,
  * none. Not kept. */
 export const useFuelBill = create<{ bill: FuelBill | null }>()(() => ({ bill: null }))
+
+/** Standalone Backpack / Cabin Glovebox overlay (opened via I keybind, rendered without the phone frame). */
+export const useBackpackOverlay = create<{ open: boolean }>()(() => ({ open: false }))
 
 export const useLive = create<LiveState>()(() => ({
   telemetry: null,
@@ -637,6 +644,7 @@ export const useLive = create<LiveState>()(() => ({
   weather: null,
   gameShown: true,
   screenSeen: true,
+  onFoot: false,
   menuGone: false,
   keybind: null,
   truckersmp: false,
@@ -995,7 +1003,8 @@ function receiveHostMessage(now: () => number): (message: HostMessage) => void {
             message.stage === 'lockPull' ||
             message.stage === 'lockPush' ||
             message.stage === 'legsUp' ||
-            message.stage === 'legsDown'
+            message.stage === 'legsDown' ||
+            message.stage === 'inspection'
               ? message.stage
               : null,
         })
@@ -1075,6 +1084,12 @@ function receiveHostMessage(now: () => number): (message: HostMessage) => void {
         break
       case 'youtubeHandset':
         useYouTube.setState({ onHandset: message.on })
+        break
+      case 'onFoot':
+        useLive.setState({ onFoot: message.on })
+        break
+      case 'backpackOverlay':
+        useBackpackOverlay.setState({ open: message.open })
         break
       case 'map':
         receiveMapFolder(message.folder, message.built)

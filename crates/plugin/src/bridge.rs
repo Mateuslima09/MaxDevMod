@@ -82,10 +82,22 @@ pub fn paper_out() -> bool {
         && get().is_some_and(|bridge| bridge.host.phone_shown.load(Ordering::Acquire) == westplay_shared::PHONE_PAPER)
 }
 
+/// Whether the standalone right-side backpack overlay is out (on foot): uses mouse without triggering phone pose.
+pub fn backpack_right_out() -> bool {
+    host_alive()
+        && get().is_some_and(|bridge| {
+            bridge.host.phone_shown.load(Ordering::Acquire) == westplay_shared::PHONE_BACKPACK_RIGHT
+        })
+}
+
 /// Whether there's WestPlay to use: on the truck's screen, the floating screen in the cab (`float_screen`: any truck),
-/// the phone out, or a paper to sign.
+/// the phone out, a paper to sign, or the right-side backpack overlay.
 pub fn usable() -> bool {
-    screen_on() || (host_alive() && crate::float_screen::showing()) || phone_out() || paper_out()
+    screen_on()
+        || (host_alive() && crate::float_screen::showing())
+        || phone_out()
+        || paper_out()
+        || backpack_right_out()
 }
 
 /// When the phone was last asked away (`put_phone_away`, milliseconds since the plugin's start), so it isn't

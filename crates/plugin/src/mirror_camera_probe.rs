@@ -594,21 +594,23 @@ type ExecuteFn = unsafe extern "system" fn(*mut c_void, *mut c_void, BOOL);
 unsafe extern "system" fn vs_cb(this: *mut c_void, start: u32, count: u32, buffers: *const *mut c_void) {
     // SAFETY: see above.
     unsafe {
-        if armed() {
-            guarded(|| on_vs_constant_buffers(this, start, count, buffers, std::ptr::null(), std::ptr::null()));
-        }
         crate::rear_camera::note_vs_cb(start, count);
-        guarded(|| crate::float_screen::on_vs_constant_buffers(this, start, count, buffers));
-        guarded(|| {
-            crate::brake_smoke::on_vs_constant_buffers1(
-                this,
-                start,
-                count,
-                buffers,
-                std::ptr::null(),
-                std::ptr::null(),
-            )
-        });
+        if armed() || crate::brake_smoke::scene_capture::wants_vs_cb() {
+            guarded(|| {
+                if armed() {
+                    on_vs_constant_buffers(this, start, count, buffers, std::ptr::null(), std::ptr::null());
+                }
+                crate::float_screen::on_vs_constant_buffers(this, start, count, buffers);
+                crate::brake_smoke::on_vs_constant_buffers1(
+                    this,
+                    start,
+                    count,
+                    buffers,
+                    std::ptr::null(),
+                    std::ptr::null(),
+                );
+            });
+        }
         let original: VsCb = std::mem::transmute(VS_CB.original(this));
         original(this, start, count, buffers)
     }
@@ -624,12 +626,16 @@ unsafe extern "system" fn vs_cb1(
 ) {
     // SAFETY: see above.
     unsafe {
-        if armed() {
-            guarded(|| on_vs_constant_buffers(this, start, count, buffers, firsts, counts));
-        }
-        guarded(|| crate::rear_camera::on_vs_constant_buffers1(this, start, count, buffers, firsts, counts));
-        guarded(|| crate::float_screen::on_vs_constant_buffers1(this, start, count, buffers, firsts, counts));
-        guarded(|| crate::brake_smoke::on_vs_constant_buffers1(this, start, count, buffers, firsts, counts));
+        guarded(|| {
+            if armed() {
+                on_vs_constant_buffers(this, start, count, buffers, firsts, counts);
+            }
+            crate::rear_camera::on_vs_constant_buffers1(this, start, count, buffers, firsts, counts);
+            crate::float_screen::on_vs_constant_buffers1(this, start, count, buffers, firsts, counts);
+            if crate::brake_smoke::scene_capture::wants_vs_cb() {
+                crate::brake_smoke::on_vs_constant_buffers1(this, start, count, buffers, firsts, counts);
+            }
+        });
         let original: VsCb1 = std::mem::transmute(VS_CB1.original(this));
         original(this, start, count, buffers, firsts, counts)
     }

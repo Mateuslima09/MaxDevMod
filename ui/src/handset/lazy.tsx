@@ -20,3 +20,9 @@ export const Keyboard = lazy(() => import('../cabin/keyboard/Keyboard').then((m)
 
 // YouTube (its look, its own font): loaded as it's first opened.
 export const YouTubeApp = lazy(() => import('./youtube/YouTubeApp').then((m) => ({ default: m.IpadYouTubeApp })))
+
+// Backpack & Cabin Glovebox: loaded as it's first opened.
+export const BackpackApp = lazy(() => import('./backpack/BackpackApp').then((m) => ({ default: m.BackpackApp })))
+
+// CNH Digital (exam, CNH card, CRV, fines): loaded as it's first opened.
+export const CnhApp = lazy(() => import('./cnh/CnhApp').then((m) => ({ default: m.CnhApp })))

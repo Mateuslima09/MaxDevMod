@@ -5,6 +5,7 @@ import { NowPlayingWidget } from '../cabin/dashboard/widgets'
 import { useLook, useLookChanges } from '../cabin/state/hooks'
 import {
   connectHost,
+  useBackpackOverlay,
   useCharacter,
   useCharacterSwitches,
   useLive,
@@ -13,6 +14,7 @@ import {
   useTikTok,
 } from '../cabin/state/store'
 import { ALERT_GROUPS, type AlertGroup, type CameraNudge, postToHost } from '../shared/host'
+import { useCnh } from './cnh/store'
 import { languageOf } from '../cabin/state/strings'
 import { followTimeZone } from '../cabin/state/timeZone'
 import { PhoneVolume } from '../phone/PhoneVolume'
@@ -43,6 +45,7 @@ import { BEEP_VOLUMES, useReversingSettings } from '../cabin/reversing/settings'
 import { beeper } from '../cabin/reversing/beeper'
 import { NupayApp } from './NupayApp'
 import { FuelBill } from './FuelBill'
+import { Inspection } from './Inspection'
 import { Paper } from './Paper'
 import { ServicesApp } from './ServicesApp'
 import { SERVICES_WORDS } from './servicesWords'
@@ -63,7 +66,8 @@ import { ScrollThumb } from './ScrollThumb'
 import { Scaled } from './Scaled'
 import { ScreenFitList } from './ScreenFitList'
 import { installDragScroll } from '../cabin/shell/dragScroll'
-import { Keyboard, MapView, SpotifyApp, YouTubeApp, YouTubeMusicApp } from './lazy'
+import { BackpackApp, CnhApp, Keyboard, MapView, SpotifyApp, YouTubeApp, YouTubeMusicApp } from './lazy'
+import { useBackpack } from './backpack/store'
 import '../cabin/dashboard/dashboard.css'
 import '../cabin/apps/apps.css'
 
@@ -91,16 +95,34 @@ export function HandsetApp({ remote }: { remote: boolean }) {
   }, [language])
   useLookChanges()
   const prefs = usePrefs()
-  const isIpad = !remote && prefs.device === 'ipad'
+  // The cargo's paper to sign, in place of the phone (the phone in the game's alone: the host shows it large).
+  const paper = usePaper((state) => state.stage)
+  // Standalone Backpack / Cabin Glovebox HUD overlay (opened via I keybind, rendered WITHOUT the phone frame).
+  const backpackOpen = useBackpackOverlay((state) => state.open)
+  const onFoot = useLive((state) => state.onFoot)
+  // Wide canvas (`ipad`: 768x1024) for DANFE clipboard, PRF inspection, and the 2-panel in-cab Backpack + Glovebox overlay.
+  const wideDanfe =
+    !remote &&
+    (paper === 'pickup' || paper === 'delivery' || paper === 'inspection' || (backpackOpen && !onFoot))
+  const isIpad = !remote && (prefs.device === 'ipad' || wideDanfe)
   useEffect(() => {
-    if (!remote) postToHost({ type: 'phoneDevice', device: prefs.device })
-  }, [remote, prefs.device])
+    if (!remote) postToHost({ type: 'phoneDevice', device: wideDanfe ? 'ipad' : prefs.device })
+  }, [remote, prefs.device, wideDanfe])
+  // The PRF's switch is kept on the phone (CNH app › Serviços): told to the engine at start, so one turned off stays
+  // off when the game opens again (it starts on there).
+  useEffect(() => {
+    if (!remote) postToHost({ type: 'policeInspection', on: useCnh.getState().inspectionEnabled })
+  }, [remote])
   // Light or dark as chosen in its Settings, else as the cab is.
   const cab = useLook().appearance
   const appearance = prefs.look === 'auto' ? cab : prefs.look
   const words = WORDS[language === 'pt' ? 'pt' : 'en']
   const [app, setApp] = useState<AppId | null>(null)
+  const [youtubeHole, setYoutubeHole] = useState(false)
   const [replayTutorial, setReplayTutorial] = useState(false)
+  useEffect(() => {
+    if (app !== 'youtube') setYoutubeHole(false)
+  }, [app])
   const showTutorial = !prefs.tutorialDone || replayTutorial
   // The app's page, for the scroll bar at its edge (ScrollThumb).
   const content = useRef<HTMLDivElement>(null)
@@ -113,13 +135,13 @@ export function HandsetApp({ remote }: { remote: boolean }) {
   const compact = isCompactApp(app)
   // TikTok's own site shows under the page, through its app (the phone in the game's alone).
   const onTikTok = app === 'tiktok' && !remote
-  // YouTube on the in-game iPad/phone shows YouTube's ad-free video layer under the transparent video hole.
+  // YouTube on the in-game iPad/phone: opaque while loading or browsing with no video, transparent only while a
+  // live video hole (watch player or corner miniplayer) is actually mounted under it.
   const onYouTube = app === 'youtube' && !remote
+  const onYouTubeHole = onYouTube && youtubeHole
   const customChrome = hasCustomChrome(app, remote)
   useTikTokNotifications(prefs, remote)
   useGameNotifications(prefs.alertsOff, remote)
-  // The cargo's paper to sign, in place of the phone (the phone in the game's alone: the host shows it large).
-  const paper = usePaper((state) => state.stage)
   // The fuel's bill to pay at the pump's attendant, on Nupay, in place of the phone as the paper is.
   const fuelBill = useFuelBill((state) => state.bill)
   if (fuelBill && !remote) {
@@ -137,6 +159,13 @@ export function HandsetApp({ remote }: { remote: boolean }) {
       </main>
     )
   }
+  if (paper === 'inspection' && !remote) {
+    return (
+      <main className="handset shell is-paper">
+        <Inspection language={language === 'pt' ? 'pt' : 'en'} />
+      </main>
+    )
+  }
   if ((paper === 'pickup' || paper === 'delivery') && !remote) {
     return (
       <main className="handset shell is-paper">
@@ -144,14 +173,30 @@ export function HandsetApp({ remote }: { remote: boolean }) {
       </main>
     )
   }
+  // Standalone Mochila / Porta-Luvas overlay (NO phone bezel): Model 1 centered in cab, Model 2 floating right on foot.
+  if (backpackOpen && !remote) {
+    return (
+      <main className={`handset shell is-paper ${onFoot ? 'is-backpack-foot' : 'is-backpack-cab'}`}>
+        <Suspense fallback={null}>
+          <BackpackApp
+            language={language === 'pt' ? 'pt' : 'en'}
+            onClose={() => {
+              useBackpackOverlay.setState({ open: false })
+              postToHost({ type: 'closeBackpack' })
+            }}
+          />
+        </Suspense>
+      </main>
+    )
+  }
 
   return (
     <main
-      className={`handset shell appearance-${appearance}${remote ? ' handset-remote' : isIpad ? ' is-ipad' : ' with-keys'}${onTikTok ? ' on-tiktok' : ''}${onYouTube ? ' on-youtube' : ''}`}
+      className={`handset shell appearance-${appearance}${remote ? ' handset-remote' : isIpad ? ' is-ipad' : ' with-keys'}${onTikTok ? ' on-tiktok' : ''}${onYouTube ? ' on-youtube' : ''}${onYouTubeHole ? ' on-youtube-hole' : ''}`}
     >
       {!remote && !isIpad && <SideKeys tiktok={onTikTok} />}
       <div
-        className={`handset-screen${app === null ? ` at-home wallpaper-${prefs.wallpaper}` : ''}${onTikTok ? ' on-tiktok' : ''}${onYouTube ? ' on-youtube' : ''}`}
+        className={`handset-screen${app === null ? ` at-home wallpaper-${prefs.wallpaper}` : ''}${onTikTok ? ' on-tiktok' : ''}${onYouTube ? ' on-youtube' : ''}${onYouTubeHole ? ' on-youtube-hole' : ''}`}
       >
         <StatusBar ipad={isIpad} days={words.days} />
         <Notifications
@@ -255,9 +300,19 @@ export function HandsetApp({ remote }: { remote: boolean }) {
               )}
               {app === 'photoCamera' && <PhotoCameraApp language={language === 'pt' ? 'pt' : 'en'} />}
               {app === 'gallery' && <GalleryApp language={language === 'pt' ? 'pt' : 'en'} />}
-              {app === 'youtube' && (
+              {app === 'cnh' && (
                 <Suspense fallback={null}>
-                  <YouTubeApp language={language === 'pt' ? 'pt' : 'en'} remote={remote} onHome={home} />
+                  <CnhApp language={language === 'pt' ? 'pt' : 'en'} currency={prefs.currency} />
+                </Suspense>
+              )}
+              {app === 'youtube' && (
+                <Suspense fallback={<div className="yt-loading-cover" />}>
+                  <YouTubeApp
+                    language={language === 'pt' ? 'pt' : 'en'}
+                    remote={remote}
+                    onHome={home}
+                    onHoleChange={setYoutubeHole}
+                  />
                 </Suspense>
               )}
               {app === 'floatScreen' && (
@@ -429,7 +484,9 @@ function FreightApp({
     const ans = await cancelActiveJob()
     setCancelling(false)
     setConfirmCancel(false)
-    if (ans !== 'ok') {
+    if (ans === 'ok') {
+      useBackpack.getState().clearInvoice()
+    } else {
       setCancelError(ans === 'multiplayer' ? jmWords.toastMultiplayer : jmWords.toastCancelFailed)
     }
   }
@@ -1458,6 +1515,7 @@ const WORDS = {
       photoCamera: 'Camera',
       gallery: 'Photos',
       youtube: 'YouTube',
+      cnh: 'CNH Digital',
     } satisfies Record<AppId, string>,
     days: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],
     noJob: 'No job right now',
@@ -1664,6 +1722,7 @@ const WORDS = {
       photoCamera: 'Câmera',
       gallery: 'Fotos',
       youtube: 'YouTube',
+      cnh: 'CNH Digital',
     } satisfies Record<AppId, string>,
     days: ['Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado', 'Domingo'],
     noJob: 'Nenhum frete agora',

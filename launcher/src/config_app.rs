@@ -26,6 +26,7 @@ pub const PERMITIDAS: &[&str] = &[
     "/keybinds/character",
     "/keybinds/hints",
     "/keybinds/roughRoad",
+    "/keybinds/backpack",
     "/character/enabled",
     "/character/key",
     "/character/hints",
@@ -35,6 +36,12 @@ pub const PERMITIDAS: &[&str] = &[
     "/brakeHud",
     "/gearHud/enabled",
     "/suspensionAuto",
+    "/hintsItems/getOut",
+    "/hintsItems/screen",
+    "/hintsItems/phone",
+    "/hintsItems/character",
+    "/hintsItems/backpack",
+    "/hintsItems/hideBar",
 ];
 
 /// O que só o modo administrador muda (comando `admin_sondas`, com a senha conferida no Rust): as chaves das sondas e

@@ -2,6 +2,18 @@
 
 /* ---------- The lists under it ---------- */
 
+.yt-app .yt-body-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.yt-app .yt-body-wrap[hidden] {
+  display: none;
+}
+
 .yt-app .yt-body {
   flex: 1;
   min-height: 0;
@@ -11,6 +23,14 @@
   padding: 0 12px 36px;
   background: var(--yt-bg);
   scrollbar-width: none;
+}
+
+.yt-app .yt-body.has-mini {
+  padding-bottom: 124px;
+}
+
+.handset.is-ipad .yt-body.has-mini {
+  padding-bottom: 160px;
 }
 
 .yt-app .yt-body::-webkit-scrollbar {

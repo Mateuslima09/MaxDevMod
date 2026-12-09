@@ -290,7 +290,7 @@ export type HostMessage =
   | ({ type: 'phoneNotification' } & PhoneNotification)
   /** The cargo's paper for the phone in the game's page to show in place of the phone (crates/host; the plugin's
    * `freight`): the nota fiscal to sign at the pick-up, the recipient's signature at the delivery; `null`: none. */
-  | { type: 'paper'; stage: 'pickup' | 'delivery' | 'lockPull' | 'lockPush' | 'legsUp' | 'legsDown' | null }
+  | { type: 'paper'; stage: 'pickup' | 'delivery' | 'lockPull' | 'lockPush' | 'legsUp' | 'legsDown' | 'inspection' | null }
   /** Whether the suspension's auto reset is in the games' options as chosen (else: once the games close). */
   | { type: 'suspensionOption'; applied: boolean }
   /** The fuel filled by hand at a pump, to pay on the phone's Nupay at its attendant (crates/host; the plugin's
@@ -315,6 +315,10 @@ export type HostMessage =
   | { type: 'youtubeSignIn'; open: boolean }
   /** Whether YouTube's video visual is currently shown inside the in-game iPad/phone (not under the cab). */
   | { type: 'youtubeHandset'; on: boolean }
+  /** Live Modo Personagem state: true while the driver is walking on foot outside the truck. */
+  | { type: 'onFoot'; on: boolean }
+  /** Opens or closes the standalone Backpack / Cabin Glovebox HUD overlay (no phone bezel). */
+  | { type: 'backpackOverlay'; open: boolean }
   /** The map the cab shows: its folder in WestPlay's maps (served at `https://westplay.maps/`), and when it
    * was built; `null` for none (none built yet). */
   | { type: 'map'; folder: string | null; built: number | null }
@@ -472,6 +476,9 @@ export type PageMessage =
   | { type: 'galleryUse'; id: string; country: string; plate: string }
   /** The truck's or trailer's picture back to its brand's. */
   | { type: 'galleryForget'; country: string; plate: string }
+  | { type: 'closeBackpack' }
+  | { type: 'policeInspection'; on: boolean }
+  | { type: 'policeTrigger' }
   /** The cargo's papers, on or off (the phone's Settings). */
   | { type: 'freightPapers'; on: boolean }
   /** Manual trailer coupling on foot, on or off (the phone's Settings). */

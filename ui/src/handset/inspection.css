@@ -1,0 +1,404 @@
+/*
+ * Official PRF Weigh-Station Inspection overlay (rendered in PHONE_PAPER wide canvas).
+ * Zero infinite animations so in-game capture stays lightweight.
+ */
+
+.prf-board {
+  width: 100%;
+  max-width: 560px;
+  border-radius: 18px;
+  overflow: hidden;
+  background: #141821;
+  border: 1.5px solid rgb(250 204 21 / 0.45);
+  box-shadow: 0 20px 54px rgb(0 0 0 / 0.72);
+  color: #f8fafc;
+  font-family: 'Inter Variable', system-ui, sans-serif;
+}
+
+.prf-board * {
+  box-sizing: border-box;
+}
+
+.prf-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  background: linear-gradient(135deg, #0b2459 0%, #1e3a8a 60%, #1d4ed8 100%);
+  border-bottom: 3px solid #facc15;
+}
+
+.prf-badge {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: #facc15;
+  color: #0b2459;
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.prf-head-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.prf-head-copy span {
+  display: block;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #fde047;
+}
+
+.prf-head-copy h1 {
+  margin: 2px 0 0;
+  font-size: 18px;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.prf-close {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: 1px solid rgb(255 255 255 / 0.25);
+  background: rgb(0 0 0 / 0.25);
+  color: #ffffff;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.prf-steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  padding: 10px 14px;
+  background: #0f131a;
+  border-bottom: 1px solid rgb(255 255 255 / 0.1);
+}
+
+.prf-step {
+  text-align: center;
+  padding: 6px 4px;
+  border-radius: 8px;
+  background: #1e2430;
+  color: #94a3b8;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.prf-step.active {
+  background: #1d4ed8;
+  color: #ffffff;
+}
+
+.prf-step.done {
+  background: #15803d;
+  color: #ffffff;
+}
+
+.prf-step.err {
+  background: #dc2626;
+  color: #ffffff;
+}
+
+.prf-step.warn {
+  background: #d97706;
+  color: #ffffff;
+}
+
+.prf-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+}
+
+.prf-speech {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #1e2430;
+  border-left: 4px solid #facc15;
+}
+
+.prf-speech strong {
+  display: block;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #fde047;
+  margin-bottom: 4px;
+}
+
+.prf-speech p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: #f8fafc;
+}
+
+.prf-doc-status,
+.prf-scale-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #1b202b;
+  border: 1px solid rgb(255 255 255 / 0.12);
+}
+
+.prf-doc-status span {
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.prf-doc-status strong {
+  font-size: 13.5px;
+}
+
+.prf-scale-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 13px;
+}
+
+.prf-scale-row span {
+  color: #94a3b8;
+}
+
+.prf-board .is-ok {
+  color: #4ade80;
+}
+
+.prf-board .is-err {
+  color: #f87171;
+}
+
+.prf-ok-strip {
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgb(22 163 74 / 0.18);
+  border: 1px solid rgb(74 222 128 / 0.35);
+  color: #86efac;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.prf-alert {
+  padding: 14px;
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.prf-alert strong {
+  font-size: 14px;
+}
+
+.prf-alert p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.prf-alert.is-danger {
+  background: rgb(220 38 38 / 0.18);
+  border: 1.5px solid rgb(248 113 113 / 0.55);
+  color: #fecaca;
+}
+
+.prf-alert.is-ok {
+  background: rgb(22 163 74 / 0.2);
+  border: 1.5px solid rgb(74 222 128 / 0.5);
+  color: #dcfce7;
+}
+
+.prf-ticket {
+  border-radius: 12px;
+  padding: 14px;
+  background: #fefce8;
+  color: #1e293b;
+  border: 2px dashed #ca8a04;
+}
+
+.prf-ticket-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-bottom: 8px;
+  margin-bottom: 10px;
+  border-bottom: 1.5px solid #cbd5e1;
+  font-size: 11.5px;
+}
+
+.prf-ticket-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.prf-ticket-grid label {
+  display: block;
+  font-size: 9px;
+  font-weight: 800;
+  color: #64748b;
+}
+
+.prf-ticket-grid b {
+  font-size: 12.5px;
+  color: #0f172a;
+}
+
+.prf-ticket-grid b.is-err {
+  color: #b91c1c;
+}
+
+.prf-ticket-note {
+  margin: 10px 0 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: #475569;
+}
+
+.prf-btn {
+  width: 100%;
+  border: 0;
+  border-radius: 12px;
+  padding: 13px 16px;
+  font-size: 13.5px;
+  font-weight: 800;
+  cursor: pointer;
+  color: #ffffff;
+}
+
+.prf-btn.is-primary {
+  background: linear-gradient(135deg, #1d4ed8, #2563eb);
+}
+
+.prf-btn.is-success {
+  background: linear-gradient(135deg, #15803d, #16a34a);
+}
+
+.prf-btn.is-danger {
+  background: linear-gradient(135deg, #b91c1c, #dc2626);
+}
+
+.prf-btn.is-warn {
+  background: linear-gradient(135deg, #b45309, #d97706);
+}
+
+
+/* ---------- Interactive Backpack Document Picker & Angry Officer Reaction ---------- */
+.prf-bag-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.prf-angry-box {
+  padding: 11px 13px;
+  border-radius: 12px;
+  background: rgb(220 38 38 / 0.24);
+  border: 1.5px solid #ef4444;
+  color: #fee2e2;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.prf-bag-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 14px;
+  background: #0f131b;
+  border: 1.5px solid rgb(255 255 255 / 0.16);
+}
+
+.prf-bag-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.prf-bag-head strong {
+  font-size: 11.5px;
+  letter-spacing: 0.05em;
+  color: #fde047;
+}
+
+.prf-bag-head span {
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.prf-bag-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.prf-bag-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 12px 6px;
+  border-radius: 12px;
+  background: #1e2430;
+  border: 1.5px solid rgb(255 255 255 / 0.14);
+  color: #f8fafc;
+  cursor: pointer;
+}
+
+.prf-bag-tile:hover {
+  border-color: #facc15;
+  background: #283040;
+}
+
+.prf-bag-ico {
+  width: 34px;
+  height: 34px;
+  display: block;
+}
+
+.prf-bag-ico svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.prf-bag-name {
+  font-size: 11.5px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.prf-bag-empty {
+  padding: 12px;
+  border-radius: 10px;
+  background: #1b202b;
+  color: #94a3b8;
+  font-size: 12px;
+  text-align: center;
+}
+
+.prf-btn.is-ghost-dark {
+  background: transparent;
+  border: 1px solid rgb(255 255 255 / 0.2);
+  color: #cbd5e1;
+  padding: 9px 12px;
+  font-size: 12px;
+}

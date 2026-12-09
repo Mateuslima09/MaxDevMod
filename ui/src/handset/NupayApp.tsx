@@ -3,7 +3,9 @@ import { type BankAnswer, postToHost, type WalletEntry } from '../shared/host'
 import { useLive } from '../cabin/state/store'
 import { refreshLiveBank, repayLiveLoan, takeLiveLoan } from './bankFleetBridge'
 import { Segmented } from './ios'
+import { NupayCardTab } from './NupayCardTab'
 import { OFFENCES } from './offences'
+import './pos.css'
 import { formatMoney, type Prefs, shownCurrency } from './prefs'
 
 /**
@@ -17,7 +19,7 @@ import { formatMoney, type Prefs, shownCurrency } from './prefs'
 export function NupayApp({ language, currency }: { language: 'en' | 'pt'; currency: Prefs['currency'] }) {
   const wallet = useLive((state) => state.wallet)
   const [hidden, setHidden] = useState(false)
-  const [tab, setTab] = useState<'history' | 'loans'>('history')
+  const [tab, setTab] = useState<'history' | 'loans' | 'card'>('history')
   const [confirming, setConfirming] = useState(false)
   const [busyKey, setBusyKey] = useState<string | null>(null)
   const [confirmRepay, setConfirmRepay] = useState<number | null>(null)
@@ -118,9 +120,10 @@ export function NupayApp({ language, currency }: { language: 'en' | 'pt'; curren
           options={[
             ['history', language === 'pt' ? 'Extrato' : 'Activity'],
             ['loans', language === 'pt' ? 'Financiamentos' : 'Loans'],
+            ['card', language === 'pt' ? 'Cartão' : 'Card'],
           ]}
           chosen={tab}
-          choose={(next) => setTab(next as 'history' | 'loans')}
+          choose={(next) => setTab(next as 'history' | 'loans' | 'card')}
         />
       </div>
 
@@ -130,7 +133,9 @@ export function NupayApp({ language, currency }: { language: 'en' | 'pt'; curren
         </div>
       )}
 
-      {tab === 'loans' ? (
+      {tab === 'card' ? (
+        <NupayCardTab language={language} onNotify={setToast} />
+      ) : tab === 'loans' ? (
         <div className="nupay-section">
           <div className="nupay-summary">
             <article className="nupay-total out">
