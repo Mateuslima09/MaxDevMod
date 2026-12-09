@@ -29,10 +29,11 @@ Caminho: a tela chama `admin_sondas` (só com a senha conferida no Rust) → gra
 | Luz de teto | logs a cada 10 s | baixo |
 | Tela flutuante | contagem da procura da cabine e log a cada 10 s | baixo |
 | Texturas | inventário de toda textura criada, `textures.txt` regravado a cada 5 s | baixo |
-| Mapa Vivo | `mapa_vivo_sonda.rs`: lê a memória do jogo atrás do mapa, uma vez por partida (antes: o arquivo `mapa_vivo_sonda.txt`) | alto, uma vez |
+| Mapa Vivo | `mapa_vivo_sonda.rs`: só o relatório do que foi achado (`logs\mapa-vivo-sonda-5.txt`, partes 5 a 7) | baixo, uma vez |
 
 O que **não** tem chave, por ser recurso: a procura da cabine da tela flutuante (a luz de teto depende dela), a tabela
-de shaders da sujeira (reconhece a pintura pelo material), os ganchos de desenho em `mirror_camera_probe.rs` (servem à
+de shaders da sujeira (reconhece a pintura pelo material), a leitura do Mapa Vivo (o mapa gravado em
+`Documentos\MaxDevMod\mapa-vivo\ultimo.txt` toda partida, de onde o app monta o mapa; fora do TruckersMP), os ganchos de desenho em `mirror_camera_probe.rs` (servem à
 sujeira, à câmera de ré e à tela flutuante) e a amostra de profundidade da fumaça. Desligada, uma sonda custa só a
 leitura de um número por chamada.
 

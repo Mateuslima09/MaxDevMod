@@ -27,7 +27,7 @@ const SONDAS = [
   [9, "Luz de teto", "Onde a cabine foi achada, no log a cada 10 segundos.", "baixo"],
   [10, "Tela flutuante", "A procura da cabine, no log a cada 10 segundos.", "baixo"],
   [11, "Texturas", "Todo tipo de textura que o jogo cria, num arquivo regravado a cada 5 segundos.", "baixo"],
-  [12, "Mapa Vivo", "Lê a memória do jogo atrás do mapa, uma vez por partida (antes, era o arquivo mapa_vivo_sonda.txt).", "alto"],
+  [12, "Mapa Vivo", "O relatório do que foi achado na memória (mapa-vivo-sonda-5.txt). O mapa em si é lido sempre, mesmo desligada.", "baixo"],
 ];
 
 async function carregarSondas() {
