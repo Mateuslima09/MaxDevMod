@@ -3,6 +3,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod boas_vindas;
 mod botoes;
 mod janelas;
 mod motor_aqui;
@@ -463,6 +464,8 @@ fn main() {
     if ja_esta_aberto(args.iter().any(|a| a == DEPOIS_DE_ATUALIZAR)) {
         return;
     }
+    // Antes da primeira linha do registro: é ele que diz se o Launcher já foi aberto antes desta versão.
+    boas_vindas::decidir();
     registro::linha(&format!("launcher {} iniciado{}", env!("CARGO_PKG_VERSION"), if do_jogo { " pelo jogo" } else { "" }));
     // O executável da versão anterior, posto de lado na última atualização, já pode sair.
     if let Some(pasta) = deteccao::pasta_launcher() {
@@ -566,6 +569,8 @@ fn main() {
             janelas::remover_papel,
             janelas::escolher_papel,
             janelas::preferencias,
+            boas_vindas::boas_vindas,
+            boas_vindas::boas_vindas_vista,
             janelas::salvar_preferencias,
             janelas::config_app,
             janelas::salvar_config_app,

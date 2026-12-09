@@ -205,6 +205,11 @@ async function chamar(comando, args) {
     case "salvar_preferencias":
       previaPreferencias = args.preferencias;
       return null;
+    case "boas_vindas":
+      // Na prévia aparece sempre (para revisar); `?semboasvindas` tira.
+      return !new URLSearchParams(location.search).has("semboasvindas");
+    case "boas_vindas_vista":
+      return null;
     default:
       return null;
   }

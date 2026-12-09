@@ -426,6 +426,8 @@ function telaConfig() {
         </div></div>
       <label class="opcao"><input type="checkbox" id="abertura-som" ${aberturaSomLigado() ? "checked" : ""} ${aberturaEscolhida() === "ignicao" ? "" : "disabled"} />
         <span>Som na abertura Ignição<small>Partida do motor, ronco e o clarão, junto com a animação.</small></span></label>
+      <div class="ajuste"><div><b>Boas-vindas</b><small>A apresentação da primeira instalação.</small></div>
+        <div class="lado"><button type="button" class="botao pequeno" data-acao="verBoasVindas">Ver de novo</button></div></div>
     </article>
     <article class="cartao">
       <div class="cartao-topo"><h3>Atualizações</h3></div>

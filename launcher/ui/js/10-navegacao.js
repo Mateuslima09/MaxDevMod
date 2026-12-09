@@ -195,6 +195,8 @@ document.addEventListener("click", async (ev) => {
     desenhar();
   } else if (alvo.dataset.acao === "verAbertura") {
     abertura(true);
+  } else if (alvo.dataset.acao === "verBoasVindas") {
+    boasVindas(true);
   } else if (alvo.dataset.acao === "escutar") {
     if (estado.cfgAppAberto) return;
     if (estado.escutandoBotao) pararEscutaBotao();
