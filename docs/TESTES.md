@@ -62,7 +62,7 @@ Novos (09/12/2026):
 - [ ] 24. **Sujeira sem lama no seco**: estrada de terra sem chuva dá só poeira; com chuva, lama (e pelo tempo escolhido
       depois). Celular › Caminhão › Sujeira: perfis e controles por situação. Detalhes em `docs/sujeira/AJUSTES.md`.
 - [ ] 25. **Zoom a pé**: em terceira pessoa (V), a rodinha do mouse para a frente aproxima a câmera e para trás afasta
-      (de 1,5 m a 8 m), sem trancos. Perto de uma parede a câmera continua chegando mais perto sozinha. Com o celular
+      (de 2,3 m, do peito para cima, a 8 m), sem trancos. Perto de uma parede a câmera continua chegando mais perto sozinha. Com o celular
       aberto, a rodinha rola o celular e não mexe no zoom. Sair e voltar a pé mantém a distância escolhida.
 - [ ] 26. **Mapa Vivo com as sondas desligadas**: depois de uns 30 s dirigindo, o `plugin.log` tem
       `mapa vivo: mapa gravado em ...` mesmo com a chave "Mapa Vivo" desligada (só o relatório `mapa-vivo-sonda-5.txt`

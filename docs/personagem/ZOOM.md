@@ -3,8 +3,8 @@
 **Feito em 09/12/2026, opção A** (o dono aprovou): `character/mod.rs` (`wheel`, `zoomed`, `eased`, `lift_at`,
 `ZOOM_*`, `behind` com a distância) e `input.rs` (a rodinha tirada do jogo nos dois caminhos, só a pé e fora do
 celular). O que mudou do plano: cada clique é 12 % (120 contagens; rodinha fina soma até dar um clique); perto, a câmera
-sobe até 25 cm (por cima do ombro); de longe olhando para cima, a câmera nunca fica a menos de 30 cm acima dos pés (em
-vez de limitar a inclinação). Em primeira pessoa a rodinha é descartada. Teste: `docs/TESTES.md` item 25.
+sobe até 10 cm; de longe olhando para cima, a câmera nunca fica a menos de 30 cm acima dos pés (em
+vez de limitar a inclinação). Em primeira pessoa a rodinha é descartada. Ajuste do dono no mesmo dia: o mais perto passou de 1,5 m para 2,3 m (do peito para cima). Teste: `docs/TESTES.md` item 25.
 
 ## Como é hoje
 

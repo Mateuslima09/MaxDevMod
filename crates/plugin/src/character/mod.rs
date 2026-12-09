@@ -2013,12 +2013,13 @@ const LIFT: f64 = 0.5;
 /// wheel (120 counts) `ZOOM_STEP` of it nearer (forward) or farther (back), eased to it over about 0.15 s
 /// (`ZOOM_EASE`, the time constant). Near, the camera goes up to `ZOOM_SHOULDER` higher, over the shoulder, so the
 /// head doesn't hide everything. The camera kept out of things (`pulled_in`) still has the last word: the distance
-/// chosen is the most.
-const ZOOM_NEAREST: f64 = 1.5;
+/// chosen is the most. Nearest 2.3 m, the person from the chest up (owner 2026-12-09: at 1.5 m only the face filled
+/// the picture, "deixar o zoom mais ou menos dos peitos dele"), and only a little higher there, at chest height.
+const ZOOM_NEAREST: f64 = 2.3;
 const ZOOM_FARTHEST: f64 = 8.0;
 const ZOOM_STEP: f64 = 0.88;
 const ZOOM_EASE: f64 = 0.05;
-const ZOOM_SHOULDER: f64 = 0.25;
+const ZOOM_SHOULDER: f64 = 0.1;
 const WHEEL_NOTCH: f64 = 120.0;
 /// The least the camera behind is over the feet (metres).
 const OVER_FEET_LEAST: f64 = 0.3;
