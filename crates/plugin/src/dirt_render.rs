@@ -622,6 +622,26 @@ float4 streakTri(float3 p, float3 n, float mpp) {
     return s / side * saturate(side * 1.4);
 }
 
+// The wet-asphalt spray (layer 5, owner's references 2026-12-09): laid on the sides as the streaks are, v running down;
+// its tile 0.8 m.
+static const float SPRAY_TILE = 1.25;
+float4 sprayTri(float3 p, float3 n, float mpp) {
+    float sx = n.x * n.x;
+    float sz = n.z * n.z;
+    float side = sx + sz;
+    if (side < 0.05) return float4(0.0, 0.0, 0.0, 0.5);
+    float g = mpp * SPRAY_TILE;
+    float2 gx = float2(g, 0.0);
+    float2 gy = float2(0.0, g);
+    float4 s = 0.0;
+    [branch] if (sx > 0.02) s += sx * gDirtTex.SampleGrad(gWrap, float3(float2(p.z, -p.y) * SPRAY_TILE, 5.0), gx, gy);
+    [branch] if (sz > 0.02) s += sz * gDirtTex.SampleGrad(gWrap, float3(float2(p.x, -p.y) * SPRAY_TILE + 0.29, 5.0), gx, gy);
+    s /= side;
+    // What faces up or down (a step, a tank's top) takes it without its pattern: the old even film.
+    float k = saturate(side * 1.4);
+    return lerp(float4(0.12, 0.24, 0.14, 0.5), s, k);
+}
+
 float hash21(float2 p) {
     p = frac(p * float2(123.34, 456.21));
     p += dot(p, p + 45.32);
@@ -1580,8 +1600,12 @@ float4 CompPS(VSOut inp) : SV_Target {
         float film = dirt.y * (0.40 + 0.25 * wheelWet) * (0.55 + 0.45 * coat);
         mudAmt = saturate(max(mudAmt * 0.55 + film, wheelClods));
     }
-    // - Wet-asphalt grime concentrates low on chassis, tanks, and rear.
-    float grimeAmt = saturate(dirt.z * lowerCrust * coat * (0.60 + 0.40 * grain));
+    // - Wet-asphalt grime concentrates low on chassis, tanks, and rear: the road's grey spray of water and soot as the
+    //   owner's references have it (2026-12-09): fine speckles first, then the spray running down in streaks as it builds.
+    //   The texture's means (R 0.12, G 0.24, B 0.14) keep it about as much as the even film was, far away.
+    float4 tSpr = isWheel ? float4(0.12, 0.24, 0.14, 0.5) : sprayTri(sp + float3(float(unitIdx) * 1.7, 0.0, 0.0), nrm, meterPerPx);
+    float sprayPat = lerp(tSpr.r * 2.0, tSpr.g + 0.8 * tSpr.b, smoothstep(0.15, 0.75, dirt.z));
+    float grimeAmt = saturate(dirt.z * lowerCrust * (0.22 * coat + 1.55 * sprayPat) * (0.80 + 0.20 * grain));
     // - Winter road salt: where the slush spray reaches, showing white as the brine dries.
     float saltAmt = saturate(gUnitDustCol[unitIdx].w * sprayZone * coat * (0.55 + 0.45 * grain) * (1.0 - 0.75 * dirt.w));
 
@@ -1753,7 +1777,9 @@ float4 CompPS(VSOut inp) : SV_Target {
     // The mud photo's own light and dark (its mean 0.5: far away, the mip's mean, no change).
     // On a tyre half as much: its blotches over the lumps read as camouflage.
     mudCol *= lerp(0.5 + tMud.a, 1.0, isWheel ? 0.5 : 0.0);
-    float3 grimeCol = lerp(float3(0.11, 0.11, 0.12), float3(0.20, 0.19, 0.20), grain);
+    // Grey with the road's soot, a little warm, darker while wet; the drops' sheen lightens it (owner's references).
+    float3 grimeCol = lerp(float3(0.17, 0.17, 0.17), float3(0.30, 0.29, 0.27), grain)
+        * lerp(1.0, 0.72, dirt.w) * (0.90 + 0.40 * (tSpr.a - 0.5));
     float3 saltCol  = lerp(float3(0.74, 0.74, 0.72), float3(0.86, 0.86, 0.84), grain);
 
     // Layers in the order they lie: the road film under the mud, the dust over both, the salt on top. What lies on

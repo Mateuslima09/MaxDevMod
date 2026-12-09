@@ -4,7 +4,7 @@
 //! Haven, CC0).
 //! Each one tiles across (its left edge meets its right) so the composite can repeat it over a whole trailer.
 //!
-//! Five layers, RGBA8, 512 px with every mip (about 7 MB):
+//! Six layers, RGBA8, 512 px with every mip (about 8 MB):
 //! - 0 dust (picture): R broad coat, G sand grain, B speckles, A relief height.
 //! - 1 mud (photo): R splashes and clumps, G cracks of a dried crust, B relief height, A the photo's colour variation
 //!   (0.5 its mean).
@@ -13,12 +13,14 @@
 //! - 4 snow foam (picture): R,G the sheet (alpha, brightness: the curtain's running drips made to repeat down, each
 //!   drip shifted its own way so their tips don't line up), B,A the curtain of drips hanging
 //!   from its lower edge (alpha, brightness; v from the edge down, not repeating).
+//! - 5 wet-asphalt spray (picture, `tools/sujeira/fazer_respingo.py`, from the owner's references of 2026-12-09; v runs
+//!   down the face): R the light speckles, G the medium spray, B its runs down, A the wet sheen (0.5 bare).
 //!
 //! The mips are what keeps the pattern still under a moving camera: far away the composite samples a smaller one,
 //! already averaged, instead of fading noise octaves by hand.
 
 pub const SIZE: usize = 512;
-pub const LAYERS: usize = 5;
+pub const LAYERS: usize = 6;
 
 /// One layer's mips, largest first: `(size, texels)`.
 pub type Mips = Vec<(usize, Vec<[u8; 4]>)>;
@@ -142,6 +144,7 @@ fn layer(index: usize, size: usize) -> Vec<[f32; 4]> {
         0 => return picture(DUST, size),
         1 => return picture(MUD, size),
         4 => return picture(FOAM, size),
+        5 => return picture(SPRAY, size),
         _ => streaks,
     };
     let mut out = Vec::with_capacity(size * size);
@@ -156,6 +159,7 @@ fn layer(index: usize, size: usize) -> Vec<[f32; 4]> {
 static DUST: &[u8] = include_bytes!("../assets/dirt/dust.rgba");
 static MUD: &[u8] = include_bytes!("../assets/dirt/mud.rgba");
 static FOAM: &[u8] = include_bytes!("../assets/dirt/foam.rgba");
+static SPRAY: &[u8] = include_bytes!("../assets/dirt/spray.rgba");
 
 /// A carried picture ([`SIZE`] square, RGBA8, rows top to bottom) at `size` (a power of two up to it): each texel the
 /// average of the block it covers.
@@ -251,7 +255,8 @@ pub fn generate(size: usize) -> Vec<Mips> {
     let s = layer(2, size);
     let r = slopes(&d, 3, &m, 2, size);
     let f = layer(4, size);
-    [d, m, s, r, f].into_iter().map(|l| mips(to_u8(&l), size)).collect()
+    let p = layer(5, size);
+    [d, m, s, r, f, p].into_iter().map(|l| mips(to_u8(&l), size)).collect()
 }
 
 #[cfg(test)]
@@ -278,6 +283,7 @@ mod tests {
         assert_eq!(DUST.len(), SIZE * SIZE * 4);
         assert_eq!(MUD.len(), SIZE * SIZE * 4);
         assert_eq!(FOAM.len(), SIZE * SIZE * 4);
+        assert_eq!(SPRAY.len(), SIZE * SIZE * 4);
     }
 
     #[test]
