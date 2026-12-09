@@ -4,7 +4,7 @@ Documento de entrada para quem vai mexer no projeto: uma pessoa nova ou uma IA (
 arquivo inteiro antes da primeira mudança. Ele explica **o que é**, **como funciona**, **onde fica cada coisa**,
 **como compilar, testar e publicar** e **as regras que não podem ser quebradas**.
 
-Atualizado em 02/12/2026 (versão 2.5.3 do app, Launcher 0.4.1, branch de trabalho `main`).
+Atualizado em 09/12/2026 (versão 2.5.3 do app, Launcher 0.4.1, branch de trabalho `mapa/vivo-rapido` na pasta `etapa7`).
 Quando algo aqui ficar desatualizado, corrija este arquivo no mesmo commit da mudança.
 
 ---
