@@ -13,32 +13,45 @@ import {
   withStep,
 } from '../shared/dirtRates'
 import { postToHost } from '../shared/host'
-import { List, Row, Segmented } from './ios'
+import { List, Row } from './ios'
 
 /** The dirt's level: Off, the presets and Personalizado (owner 2026-12-09, like the game's graphics options). */
 export function DirtLevel({ pt }: { pt: boolean }) {
   const intensity = useLive((s) => s.dirt.intensity)
+  // Six profiles didn't fit one line (owner 2026-12-09: the names cut, "tudo meio que dentro da outra"): a grid of
+  // three by two, each with its name whole and a word on how fast it dirties.
+  const options: [number, string, string][] = [
+    [0, pt ? 'Desligada' : 'Off', pt ? 'sem sujeira' : 'no dirt'],
+    [1, pt ? 'Leve' : 'Light', pt ? 'suja devagar' : 'slow'],
+    [2, pt ? 'Realista' : 'Realistic', pt ? 'como na estrada' : 'true to life'],
+    [3, pt ? 'Intenso' : 'Intense', pt ? 'suja rápido' : 'fast'],
+    [4, pt ? 'Teste' : 'Test', pt ? 'quase na hora' : 'almost at once'],
+    [LEVEL_CUSTOM, pt ? 'Personalizado' : 'Custom', pt ? 'os seus ajustes' : 'your own'],
+  ]
+  const choose = (level: number) => {
+    useLive.setState((s) => ({
+      dirt: { ...s.dirt, intensity: level, rates: ratesAt(level, s.dirt.custom) },
+    }))
+    postToHost({ type: 'dirt', intensity: level })
+  }
   return (
     <Row
       label={
-        <Segmented
-          options={[
-            ['0', 'Off'],
-            ['1', pt ? 'Leve' : 'Light'],
-            ['2', pt ? 'Realista' : 'Realistic'],
-            ['3', pt ? 'Intenso' : 'Intense'],
-            ['4', pt ? 'Teste' : 'Test'],
-            ['5', pt ? 'Pers.' : 'Custom'],
-          ]}
-          chosen={String(intensity)}
-          choose={(v) => {
-            const level = Number(v)
-            useLive.setState((s) => ({
-              dirt: { ...s.dirt, intensity: level, rates: ratesAt(level, s.dirt.custom) },
-            }))
-            postToHost({ type: 'dirt', intensity: level })
-          }}
-        />
+        <div className="dirt-levels" role="radiogroup" aria-label={pt ? 'Perfil da sujeira' : 'Dirt profile'}>
+          {options.map(([level, name, hint]) => (
+            <button
+              key={level}
+              type="button"
+              role="radio"
+              aria-checked={level === intensity}
+              className={level === intensity ? 'on' : undefined}
+              onClick={() => choose(level)}
+            >
+              <b>{name}</b>
+              <small>{hint}</small>
+            </button>
+          ))}
+        </div>
       }
     />
   )

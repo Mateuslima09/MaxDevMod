@@ -6721,6 +6721,70 @@ body,
   cursor: pointer;
 }
 
+/* The dirt's profiles (owner 2026-12-09): three by two, each name whole with a word under it. */
+.ios-row-label:has(.dirt-levels) {
+  overflow: visible;
+}
+
+.dirt-levels {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+  padding: 2px 0;
+}
+
+.dirt-levels button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-width: 0;
+  padding: 8px 4px 7px;
+  border-radius: 12px;
+  border: 1px solid var(--ios-card-border);
+  background: var(--ios-fill);
+  color: var(--ios-label);
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease, transform 0.12s ease, box-shadow 0.18s ease;
+}
+
+.dirt-levels button b {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px !important;
+  font-weight: 650;
+  line-height: 1.2;
+}
+
+.dirt-levels button small {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px !important;
+  line-height: 1.2;
+  color: var(--ios-secondary);
+}
+
+.dirt-levels button:active {
+  transform: scale(0.96);
+}
+
+.dirt-levels button.on {
+  background: var(--ios-tint);
+  border-color: var(--ios-tint);
+  color: #fff;
+  box-shadow: 0 4px 14px rgb(229 57 53 / 0.35);
+}
+
+.dirt-levels button.on small {
+  color: rgb(255 255 255 / 0.82);
+}
+
 /* The dirt's pace per situation (owner 2026-12-09): a hint under the name, and the slider's two ends named. */
 .dirt-rate-hint {
   margin-top: -3px;
