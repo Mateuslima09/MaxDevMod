@@ -62,6 +62,8 @@ struct ShaderSeen {
     /// Its bound textures as last looked at, and how many times they were.
     textures: String,
     texture_looks: u32,
+    /// Cached `textures.contains(", ")`: avoids scanning the string on every scene draw call.
+    multi_texture: bool,
 }
 
 #[derive(Default)]
@@ -90,6 +92,13 @@ struct Probe {
 static PROBE: LazyLock<Mutex<Probe>> = LazyLock::new(|| Mutex::new(Probe::default()));
 static FRAME: AtomicU64 = AtomicU64::new(0);
 static SAMPLING: AtomicBool = AtomicBool::new(false);
+static HAS_LEARNED_MATERIALS: AtomicBool = AtomicBool::new(false);
+
+/// Fast lock-free check: whether at least one vehicle shader has been learned yet.
+#[inline]
+pub fn has_learned_materials() -> bool {
+    HAS_LEARNED_MATERIALS.load(Ordering::Relaxed)
+}
 
 /// Truck/trailer body draws a shader must have had (matched by geometry) to count as a vehicle material.
 const MATERIAL_DRAWS: u64 = 64;
@@ -102,7 +111,7 @@ const MATERIAL_DRAWS: u64 = 64;
 /// lips: owner's video 2026-12-04, a tread black in Ver peças when its draw missed the geometry for a frame): `Some(true)`,
 /// a wheel. Otherwise `Some(false)`, a body; `None`: not a vehicle material.
 pub fn vehicle_material(shader: usize) -> Option<bool> {
-    if shader == 0 {
+    if shader == 0 || !HAS_LEARNED_MATERIALS.load(Ordering::Relaxed) {
         return None;
     }
     let mut probe = PROBE.lock().unwrap_or_else(|e| e.into_inner());
@@ -111,7 +120,7 @@ pub fn vehicle_material(shader: usize) -> Option<bool> {
         return None;
     };
     let kind = probe.shaders.get(&hash).and_then(|seen| {
-        if seen.textures.matches(", ").count() < 1 {
+        if !seen.multi_texture {
             None
         } else if seen.body_draws >= MATERIAL_DRAWS && seen.body_draws >= seen.wheel_draws {
             Some(false)
@@ -304,6 +313,10 @@ pub unsafe fn on_vehicle_draw(
         seen.texture_looks += 1;
         // SAFETY: as this function's contract says.
         seen.textures = unsafe { bound_textures(context) };
+        seen.multi_texture = seen.textures.contains(", ");
+    }
+    if seen.multi_texture && (seen.body_draws >= MATERIAL_DRAWS || seen.wheel_draws >= MATERIAL_DRAWS) {
+        HAS_LEARNED_MATERIALS.store(true, Ordering::Release);
     }
     if first || new_unit {
         probe.changed = true;

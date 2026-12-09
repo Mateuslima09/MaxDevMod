@@ -60,6 +60,12 @@ pub struct Settings {
     /// (`auto_suspension`). Off at first.
     #[serde(deserialize_with = "lenient")]
     pub suspension_auto: bool,
+    /// Verbose plugin diagnostic probes & per-second logs (owner 2026-12-08). Off by default for maximum FPS.
+    #[serde(deserialize_with = "lenient")]
+    pub diagnostics: bool,
+    /// Which items appear in the bottom key-hints HUD bar (owner 2026-12-08). All on by default.
+    #[serde(deserialize_with = "lenient")]
+    pub hints_items: HintsItems,
     /// Seconds of rough road before automatic suspension raises (1..=5, 0 = default 3 s; owner 2026-11-22).
     #[serde(deserialize_with = "lenient")]
     pub suspension_auto_delay: u8,
@@ -910,6 +916,8 @@ pub struct Keybinds {
     pub hints: Binding,
     /// Emergency rough-road suspension trigger (owner 2026-11-22).
     pub rough_road: Binding,
+    /// Opens or closes the driver's backpack (and cabin glovebox inside the truck; owner 2026-12-08).
+    pub backpack: Binding,
 }
 
 impl<'de> Deserialize<'de> for Keybinds {
@@ -929,6 +937,7 @@ impl<'de> Deserialize<'de> for Keybinds {
             character: binding("character", defaults.character),
             hints: binding("hints", defaults.hints),
             rough_road: binding("roughRoad", defaults.rough_road),
+            backpack: binding("backpack", defaults.backpack),
         })
     }
 }
@@ -936,8 +945,8 @@ impl<'de> Deserialize<'de> for Keybinds {
 impl Default for Keybinds {
     /// The interaction key with 1, 2 and 3 (as promised to the players who asked: Alt+1, Alt+2, Alt+3), in a
     /// row as on a stereo (owner 2026-10-21): volume down, play/pause between, volume up; the phone next, with 4;
-    /// then the phone's Personagem with 5, the key hints bar with 6 (owner 2026-11-07), and emergency rough-road
-    /// suspension with 7 (owner 2026-11-22).
+    /// then the phone's Personagem with 5, the key hints bar with 6 (owner 2026-11-07), emergency rough-road
+    /// suspension with 7 (owner 2026-11-22), and the backpack on I alone (owner 2026-12-08).
     fn default() -> Self {
         let with_key = |code| Binding { key: KeyCode(code), with_interaction_key: true, pad: None };
         Self {
@@ -948,6 +957,7 @@ impl Default for Keybinds {
             character: with_key(0x35),
             hints: with_key(0x36),
             rough_road: with_key(0x37),
+            backpack: Binding { key: KeyCode(0x49), with_interaction_key: false, pad: None },
         }
     }
 }
@@ -964,6 +974,7 @@ impl Keybinds {
                 Keybind::Character => self.character,
                 Keybind::Hints => self.hints,
                 Keybind::RoughRoad => self.rough_road,
+                Keybind::Backpack => self.backpack,
             };
             keybind_value(binding.key.virtual_key(), binding.with_interaction_key)
         })
@@ -981,9 +992,41 @@ impl Keybinds {
                 Keybind::Character => self.character,
                 Keybind::Hints => self.hints,
                 Keybind::RoughRoad => self.rough_road,
+                Keybind::Backpack => self.backpack,
             };
             binding.pad.and_then(PadBinding::button).map_or((0, 0), |button| (button.value(), button.device()))
         })
+    }
+}
+
+/// Which individual shortcut pills appear in the bottom key-hints HUD bar (owner 2026-12-08).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct HintsItems {
+    #[serde(deserialize_with = "lenient")]
+    pub get_out: Shown,
+    #[serde(deserialize_with = "lenient")]
+    pub screen: Shown,
+    #[serde(deserialize_with = "lenient")]
+    pub phone: Shown,
+    #[serde(deserialize_with = "lenient")]
+    pub character: Shown,
+    #[serde(deserialize_with = "lenient")]
+    pub backpack: Shown,
+    #[serde(deserialize_with = "lenient")]
+    pub hide_bar: Shown,
+}
+
+impl HintsItems {
+    /// Packs the 6 HUD item switches into `HostBlock::hints_mask` (bit 31 = configured).
+    pub fn mask(&self) -> u32 {
+        (1u32 << 31)
+            | u32::from(self.get_out.0)
+            | (u32::from(self.screen.0) << 1)
+            | (u32::from(self.phone.0) << 2)
+            | (u32::from(self.character.0) << 3)
+            | (u32::from(self.backpack.0) << 4)
+            | (u32::from(self.hide_bar.0) << 5)
     }
 }
 

@@ -93,17 +93,21 @@ pub(super) fn publish_hints(state: &State) {
                 && truck.parking_brake
                 && !truck.multiplayer
                 && !crate::truckersmp::loaded();
-            if can_get_out {
+            let hints_mask = host.hints_mask.load(Ordering::Relaxed);
+            let show_hint = |bit: u32| hints_mask & (1 << 31) == 0 || hints_mask & (1 << bit) != 0;
+            if can_get_out && show_hint(0) {
                 hints.push(Hint::single(walk, walk_vk, Action::GetOut));
             }
-            if host.screen_enabled.load(Ordering::Acquire) == 1 {
+            if host.screen_enabled.load(Ordering::Acquire) == 1 && show_hint(1) {
                 hints.push(Hint::single(key_name(screen_key), screen_key, Action::Screen));
             }
         }
     }
-    // The keybinds' own (the app's Controls): the phone, its Personagem app with the mode on, hiding this HUD.
+    let hints_mask = host.hints_mask.load(Ordering::Relaxed);
+    let show_hint = |bit: u32| hints_mask & (1 << 31) == 0 || hints_mask & (1 << bit) != 0;
+    // The keybinds' own (the app's Controls): phone, Personagem, Mochila, hiding this HUD.
     let keybind = |keybind: westplay_shared::Keybind, action: Action| -> Option<Hint> {
-        let value = host.keybinds[keybind as usize].load(Ordering::Acquire);
+        let value = host.keybind_slot(keybind).load(Ordering::Acquire);
         westplay_shared::keybind_of(value).map(|(key, with_screen_key)| {
             if with_screen_key {
                 Hint::combo(format!("{} + {}", key_name(screen_key), key_name(key)), screen_key, key, action)
@@ -112,15 +116,25 @@ pub(super) fn publish_hints(state: &State) {
             }
         })
     };
-    if let Some(hint) = keybind(westplay_shared::Keybind::Phone, Action::Phone) {
+    if show_hint(2)
+        && let Some(hint) = keybind(westplay_shared::Keybind::Phone, Action::Phone)
+    {
         hints.push(hint);
     }
-    if enabled()
+    if show_hint(3)
+        && enabled()
         && let Some(hint) = keybind(westplay_shared::Keybind::Character, Action::Character)
     {
         hints.push(hint);
     }
-    if let Some(hint) = keybind(westplay_shared::Keybind::Hints, Action::HideBar) {
+    if show_hint(4)
+        && let Some(hint) = keybind(westplay_shared::Keybind::Backpack, Action::Backpack)
+    {
+        hints.push(hint);
+    }
+    if show_hint(5)
+        && let Some(hint) = keybind(westplay_shared::Keybind::Hints, Action::HideBar)
+    {
         hints.push(hint);
     }
     crate::hints::set(hints);

@@ -22,6 +22,7 @@ export const youtubePlayer: MusicPlayer = {
   setVolume: (share) => setVolume(share * 100),
   subscribe: (changed) =>
     useYouTube.subscribe((youtube, before) => changed(isPlaying(youtube.state) && !isPlaying(before.state))),
+  independentOfTruckPower: () => useYouTube.getState().onHandset,
 }
 
 /** YouTube with the game (musicWithGame.ts): a video still starting as the truck's electrics go off is paused

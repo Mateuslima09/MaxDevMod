@@ -249,6 +249,9 @@ pub const PHONE_PEEKS: u32 = 2;
 /// the cargo's nota fiscal): drawn large in the middle of the screen, and it has the mouse without the screen's key
 /// being held.
 pub const PHONE_PAPER: u32 = 3;
+/// Standalone Backpack overlay floating on the right side (on foot): drawn like the phone's right-side slot with
+/// mouse control, but does NOT trigger the character's phone-holding animation (owner 2026-12-08).
+pub const PHONE_BACKPACK_RIGHT: u32 = 4;
 
 /// The cargo's papers (`PluginBlock::note_wanted`, `HostBlock::note_done`): the nota fiscal signed and collected
 /// before the trailer is coupled (or the cargo loaded), and the recipient's signature before it's delivered.
@@ -261,6 +264,8 @@ pub const NOTE_LOCK_PULL: u32 = 3;
 pub const NOTE_LOCK_PUSH: u32 = 4;
 pub const NOTE_LEGS_UP: u32 = 5;
 pub const NOTE_LEGS_DOWN: u32 = 6;
+/// Police / Weigh Station inspection (`inspection.rs`): officer asks for CNH, CRV, DANFE, and checks weight.
+pub const NOTE_INSPECTION: u32 = 7;
 /// `HostBlock::note_done`: the paper was put down without being collected.
 pub const NOTE_LEFT: u32 = 0xff;
 

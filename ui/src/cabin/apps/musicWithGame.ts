@@ -24,6 +24,8 @@ export interface MusicPlayer {
   setVolume(share: number): void
   /** Called whenever the app's music changes: `started` when it just began playing here. */
   subscribe(changed: (started: boolean) => void): () => void
+  /** Optional: true while this player is running on the in-game phone/iPad (own battery, plays with truck off). */
+  independentOfTruckPower?: () => boolean
 }
 
 /** Away: the game's window not showing (minimised; in front or not: owner 2026-10-28, as Lossless Scaling's
@@ -34,9 +36,11 @@ function isAway(live: LiveState): boolean {
 }
 
 /** The truck's electrics are off (as seen: not before the first telemetry says so). When audio output is routed
- * directly to the phone/iPad (`device`), the handheld has its own battery and keeps playing with the truck off! */
-function isOff(): boolean {
+ * directly to the phone/iPad (`device`) or the player is currently on the phone/iPad (`independentOfTruckPower`),
+ * the handheld has its own battery and keeps playing with the truck off! */
+function isOff(player: MusicPlayer): boolean {
   if (useCharacterSwitches.getState().audioOutput === 'device') return false
+  if (player.independentOfTruckPower?.()) return false
   const { power } = useCabin.getState()
   return power.observed && power.phase === 'off'
 }
@@ -49,7 +53,7 @@ export function pauseMusicWithGame(player: MusicPlayer): () => void {
     const away = isAway(live)
     const wasAway = isAway(before)
     if (away === wasAway) return
-    const action = withGame(away, wasAway, player.playingHere(), paused, !isOff())
+    const action = withGame(away, wasAway, player.playingHere(), paused, !isOff(player))
     if (action === 'pause') {
       fadeOutAndPause(player)
       paused = true
@@ -60,6 +64,7 @@ export function pauseMusicWithGame(player: MusicPlayer): () => void {
   })
   const power = useCabin.subscribe((cabin, before) => {
     if (useCharacterSwitches.getState().audioOutput === 'device') return
+    if (player.independentOfTruckPower?.()) return
     if (!poweredOff(before.power.phase === 'off', cabin.power.phase === 'off')) return
     // Whatever it's doing, at once (no fade: owner 2026-10-21), and not played on after.
     if (player.playingHere()) player.pauseHere()
@@ -67,7 +72,7 @@ export function pauseMusicWithGame(player: MusicPlayer): () => void {
   })
   // Nothing plays while they're off: music that starts playing here then is paused as it starts.
   const dark = player.subscribe((started) => {
-    if (isOff() && started) player.pauseHere()
+    if (isOff(player) && started) player.pauseHere()
   })
   return () => {
     game()

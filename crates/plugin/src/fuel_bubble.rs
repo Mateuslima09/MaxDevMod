@@ -40,6 +40,8 @@ pub enum BubbleKind {
     FreightPickup,
     /// Freight clerk waiting to receive / sign the delivery Nota Fiscal.
     FreightDelivery,
+    /// Police / Weigh-station officer waiting to inspect CNH, CRV, DANFE, and weight.
+    PoliceInspection,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -129,6 +131,12 @@ fn paint_bubble(key: &PaintKey) -> Option<(u32, u32, Vec<u8>)> {
         (BubbleKind::FreightDelivery, "es", false) => ("FACTURA · ENTREGA", ""),
         (BubbleKind::FreightDelivery, _, true) => ("FREIGHT PAPERS · DELIVERY", "E · DELIVER"),
         (BubbleKind::FreightDelivery, _, false) => ("FREIGHT PAPERS · DELIVERY", ""),
+        (BubbleKind::PoliceInspection, "pt", true) => ("FISCALIZAÇÃO · PRF", "E · DOCUMENTOS"),
+        (BubbleKind::PoliceInspection, "pt", false) => ("FISCALIZAÇÃO · PRF", ""),
+        (BubbleKind::PoliceInspection, "es", true) => ("CONTROL VIAL · PRF", "E · DOCUMENTOS"),
+        (BubbleKind::PoliceInspection, "es", false) => ("CONTROL VIAL · PRF", ""),
+        (BubbleKind::PoliceInspection, _, true) => ("POLICE INSPECTION", "E · DOCUMENTS"),
+        (BubbleKind::PoliceInspection, _, false) => ("POLICE INSPECTION", ""),
     };
     let badge_text = if !action_badge.is_empty() {
         action_badge.to_owned()
@@ -221,6 +229,7 @@ fn paint_bubble(key: &PaintKey) -> Option<(u32, u32, Vec<u8>)> {
             BubbleKind::FuelPayment => BORDER_GOLD,
             BubbleKind::FreightPickup => BORDER_BLUE,
             BubbleKind::FreightDelivery => BORDER_ORANGE,
+            BubbleKind::PoliceInspection => BORDER_GOLD,
         };
         let accent = if key.in_range { BORDER_GREEN } else { base_accent };
         let radius = (em * 1.1).round() as i32;

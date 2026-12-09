@@ -66,6 +66,7 @@ mod telemetry;
 mod truckersmp;
 mod typing;
 mod flashlight_mode;
+mod hose_minigame;
 mod wash_mode;
 
 use std::ffi::{CStr, CString};

@@ -25,6 +25,7 @@ export type AppId =
   | 'youtube'
   | 'photoCamera'
   | 'gallery'
+  | 'cnh'
 
 /**
  * The apps that are the cab's too: their real icons (owner 2026-11-03: "the apps' real logos"), the cab's light
@@ -85,6 +86,15 @@ const GLYPHS: Record<AppId, ReactNode> = {
     <>
       <rect x="2.2" y="5.2" width="19.6" height="13.6" rx="4.2" fill="#ff0000" />
       <path d="M10 8.8 15.8 12 10 15.2Z" fill="#ffffff" />
+    </>
+  ),
+  // CNH Digital: Brazilian driver's license card with yellow band, portrait and lines.
+  cnh: (
+    <>
+      <rect x="3" y="5.2" width="18" height="13.6" rx="2.4" fill="none" stroke="#ffffff" strokeWidth={1.7} />
+      <rect x="3.8" y="8.4" width="16.4" height="1.4" fill="#fde047" />
+      <rect x="5.4" y="11.2" width="4.4" height="5.4" rx="0.8" fill="#ffffff" />
+      <path d="M11.6 12.2h6.6M11.6 14.6h5.2M11.6 16.8h3.6" {...STROKE} stroke="#ffffff" strokeWidth={1.6} />
     </>
   ),
   // Bolsa de Fretes / Job Market: a shipping manifest clipboard with an active route arrow.

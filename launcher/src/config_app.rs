@@ -26,6 +26,7 @@ pub const PERMITIDAS: &[&str] = &[
     "/keybinds/character",
     "/keybinds/hints",
     "/keybinds/roughRoad",
+    "/keybinds/backpack",
     "/character/enabled",
     "/character/key",
     "/character/hints",
@@ -35,6 +36,13 @@ pub const PERMITIDAS: &[&str] = &[
     "/brakeHud",
     "/gearHud/enabled",
     "/suspensionAuto",
+    "/diagnostics",
+    "/hintsItems/getOut",
+    "/hintsItems/screen",
+    "/hintsItems/phone",
+    "/hintsItems/character",
+    "/hintsItems/backpack",
+    "/hintsItems/hideBar",
 ];
 
 /// As configurações como JSON (o mesmo que o app grava), para a tela.

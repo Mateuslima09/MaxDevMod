@@ -110,6 +110,12 @@ pub(crate) enum HandsetMessage {
     GalleryUse { id: String, country: String, plate: String },
     /// The truck's or trailer's picture taken away (its brand's again).
     GalleryForget { country: String, plate: String },
+    /// The standalone backpack/glovebox overlay closed via its close button.
+    CloseBackpack,
+    /// Weigh-station / Police inspection system toggle from the phone.
+    PoliceInspection { on: bool },
+    /// Manual trigger to spawn the Police Officer NPC for testing the weigh-station inspection.
+    PoliceTrigger,
 }
 
 /// `{"type":"paper","stage":"pickup"}`: the cargo's paper for the phone's page to show in place of the phone
@@ -122,6 +128,7 @@ pub(crate) fn paper_message(paper: Option<u32>) -> String {
         westplay_shared::NOTE_LOCK_PUSH => "lockPush",
         westplay_shared::NOTE_LEGS_UP => "legsUp",
         westplay_shared::NOTE_LEGS_DOWN => "legsDown",
+        westplay_shared::NOTE_INSPECTION => "inspection",
         _ => "pickup",
     });
     serde_json::json!({ "type": "paper", "stage": stage }).to_string()
@@ -154,7 +161,7 @@ pub(crate) fn keybind_message(keybind: Keybind) -> Option<String> {
         Keybind::VolumeUp => "volumeUp",
         Keybind::VolumeDown => "volumeDown",
         Keybind::PlayPause => "playPause",
-        Keybind::Phone | Keybind::Character | Keybind::Hints | Keybind::RoughRoad => return None,
+        Keybind::Phone | Keybind::Character | Keybind::Hints | Keybind::RoughRoad | Keybind::Backpack => return None,
     };
     Some(serde_json::json!({ "type": "keybind", "action": action }).to_string())
 }

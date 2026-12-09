@@ -25,6 +25,7 @@
   --yt-blue-bg: rgb(62 166 255 / 0.15);
   --yt-shadow: 0 10px 30px rgb(0 0 0 / 0.55);
 
+  position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -63,37 +64,28 @@
   flex: none;
 }
 
-/* ---------- The phone's frame around YouTube (its video is under the page, seen through the hole) ---------- */
+/* ---------- The phone's frame around YouTube (transparent ONLY while a live video hole is open) ---------- */
 
-.handset.is-ipad.on-youtube {
+.handset.is-ipad.on-youtube-hole {
   background: none;
   box-shadow:
     inset 0 0 0 1.5px rgb(255 255 255 / 0.22),
     inset 0 0 0 14px #16171b;
 }
 
-.handset.on-youtube:not(.is-ipad) {
+.handset.on-youtube-hole:not(.is-ipad) {
   background: none;
   box-shadow:
     inset 0 0 0 1.5px rgb(255 255 255 / 0.18),
     inset 0 0 0 7px #1b1c20;
 }
 
-.handset-screen.on-youtube {
+.handset-screen.on-youtube-hole {
   background: transparent;
-  color: #f1f1f1;
 }
 
-.handset-screen.on-youtube .ios-status {
-  background: #0f0f0f;
-}
-
-.handset.appearance-light .handset-screen.on-youtube {
-  color: #0f0f0f;
-}
-
-.handset.appearance-light .handset-screen.on-youtube .ios-status {
-  background: #ffffff;
+.handset.appearance-light .handset-screen.on-youtube-hole {
+  background: transparent;
 }
 
 .ios-icon-youtube {
@@ -126,6 +118,10 @@
   padding: 0 8px 0 4px;
   background: var(--yt-bar);
   border-bottom: 1px solid var(--yt-line);
+}
+
+.yt-app .yt-header[hidden] {
+  display: none;
 }
 
 .yt-app .yt-back {
@@ -812,4 +808,151 @@
 
 .handset:not(.is-ipad) .yt-vol-step {
   display: none;
+}
+
+/* ---------- Watch screen (video + info + Up Next scrolling below, like YouTube mobile) ---------- */
+
+.yt-app .yt-watch {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: transparent;
+}
+
+.yt-app .yt-now-min {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--yt-raised);
+  color: var(--yt-text);
+  cursor: pointer;
+}
+
+.yt-app .yt-now-min svg {
+  width: 18px;
+  height: 18px;
+}
+
+.yt-app .yt-now-min:active {
+  background: var(--yt-raised-hover);
+  transform: scale(0.92);
+}
+
+.yt-app .yt-watch-next {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  padding: 10px 12px 36px;
+  background: var(--yt-bg);
+  scrollbar-width: none;
+}
+
+.yt-app .yt-watch-next::-webkit-scrollbar {
+  display: none;
+}
+
+/* ---------- Floating corner miniplayer (Picture-in-Picture over Home/Browse) ---------- */
+
+.yt-app .yt-mini {
+  position: absolute;
+  right: 10px;
+  bottom: 24px;
+  z-index: 12;
+  width: 168px;
+  aspect-ratio: 16 / 9;
+  border-radius: 12px;
+  overflow: hidden;
+  background: transparent;
+  box-shadow:
+    0 8px 24px rgb(0 0 0 / 0.52),
+    0 0 0 1px rgb(255 255 255 / 0.16);
+  cursor: pointer;
+}
+
+.handset.is-ipad .yt-mini {
+  width: 236px;
+  right: 14px;
+  bottom: 26px;
+}
+
+.yt-app .yt-mini.is-remote {
+  background: #000;
+}
+
+.yt-app .yt-mini-poster {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: #000;
+}
+
+.yt-app .yt-mini-controls {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 6px;
+  background: linear-gradient(180deg, rgb(0 0 0 / 0.48) 0%, transparent 50%);
+}
+
+.yt-app .yt-mini-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.6);
+  color: #fff;
+  cursor: pointer;
+}
+
+.handset.is-ipad .yt-mini-btn {
+  width: 32px;
+  height: 32px;
+}
+
+.yt-app .yt-mini-btn svg {
+  width: 15px;
+  height: 15px;
+}
+
+.handset.is-ipad .yt-mini-btn svg {
+  width: 17px;
+  height: 17px;
+}
+
+.yt-app .yt-mini-btn:active {
+  background: rgb(0 0 0 / 0.82);
+  transform: scale(0.92);
+}
+
+.yt-app .yt-mini-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: rgb(255 255 255 / 0.25);
+  pointer-events: none;
+}
+
+.yt-app .yt-mini-bar-fill {
+  width: 100%;
+  height: 100%;
+  background: var(--yt-red);
+  transform-origin: left center;
 }

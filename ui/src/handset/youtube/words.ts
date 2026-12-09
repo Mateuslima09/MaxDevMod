@@ -22,6 +22,8 @@ export interface Words {
   noResults: string
   loadMore: string
   closeVideo: string
+  minimize: string
+  expandVideo: string
   next: string
   play: string
   pause: string
@@ -66,6 +68,8 @@ export const WORDS: Record<'en' | 'pt', Words> = {
     noResults: 'No videos found.',
     loadMore: 'Load more',
     closeVideo: 'Close video',
+    minimize: 'Minimize video',
+    expandVideo: 'Open video',
     next: 'Next video',
     play: 'Play',
     pause: 'Pause',
@@ -108,6 +112,8 @@ export const WORDS: Record<'en' | 'pt', Words> = {
     noResults: 'Nenhum vídeo encontrado.',
     loadMore: 'Carregar mais',
     closeVideo: 'Fechar vídeo',
+    minimize: 'Minimizar vídeo',
+    expandVideo: 'Abrir vídeo',
     next: 'Próximo vídeo',
     play: 'Tocar',
     pause: 'Pausar',

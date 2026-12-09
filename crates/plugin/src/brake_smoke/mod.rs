@@ -83,9 +83,10 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
     let dirt_active = !paused && crate::dirt::has_visible_surface_fx();
     let wap_active = !paused && crate::wash_mode::is_active();
     let flashlight_active = !paused && crate::flashlight_mode::is_active();
+    let hose_active = !paused && crate::hose_minigame::is_active();
     // The cab's ceiling light: the depth and the G-buffer kept while it's on (it's drawn in the cab view below).
     let cab_light_on = !paused && crate::cab_light::is_on();
-    if !smoke_enabled && !dirt_active && !wap_active && !flashlight_active && !cab_light_on {
+    if !smoke_enabled && !dirt_active && !wap_active && !flashlight_active && !hose_active && !cab_light_on {
         deactivate();
         return;
     }
@@ -120,6 +121,7 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
         && (dirt_active
             || wap_active
             || flashlight_active
+            || hose_active
             || cab_light_on
             || truck_intensity > 0.0
             || trailer_intensity > 0.0
@@ -156,7 +158,9 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
         *SAVED_DEPTH.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 
-    if paused || (sim.particles.is_empty() && !dirt_active && !wap_active && !flashlight_active && !cab_light_on) {
+    if paused
+        || (sim.particles.is_empty() && !dirt_active && !wap_active && !flashlight_active && !hose_active && !cab_light_on)
+    {
         WORLD_VOTES.lock().unwrap_or_else(|e| e.into_inner()).clear();
         VEHICLE_VOTES.lock().unwrap_or_else(|e| e.into_inner()).clear();
         clear_unit_mvs();
@@ -505,6 +509,12 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
                 crate::flashlight_mode::render_torch_on_present(sc, &frame);
             }
         }
+    }
+
+    // 3D Hose Coupling / Uncoupling Minigame (lateral closeup 3D spiral hoses + HUD).
+    if hose_active {
+        // SAFETY: live swapchain on the game's render thread inside Present.
+        unsafe { crate::hose_minigame::render_frame(swapchain, &rot, &proj, cam, daylight) };
     }
 
     // 1st-person WAP pressure-washer overlay (3D lance, high-pressure water jet, impact spray & HUD progress).

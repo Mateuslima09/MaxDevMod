@@ -238,10 +238,11 @@ let previaConfig = {
     volumeUp: { key: 51, withInteractionKey: true }, volumeDown: { key: 49, withInteractionKey: true },
     playPause: { key: 50, withInteractionKey: true }, phone: { key: 52, withInteractionKey: true, pad: { button: 16777220, device: 203702381 } },
     character: { key: 53, withInteractionKey: true }, hints: { key: 54, withInteractionKey: true },
-    roughRoad: { key: 55, withInteractionKey: true },
+    roughRoad: { key: 55, withInteractionKey: true }, backpack: { key: 73, withInteractionKey: false },
   },
   character: { enabled: true, key: 119, hints: true },
-  cursorSize: "small", brakeFade: true, brakeSmoke: true, brakeHud: true, gearHud: { enabled: true }, suspensionAuto: true,
+  cursorSize: "small", brakeFade: true, brakeSmoke: true, brakeHud: true, gearHud: { enabled: true }, suspensionAuto: true, diagnostics: false,
+  hintsItems: { getOut: true, screen: true, phone: true, character: true, backpack: true, hideBar: true },
 };
 
 // Na prévia, a instalação anda sozinha pelas 8 etapas, com os mesmos eventos do Launcher real.

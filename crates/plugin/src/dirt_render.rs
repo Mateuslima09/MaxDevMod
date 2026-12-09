@@ -127,6 +127,12 @@ pub fn set_material_near(near: bool) {
 
 /// Sets (or clears) the currently bound vehicle piece during the G-buffer pass.
 pub fn set_current_piece(piece: Option<ActivePiece>) {
+    if piece.is_none() && !HAS_ACTIVE_PIECE.load(Ordering::Relaxed) {
+        if MATERIAL_NEAR.load(Ordering::Relaxed) {
+            MATERIAL_NEAR.store(false, Ordering::Release);
+        }
+        return;
+    }
     if let Some(p) = piece.as_ref() {
         *LAST_INV_PROJ.lock().unwrap_or_else(|e| e.into_inner()) = Some(p.inv_proj);
     }
@@ -2719,8 +2725,10 @@ unsafe fn tag_current_draw_inner(context_raw: *mut c_void, draw_fn: impl FnOnce(
     let matched = if INSTANCED_DRAW.swap(false, Ordering::AcqRel) {
         crate::dirt_trace::note_instances(1);
         None
-    } else {
+    } else if HAS_ACTIVE_PIECE.load(Ordering::Relaxed) {
         *CURRENT_PIECE.lock().unwrap_or_else(|e| e.into_inner())
+    } else {
+        None
     };
     // SAFETY: live immediate context on the render thread inside DrawIndexed*.
     unsafe {
@@ -2734,11 +2742,14 @@ unsafe fn tag_current_draw_inner(context_raw: *mut c_void, draw_fn: impl FnOnce(
         let (piece, by_material) = match matched {
             Some(piece) => (piece, false),
             None => {
+                if !crate::dirt_probe::has_learned_materials() {
+                    return Some(K::MatRefused);
+                }
                 let mut ps: Option<ID3D11PixelShader> = None;
                 context.PSGetShader(&mut ps, None, None);
                 let raw = ps.as_ref().map_or(0, |p| p.as_raw() as usize);
-                let Some(inv_proj) = *LAST_INV_PROJ.lock().unwrap_or_else(|e| e.into_inner()) else { return Some(K::NoProjection) };
                 let Some(wheel) = crate::dirt_probe::vehicle_material(raw) else { return Some(K::MatRefused) };
+                let Some(inv_proj) = *LAST_INV_PROJ.lock().unwrap_or_else(|e| e.into_inner()) else { return Some(K::NoProjection) };
                 material_wheel = wheel;
                 let identity = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
                 (ActivePiece { unit_idx: 0, is_wheel: false, inv_piece_mv: identity, inv_proj }, true)

@@ -478,7 +478,10 @@ pub unsafe fn on_vs_constant_buffers1(
     if raw.is_null() || !(8..=CAB_CONSTANTS).contains(&constants) {
         return;
     }
-    STATS.lock().unwrap_or_else(|e| e.into_inner()).blocks += 1;
+    let diag = crate::bridge::diagnostics_on();
+    if diag {
+        STATS.lock().unwrap_or_else(|e| e.into_inner()).blocks += 1;
+    }
     let order = ORDER.fetch_add(1, Ordering::Relaxed);
     let (window, budget) = if gbuffer_only() { (0, READS_PER_FRAME) } else { (WINDOW.load(Ordering::Relaxed), BUDGET.load(Ordering::Relaxed)) };
     if order < window || READS.fetch_add(1, Ordering::Relaxed) >= budget {
@@ -498,10 +501,14 @@ pub unsafe fn on_vs_constant_buffers1(
         numbers
     };
     let miss = cab_miss(&numbers, [0.0; 3]);
-    let mut stats = STATS.lock().unwrap_or_else(|e| e.into_inner());
-    stats.read += 1;
+    if diag {
+        let mut stats = STATS.lock().unwrap_or_else(|e| e.into_inner());
+        stats.read += 1;
+        if let Some(m) = miss {
+            stats.nearest = stats.nearest.min(m);
+        }
+    }
     let Some(miss) = miss else { return };
-    stats.nearest = stats.nearest.min(miss);
     // Only a block seen through a camera's lens: not one of the screen-wide passes, whose blocks are plain too (owner
     // 2026-11-20, fourth test: the screen followed one with no turn at all and went out of sight).
     if !seen_through_lens(&numbers) {
@@ -512,8 +519,9 @@ pub unsafe fn on_vs_constant_buffers1(
     if miss > FOLLOW_FARTHEST || (miss > HEAD_NEAR && !follows && !at_offset(&numbers, offset) && !seat_moved()) {
         return;
     }
-    stats.cab += 1;
-    drop(stats);
+    if diag {
+        STATS.lock().unwrap_or_else(|e| e.into_inner()).cab += 1;
+    }
     FIRST_CAB.fetch_min(order, Ordering::Relaxed);
     let key: [i32; 12] = std::array::from_fn(|i| (numbers[i] * 100.0).round() as i32);
     let mut votes = VOTES.lock().unwrap_or_else(|e| e.into_inner());
@@ -533,23 +541,50 @@ fn diagnose(_cab: &M4, _near: &[[f32; 32]], _presents: u64) {}
 /// outside cameras (orbit, chase, roof, bumper, wheel) sit farther than this.
 const CAB_CAMERA_MAX_DIST: f64 = 1.4;
 
-/// Whether the game's camera is physically outside the cab (farther than [`CAB_CAMERA_MAX_DIST`] from the driver's
-/// head in world space). Returns `false` if the camera or truck position isn't known yet.
-fn camera_outside_cab() -> bool {
-    let Some(camera) = crate::camera::position() else { return false };
-    let truck = crate::telemetry::truck();
-    if truck.position == [0.0, 0.0, 0.0] {
+/// Whether `camera` (world space) is outside the cab: farther than [`CAB_CAMERA_MAX_DIST`] from the driver's
+/// default head position, OR leaned outward past the driver's side window (> 0.28 m beyond default head X).
+fn is_camera_outside(
+    camera: [f32; 3],
+    truck_pos: [f64; 3],
+    heading_turns: f32,
+    pitch_turns: f32,
+    roll_turns: f32,
+    head_default: [f32; 3],
+) -> bool {
+    if truck_pos == [0.0, 0.0, 0.0] {
         return false;
     }
     let turn = |t: f32| f64::from(t) * std::f64::consts::TAU;
-    let (heading, pitch, roll) = (turn(truck.heading), turn(truck.pitch), turn(truck.roll));
-    let [mut x, mut y, mut z] = truck.head.map(f64::from);
+    let (heading, pitch, roll) = (turn(heading_turns), turn(pitch_turns), turn(roll_turns));
+    let [mut x, mut y, mut z] = head_default.map(f64::from);
     (x, y) = (x * roll.cos() - y * roll.sin(), x * roll.sin() + y * roll.cos());
     (y, z) = (y * pitch.cos() - z * pitch.sin(), y * pitch.sin() + z * pitch.cos());
     (x, z) = (x * heading.cos() + z * heading.sin(), -x * heading.sin() + z * heading.cos());
-    let head_world = [x + truck.position[0], y + truck.position[1], z + truck.position[2]];
-    let dist_sq: f64 = camera.iter().zip(head_world).map(|(&c, h)| (f64::from(c) - h).powi(2)).sum();
-    dist_sq > CAB_CAMERA_MAX_DIST * CAB_CAMERA_MAX_DIST
+    let head_world = [x + truck_pos[0], y + truck_pos[1], z + truck_pos[2]];
+    let [mut dx, mut dy, mut dz] = [
+        f64::from(camera[0]) - head_world[0],
+        f64::from(camera[1]) - head_world[1],
+        f64::from(camera[2]) - head_world[2],
+    ];
+    let dist_sq = dx * dx + dy * dy + dz * dz;
+    if dist_sq > CAB_CAMERA_MAX_DIST * CAB_CAMERA_MAX_DIST {
+        return true;
+    }
+    // Undo truck rotation (R_z(-roll) * R_x(-pitch) * R_y(-heading)) into truck-local axes.
+    // Using `head_default` (NOT live leaning `truck.head`) so leaning out the driver's window shows up in `dx`.
+    (dx, dz) = (dx * heading.cos() - dz * heading.sin(), dx * heading.sin() + dz * heading.cos());
+    dy = dy * pitch.cos() + dz * pitch.sin();
+    dx = dx * roll.cos() + dy * roll.sin();
+    head_default[0].abs() > 0.1 && (dx * f64::from(head_default[0].signum())) > 0.28
+}
+
+/// Whether the game's camera is physically outside the cab (farther than [`CAB_CAMERA_MAX_DIST`] from the driver's
+/// default head in world space, OR leaned out past the driver's side window). Returns `false` if unavailable.
+fn camera_outside_cab() -> bool {
+    let Some(camera) = crate::camera::position() else { return false };
+    let truck = crate::telemetry::truck();
+    let head = crate::telemetry::head_default();
+    is_camera_outside(camera, truck.position, truck.heading, truck.pitch, truck.roll, head)
 }
 
 /// Whether the cab was last found away from the head (the seat moved): blocks that far are counted then,
@@ -1189,6 +1224,9 @@ static SEEN_AT: Mutex<[f32; 3]> = Mutex::new([0.0; 3]);
 
 /// Every 10 s while on: what the draws gave (for telling, from the log, why it doesn't show).
 fn log_stats(presents: u64, found: bool) {
+    if !crate::bridge::diagnostics_on() {
+        return;
+    }
     let mut stats = STATS.lock().unwrap_or_else(|e| e.into_inner());
     stats.frames += u64::from(found);
     if presents % 600 != 0 {
@@ -1634,6 +1672,32 @@ fn blob_bytes(blob: &ID3DBlob) -> &[u8] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn leaning_out_driver_window_marks_camera_outside_cab() {
+        let truck_pos = [1000.0, 20.0, -500.0];
+        let heading = 0.37f32;
+        let pitch = -0.02f32;
+        let roll = 0.01f32;
+        let head = [-0.72f32, 2.68, -1.81]; // LHD truck
+        let to_world = |[mut x, mut y, mut z]: [f64; 3]| -> [f32; 3] {
+            let (h, p, r) = (
+                f64::from(heading) * std::f64::consts::TAU,
+                f64::from(pitch) * std::f64::consts::TAU,
+                f64::from(roll) * std::f64::consts::TAU,
+            );
+            (x, y) = (x * r.cos() - y * r.sin(), x * r.sin() + y * r.cos());
+            (y, z) = (y * p.cos() - z * p.sin(), y * p.sin() + z * p.cos());
+            (x, z) = (x * h.cos() + z * h.sin(), -x * h.sin() + z * h.cos());
+            [(x + truck_pos[0]) as f32, (y + truck_pos[1]) as f32, (z + truck_pos[2]) as f32]
+        };
+        // Normal seated camera inside the cab
+        assert!(!is_camera_outside(to_world([-0.72, 2.68, -1.81]), truck_pos, heading, pitch, roll, head));
+        // Leaning right toward the middle of the cab (still inside!)
+        assert!(!is_camera_outside(to_world([-0.30, 2.68, -1.81]), truck_pos, heading, pitch, roll, head));
+        // Leaning out the left driver's window (-0.50 m further left)
+        assert!(is_camera_outside(to_world([-1.22, 2.68, -1.81]), truck_pos, heading, pitch, roll, head));
+    }
 
     #[test]
     fn its_shaders_compile() {

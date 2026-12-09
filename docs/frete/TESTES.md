@@ -297,3 +297,22 @@ da carreta, girando a manivela, igual na vida real". O jogo só faz o engate/des
 - Nos **pés da carreta** o personagem **não agacha** mais: fica parado em pé enquanto gira.
 - [ ] A trava faz o estalo e a manivela faz a catraca, clique a clique?
 - [ ] Nos pés o personagem fica em pé?
+
+
+## Nota Fiscal DANFE realista na prancheta (2026-12-07)
+
+A nota fiscal do frete agora aparece como uma **DANFE brasileira real** presa em uma **prancheta de madeira com presilha metálica**, trazendo automaticamente todos os dados do frete do jogo (remetente, cidade de saída, destinatário, cidade de destino, carga, peso, distância, valor do frete e caminhão):
+
+- [ ] **Coleta (conferente):** abrir a prancheta mostra a DANFE completa com os dados reais do frete; assinar com o mouse e clicar em **Assinar** bate o **carimbo CONFERIDO / LIBERADO** com som e libera o botão **Coletar a nota fiscal**.
+- [ ] **Entrega (destinatário):** mostra o canhoto destacável no topo + assinatura do motorista salva; ao clicar em **Entregar ao destinatário**, o recebedor assina no canhoto e no quadro de recebimento (**sem carimbo na entrega**) e libera o botão **Coletar o canhoto**.
+
+
+## Minigame 3D de Engate e Desengate de Mangueiras (2026-12-07)
+
+O engate e desengate manual agora exigem conectar/desconectar as **3 mangueiras em 3D** (Vermelha · Emergência, Amarela · Freio de Serviço e Cabo Elétrico) na visão lateral aproximada entre a cabine e a carreta:
+
+- [ ] **Engate:** após travar a quinta roda e recolher os pés de apoio, a câmera aproxima suavemente para a visão lateral entre a cabine e a carreta; a carreta **só engata** após conectar as 3 mangueiras.
+- [ ] **Interação pelo mouse:** clicar e segurar na ponta de cada mangueira espiralada, arrastar até o conector correspondente na carreta (o anel fica verde ao alinhar) e soltar para travar com animação e som.
+- [ ] **Precisão e retorno:** soltar no conector de cor errada ou desalinhado toca som de erro e devolve a mangueira suavemente à posição de descanso.
+- [ ] **Desengate:** ao puxar a trava para desengatar a carreta, abre o minigame de desengate; segurar e puxar cada conector para trás destrava com som de ar/clique e **só após desconectar as 3** a carreta desengata.
+- [ ] **Cancelar (ESC):** apertar `ESC` no meio do minigame volta a câmera sem engatar/desengatar a carreta.

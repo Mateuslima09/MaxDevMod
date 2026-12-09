@@ -121,6 +121,8 @@ pub enum Keybind {
     /// Emergency rough-road suspension trigger: immediately lifts into rough-road mode and automatically lowers back
     /// once smooth pavement is detected (owner 2026-11-22).
     RoughRoad = 6,
+    /// Opens or closes the driver's backpack (and cabin glovebox while inside the truck; owner 2026-12-08).
+    Backpack = 7,
 }
 
 impl Keybind {
@@ -132,10 +134,11 @@ impl Keybind {
         Keybind::Character,
         Keybind::Hints,
         Keybind::RoughRoad,
+        Keybind::Backpack,
     ];
 }
 
-pub const KEYBIND_COUNT: usize = 7;
+pub const KEYBIND_COUNT: usize = 8;
 
 /// A keybind as the bridge carries it: its key's virtual-key code, and whether it's pressed while holding the
 /// interaction key (using the screen) rather than alone.

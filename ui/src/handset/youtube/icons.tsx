@@ -59,6 +59,12 @@ export const ChevronLeftIcon = () => (
   </svg>
 )
 
+export const ChevronDownIcon = () => (
+  <svg {...line} strokeWidth={2.6}>
+    <path d="M4.5 8.5 12 16l7.5-7.5" />
+  </svg>
+)
+
 export const SpeakerIcon = ({ level }: { level: 0 | 1 | 2 }) => (
   <svg {...line}>
     <path d="M11 5 6 9H3v6h3l5 4V5Z" fill="currentColor" />

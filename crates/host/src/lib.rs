@@ -357,6 +357,8 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
     host.phone_width.store(phone_dims.0, Ordering::Release);
     host.phone_height.store(phone_dims.1, Ordering::Release);
     let mut handset_shown = false;
+    let mut handset_backpack = false;
+    let mut last_on_foot = false;
     // The phone's Câmera aiming (gallery.rs; the plugin's photo_camera.rs): the phone put away for the player to
     // frame the game's view, since when; the plugin's photos' state as last seen; the photos made JPGs off this
     // thread, told to the phone as they're ready.
@@ -386,6 +388,8 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
     let mut handset_paper: Option<u32> = None;
     // When a paper asked for with the phone away is shown (`PAPER_REVEAL` after the page was told).
     let mut paper_reveal: Option<Instant> = None;
+    // Same brief reveal delay for the standalone Backpack overlay so the phone home screen never flashes for a frame.
+    let mut backpack_reveal: Option<Instant> = None;
     // The fuel filled by hand, to pay at the pump's attendant (the plugin's `fuel_bill`), shown on the phone's
     // Nupay until it's paid or put down.
     let mut handset_bill: Option<westplay_shared::FuelBill> = None;
@@ -748,13 +752,28 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
             && Instant::now() >= at
         {
             paper_reveal = None;
-            if handset_paper.is_some() {
+            if handset_paper.is_some() || handset_bill.is_some() {
                 let _ = handset.show(true);
                 host.phone_shown.store(westplay_shared::PHONE_PAPER, Ordering::Release);
             }
         }
+        if let (Some(at), Some(handset)) = (backpack_reveal, &handset)
+            && Instant::now() >= at
+        {
+            backpack_reveal = None;
+            if handset_backpack && handset_shown {
+                let _ = handset.show(true);
+                let shown = if last_on_foot {
+                    westplay_shared::PHONE_BACKPACK_RIGHT
+                } else {
+                    westplay_shared::PHONE_PAPER
+                };
+                host.phone_shown.store(shown, Ordering::Release);
+            }
+        }
         // The fuel's bill asked for at the pump's attendant (the plugin's), or taken back: the phone shows it as the
-        // paper is (large, with the mouse), on Nupay; then the phone as it was.
+        // paper is (large, with the mouse), on the MaxDevMod Pay machine; delayed by `PAPER_REVEAL` when the phone
+        // was away so the phone home screen never flashes for a frame before the card machine renders.
         let bill = bridge.bridge().plugin.fuel_bill.read().filter(|bill| bill.id != 0);
         if bill != handset_bill
             && let Some(handset) = &handset
@@ -763,9 +782,14 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
             handset_peek = None;
             let _ = handset.post_json(&bill_message(bill.as_ref()));
             let large = bill.is_some() || handset_paper.is_some();
-            let _ = handset.show(large || handset_shown);
-            let shown = if large { westplay_shared::PHONE_PAPER } else { u32::from(handset_shown) };
-            host.phone_shown.store(shown, Ordering::Release);
+            if bill.is_some() && !handset_shown && handset_paper.is_none() {
+                paper_reveal = Some(Instant::now() + PAPER_REVEAL);
+            } else {
+                paper_reveal = None;
+                let _ = handset.show(large || handset_shown);
+                let shown = if large { westplay_shared::PHONE_PAPER } else { u32::from(handset_shown) };
+                host.phone_shown.store(shown, Ordering::Release);
+            }
             if let Some(app) = &tiktok {
                 let _ = app.out(handset_shown && !large);
             }
@@ -989,7 +1013,8 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
             } else {
                 HANDSET_SENSITIVITY
             };
-            handset_pointer.set_sensitivity(interaction.sensitivity.get() * phone_scale);
+            let bp_scale = if handset_backpack { 0.68 } else { 1.0 };
+            handset_pointer.set_sensitivity(interaction.sensitivity.get() * phone_scale * bp_scale);
             host.interaction_key.store(interaction.key.virtual_key(), Ordering::Release);
             let toggle = interaction.mode == settings::InteractionMode::Toggle;
             host.interaction_toggle.store(u32::from(toggle), Ordering::Release);
@@ -1124,6 +1149,8 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                     | fade_settings.brake_hud_layout.pack(),
                 Ordering::Release,
             );
+            host.diagnostics.store(u32::from(fade_settings.diagnostics), Ordering::Release);
+            host.hints_mask.store(fade_settings.hints_items.mask(), Ordering::Release);
             // The phone told once as the brake weakens and once as it's gone (owner 2026-11-21), again only once
             // it has all come back.
             if strength >= 0.999 {
@@ -1215,11 +1242,17 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                     }
                     // The phone's is the host's own: out, or put away.
                     // (Not while a paper to sign is in its frame.)
-                    (Keybind::Phone | Keybind::Character, None) if handset_paper.is_some() || handset_bill.is_some() => {}
+                    (Keybind::Phone | Keybind::Character | Keybind::Backpack, None) if handset_paper.is_some() || handset_bill.is_some() => {}
                     (Keybind::Phone, None) => {
                         if let Some(handset) = &handset {
                             // Its key while only its top shows (a notification): out, whole.
-                            handset_shown = !handset_shown;
+                            if handset_backpack {
+                                handset_backpack = false;
+                                let _ = handset.post_json(r#"{"type":"backpackOverlay","open":false}"#);
+                                handset_shown = true;
+                            } else {
+                                handset_shown = !handset_shown;
+                            }
                             handset_peek = None;
                             let _ = handset.show(handset_shown);
                             host.phone_shown.store(u32::from(handset_shown), Ordering::Release);
@@ -1247,6 +1280,10 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                     // person, without leaving the game"). The phone's own key puts it away.
                     (Keybind::Character, None) => {
                         if let Some(handset) = &handset {
+                            if handset_backpack {
+                                handset_backpack = false;
+                                let _ = handset.post_json(r#"{"type":"backpackOverlay","open":false}"#);
+                            }
                             if !handset_shown {
                                 handset_shown = true;
                                 handset_peek = None;
@@ -1258,6 +1295,63 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                             }
                             let _ = handset.post_json(r#"{"type":"openApp","app":"character"}"#);
                             log!("[handset] out on Personagem");
+                        }
+                    }
+                    // Opens or closes the standalone Backpack / Glovebox HUD overlay (NO phone frame; owner 2026-12-08).
+                    (Keybind::Backpack, None) => {
+                        if let Some(handset) = &handset {
+                            if handset_shown && handset_backpack {
+                                handset_shown = false;
+                                handset_backpack = false;
+                                backpack_reveal = None;
+                                let _ = handset.post_json(r#"{"type":"backpackOverlay","open":false}"#);
+                                let _ = handset.show(false);
+                                host.phone_shown.store(0, Ordering::Release);
+                                if let Some(app) = &tiktok {
+                                    let _ = app.out(false);
+                                }
+                                let interaction = config.settings.get().interaction;
+                                let phone_scale = if phone_dims.0 > westplay_shared::PHONE_WIDTH {
+                                    HANDSET_SENSITIVITY * 1.35
+                                } else {
+                                    HANDSET_SENSITIVITY
+                                };
+                                handset_pointer.set_sensitivity(interaction.sensitivity.get() * phone_scale);
+                                log!("[handset] Mochila overlay closed");
+                            } else {
+                                let was_away = !handset_shown;
+                                handset_shown = true;
+                                handset_backpack = true;
+                                handset_peek = None;
+                                let _ = handset.post_json(
+                                    &serde_json::json!({ "type": "onFoot", "on": last_on_foot }).to_string(),
+                                );
+                                let _ = handset.post_json(r#"{"type":"backpackOverlay","open":true}"#);
+                                if let Some(app) = &tiktok {
+                                    let _ = app.out(false);
+                                }
+                                let interaction = config.settings.get().interaction;
+                                let phone_scale = if phone_dims.0 > westplay_shared::PHONE_WIDTH {
+                                    HANDSET_SENSITIVITY * 1.35
+                                } else {
+                                    HANDSET_SENSITIVITY
+                                };
+                                handset_pointer.set_sensitivity(interaction.sensitivity.get() * phone_scale * 0.68);
+                                if was_away {
+                                    // Delay reveal by PAPER_REVEAL so the phone home screen never flashes for a frame.
+                                    backpack_reveal = Some(Instant::now() + PAPER_REVEAL);
+                                } else {
+                                    backpack_reveal = None;
+                                    let _ = handset.show(true);
+                                    let shown = if last_on_foot {
+                                        westplay_shared::PHONE_BACKPACK_RIGHT
+                                    } else {
+                                        westplay_shared::PHONE_PAPER
+                                    };
+                                    host.phone_shown.store(shown, Ordering::Release);
+                                }
+                                log!("[handset] Mochila overlay open (on_foot={last_on_foot})");
+                            }
                         }
                     }
                     // Emergency rough-road suspension trigger (owner 2026-11-22): lifts into rough-road mode and
@@ -1518,6 +1612,27 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                         let message = serde_json::json!({ "type": "galleryUsed", "plate": plate, "answer": "ok" });
                         let _ = handset.post_json(&message.to_string());
                     }
+                }
+                Ok(HandsetMessage::CloseBackpack) => {
+                    if handset_backpack {
+                        handset_backpack = false;
+                        handset_shown = false;
+                        backpack_reveal = None;
+                        if let Some(handset) = &handset {
+                            let _ = handset.show(false);
+                        }
+                        host.phone_shown.store(0, Ordering::Release);
+                        log!("[handset] Mochila overlay closed by button");
+                    }
+                }
+                Ok(HandsetMessage::PoliceInspection { on }) => {
+                    host.police_inspection.store(if on { 1 } else { 2 }, Ordering::Release);
+                    log!("[handset] Fiscalização na balança: {}", if on { "ON" } else { "OFF" });
+                }
+                Ok(HandsetMessage::PoliceTrigger) => {
+                    host.police_inspection.store(1, Ordering::Release);
+                    host.police_trigger.fetch_add(1, Ordering::AcqRel);
+                    log!("[handset] Fiscalização na balança acionada manualmente");
                 }
                 Ok(HandsetMessage::Ready) => {
                     if let (Some(handset), Some(_)) = (&handset, handset_paper) {
@@ -2212,7 +2327,8 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                         } else {
                             HANDSET_SENSITIVITY
                         };
-                        handset_pointer.set_sensitivity(interaction.sensitivity.get() * phone_scale);
+                        let bp_scale = if handset_backpack { 0.68 } else { 1.0 };
+            handset_pointer.set_sensitivity(interaction.sensitivity.get() * phone_scale * bp_scale);
                         if let (Some(built), Some(layers)) = (pipeline.as_mut(), phone_layers.as_ref()) {
                             host.phone_generation.store(0, Ordering::Release);
                             built.phone = None;
@@ -3149,6 +3265,40 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
             // On foot (the plugin's Modo Personagem) or camera physically far from the driver's head (> 1.4 m):
             // outside the cab, even if a floating screen or through-window draw stamped `cab_frame`/`screen_frame`.
             let on_foot = plugin.on_foot.load(Ordering::Acquire) == 1;
+            let on_foot_changed = on_foot != last_on_foot;
+            if on_foot_changed {
+                last_on_foot = on_foot;
+                let msg = serde_json::json!({ "type": "onFoot", "on": on_foot }).to_string();
+                if let Some(handset) = &handset {
+                    let _ = handset.post_json(&msg);
+                }
+            }
+            // Auto-close the Backpack overlay when:
+            // - entering the game menu (`paused`),
+            // - entering or exiting the truck (`on_foot_changed`),
+            // - running on foot (`on_foot` + Shift held).
+            if handset_backpack {
+                let running_on_foot = on_foot
+                    && unsafe {
+                        windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(0x10) < 0
+                    };
+                if paused || on_foot_changed || running_on_foot {
+                    handset_backpack = false;
+                    handset_shown = false;
+                    backpack_reveal = None;
+                    if let Some(handset) = &handset {
+                        let _ = handset.post_json(r#"{"type":"backpackOverlay","open":false}"#);
+                        let _ = handset.show(false);
+                    }
+                    host.phone_shown.store(0, Ordering::Release);
+                    log!(
+                        "[handset] Mochila auto-closed (paused={}, on_foot_changed={}, running={})",
+                        paused,
+                        on_foot_changed,
+                        running_on_foot
+                    );
+                }
+            }
             let far_from_head = camera::Camera::is_far_from_head(telemetry);
             let outside =
                 camera.outside_or_far(truck.id.as_str(), cab_drawn, game_frame, effective_electrics, paused, far_from_head)

@@ -1096,6 +1096,8 @@ enum Coupling {
     /// A step by hand in the app since (the lock pulled or pushed, the legs cranked: its `NOTE_…` kind), answered
     /// done or put down.
     Minigame(u32, Instant),
+    /// 3D Hose Coupling/Uncoupling Minigame (`hose_minigame`): required before coupling or uncoupling completes.
+    Hoses(crate::hose_minigame::HoseMode),
     /// Down at the fifth wheel since.
     Kneeling(Instant),
     /// The game's `attach` held since.
@@ -1943,22 +1945,31 @@ pub(super) unsafe fn frame(state: &mut State) {
             if done == kind {
                 match kind {
                     NOTE_LOCK_PULL => {
-                        attach(freight, true);
-                        log!("freight: the fifth wheel's lock pulled: uncoupling");
+                        // Require disconnecting the 3 trailer hoses in the 3D minigame before uncoupling.
+                        super::KNEELING.store(false, Ordering::Release);
+                        super::WORKING.store(false, Ordering::Release);
+                        let view_side = super::world_position()
+                            .map_or(-1.0, |p| in_vehicle(truck.position, truck.heading, p)[0]);
+                        crate::hose_minigame::enter(crate::hose_minigame::HoseMode::Disconnect, view_side, None);
+                        freight.coupling = Some(Coupling::Hoses(crate::hose_minigame::HoseMode::Disconnect));
+                        log!("freight: fifth wheel lock pulled -> opening 3D hose disconnect minigame");
                     }
                     NOTE_LOCK_PUSH => {
-                        up();
-                        freight.locked = true;
-                        freight.coupling = None;
-                        super::steps::door(super::steps::Door::Shut, 0.0);
-                        to_say = Some(Say::LockedRaiseLegs);
-                        log!("freight: the fifth wheel's lock pushed: the legs to raise next");
+                        // Require connecting the 3 trailer hoses right when coupling at the fifth wheel
+                        // (before raising the trailer's landing legs).
+                        super::KNEELING.store(false, Ordering::Release);
+                        super::WORKING.store(false, Ordering::Release);
+                        let view_side = super::world_position()
+                            .map_or(-1.0, |p| in_vehicle(truck.position, truck.heading, p)[0]);
+                        crate::hose_minigame::enter(crate::hose_minigame::HoseMode::Connect, view_side, None);
+                        freight.coupling = Some(Coupling::Hoses(crate::hose_minigame::HoseMode::Connect));
+                        log!("freight: fifth wheel lock pushed -> opening 3D hose connect minigame");
                     }
                     NOTE_LEGS_UP if !trailer.connected && freight.locked => {
                         freight.locked = false;
                         freight.legs_up = true;
                         attach(freight, false);
-                        log!("freight: the legs raised: coupling");
+                        log!("freight: the legs raised (hoses already connected): coupling");
                     }
                     _ => {
                         up();
@@ -1972,6 +1983,37 @@ pub(super) unsafe fn frame(state: &mut State) {
                 up();
                 freight.coupling = None;
                 log!("freight: the step by hand ({kind}) put down: nothing done");
+            }
+        }
+        Some(Coupling::Hoses(mode)) if on_foot.is_some() => {
+            if let Some(outcome) = crate::hose_minigame::take_outcome() {
+                match outcome {
+                    crate::hose_minigame::HoseOutcome::Completed(crate::hose_minigame::HoseMode::Connect) => {
+                        super::HELD_STILL.store(false, Ordering::Release);
+                        super::KNEELING.store(false, Ordering::Release);
+                        super::WORKING.store(false, Ordering::Release);
+                        freight.locked = true;
+                        freight.coupling = None;
+                        super::steps::door(super::steps::Door::Shut, 0.0);
+                        to_say = Some(Say::LockedRaiseLegs);
+                        log!("freight: 3D hoses connected at fifth wheel -> legs to raise next");
+                    }
+                    crate::hose_minigame::HoseOutcome::Completed(crate::hose_minigame::HoseMode::Disconnect) => {
+                        super::WORKING.store(false, Ordering::Release);
+                        crate::commands::hold(crate::commands::ATTACH, true);
+                        super::steps::door(super::steps::Door::Shut, 0.0);
+                        freight.uncoupling = true;
+                        freight.coupling = Some(Coupling::Attaching(Instant::now()));
+                        log!("freight: 3D hoses disconnected -> uncoupling trailer");
+                    }
+                    _ => {
+                        super::HELD_STILL.store(false, Ordering::Release);
+                        super::KNEELING.store(false, Ordering::Release);
+                        super::WORKING.store(false, Ordering::Release);
+                        freight.coupling = None;
+                        log!("freight: 3D hose minigame ({mode:?}) cancelled -> nothing done");
+                    }
+                }
             }
         }
         Some(Coupling::Kneeling(since)) if since.elapsed() >= COUPLING_TIME => {
@@ -2006,6 +2048,7 @@ pub(super) unsafe fn frame(state: &mut State) {
             };
         }
         Some(_) if on_foot.is_none() => {
+            crate::hose_minigame::cancel();
             if let Some(bridge) = bridge
                 && (NOTE_LOCK_PULL..=NOTE_LEGS_DOWN).contains(&bridge.plugin.note_wanted.load(Ordering::Acquire))
             {

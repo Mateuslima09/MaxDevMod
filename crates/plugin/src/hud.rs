@@ -1087,6 +1087,15 @@ fn icon_sdf(u: f32, v: f32, w: f32, action: Action) -> f32 {
             // Cluster of 3 soap foam bubbles!
             ring(0.36, 0.62, 0.21).min(ring(0.64, 0.42, 0.17)).min(ring(0.42, 0.26, 0.11))
         }
+        Action::Backpack => {
+            // Backpack silhouette: body + top handle + front pocket
+            let body = box_outline(0.24, 0.24, 0.76, 0.86, 0.10);
+            let handle = line(0.38, 0.24, 0.38, 0.14)
+                .min(line(0.38, 0.14, 0.62, 0.14))
+                .min(line(0.62, 0.14, 0.62, 0.24));
+            let pocket = box_outline(0.34, 0.54, 0.66, 0.76, 0.04);
+            body.min(handle).min(pocket)
+        }
     }
 }
 

@@ -403,6 +403,12 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
 /// If one of `views[..count]` matches a tracked GPS render-target SRV, copies `views[..count]` into `out`,
 /// replaces that slot with our high-res mipmapped `HIRES_SRV`, and returns `true`.
 ///
+/// Fast atomic check before `substitute_views` so `PSSetShaderResources` skips work when hires isn't active.
+#[inline]
+pub fn wants_substitution() -> bool {
+    GPS_RT_READY.load(Ordering::Relaxed) && HIRES_SRV.load(Ordering::Relaxed) != 0
+}
+
 /// # Safety
 /// `views` must point to at least `count` readable pointer slots (the caller's D3D11 contract).
 pub unsafe fn substitute_views(count: u32, views: *const *mut c_void, out: &mut [*mut c_void; 128]) -> bool {

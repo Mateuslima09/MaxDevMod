@@ -311,3 +311,15 @@ sozinho; e faltava um aviso para pagar o frentista. Agora:
 - [ ] Com "Pagar no frentista" desligado: abastece segurando, sem aviso de pagar.
 
 Voltar atrás: arquivos `.antes-abastecer-segurando` (exe, dll, ui) no MaxDevMod e nos jogos.
+
+
+## Maquininha MaxDevMod Pay e aba Cartão no Nupay (2026-12-07)
+
+O pagamento no frentista agora usa a **maquininha MaxDevMod Pay** com cartão Nupay (Débito/Crédito), senha de 4 dígitos, sons de maquininha e cupom fiscal térmico opcional:
+
+- [ ] **Sem cartão (padrão):** abastecer e apertar **E** no frentista mostra a fala dele avisando para criar o cartão no celular (Nupay › Cartão), mantendo a conta em aberto.
+- [ ] **Criar cartão no Nupay:** abrir o celular (Alt+4) › Nupay › aba **Cartão** › criar o cartão com nome e senha de 4 dígitos (e confirmação). O cartão roxo aparece ativo.
+- [ ] **Redefinir senha:** na aba **Cartão** do Nupay, clicar em **Redefinir senha**, escolher nova senha de 4 dígitos e confirmar.
+- [ ] **Maquininha MaxDevMod Pay:** ao apertar **E** no frentista com cartão criado, abre a maquininha com logo MaxDevMod; escolher **Débito** ou **Crédito** → clicar no cartão para **inserir** (com som) → digitar a **senha de 4 dígitos** (no teclado da maquininha ou do PC) e confirmar.
+- [ ] **Senha errada:** digitar senha incorreta toca som de erro e avisa "Senha incorreta", deixando tentar de novo.
+- [ ] **Aprovação e cupom:** senha correta toca som de aprovação e pergunta se deseja imprimir o cupom; clicar em **Sim** toca som de impressora térmica e mostra o cupom realista (Via do Cliente, Posto, Diesel, litros, total, Débito/Crédito, cartão, AUT/NSU/DOC, código de barras); clicar em **Guardar cupom e concluir** (ou **Não · Concluir**) finaliza o pagamento e registra no extrato do Nupay.

@@ -1020,6 +1020,12 @@ fn to_screen(object: Option<MouseObject>, value: u32) {
         Some(MouseObject::Y) => take_mouse(0, value as i32, 0),
         Some(MouseObject::Wheel) => take_mouse(0, 0, value as i32),
         Some(MouseObject::Button(index)) => {
+            if crate::hose_minigame::is_active() {
+                if index == 0 {
+                    crate::hose_minigame::set_mouse_left(value & 0x80 != 0);
+                }
+                return;
+            }
             if let Some(pointer) = pointer_block() {
                 if value & 0x80 != 0 {
                     pointer.buttons.fetch_or(1 << index, Ordering::AcqRel);
@@ -1038,7 +1044,9 @@ fn to_screen(object: Option<MouseObject>, value: u32) {
 pub fn interaction_active() -> bool {
     // Never while the game is paused: its menu and its map are used with the mouse (owner 2026-10-21: toggled
     // on, the menu couldn't be used).
-    let active = bridge::usable() && !crate::telemetry::paused() && interaction_key_held();
+    let active = (bridge::usable() || crate::hose_minigame::is_active())
+        && !crate::telemetry::paused()
+        && interaction_key_held();
     if ACTIVE.swap(active, Ordering::AcqRel) != active {
         log!("screen interaction {}", if active { "on" } else { "off" });
         if !active {
@@ -1057,8 +1065,8 @@ pub fn interaction_active() -> bool {
 /// Whether the interaction key says the screen is used, whether or not WestPlay is on it: held, or (the
 /// player's choice) toggled on.
 fn interaction_key_held() -> bool {
-    // A paper to sign has the mouse while it's up, no key held.
-    if bridge::paper_out() {
+    // A paper to sign, the right-side backpack overlay, or the 3D hose minigame has the mouse while active, no key held.
+    if bridge::paper_out() || bridge::backpack_right_out() || crate::hose_minigame::is_active() {
         return true;
     }
     if toggle_mode() { TOGGLED.load(Ordering::Acquire) } else { interaction_key_down() }
@@ -1171,6 +1179,10 @@ pub fn newly_down(was_down: &AtomicBool, down: bool) -> bool {
 }
 
 fn take_mouse(dx: i32, dy: i32, wheel: i32) {
+    if crate::hose_minigame::is_active() {
+        crate::hose_minigame::on_mouse_delta(dx, dy);
+        return;
+    }
     if let Some(pointer) = pointer_block() {
         pointer.dx.fetch_add(dx, Ordering::AcqRel);
         pointer.dy.fetch_add(dy, Ordering::AcqRel);
@@ -1179,6 +1191,10 @@ fn take_mouse(dx: i32, dy: i32, wheel: i32) {
 }
 
 fn set_buttons(bits: u32) {
+    if crate::hose_minigame::is_active() {
+        crate::hose_minigame::set_mouse_left((bits & PointerBlock::LEFT) != 0);
+        return;
+    }
     if let Some(pointer) = pointer_block() {
         pointer
             .buttons

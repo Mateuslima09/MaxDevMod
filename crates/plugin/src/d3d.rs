@@ -357,13 +357,18 @@ unsafe extern "system" fn ps_set_shader_resources_hook(
         if crate::hires::in_blit() || crate::dirt_render::in_draw() {
             return original(this, start_slot, count, views);
         }
-        guarded(|| screens::on_set_shader_resources(this, count, views));
-        guarded(|| crate::hide_virtual::on_ps_resources(start_slot, count, views));
-        guarded(|| crate::mirror::on_ps_resources(this, count, views));
-        let mut swapped = [std::ptr::null_mut(); 128];
+        let mut swapped = std::mem::MaybeUninit::<[*mut c_void; 128]>::uninit();
         let mut replaced = false;
-        guarded(|| replaced = crate::hires::substitute_views(count, views, &mut swapped));
-        let bound = if replaced { swapped.as_ptr() } else { views };
+        guarded(|| {
+            screens::on_set_shader_resources(this, count, views);
+            crate::hide_virtual::on_ps_resources(start_slot, count, views);
+            crate::mirror::on_ps_resources(this, count, views);
+            if crate::hires::wants_substitution() {
+                let buf = swapped.as_mut_ptr();
+                replaced = crate::hires::substitute_views(count, views, &mut *buf);
+            }
+        });
+        let bound = if replaced { swapped.as_ptr() as *const *mut c_void } else { views };
         original(this, start_slot, count, bound)
     }
 }

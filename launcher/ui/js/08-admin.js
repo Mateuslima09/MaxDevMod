@@ -25,7 +25,10 @@ function textoFalhaAdm(e) {
 async function carregarAdmin() {
   const a = estado.adm;
   a.liberado = !!(await chamar("admin_estado").catch(() => false));
-  if (a.liberado && !a.perfis) await carregarPerfisAdmin();
+  if (a.liberado) {
+    await carregarConfigApp();
+    if (!a.perfis) await carregarPerfisAdmin();
+  }
   if (estado.tela === "admin") desenhar();
 }
 
@@ -99,6 +102,18 @@ function telaAdmin() {
       <div class="cartao-topo"><h3>Save</h3><button type="button" class="botao" data-acao="admSair">Sair do modo administrador</button></div>
       ${perfis.length ? `<select id="adm-save" class="adm-campo largo">${opcoes}</select>` : `<p class="suave">${a.carregando ? "Procurando perfis…" : "Nenhum perfil com save encontrado."}</p>`}
       <div class="linha-botoes"><button type="button" class="botao" data-acao="admRecarregar">${ICONES.girar}Recarregar</button></div>
+    </article>
+    <article class="cartao">
+      <div class="cartao-topo"><h3>Desempenho e diagnóstico</h3>${etiqueta("marca", "Plugin")}</div>
+      <div class="ajustes">
+        <div class="ajuste">
+          <div>
+            <b>Logs e sondas de diagnóstico</b>
+            <small>Desligado por padrão para máximo FPS (desativa a sonda do banco e logs detalhados do plugin).</small>
+          </div>
+          <label class="chave"><input type="checkbox" id="adm-diagnostics" ${estado.cfg?.diagnostics ? "checked" : ""} ${a.ocupado ? "disabled" : ""} /></label>
+        </div>
+      </div>
     </article>
     ${cartaoDiagnostico()}`;
   if (!r) return `${topo}${a.carregando ? `<p class="suave">Lendo o save…</p>` : ""}</section>`;
@@ -175,6 +190,7 @@ document.addEventListener("submit", async (ev) => {
     await chamar("admin_entrar", { senha });
     a.liberado = true;
     a.perfis = null;
+    await carregarConfigApp();
     await carregarPerfisAdmin();
   } catch (e) {
     a.erro = textoFalhaAdm(e);
@@ -184,6 +200,25 @@ document.addEventListener("submit", async (ev) => {
 });
 
 document.addEventListener("change", async (ev) => {
+  if (ev.target.id === "adm-diagnostics") {
+    const on = ev.target.checked;
+    const a = estado.adm;
+    a.ocupado = true; a.erro = null; a.aviso = null;
+    desenhar();
+    try {
+      const salvo = await chamar("salvar_config_app", { mudancas: { diagnostics: on } });
+      estado.cfg = salvo;
+      estado.cfgEdit = copia(salvo);
+      a.aviso = on
+        ? "Logs e sondas de diagnóstico ligados."
+        : "Logs e sondas de diagnóstico desligados (máximo FPS).";
+    } catch (e) {
+      a.erro = String(e) === "appAberto" ? "Feche o app antigo antes de mudar esta opção." : String(e);
+    }
+    a.ocupado = false;
+    desenhar();
+    return;
+  }
   if (ev.target.id !== "adm-save") return;
   estado.adm.caminho = ev.target.value;
   estado.adm.erro = null; estado.adm.aviso = null;

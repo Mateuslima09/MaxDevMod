@@ -11,7 +11,17 @@ import {
   toggleMute,
   useYouTube,
 } from '../../cabin/apps/youtube/youtube'
-import { CloseIcon, NextIcon, PauseIcon, PhoneIcon, PlayIcon, SkipIcon, SpeakerIcon, TruckIcon } from './icons'
+import {
+  ChevronDownIcon,
+  CloseIcon,
+  NextIcon,
+  PauseIcon,
+  PhoneIcon,
+  PlayIcon,
+  SkipIcon,
+  SpeakerIcon,
+  TruckIcon,
+} from './icons'
 import { lightThumb, qualitiesFromKey, qualitiesKey } from './logic'
 import type { Words } from './words'
 
@@ -35,6 +45,7 @@ export const VideoStage = memo(function VideoStage({
   remote,
   words,
   onNext,
+  onMinimize,
   onStop,
   compact = false,
 }: {
@@ -45,6 +56,7 @@ export const VideoStage = memo(function VideoStage({
   remote: boolean
   words: Words
   onNext: () => void
+  onMinimize: () => void
   onStop: () => void
   /** A search is typed: the panel under the video steps aside, for the suggestions above the keyboard. */
   compact?: boolean
@@ -122,7 +134,6 @@ export const VideoStage = memo(function VideoStage({
     return () => {
       clearTimeout(settle)
       obs.disconnect()
-      command({ action: 'hide' })
     }
   }, [remote])
 
@@ -160,6 +171,14 @@ export const VideoStage = memo(function VideoStage({
 
         <div className={`yt-overlay${showControls ? '' : ' is-hidden'}`} aria-hidden={!showControls}>
           <div className="yt-overlay-top">
+            <button
+              type="button"
+              className="yt-round-btn is-small"
+              onClick={press(onMinimize)}
+              aria-label={words.minimize}
+            >
+              <ChevronDownIcon />
+            </button>
             <span className="yt-overlay-title">{video.title}</span>
             <button
               type="button"
@@ -243,6 +262,7 @@ export const VideoStage = memo(function VideoStage({
           video={video}
           playing={playing}
           onTogglePlay={togglePlay}
+          onMinimize={onMinimize}
           audioOutput={audioOutput}
           audioLabel={audioLabel}
           onToggleAudioOutput={onToggleAudioOutput}
@@ -357,11 +377,12 @@ function QualityMenu({
   )
 }
 
-/** Under the video: its title and channel, play/pause, where the sound comes out and its volume. */
+/** Under the video: its title and channel, minimize, play/pause, where the sound comes out and its volume. */
 function NowPanel({
   video,
   playing,
   onTogglePlay,
+  onMinimize,
   audioOutput,
   audioLabel,
   onToggleAudioOutput,
@@ -370,6 +391,7 @@ function NowPanel({
   video: YouTubeVideo
   playing: boolean
   onTogglePlay: () => void
+  onMinimize: () => void
   audioOutput: AudioOutput
   audioLabel: string
   onToggleAudioOutput: () => void
@@ -381,6 +403,15 @@ function NowPanel({
   return (
     <div className="yt-now">
       <div className="yt-now-head">
+        <button
+          type="button"
+          className="yt-now-min"
+          onClick={onMinimize}
+          aria-label={words.minimize}
+          title={words.minimize}
+        >
+          <ChevronDownIcon />
+        </button>
         <div className="yt-now-copy">
           <strong>{video.title}</strong>
           <span>{video.channel}</span>

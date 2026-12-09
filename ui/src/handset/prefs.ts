@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import type { AlertGroup } from '../shared/host'
 import type { HomeLayout } from './homeLayout'
+import type { NupayCard } from './nupayCard'
 
 /**
  * The phone's own settings (its Settings app), kept on the device showing it (the game's WebView2, or the
@@ -40,6 +41,8 @@ export interface Prefs {
    * `null`: as designed. */
   homePhone: HomeLayout | null
   homeIpad: HomeLayout | null
+  /** Player's Nupay debit/credit card for the fuel station POS machine (`null` until created in Nupay). */
+  nupayCard: NupayCard | null
 }
 
 const KEY = 'westplay-handset-prefs'
@@ -58,6 +61,7 @@ const DEFAULTS: Prefs = {
   tutorialDone: false,
   homePhone: null,
   homeIpad: null,
+  nupayCard: null,
 }
 
 /** Notification sound styles selectable in Settings (iPhone-inspired tones). */
