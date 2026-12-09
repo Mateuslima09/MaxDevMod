@@ -347,6 +347,11 @@ pub fn on_present(frame: u64) {
     if CAPTURES.load(Ordering::Relaxed) >= MAX_CAPTURES {
         return;
     }
+    // Behind its switch (the Launcher's admin screen, off by default): each capture stalls the frame it's taken in.
+    if !crate::probes::on(crate::probes::Probe::Mirror) {
+        READY_SINCE.store(0, Ordering::Relaxed);
+        return;
+    }
     let Some(bridge) = bridge::get() else { return };
     let reversing =
         bridge.plugin.telemetry.read().is_some_and(|t| t.electric_enabled && (t.displayed_gear < 0 || t.gear < 0));

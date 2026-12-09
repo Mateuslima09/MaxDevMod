@@ -6,7 +6,13 @@ só daqui. `Documents\MaxDevMod\codigo` (`launcher/prototipo`) é antiga, e o `m
 
 ## Leia primeiro
 
-O guia do projeto está em `docs/GUIA.md`: o que é, como funciona, onde fica cada coisa, como compilar/testar/instalar/publicar e as regras de ouro (o dono não programa, release só quando ele pedir, nunca rodar o Desinstalar, Bridge v65, TruckersMP). Leia antes da primeira mudança e corrija-o no mesmo commit quando algo nele mudar.
+O guia do projeto está em `docs/GUIA.md`: o que é, como funciona, onde fica cada coisa, como compilar/testar/instalar/publicar e as regras de ouro (o dono não programa, release só quando ele pedir, nunca rodar o Desinstalar, Bridge v66, TruckersMP, sondas atrás de chave). Leia antes da primeira mudança e corrija-o no mesmo commit quando algo nele mudar.
+
+## Sondas e diagnósticos (regra, 09/12/2026)
+
+Toda sonda ou diagnóstico nasce atrás de uma chave na tela de administrador do Launcher, desligada por padrão; nada de teste rodando por padrão no jogo do dono. Cada uma tem um bit em `crates/shared/src/probes.rs` (`Probe`), a mesma linha em
+`launcher/ui/js/08-admin.js` (`SONDAS`) e, no plugin, `crate::probes::on(Probe::…)` antes de ler, logar ou fazer gancho.
+Recurso de verdade (luz de teto, sujeira, tela flutuante) não fica atrás de chave: só a parte que é teste.
 
 ## graphify
 

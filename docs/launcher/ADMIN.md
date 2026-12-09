@@ -1,7 +1,40 @@
 # Modo administrador do Launcher
 
 Tela **Administrador** (cadeado no menu). Só abre com a senha do dono. Ferramentas de teste no save do jogo:
-dinheiro, níveis, pontos de habilidade, habilidades (ADR e as outras cinco), comprar e melhorar garagens.
+dinheiro, níveis, pontos de habilidade, habilidades (ADR e as outras cinco), comprar e melhorar garagens. E as
+**chaves das sondas e diagnósticos** do plugin (abaixo).
+
+## Sondas e diagnósticos (09/12/2026)
+
+O jogo ficou pesado nas cidades com vários testes ligados ao mesmo tempo. Regra do projeto: toda sonda ou
+diagnóstico nasce atrás de uma chave aqui, **desligada por padrão**. Cada sonda só roda com a **chave geral** e a
+**dela** ligadas. Com o MaxDevMod aberto a mudança vale na hora no jogo (não precisa reiniciar); sem ele, fica
+gravada para a próxima vez.
+
+Caminho: a tela chama `admin_sondas` (só com a senha conferida no Rust) → grava `probes` em `settings.json`
+(`config_app::SO_ADMIN`: a tela comum de Configurações não consegue mudar) → o motor põe em `HostBlock::probes`
+(Bridge v66) → o plugin lê uma vez por quadro (`crates/plugin/src/probes.rs`).
+
+| Chave | O que faz | Custo ligada |
+|---|---|---|
+| Banco do motorista | `character/seat_probe.rs`: ~1 MB da memória lido 5×/s na cabine | alto |
+| Animação do personagem | `character/probe.rs`: lê o tempo da animação; cria 2 personagens a mais, uma vez por partida | médio |
+| Medições do andar | `character/meter.rs`: mede cada quadro a pé e escreve no log | baixo |
+| Retrovisores | `mirror_probe.rs`, `mirror_camera_probe.rs` (e a busca na memória): copiam quadros da GPU ao dar ré, travando o quadro | alto |
+| Consultas da placa de vídeo | `query_probe.rs`: os 4 ganchos dele só são feitos quando ela liga pela primeira vez | médio |
+| Interface e retrovisores virtuais | `hide_virtual.rs`: grava os desenhos da interface num arquivo | médio |
+| Câmera de ré | `rear_camera.rs`: grava o que é desenhado na câmera num arquivo | alto |
+| Sujeira | `dirt_probe.rs` (resumo a cada 90 s, amostra da cena a cada 600 quadros) e `dirt_trace.rs` (com Ver peças) | médio |
+| Freio | logs da fumaça (a cada 3 s) e da fadiga (a cada 1 s) | baixo |
+| Luz de teto | logs a cada 10 s | baixo |
+| Tela flutuante | contagem da procura da cabine e log a cada 10 s | baixo |
+| Texturas | inventário de toda textura criada, `textures.txt` regravado a cada 5 s | baixo |
+| Mapa Vivo | `mapa_vivo_sonda.rs`: lê a memória do jogo atrás do mapa, uma vez por partida (antes: o arquivo `mapa_vivo_sonda.txt`) | alto, uma vez |
+
+O que **não** tem chave, por ser recurso: a procura da cabine da tela flutuante (a luz de teto depende dela), a tabela
+de shaders da sujeira (reconhece a pintura pelo material), os ganchos de desenho em `mirror_camera_probe.rs` (servem à
+sujeira, à câmera de ré e à tela flutuante) e a amostra de profundidade da fumaça. Desligada, uma sonda custa só a
+leitura de um número por chamada.
 
 ## Como a senha é protegida
 

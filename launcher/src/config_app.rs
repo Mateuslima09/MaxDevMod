@@ -37,6 +37,10 @@ pub const PERMITIDAS: &[&str] = &[
     "/suspensionAuto",
 ];
 
+/// O que só o modo administrador muda (comando `admin_sondas`, com a senha conferida no Rust): as chaves das sondas e
+/// diagnósticos do plugin (`westplay_shared::probes`), todas desligadas por padrão (dono, 09/12/2026).
+pub const SO_ADMIN: &[&str] = &["/probes"];
+
 /// As configurações como JSON (o mesmo que o app grava), para a tela.
 pub fn ler(dir: &Path) -> Value {
     serde_json::to_value(SettingsFile::in_dir(dir).load()).unwrap_or(Value::Null)
@@ -45,8 +49,13 @@ pub fn ler(dir: &Path) -> Value {
 /// Aplica `mudancas` (um JSON com o mesmo formato) só nas opções [`PERMITIDAS`], passa tudo pelas correções do
 /// app e grava. Devolve como ficou.
 pub fn salvar(dir: &Path, mudancas: &Value) -> std::io::Result<Value> {
+    salvar_em(dir, mudancas, PERMITIDAS)
+}
+
+/// [`salvar`], só nas opções de `caminhos` ([`PERMITIDAS`] ou [`SO_ADMIN`]).
+pub fn salvar_em(dir: &Path, mudancas: &Value, caminhos: &[&str]) -> std::io::Result<Value> {
     let arquivo = SettingsFile::in_dir(dir);
-    let config = mesclar(&arquivo.load(), mudancas)?;
+    let config = mesclar_em(&arquivo.load(), mudancas, caminhos)?;
     arquivo.save(&config)?;
     serde_json::to_value(&config).map_err(std::io::Error::other)
 }
@@ -54,8 +63,13 @@ pub fn salvar(dir: &Path, mudancas: &Value) -> std::io::Result<Value> {
 /// `atual` com `mudancas` aplicadas só nas opções [`PERMITIDAS`], passadas pelas correções do app. Serve tanto para o
 /// arquivo (MaxDevMod fechado) quanto para o motor ligado dentro do Launcher, que aplica na hora.
 pub fn mesclar(atual: &Settings, mudancas: &Value) -> std::io::Result<Settings> {
+    mesclar_em(atual, mudancas, PERMITIDAS)
+}
+
+/// [`mesclar`], só nas opções de `caminhos`.
+pub fn mesclar_em(atual: &Settings, mudancas: &Value, caminhos: &[&str]) -> std::io::Result<Settings> {
     let mut atual = serde_json::to_value(atual).map_err(std::io::Error::other)?;
-    for caminho in PERMITIDAS {
+    for caminho in caminhos {
         if let Some(novo) = mudancas.pointer(caminho)
             && let Some(lugar) = atual.pointer_mut(caminho)
         {
@@ -128,6 +142,21 @@ mod testes {
         assert_eq!(salvo["suspensionLowFront"], config_padrao()["suspensionLowFront"], "suspensão não muda por aqui");
         // E o arquivo, lido pelo app, diz o mesmo.
         assert_eq!(ler(tmp.path()), salvo);
+    }
+
+    #[test]
+    fn as_sondas_so_mudam_pelo_modo_administrador() {
+        let tmp = tempfile::tempdir().unwrap();
+        // Pela tela comum (as PERMITIDAS), nada: a sonda continua desligada.
+        let salvo = salvar(tmp.path(), &json!({ "probes": 0x8000_0001u32 })).unwrap();
+        assert_eq!(salvo["probes"], 0);
+        // Pelo comando do administrador (SO_ADMIN), vale.
+        let salvo = salvar_em(tmp.path(), &json!({ "probes": 0x8000_0001u32 }), SO_ADMIN).unwrap();
+        assert_eq!(salvo["probes"], 0x8000_0001u32);
+        assert_eq!(ler(tmp.path())["probes"], 0x8000_0001u32);
+        // E o administrador não muda outra coisa.
+        let salvo = salvar_em(tmp.path(), &json!({ "launchWithGame": true }), SO_ADMIN).unwrap();
+        assert_eq!(salvo["launchWithGame"], false);
     }
 
     #[test]

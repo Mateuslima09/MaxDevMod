@@ -173,7 +173,9 @@ pub unsafe fn install() -> Result<(), String> {
 
 /// Diagnostics on unload (the hooks themselves are removed by `hooks::remove_all`).
 pub fn on_unload() {
-    dump_textures();
+    if crate::probes::on(crate::probes::Probe::Textures) {
+        dump_textures();
+    }
     screens::log_stats();
 }
 
@@ -467,6 +469,10 @@ unsafe extern "system" fn present1_hook(
 }
 
 fn record_texture(desc: &D3D11_TEXTURE2D_DESC, initial_data: bool) {
+    // The inventory is a diagnostic: only with its switch (the Launcher's admin screen, off by default).
+    if !crate::probes::on(crate::probes::Probe::Textures) {
+        return;
+    }
     let key = TexKey {
         width: desc.Width,
         height: desc.Height,
@@ -502,6 +508,8 @@ unsafe fn on_present(swapchain: *mut c_void) {
     // SAFETY: the game's live swap chain (the caller's contract).
     unsafe {
         let frame = FRAME.fetch_add(1, Ordering::Relaxed) + 1;
+        // The probes' switches first: everything below asks them.
+        crate::probes::refresh();
         screens::on_frame(frame);
         // The interaction key's toggle, then the keybinds (which may need it).
         crate::input::on_frame();
@@ -542,7 +550,7 @@ unsafe fn on_present(swapchain: *mut c_void) {
         if frame == 1 || frame.is_multiple_of(WINDOW_EVERY_FRAMES) {
             log_window_mode(swapchain);
         }
-        if frame.is_multiple_of(DUMP_EVERY_FRAMES) {
+        if frame.is_multiple_of(DUMP_EVERY_FRAMES) && crate::probes::on(crate::probes::Probe::Textures) {
             if TEXTURES_DIRTY.swap(false, Ordering::Relaxed) {
                 dump_textures();
             }

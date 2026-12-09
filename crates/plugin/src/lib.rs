@@ -51,6 +51,7 @@ mod mirror_camera_probe;
 mod mirror_memory_scan;
 mod mirror_probe;
 mod mirror_stack;
+mod probes;
 mod query_probe;
 mod rear_camera;
 mod virtual_toggle;

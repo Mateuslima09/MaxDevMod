@@ -579,6 +579,7 @@ fn main() {
             modo_admin::admin_perfis,
             modo_admin::admin_resumo,
             modo_admin::admin_aplicar,
+            modo_admin::admin_sondas,
             motor_aqui::ligar_motor,
             motor_aqui::situacao_motor,
             motor_aqui::qr_pontos,

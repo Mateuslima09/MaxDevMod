@@ -52,6 +52,13 @@ Novos (01/12/2026, tarde):
       `Documentos\WestPlay\shaders` aparece com uns arquivos `.cso`.
 - [ ] 21. **Mapas** no Launcher: cada aba mostra o mapa e, embaixo, o perfil ("Perfil …").
 
+Novos (09/12/2026):
+- [ ] 22. **Sondas desligadas**: com tudo desligado no Launcher (Administrador › Sondas e diagnósticos), andar numa
+      cidade grande: o jogo deve estar bem mais leve que antes. O `plugin.log` não deve mais ter linhas `dirt probe:`,
+      `brake smoke:`, `brake fade:`, `new texture` nem `luz da cabine: 10 s` a toda hora.
+- [ ] 23. **Ligar uma sonda**: na mesma tela, ligar a chave geral e "Freio": com o jogo aberto, as linhas `brake fade:`
+      voltam ao log em segundos (sem reiniciar). Desligar: param. O log diz `probes: on brakes` / `probes: all off`.
+
 Se o item 4 falhar (o jogo abrir o app antigo ou nada), volte para o app antigo com:
 `powershell -ExecutionPolicy Bypass -File launcher\tools\etapa.ps1 -Etapa 4 -Acao voltar`
 

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use maxdev_launcher::admin::{self, Alteracao, Perfil, Resumo};
 use maxdev_launcher::registro;
-use tauri::State;
+use tauri::{AppHandle, State};
 
 /// Erros seguidos antes de travar, e por quanto tempo trava.
 const TENTATIVAS: u32 = 5;
@@ -79,6 +79,19 @@ async fn tokio_sleep(d: Duration) {
 #[tauri::command]
 pub fn admin_sair(estado: State<'_, Admin>) {
     estado.liberado.store(false, Ordering::SeqCst);
+}
+
+/// As chaves das sondas e diagnósticos do plugin (`westplay_shared::probes`): grava e, com o motor ligado, vale na hora
+/// no jogo. Só no modo administrador. Devolve como ficou.
+#[tauri::command]
+pub fn admin_sondas(app: AppHandle, valor: u32, estado: State<'_, Admin>) -> Result<u32, String> {
+    exige(&estado)?;
+    let valor = valor & westplay_shared::probes::KNOWN;
+    let mudancas = serde_json::json!({ "probes": valor });
+    let salvo = crate::janelas::gravar_config(&app, &mudancas, maxdev_launcher::config_app::SO_ADMIN)?;
+    let ficou = salvo["probes"].as_u64().unwrap_or(0) as u32;
+    registro::linha(&format!("admin: sondas e diagnósticos {ficou:#x}"));
+    Ok(ficou)
 }
 
 #[tauri::command]

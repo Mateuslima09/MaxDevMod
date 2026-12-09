@@ -385,6 +385,10 @@ fn brake_sounds() {
 /// Brake fade: the game's brake temperature, the pedal before and after the game, the speed and the brake left,
 /// every second while the truck moves or brakes (the owner's tests; to be let down to only while fading).
 fn brake_log() {
+    // In the log only with its switch (the Launcher's admin screen, off by default, owner 2026-12-09).
+    if !crate::probes::on(crate::probes::Probe::Brakes) {
+        return;
+    }
     static LOGGED: Mutex<Option<Instant>> = Mutex::new(None);
     let mut logged = LOGGED.lock().unwrap_or_else(|e| e.into_inner());
     let now = Instant::now();

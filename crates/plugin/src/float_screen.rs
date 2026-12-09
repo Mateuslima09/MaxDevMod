@@ -478,7 +478,9 @@ pub unsafe fn on_vs_constant_buffers1(
     if raw.is_null() || !(8..=CAB_CONSTANTS).contains(&constants) {
         return;
     }
-    STATS.lock().unwrap_or_else(|e| e.into_inner()).blocks += 1;
+    if stats_on() {
+        STATS.lock().unwrap_or_else(|e| e.into_inner()).blocks += 1;
+    }
     let order = ORDER.fetch_add(1, Ordering::Relaxed);
     let (window, budget) = if gbuffer_only() { (0, READS_PER_FRAME) } else { (WINDOW.load(Ordering::Relaxed), BUDGET.load(Ordering::Relaxed)) };
     if order < window || READS.fetch_add(1, Ordering::Relaxed) >= budget {
@@ -1184,11 +1186,19 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
     }
 }
 
+/// Whether the search's numbers go to the log (its switch on the Launcher's admin screen, off by default).
+fn stats_on() -> bool {
+    crate::probes::on(crate::probes::Probe::FloatScreen)
+}
+
 /// Where the screen's middle was last seen from the camera (metres: right, up, back), for the log.
 static SEEN_AT: Mutex<[f32; 3]> = Mutex::new([0.0; 3]);
 
 /// Every 10 s while on: what the draws gave (for telling, from the log, why it doesn't show).
 fn log_stats(presents: u64, found: bool) {
+    if !stats_on() {
+        return;
+    }
     let mut stats = STATS.lock().unwrap_or_else(|e| e.into_inner());
     stats.frames += u64::from(found);
     if presents % 600 != 0 {

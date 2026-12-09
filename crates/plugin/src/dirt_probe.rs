@@ -38,6 +38,11 @@ const TEXTURE_LOOKS: u32 = 3;
 /// The most shaders listed in one summary.
 const REPORT_MOST: usize = 48;
 
+/// Whether the probe's summaries and sampling run (its switch on the Launcher's admin screen).
+fn reporting() -> bool {
+    crate::probes::on(crate::probes::Probe::Dirt)
+}
+
 /// FNV-1a 64 of a shader's bytecode: the same shader gives the same hash on every PC and every run.
 pub fn hash_bytecode(bytes: &[u8]) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
@@ -131,6 +136,9 @@ pub fn vehicle_material(shader: usize) -> Option<bool> {
 
 /// A draw of the main G-buffer pass not matched to a piece, its pivot at `pivot` in the truck's box: noted by why.
 pub fn note_truck_miss(why: &str, pivot: [f32; 3]) {
+    if !reporting() {
+        return;
+    }
     let mut probe = PROBE.lock().unwrap_or_else(|e| e.into_inner());
     if probe.truck_misses.len() >= 120 && !probe.truck_misses.contains_key(why) {
         return;
@@ -140,6 +148,9 @@ pub fn note_truck_miss(why: &str, pivot: [f32; 3]) {
 
 /// A draw pivoting by a hub, Ver peças on: what it was taken for and why (the report counts them).
 pub fn note_wheel_outcome(key: String) {
+    if !reporting() {
+        return;
+    }
     let mut probe = PROBE.lock().unwrap_or_else(|e| e.into_inner());
     if probe.wheel_outcomes.len() >= 400 && !probe.wheel_outcomes.contains_key(&key) {
         return;
@@ -158,9 +169,11 @@ pub fn on_pixel_shader_created(bytecode: &[u8], shader: usize) {
         return;
     }
     let hash = hash_bytecode(bytecode);
+    // The names only for the log's summaries (their switch on): the material's test needs only the hash.
+    let names = if reporting() { reflect_names(bytecode) } else { String::new() };
     let mut probe = PROBE.lock().unwrap_or_else(|e| e.into_inner());
     probe.by_object.insert(shader, hash);
-    probe.shaders.entry(hash).or_insert_with(|| ShaderSeen { names: reflect_names(bytecode), ..ShaderSeen::default() });
+    probe.shaders.entry(hash).or_insert_with(|| ShaderSeen { names, ..ShaderSeen::default() });
 }
 
 /// Its textures, samplers and constant buffers by name and slot (`t0 texture_base`, `b1 ...`), as far as the shader
@@ -205,6 +218,12 @@ fn reflect_names(bytecode: &[u8]) -> String {
 /// Called each `Present`: counts frames and picks the sampled ones.
 pub fn on_present() {
     let frame = FRAME.fetch_add(1, Ordering::Relaxed) + 1;
+    // The whole-scene sampling and the summaries are the probe's (its switch, the Launcher's admin screen, off by
+    // default); the shaders' table stays, the dirt's material test reads it.
+    if !reporting() {
+        SAMPLING.store(false, Ordering::Relaxed);
+        return;
+    }
     SAMPLING.store(frame.is_multiple_of(SAMPLE_EVERY_FRAMES), Ordering::Relaxed);
     let mut probe = PROBE.lock().unwrap_or_else(|e| e.into_inner());
     let due = probe.last_report.is_none_or(|t| t.elapsed() >= REPORT_EVERY);

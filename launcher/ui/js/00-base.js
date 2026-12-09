@@ -123,6 +123,21 @@ async function chamar(comando, args) {
       return null;
     case "config_app":
       return { config: copia(previaConfig), appAberto: !!escolhido.appAberto };
+    case "admin_estado":
+      return previaAdmin;
+    case "admin_entrar":
+      if (args.senha !== "previa") throw "senhaErrada";
+      previaAdmin = true;
+      return null;
+    case "admin_sair":
+      previaAdmin = false;
+      return null;
+    case "admin_perfis":
+      return [];
+    case "admin_sondas":
+      if (!previaAdmin) throw "bloqueado";
+      previaConfig.probes = args.valor >>> 0;
+      return previaConfig.probes;
     case "salvar_config_app":
       if (escolhido.appAberto) throw "appAberto";
       previaConfig = copia(args.mudancas);
@@ -231,6 +246,8 @@ let previaPapeis = [
 ];
 let previaEscolhido = "custom:Estrada";
 let previaPreferencias = { avisarVersaoNova: true, atualizarSozinho: true };
+// O modo administrador na prévia: já liberado com ?admin na URL; senão, a senha "previa" (só na prévia, sem Rust).
+let previaAdmin = new URLSearchParams(location.search).has("admin");
 let previaConfig = {
   launchWithGame: true,
   interaction: { key: 164, mode: "hold", sensitivity: 1.0 },

@@ -455,8 +455,11 @@ pub fn is_virtual(address: usize) -> bool {
 /// 2026-11-14): one frame's draws into the final picture, each with what its pixel shader has bound, written to
 /// `logs\retrovisor\interface.txt`, once a game, after the mirrors were hidden a while.
 static PROBING: AtomicBool = AtomicBool::new(false);
-/// Whether the probes of the interface's draws run (off from 2026-11-18: each file written is a hitch, owner).
-const INTERFACE_PROBE: bool = false;
+/// Whether the probes of the interface's draws run (off from 2026-11-18: each file written is a hitch, owner; since
+/// 2026-12-09 its switch on the Launcher's admin screen, off by default).
+fn interface_probe() -> bool {
+    crate::probes::on(crate::probes::Probe::Interface)
+}
 static PROBED: AtomicBool = AtomicBool::new(false);
 static PROBE: Mutex<String> = Mutex::new(String::new());
 static SLOTS: LazyLock<Mutex<Vec<String>>> = LazyLock::new(|| Mutex::new(vec![String::new(); 8]));
@@ -466,7 +469,7 @@ pub fn on_present() {
     let frame = FRAME.fetch_add(1, Ordering::Relaxed);
     if frame.is_multiple_of(300) {
         let seen = std::mem::take(&mut *SEEN.lock().unwrap_or_else(|e| e.into_inner()));
-        if !seen.is_empty() {
+        if !seen.is_empty() && interface_probe() {
             let chosen = crate::bridge::get().map_or(0, |bridge| bridge.host.virtual_mirrors.load(Ordering::Acquire));
             let what: Vec<String> = seen
                 .iter()
@@ -524,7 +527,7 @@ pub fn on_present() {
         }
         return;
     }
-    if !INTERFACE_PROBE {
+    if !interface_probe() {
         return;
     }
     // Once a game, a second and a half into walking too: the game's test picture where a virtual mirror is (owner

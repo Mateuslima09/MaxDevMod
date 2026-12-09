@@ -18,6 +18,7 @@ pub mod input;
 pub mod names;
 pub mod navigator;
 pub mod pad;
+pub mod probes;
 pub mod screens;
 pub mod seqlock;
 pub mod telemetry;

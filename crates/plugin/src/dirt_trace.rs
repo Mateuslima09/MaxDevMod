@@ -35,7 +35,8 @@ const FAILS_PER_MINUTE: u32 = 300;
 const QUERY_SLOTS: usize = 384;
 
 pub fn enabled() -> bool {
-    crate::dirt::show_pieces()
+    // With Ver peças, and its switch (the Launcher's admin screen, off by default, owner 2026-12-09).
+    crate::dirt::show_pieces() && crate::probes::on(crate::probes::Probe::Dirt)
 }
 
 /// How a G-buffer draw's tag came out in `dirt_render::tag_current_draw`.

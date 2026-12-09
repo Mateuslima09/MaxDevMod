@@ -20,7 +20,7 @@ Quando algo aqui ficar desatualizado, corrija este arquivo no mesmo commit da mu
 5. **TruckersMP:** escrita na memória do jogo, Modo Personagem e Bolsa de Fretes/Garagem/Nupay ao vivo ficam
    **desligados** quando `core_ets2mp.dll` / `core_atsmp.dll` estão carregadas. Não remova essa proteção.
 6. **Contrato da ponte (`Bridge`)**: mudou a forma de `PluginBlock`/`HostBlock`, sobe `BRIDGE_VERSION`
-   (`crates/shared/src/bridge.rs`, hoje **62**). Plugin e motor só conversam se a versão for igual, e o jogo precisa
+   (`crates/shared/src/bridge.rs`, hoje **66**). Plugin e motor só conversam se a versão for igual, e o jogo precisa
    ser reiniciado para carregar o plugin novo.
 7. **Licença GPL-3.0-or-later.** O MaxDevMod é um fork do **WestPlay** (de enes-less): o crédito fica em Sobre e no
    `LICENSE`. Não remova.
@@ -29,7 +29,12 @@ Quando algo aqui ficar desatualizado, corrija este arquivo no mesmo commit da mu
 9. **Vários agentes podem estar trabalhando na mesma pasta** (abas do Claude em paralelo). Commite só os arquivos que
    você mudou; nunca `git stash`, `reset --hard` ou troca de branch sem o dono pedir; não mexa em arquivos que outra
    sessão declarou como dela.
-10. **Prove antes de dizer que funciona**: testes passando, log, captura de tela da prévia. O que não deu para provar
+10. **Toda sonda ou diagnóstico nasce atrás de uma chave na tela de administrador do Launcher, desligada por padrão**; nada de teste rodando por padrão no jogo do dono.
+    Como: um bit novo em `crates/shared/src/probes.rs` (`Probe`), a mesma linha em `launcher/ui/js/08-admin.js`
+    (`SONDAS`) e, no plugin, `crate::probes::on(Probe::…)` antes de qualquer leitura, log ou gancho (gancho só depois
+    de ligada, como em `query_probe.rs`). O recurso de verdade que usa o mesmo código (a luz de teto precisa da tela
+    flutuante achar a cabine; a sujeira, da tabela de shaders) continua sem chave. Detalhes em `docs/launcher/ADMIN.md`.
+11. **Prove antes de dizer que funciona**: testes passando, log, captura de tela da prévia. O que não deu para provar
     (o jogo, um celular de verdade), diga que não foi provado.
 
 ---
@@ -108,7 +113,7 @@ Documentos na raiz: `README.md` (página do GitHub, para jogadores), `CHANGELOG.
  │maxdevmod.dll (crates/plugin) │                 │ janela + bandeja (launcher/src, ui/)      │
  │  - telemetria SCS            │  memória        │ maxdev-motor (crates/motor)               │
  │  - hooks de Present (D3D11)  │◄─compartilhada─►│  └─ westplay-host (crates/host)           │
- │  - Modo Personagem, HUDs     │  Bridge v65     │      - WebView2 offscreen (ui/dist)       │
+ │  - Modo Personagem, HUDs     │  Bridge v66     │      - WebView2 offscreen (ui/dist)       │
  │  - desenha as texturas       │◄─texturas GPU──►│      - YouTube, Spotify, Apple, TikTok    │
  └──────────────────────────────┘  compartilhadas │      - servidor do celular/volante (QR)   │
                                                   └───────────────────────────────────────────┘
@@ -118,7 +123,7 @@ Documentos na raiz: `README.md` (página do GitHub, para jogadores), `CHANGELOG.
   (`d3d::on_present`), desenha na cena as texturas que o motor produziu (tela da cabine, celular, HUDs).
 - O **motor** (`crates/host`, ligado por `crates/motor`) roda **fora** do jogo: desenha as páginas React num WebView2
   invisível, copia o resultado para texturas DirectX compartilhadas e responde aos comandos vindos da ponte.
-- A ponte é a memória compartilhada `Local\MaxDevMod.Bridge.v65` (lock-free, `SeqLock`; até a Etapa 7 era
+- A ponte é a memória compartilhada `Local\MaxDevMod.Bridge.v66` (lock-free, `SeqLock`; até a Etapa 7 era
   `Local\WestPlay.Bridge.v61`), mais texturas DX11 compartilhadas por nome com `KeyedMutex`, mais alguns arquivos em
   `Documents\MaxDevMod`. Os nomes ficam em `crates/shared/src/names.rs`.
 - O mutex `Local\MaxDevMod.Instance` garante **um motor por vez**; o plugin confere esse mutex.

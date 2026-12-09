@@ -59,10 +59,19 @@ pub(super) struct Meter {
     since: Option<Instant>,
 }
 
+/// Whether the walk is measured (its switch on the Launcher's admin screen, off by default).
+/// Its own tests measure always.
+fn measuring() -> bool {
+    cfg!(test) || crate::probes::on(crate::probes::Probe::Measure)
+}
+
 impl Meter {
     /// A frame on foot: the move keys down now (`keys`), the frame's length (`dt`, s), the speed from where the
     /// capsule went (m/s), the physics' own velocity along the ground (m/s, if read), and whether moving.
     pub(super) fn motion(&mut self, keys: u8, dt: f32, went: f32, physics: Option<f32>, moving: bool) {
+        if !measuring() {
+            return;
+        }
         if keys != self.keys {
             let what = match (self.keys, keys) {
                 (0, _) => "set off",
@@ -87,6 +96,9 @@ impl Meter {
 
     /// The physics' jump left the ground this frame: its height is recorded from now (`height`).
     pub(super) fn jumped(&mut self) {
+        if !measuring() {
+            return;
+        }
         self.jump = Some(Jump::default());
     }
 
@@ -113,6 +125,9 @@ impl Meter {
 
     /// Placing the people took `took`, `people` of them.
     pub(super) fn placed(&mut self, took: Duration, people: usize) {
+        if !measuring() {
+            return;
+        }
         let now = Instant::now();
         let since = *self.since.get_or_insert(now);
         self.frames += 1;

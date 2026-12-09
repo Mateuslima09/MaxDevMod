@@ -9,7 +9,66 @@ const ADR = [[1, "Explosivos"], [2, "Gases"], [4, "Líquidos inflamáveis"], [8,
 const HABILIDADES = [["longDist", "Longa distância"], ["heavy", "Carga pesada"], ["fragile", "Carga frágil"], ["urgent", "Entregas urgentes"], ["mechanical", "Direção econômica"]];
 const TAMANHOS = { nenhuma: "Sem garagem", minuscula: "Minúscula (1 vaga)", pequena: "Pequena (3 vagas)", grande: "Grande (5 vagas)", desconhecido: "Tamanho desconhecido" };
 const num = (n) => Number(n ?? 0).toLocaleString("pt-BR");
-estado.adm = { liberado: false, carregando: false, perfis: null, caminho: null, resumo: null, erro: null, aviso: null, ocupado: false };
+estado.adm = { liberado: false, carregando: false, perfis: null, caminho: null, resumo: null, erro: null, aviso: null, ocupado: false, sondas: null };
+
+// Sondas e diagnósticos do plugin (dono, 09/12/2026): cada uma só roda com a sua chave e a geral ligadas; todas
+// desligadas por padrão. Os bits são os de crates/shared/src/probes.rs (Probe), na mesma ordem.
+const SONDA_GERAL = 2 ** 31;
+const SONDAS = [
+  [0, "Banco do motorista", "Onde o jogo guarda o ajuste do banco. Lê cerca de 1 MB da memória 5 vezes por segundo.", "alto"],
+  [1, "Animação do personagem", "Onde o jogo guarda o tempo da animação; cria dois personagens a mais, uma vez por partida.", "médio"],
+  [2, "Medições do andar", "Mede o andar do personagem a cada quadro e escreve no log.", "baixo"],
+  [3, "Retrovisores", "Copia quadros do retrovisor da placa de vídeo ao dar ré. Trava a imagem um instante a cada cópia.", "alto"],
+  [4, "Consultas da placa de vídeo", "Conta as perguntas do jogo à placa de vídeo. Liga ganchos a mais no jogo.", "médio"],
+  [5, "Interface e retrovisores virtuais", "Grava os desenhos da interface num arquivo, uma vez por partida.", "médio"],
+  [6, "Câmera de ré", "Grava o que é desenhado na imagem da câmera de ré num arquivo.", "alto"],
+  [7, "Sujeira", "Resumo dos materiais do caminhão a cada 90 s e, com Ver peças, o rastreio de cada peça.", "médio"],
+  [8, "Freio (fumaça e fadiga)", "Temperatura e força do freio no log a cada 1 a 3 segundos.", "baixo"],
+  [9, "Luz de teto", "Onde a cabine foi achada, no log a cada 10 segundos.", "baixo"],
+  [10, "Tela flutuante", "A procura da cabine, no log a cada 10 segundos.", "baixo"],
+  [11, "Texturas", "Todo tipo de textura que o jogo cria, num arquivo regravado a cada 5 segundos.", "baixo"],
+  [12, "Mapa Vivo", "Lê a memória do jogo atrás do mapa, uma vez por partida (antes, era o arquivo mapa_vivo_sonda.txt).", "alto"],
+];
+
+async function carregarSondas() {
+  const r = await chamar("config_app").catch(() => null);
+  estado.adm.sondas = Number(r?.config?.probes ?? 0) >>> 0;
+}
+
+async function gravarSondas(valor) {
+  const a = estado.adm;
+  a.ocupado = true; a.erro = null; a.aviso = null;
+  desenhar();
+  try {
+    a.sondas = Number(await chamar("admin_sondas", { valor: valor >>> 0 })) >>> 0;
+    a.aviso = "Sondas salvas. Com o MaxDevMod aberto, valem na hora no jogo.";
+  } catch (e) {
+    if (String(e) === "bloqueado") a.liberado = false;
+    a.erro = textoFalhaAdm(e);
+  }
+  a.ocupado = false;
+  desenhar();
+}
+
+function cartaoSondas() {
+  const a = estado.adm;
+  if (a.sondas === null) return `<article class="cartao"><div class="cartao-topo"><h3>Sondas e diagnósticos</h3></div><p class="suave">Lendo…</p></article>`;
+  const v = a.sondas;
+  const geral = (v & SONDA_GERAL) !== 0;
+  const bloq = a.ocupado ? "disabled" : "";
+  const ligadas = SONDAS.filter(([bit]) => v & (1 << bit)).length;
+  return `<article class="cartao">
+      <div class="cartao-topo"><h3>Sondas e diagnósticos</h3>${etiqueta(geral && ligadas ? "aviso" : "ok", geral && ligadas ? `${ligadas} ligada(s)` : "Tudo desligado")}</div>
+      <p class="suave">Testes do plugin que gastam desempenho no jogo. Deixe tudo desligado para jogar; ligue só o que for testar. Cada sonda só roda com a chave geral e a dela ligadas.</p>
+      <div class="ajustes">
+        <div class="ajuste"><div><b>Chave geral</b><small>Desligada, nenhuma sonda roda, seja qual for a chave dela.</small></div>
+          <label><input type="checkbox" data-sonda="geral" ${geral ? "checked" : ""} ${bloq} /> Ligada</label></div>
+        ${SONDAS.map(([bit, nome, texto, custo]) => `<div class="ajuste"><div><b>${nome}</b><small>${texto} Custo: ${custo}.</small></div>
+          <label><input type="checkbox" data-sonda="${bit}" ${v & (1 << bit) ? "checked" : ""} ${bloq} /> Ligada</label></div>`).join("")}
+      </div>
+      <div class="linha-botoes"><button type="button" class="botao" data-acao="admSondasDesligar" ${bloq}>Desligar todas</button></div>
+    </article>`;
+}
 
 function textoFalhaAdm(e) {
   const s = String(e ?? "");
@@ -25,6 +84,7 @@ function textoFalhaAdm(e) {
 async function carregarAdmin() {
   const a = estado.adm;
   a.liberado = !!(await chamar("admin_estado").catch(() => false));
+  if (a.liberado) await carregarSondas();
   if (a.liberado && !a.perfis) await carregarPerfisAdmin();
   if (estado.tela === "admin") desenhar();
 }
@@ -100,6 +160,7 @@ function telaAdmin() {
       ${perfis.length ? `<select id="adm-save" class="adm-campo largo">${opcoes}</select>` : `<p class="suave">${a.carregando ? "Procurando perfis…" : "Nenhum perfil com save encontrado."}</p>`}
       <div class="linha-botoes"><button type="button" class="botao" data-acao="admRecarregar">${ICONES.girar}Recarregar</button></div>
     </article>
+    ${cartaoSondas()}
     ${cartaoDiagnostico()}`;
   if (!r) return `${topo}${a.carregando ? `<p class="suave">Lendo o save…</p>` : ""}</section>`;
   const donas = r.garagens.filter((g) => g.status !== 0);
@@ -175,6 +236,7 @@ document.addEventListener("submit", async (ev) => {
     await chamar("admin_entrar", { senha });
     a.liberado = true;
     a.perfis = null;
+    await carregarSondas();
     await carregarPerfisAdmin();
   } catch (e) {
     a.erro = textoFalhaAdm(e);
@@ -184,6 +246,13 @@ document.addEventListener("submit", async (ev) => {
 });
 
 document.addEventListener("change", async (ev) => {
+  const sonda = ev.target.dataset?.sonda;
+  if (sonda !== undefined && estado.adm.sondas !== null) {
+    const bit = sonda === "geral" ? SONDA_GERAL : 1 << Number(sonda);
+    const v = estado.adm.sondas >>> 0;
+    await gravarSondas(ev.target.checked ? (v | bit) : (v & ~bit));
+    return;
+  }
   if (ev.target.id !== "adm-save") return;
   estado.adm.caminho = ev.target.value;
   estado.adm.erro = null; estado.adm.aviso = null;
@@ -201,6 +270,9 @@ document.addEventListener("click", async (ev) => {
       await chamar("admin_sair").catch(() => {});
       estado.adm = { ...estado.adm, liberado: false, perfis: null, resumo: null, erro: null, aviso: null };
       desenhar();
+      break;
+    case "admSondasDesligar":
+      await gravarSondas(0);
       break;
     case "admRecarregar":
       a.erro = null; a.aviso = null; a.perfis = null;

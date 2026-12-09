@@ -331,16 +331,22 @@ pub fn config_app(app: AppHandle) -> Result<ConfigApp, String> {
 /// Grava as opções permitidas e o "abrir com o jogo" do plugin. Só com o MaxDevMod fechado.
 #[tauri::command]
 pub fn salvar_config_app(app: AppHandle, mudancas: serde_json::Value) -> Result<serde_json::Value, String> {
-    if let Some(store) = motor(&app) {
-        let nova = maxdev_launcher::config_app::mesclar(&store.shared.get(), &mudancas).map_err(|e| e.to_string())?;
+    gravar_config(&app, &mudancas, maxdev_launcher::config_app::PERMITIDAS)
+}
+
+/// [`salvar_config_app`] só nas opções de `caminhos`: as do Launcher, ou as do modo administrador (quem chama confere
+/// a liberação). Com o motor ligado ele aplica na hora; sem ele, grava o arquivo (o app antigo fechado).
+pub fn gravar_config(app: &AppHandle, mudancas: &serde_json::Value, caminhos: &[&str]) -> Result<serde_json::Value, String> {
+    if let Some(store) = motor(app) {
+        let nova = maxdev_launcher::config_app::mesclar_em(&store.shared.get(), mudancas, caminhos).map_err(|e| e.to_string())?;
         // O motor grava, aplica e põe o caminho do Launcher no "abrir com o jogo" do plugin.
-        let salva = maxdev_motor::aplicar(nova, &store, &app)?;
+        let salva = maxdev_motor::aplicar(nova, &store, app)?;
         registro::linha(&format!("configurações do MaxDevMod aplicadas pelo motor (abrir com o jogo: {})", salva.launch_with_game));
         return serde_json::to_value(salva).map_err(|e| e.to_string());
     }
     exige_app_fechado()?;
     let dir = maxdev_launcher::config_app::pasta().ok_or("semPasta")?;
-    let salvo = maxdev_launcher::config_app::salvar(&dir, &mudancas).map_err(|e| e.to_string())?;
+    let salvo = maxdev_launcher::config_app::salvar_em(&dir, mudancas, caminhos).map_err(|e| e.to_string())?;
     let abrir = salvo["launchWithGame"].as_bool().unwrap_or(false);
     if let Some(exe) = deteccao::exe_do_app() {
         maxdev_launcher::config_app::sincronizar_abrir_com_jogo(abrir, &exe).map_err(|e| e.to_string())?;

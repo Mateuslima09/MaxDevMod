@@ -128,6 +128,10 @@ pub struct Settings {
     /// opacity %, RPM bar toggle, and on-foot visibility.
     #[serde(deserialize_with = "lenient")]
     pub gear_hud: GearHudSettings,
+    /// The plugin's probes and diagnostics switched on (owner 2026-12-09, the Launcher's admin screen only):
+    /// `westplay_shared::probes`'s bits. 0 by default: none runs in the player's game.
+    #[serde(deserialize_with = "lenient")]
+    pub probes: u32,
 }
 
 /// The brakes' HUD's nudge from its corner (% of the screen; + right and down), its size (% of the chosen one) and

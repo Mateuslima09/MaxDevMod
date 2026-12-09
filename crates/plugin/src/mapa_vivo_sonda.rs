@@ -12,8 +12,8 @@
 //!    object of a class, to text; a token; the numbers), for the fields to be worked out from.
 //!
 //! Only reads, with `ReadProcessMemory` (a page gone meanwhile fails, it doesn't crash), on a thread of its own,
-//! once per game session, and calls nothing of the game's. Off unless `Documents\WestPlay\mapa_vivo_sonda.txt`
-//! exists (the owner's tests), and never under TruckersMP.
+//! once per game session, and calls nothing of the game's. Off unless its switch is on (the Launcher's admin
+//! screen, owner 2026-12-09; before, the file `Documents\WestPlay\mapa_vivo_sonda.txt`), and never under TruckersMP.
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
@@ -46,15 +46,16 @@ pub fn on_frame_end() {
     if state != 0 {
         return;
     }
+    // Behind its switch (the Launcher's admin screen, off by default, owner 2026-12-09; until then the file
+    // `mapa_vivo_sonda.txt` in Documents, left there and running every game): its frames counted only while on.
+    if !crate::probes::on(crate::probes::Probe::MapaVivo) {
+        return;
+    }
     let frame = FRAMES.fetch_add(1, Ordering::Relaxed) + 1;
     if !TRIES_AT.contains(&frame) {
         return;
     }
     if crate::truckersmp::loaded() {
-        STATE.store(2, Ordering::Relaxed);
-        return;
-    }
-    if !crate::log::westplay_dir().join("mapa_vivo_sonda.txt").exists() {
         STATE.store(2, Ordering::Relaxed);
         return;
     }

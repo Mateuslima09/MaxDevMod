@@ -1613,7 +1613,10 @@ static PROBE_PRESENTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU
 static PROBE_TEXT: Mutex<String> = Mutex::new(String::new());
 
 fn note(line: impl FnOnce() -> String) {
-    if PROBE_STATE.load(Ordering::Relaxed) != 1 || !crate::mirror::drawing_ours() {
+    if PROBE_STATE.load(Ordering::Relaxed) != 1
+        || !crate::probes::on(crate::probes::Probe::RearCamera)
+        || !crate::mirror::drawing_ours()
+    {
         return;
     }
     let mut text = PROBE_TEXT.lock().unwrap_or_else(|e| e.into_inner());
@@ -1628,11 +1631,10 @@ pub fn note_vs_cb(start: u32, count: u32) {
     note(|| format!("VSSetConstantBuffers b{start} x{count}"));
 }
 
-/// Whether the probe of what's drawn into our camera runs (off from 2026-11-18: its file written is a hitch).
-const CAMERA_PROBE: bool = false;
-
+/// Whether the probe of what's drawn into our camera runs (off from 2026-11-18: its file written is a hitch; since
+/// 2026-12-09 its switch on the Launcher's admin screen, off by default).
 fn probe_present(on: bool) {
-    if !CAMERA_PROBE {
+    if !crate::probes::on(crate::probes::Probe::RearCamera) {
         return;
     }
     match PROBE_STATE.load(Ordering::Relaxed) {

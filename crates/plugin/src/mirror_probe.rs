@@ -327,6 +327,11 @@ pub unsafe fn on_present(swapchain: *mut c_void, frame: u64) {
         unsafe { finish(swapchain, frame) };
         return;
     }
+    // Behind its switch (the Launcher's admin screen, off by default): each capture stalls the frame it's taken in.
+    if !crate::probes::on(crate::probes::Probe::Mirror) {
+        REVERSE_SINCE.store(0, Ordering::Relaxed);
+        return;
+    }
     let Some(bridge) = bridge::get() else { return };
     let plugin = &bridge.plugin;
     let reversing = plugin.telemetry.read().is_some_and(|t| t.electric_enabled && (t.displayed_gear < 0 || t.gear < 0));

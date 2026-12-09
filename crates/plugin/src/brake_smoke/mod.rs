@@ -278,15 +278,16 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
             let (hits, misses) = (diag.1, diag.2);
             *diag = (Instant::now(), 0, 0, u32::MAX, 0, usize::MAX);
             drop(diag);
-            log!(
+            // In the log only with its switch (the Launcher's admin screen, off by default).
+            if crate::probes::on(crate::probes::Probe::Brakes) { log!(
                 "brake smoke: camera miss (hits={hits}, miss={misses}, cam={}) | truck {truck_temp:.0}C ({truck_intensity:.2}, {truck_wheel_count}w) trailer {trailer_temp:.0}C ({trailer_intensity:.2}, {trailer_wheel_count}w/{trailer_unit_count}t) | p={particle_count}",
                 cam_now.is_some()
-            );
+            ); }
         }
         return;
     };
     let (rot, proj) = (pick.rot, pick.proj);
-    if crate::cab_light::is_on() && presents % 600 == 0 {
+    if crate::cab_light::is_on() && presents % 600 == 0 && crate::probes::on(crate::probes::Probe::CabLight) {
         // Against the cab's (`draw_cab_light`'s log): the world's projection, from outside the cab.
         log!("luz da cabine: world projection {proj:.4?}");
     }
@@ -590,6 +591,10 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
         let (hits, misses, min_tags, max_tags, min_locked) = (diag.1, diag.2, diag.3, diag.4, diag.5);
         *diag = (Instant::now(), 0, 0, u32::MAX, 0, usize::MAX);
         drop(diag);
+        // In the log only with its switch (the Launcher's admin screen, off by default).
+        if !crate::probes::on(crate::probes::Probe::Brakes) {
+            return;
+        }
         let depth_desc = match saved_depth.as_ref() {
             Some((_, w, h, fmt, copies, zmin, zmax)) => format!("{w}x{h}f{fmt}x{copies}[{zmin:.3}..{zmax:.2}]"),
             None => String::from("none"),
@@ -651,7 +656,9 @@ unsafe fn draw_cab_light(swapchain: *mut c_void, presents: u64, bridge: &westpla
         said.0 += 1;
         said.1 += u32::from(lamp.is_some());
         said.2 += u32::from(lamp.is_some() && saved_depth.is_some());
-        if said.0 >= 600 {
+        if said.0 >= 600 && !crate::probes::on(crate::probes::Probe::CabLight) {
+            *said = (0, 0, 0);
+        } else if said.0 >= 600 {
             log!(
                 "luz da cabine: 10 s: {} frames in the cab, cab found in {}, drawn in {}; lamp at {:.2?}; cab projection {:.4?}; depth range {:.4?}",
                 said.0,

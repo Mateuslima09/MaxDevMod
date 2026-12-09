@@ -1365,7 +1365,7 @@ pub unsafe fn on_vs_constant_buffers1(
                             if let Some((u, wheel)) = recall_piece(&poses, &boxes_snap, piece_world, &view_rot, &rot) {
                                 best_match = Some((u, 0.0, wheel));
                                 miss_u0 = None;
-                                if crate::dirt::show_pieces() {
+                                if crate::dirt_trace::enabled() {
                                     crate::dirt_probe::note_truck_miss("lembrada (peca que os testes recusaram)", [0.0; 3]);
                                 }
                             }
@@ -1374,8 +1374,8 @@ pub unsafe fn on_vs_constant_buffers1(
                     }
                 }
                 // Ver peças: a draw pivoting by a hub is counted by what it was taken for and the tests' values, so the
-                // report says why a tyre flickers (owner's videos 2026-12-04).
-                if crate::dirt::show_pieces() {
+                // report says why a tyre flickers (owner's videos 2026-12-04). Its switch on too (`dirt_trace`).
+                if crate::dirt_trace::enabled() {
                     let near = poses.iter().enumerate().filter_map(|(u, pose)| {
                         let pose = pose.as_ref()?;
                         let loc = pose.world_to_local(piece_world);

@@ -1124,6 +1124,8 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                     | fade_settings.brake_hud_layout.pack(),
                 Ordering::Release,
             );
+            // The probes' switches (the Launcher's admin screen): off unless set there.
+            host.probes.store(fade_settings.probes & westplay_shared::probes::KNOWN, Ordering::Release);
             // The phone told once as the brake weakens and once as it's gone (owner 2026-11-21), again only once
             // it has all come back.
             if strength >= 0.999 {

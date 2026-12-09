@@ -560,7 +560,8 @@ unsafe fn show_as(game: &Game, placement: &Placement, walking: &str, first: bool
             Some((walker, starter, settler, timing))
         });
         // Twins of the running person, once a session, for the log (`probe::Twins`).
-        let twins = if TWINS_MADE.swap(true, Ordering::AcqRel) {
+        // Only with its switch (the Launcher's admin screen, off by default).
+        let twins = if !crate::probes::on(crate::probes::Probe::Animation) || TWINS_MADE.swap(true, Ordering::AcqRel) {
             None
         } else {
             named("run").and_then(|name| {
@@ -653,7 +654,7 @@ unsafe fn show_one(game: &Game, placement: &Placement, models: &[Vec<u8>]) -> Re
         }
         log!("character: a person of the game's shown ({name})");
         // Standing and running go on every update: where the game keeps their animation time (the log only).
-        if name.ends_with("_idle") || name.ends_with("_run") {
+        if (name.ends_with("_idle") || name.ends_with("_run")) && crate::probes::on(crate::probes::Probe::Animation) {
             person.probe = read::<usize>(owner as usize + game.instance)
                 .and_then(|instance| super::probe::Probe::new(&name, instance, name.ends_with("_run")))
                 .map(Box::new);
