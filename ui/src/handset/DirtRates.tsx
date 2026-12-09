@@ -1,0 +1,166 @@
+import { useLive } from '../cabin/state/store'
+import {
+  type DirtRates,
+  LEVEL_CUSTOM,
+  MUD_AFTER_MAX,
+  PRESETS,
+  SITUATIONS,
+  STEP_MAX,
+  STEP_MIN,
+  mudAfterText,
+  paceText,
+  ratesAt,
+  withStep,
+} from '../shared/dirtRates'
+import { postToHost } from '../shared/host'
+import { List, Row, Segmented } from './ios'
+
+/** The dirt's level: Off, the presets and Personalizado (owner 2026-12-09, like the game's graphics options). */
+export function DirtLevel({ pt }: { pt: boolean }) {
+  const intensity = useLive((s) => s.dirt.intensity)
+  return (
+    <Row
+      label={
+        <Segmented
+          options={[
+            ['0', 'Off'],
+            ['1', pt ? 'Leve' : 'Light'],
+            ['2', pt ? 'Realista' : 'Realistic'],
+            ['3', pt ? 'Intenso' : 'Intense'],
+            ['4', pt ? 'Teste' : 'Test'],
+            ['5', pt ? 'Pers.' : 'Custom'],
+          ]}
+          chosen={String(intensity)}
+          choose={(v) => {
+            const level = Number(v)
+            useLive.setState((s) => ({
+              dirt: { ...s.dirt, intensity: level, rates: ratesAt(level, s.dirt.custom) },
+            }))
+            postToHost({ type: 'dirt', intensity: level })
+          }}
+        />
+      }
+    />
+  )
+}
+
+/** A slider moved: Personalizado, the others as they showed (the preset's, if one was chosen). */
+function move(key: keyof DirtRates, value: number) {
+  const dirt = useLive.getState().dirt
+  const custom = withStep(dirt.rates, key, value)
+  useLive.setState((s) => ({ dirt: { ...s.dirt, intensity: LEVEL_CUSTOM, rates: custom, custom } }))
+  postToHost({ type: 'dirt', intensity: LEVEL_CUSTOM, custom })
+}
+
+function Slider({
+  label,
+  hint,
+  valueText,
+  value,
+  min,
+  max,
+  step,
+  slower,
+  faster,
+  onChange,
+}: {
+  label: string
+  hint: string
+  valueText: string
+  value: number
+  min: number
+  max: number
+  step: number
+  slower: string
+  faster: string
+  onChange: (next: number) => void
+}) {
+  const clamp = (v: number) => Math.max(min, Math.min(max, v))
+  return (
+    <div className="gear-slider-row dirt-rate">
+      <div className="gear-slider-head">
+        <span className="gear-slider-label">{label}</span>
+        <span className="gear-slider-val">{valueText}</span>
+      </div>
+      <div className="dirt-rate-hint">{hint}</div>
+      <div className="gear-slider-controls">
+        <button type="button" className="gear-step-btn" aria-label={`${label}: ${slower}`} onClick={() => onChange(clamp(value - step))}>
+          −
+        </button>
+        <input
+          type="range"
+          className="gear-range-input"
+          min={min}
+          max={max}
+          step={step}
+          value={value}
+          aria-label={label}
+          onChange={(e) => onChange(clamp(Number(e.target.value)))}
+        />
+        <button type="button" className="gear-step-btn" aria-label={`${label}: ${faster}`} onClick={() => onChange(clamp(value + step))}>
+          +
+        </button>
+      </div>
+      <div className="dirt-rate-ends">
+        <span>{slower}</span>
+        <span>{faster}</span>
+      </div>
+    </div>
+  )
+}
+
+/** A slider per situation, and how long the ground stays muddy after the rain (owner 2026-12-09). */
+export function DirtSliders({ pt }: { pt: boolean }) {
+  const intensity = useLive((s) => s.dirt.intensity)
+  const rates = useLive((s) => s.dirt.rates)
+  if (intensity === 0) return null
+  const preset = PRESETS[intensity]
+  const slower = pt ? 'Mais devagar' : 'Slower'
+  const faster = pt ? 'Mais rápido' : 'Faster'
+  return (
+    <List
+      header={pt ? 'Velocidade da sujeira' : 'Dirt pace'}
+      footer={
+        pt
+          ? `${preset ? 'Mexer em qualquer controle passa para Personalizado, guardando os valores. ' : ''}A lama só aparece na chuva e pelo tempo escolhido depois dela; no seco, terra e estrada de lama dão só poeira. O relógio do jogo anda bem mais rápido que o real na estrada.`
+          : `${preset ? 'Moving any slider switches to Custom, keeping the values. ' : ''}Mud only forms in the rain and for the time chosen after it; when dry, earth and mud roads give dust only. The game clock runs much faster than real time on the road.`
+      }
+    >
+      {SITUATIONS.map((s) => (
+        <Row
+          key={s.key}
+          label={
+            <Slider
+              label={pt ? s.pt : s.en}
+              hint={pt ? s.hintPt : s.hintEn}
+              valueText={paceText(rates[s.key], pt)}
+              value={rates[s.key]}
+              min={STEP_MIN}
+              max={STEP_MAX}
+              step={1}
+              slower={slower}
+              faster={faster}
+              onChange={(v) => move(s.key, v)}
+            />
+          }
+        />
+      ))}
+      <Row
+        label={
+          <Slider
+            label={pt ? 'Lama depois que a chuva para' : 'Mud after the rain stops'}
+            hint={pt ? 'Por quanto tempo o chão continua molhado e enlameando.' : 'How long the ground stays wet and muddy.'}
+            valueText={mudAfterText(rates.mudAfterMin, pt)}
+            value={rates.mudAfterMin}
+            min={0}
+            max={MUD_AFTER_MAX}
+            step={10}
+            slower={pt ? 'Seca logo' : 'Dries soon'}
+            faster={pt ? 'Fica mais tempo' : 'Lasts longer'}
+            onChange={(v) => move('mudAfterMin', v)}
+          />
+        }
+      />
+    </List>
+  )
+}

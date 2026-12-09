@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
+use westplay_shared::dirt_rates;
 use westplay_shared::pad::PadButton;
 use westplay_shared::{
     CHARACTER_KEY, CHARACTER_PEOPLE, CHARACTER_PERSON, CHARACTER_SENSITIVITY, KEYBIND_COUNT, Keybind, keybind_value,
@@ -117,6 +118,10 @@ pub struct Settings {
     /// `2` = Realistic, `3` = Intense, `4` = Test). Persisted so players who opt in keep their choice.
     #[serde(deserialize_with = "lenient")]
     pub dirt_intensity: u8,
+    /// Personalizado's pace per situation and minutes of mud after the rain (owner 2026-12-09), kept while a preset is
+    /// chosen; in force when `dirt_intensity` is `westplay_shared::dirt_rates::LEVEL_CUSTOM` (5).
+    #[serde(deserialize_with = "lenient")]
+    pub dirt_custom: DirtCustom,
     /// Whether WAP washing requires stopping at a gas station / garage / workshop (`true` by default).
     #[serde(deserialize_with = "lenient")]
     pub dirt_simulate_station: Shown,
@@ -132,6 +137,91 @@ pub struct Settings {
     /// `westplay_shared::probes`'s bits. 0 by default: none runs in the player's game.
     #[serde(deserialize_with = "lenient")]
     pub probes: u32,
+}
+
+/// The dirt's pace per situation, as Personalizado keeps it (`westplay_shared::dirt_rates`: 0 the Realistic pace, every
+/// 5 steps twice or half as fast), and how many game minutes the ground stays muddy after the rain stops.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DirtCustom {
+    #[serde(deserialize_with = "lenient")]
+    pub asphalt_dry: i8,
+    #[serde(deserialize_with = "lenient")]
+    pub asphalt_wet: i8,
+    #[serde(deserialize_with = "lenient")]
+    pub earth_dry: i8,
+    #[serde(deserialize_with = "lenient")]
+    pub earth_wet: i8,
+    #[serde(deserialize_with = "lenient")]
+    pub mud: i8,
+    #[serde(deserialize_with = "lenient")]
+    pub rain_rinse: i8,
+    #[serde(deserialize_with = "lenient")]
+    pub wash: i8,
+    #[serde(deserialize_with = "lenient")]
+    pub drying: i8,
+    #[serde(deserialize_with = "lenient")]
+    pub mud_after_min: u16,
+}
+
+impl Default for DirtCustom {
+    /// The Realistic preset's.
+    fn default() -> Self {
+        let (steps, minutes) = dirt_rates::preset(dirt_rates::LEVEL_REALISTIC).unwrap_or(([0; dirt_rates::SITUATIONS], 90));
+        Self::from_steps(steps, minutes)
+    }
+}
+
+impl DirtCustom {
+    pub fn steps(&self) -> [i8; dirt_rates::SITUATIONS] {
+        [
+            self.asphalt_dry,
+            self.asphalt_wet,
+            self.earth_dry,
+            self.earth_wet,
+            self.mud,
+            self.rain_rinse,
+            self.wash,
+            self.drying,
+        ]
+        .map(|s| s.clamp(dirt_rates::STEP_MIN, dirt_rates::STEP_MAX))
+    }
+
+    pub fn from_steps(steps: [i8; dirt_rates::SITUATIONS], mud_after_min: u16) -> Self {
+        let s = steps.map(|s| s.clamp(dirt_rates::STEP_MIN, dirt_rates::STEP_MAX));
+        Self {
+            asphalt_dry: s[0],
+            asphalt_wet: s[1],
+            earth_dry: s[2],
+            earth_wet: s[3],
+            mud: s[4],
+            rain_rinse: s[5],
+            wash: s[6],
+            drying: s[7],
+            mud_after_min: mud_after_min.min(dirt_rates::MUD_AFTER_MAX_MIN),
+        }
+    }
+
+    /// Held to what the sliders take.
+    pub fn sanitized(self) -> Self {
+        Self::from_steps(self.steps(), self.mud_after_min)
+    }
+}
+
+/// The dirt's pace and minutes of mud after the rain in force at `level`: the preset's, Personalizado's (`custom`),
+/// or Realistic's when off (nothing builds then anyway).
+pub fn dirt_in_force(level: u8, custom: &DirtCustom) -> ([i8; dirt_rates::SITUATIONS], u16) {
+    match dirt_rates::preset(level) {
+        Some(preset) => preset,
+        None if level == dirt_rates::LEVEL_CUSTOM => (custom.steps(), custom.mud_after_min),
+        None => DirtCustom::default().pair(),
+    }
+}
+
+impl DirtCustom {
+    fn pair(self) -> ([i8; dirt_rates::SITUATIONS], u16) {
+        (self.steps(), self.mud_after_min)
+    }
 }
 
 /// The brakes' HUD's nudge from its corner (% of the screen; + right and down), its size (% of the chosen one) and
@@ -1418,6 +1508,24 @@ mod tests {
         shared.set(changed.clone());
         assert_ne!(shared.generation(), before);
         assert_eq!(shared.get(), changed);
+    }
+
+    #[test]
+    fn the_dirt_in_force_is_the_presets_or_personalizados() {
+        let custom = DirtCustom::from_steps([1, 2, 3, 4, 5, 6, 7, 8], 30);
+        assert_eq!(dirt_in_force(dirt_rates::LEVEL_CUSTOM, &custom), ([1, 2, 3, 4, 5, 6, 7, 8], 30));
+        assert_eq!(dirt_in_force(dirt_rates::LEVEL_LIGHT, &custom), dirt_rates::preset(dirt_rates::LEVEL_LIGHT).unwrap());
+        assert_eq!(dirt_in_force(dirt_rates::LEVEL_OFF, &custom).1, 90);
+        // Out of range from the file: held to the sliders' ends; a value that isn't a number: the default.
+        let read: Settings = serde_json::from_str(
+            r#"{"dirtIntensity": 5, "dirtCustom": {"asphaltDry": 120, "mud": -128, "wash": "fast", "mudAfterMin": 9999}}"#,
+        )
+        .unwrap();
+        let steps = read.dirt_custom.sanitized();
+        assert_eq!((steps.asphalt_dry, steps.mud, steps.wash, steps.mud_after_min), (18, -10, 0, 600));
+        // Older files have none: Realistic's.
+        let old: Settings = serde_json::from_str(r#"{"dirtIntensity": 2}"#).unwrap();
+        assert_eq!(old.dirt_custom, DirtCustom::default());
     }
 }
 

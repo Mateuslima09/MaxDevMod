@@ -1,4 +1,4 @@
-//! Shared-memory [`Bridge`] layout (`WPB7` v66) and Windows file-mapping lifecycle ([`BridgeMapping`]).
+//! Shared-memory [`Bridge`] layout (`WPB7` v67) and Windows file-mapping lifecycle ([`BridgeMapping`]).
 
 use std::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
 
@@ -20,7 +20,7 @@ pub fn bridge_name() -> String {
     format!("Local\\MaxDevMod.Bridge.v{BRIDGE_VERSION}")
 }
 pub const BRIDGE_MAGIC: u32 = u32::from_le_bytes(*b"WPB7");
-pub const BRIDGE_VERSION: u32 = 66;
+pub const BRIDGE_VERSION: u32 = 67;
 
 #[repr(C)]
 pub struct Bridge {
@@ -272,6 +272,11 @@ pub struct HostBlock {
     /// The probes' and diagnostics' switches (owner 2026-12-09, the Launcher's admin screen): [`crate::probes`]'s
     /// bits, the general one [`crate::probes::ALL_ON`]. 0 (the default): every probe off.
     pub probes: AtomicU32,
+    /// How fast the dirt builds in each situation (owner 2026-12-09): [`crate::dirt_rates::pack`]'s two words, the
+    /// steps in force (the preset's, or Personalizado's).
+    pub dirt_rates: [AtomicU32; 2],
+    /// How long the ground stays muddy after the rain stops (game minutes): [`crate::dirt_rates::pack_mud_after`].
+    pub dirt_mud_after: AtomicU32,
 }
 
 impl HostBlock {

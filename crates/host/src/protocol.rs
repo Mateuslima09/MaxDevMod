@@ -292,6 +292,8 @@ pub(crate) enum PageMessage {
         rain_test: Option<bool>,
         /// "Ver peças": the plugin colours each truck piece it recognises (for checking, not saved).
         show_pieces: Option<bool>,
+        /// Personalizado's pace per situation (a slider moved: `intensity` comes as 5 with it).
+        custom: Option<settings::DirtCustom>,
     },
     /// The players' tone, set in the cab's Settings (Equalizer): the player's curve (bass, mid and treble, dB
     /// each), and whether it plays (Custom) or the speakers as tuned (Recommended).

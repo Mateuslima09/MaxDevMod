@@ -64,6 +64,7 @@ import type {
   YouTubeState,
 } from './protocol/media'
 import type { AlertGroup, PhoneNotification, TikTokCommand } from './protocol/mobile'
+import type { DirtRates } from './dirtRates'
 
 export * from './protocol/vehicle'
 export * from './protocol/economy'
@@ -83,6 +84,9 @@ export type HostMessage =
       rainTest?: boolean
       wetPct?: number
       showPieces?: boolean
+      /** The pace per situation in force (the preset's or Personalizado's), and Personalizado's own. */
+      rates?: DirtRates
+      custom?: DirtRates
     }
   | { type: 'telemetry'; data: Telemetry }
   | { type: 'truck'; data: TruckInfo }
@@ -379,6 +383,8 @@ export type PageMessage =
       rainIntensity?: number
       rainTest?: boolean
       showPieces?: boolean
+      /** Personalizado's pace per situation (a slider moved; `intensity` 5 with it). */
+      custom?: DirtRates
     }
   /** Faróis (Headlights) app settings update. */
   | {

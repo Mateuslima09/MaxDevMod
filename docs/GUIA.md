@@ -20,7 +20,7 @@ Quando algo aqui ficar desatualizado, corrija este arquivo no mesmo commit da mu
 5. **TruckersMP:** escrita na memória do jogo, Modo Personagem e Bolsa de Fretes/Garagem/Nupay ao vivo ficam
    **desligados** quando `core_ets2mp.dll` / `core_atsmp.dll` estão carregadas. Não remova essa proteção.
 6. **Contrato da ponte (`Bridge`)**: mudou a forma de `PluginBlock`/`HostBlock`, sobe `BRIDGE_VERSION`
-   (`crates/shared/src/bridge.rs`, hoje **66**). Plugin e motor só conversam se a versão for igual, e o jogo precisa
+   (`crates/shared/src/bridge.rs`, hoje **67**). Plugin e motor só conversam se a versão for igual, e o jogo precisa
    ser reiniciado para carregar o plugin novo.
 7. **Licença GPL-3.0-or-later.** O MaxDevMod é um fork do **WestPlay** (de enes-less): o crédito fica em Sobre e no
    `LICENSE`. Não remova.
@@ -113,7 +113,7 @@ Documentos na raiz: `README.md` (página do GitHub, para jogadores), `CHANGELOG.
  │maxdevmod.dll (crates/plugin) │                 │ janela + bandeja (launcher/src, ui/)      │
  │  - telemetria SCS            │  memória        │ maxdev-motor (crates/motor)               │
  │  - hooks de Present (D3D11)  │◄─compartilhada─►│  └─ westplay-host (crates/host)           │
- │  - Modo Personagem, HUDs     │  Bridge v66     │      - WebView2 offscreen (ui/dist)       │
+ │  - Modo Personagem, HUDs     │  Bridge v67     │      - WebView2 offscreen (ui/dist)       │
  │  - desenha as texturas       │◄─texturas GPU──►│      - YouTube, Spotify, Apple, TikTok    │
  └──────────────────────────────┘  compartilhadas │      - servidor do celular/volante (QR)   │
                                                   └───────────────────────────────────────────┘
@@ -123,7 +123,7 @@ Documentos na raiz: `README.md` (página do GitHub, para jogadores), `CHANGELOG.
   (`d3d::on_present`), desenha na cena as texturas que o motor produziu (tela da cabine, celular, HUDs).
 - O **motor** (`crates/host`, ligado por `crates/motor`) roda **fora** do jogo: desenha as páginas React num WebView2
   invisível, copia o resultado para texturas DirectX compartilhadas e responde aos comandos vindos da ponte.
-- A ponte é a memória compartilhada `Local\MaxDevMod.Bridge.v66` (lock-free, `SeqLock`; até a Etapa 7 era
+- A ponte é a memória compartilhada `Local\MaxDevMod.Bridge.v67` (lock-free, `SeqLock`; até a Etapa 7 era
   `Local\WestPlay.Bridge.v61`), mais texturas DX11 compartilhadas por nome com `KeyedMutex`, mais alguns arquivos em
   `Documents\MaxDevMod`. Os nomes ficam em `crates/shared/src/names.rs`.
 - O mutex `Local\MaxDevMod.Instance` garante **um motor por vez**; o plugin confere esse mutex.
@@ -165,6 +165,7 @@ compatibilidade com instalações existentes se feito sem cuidado.
 | A arrumação dos ícones da tela inicial (segurar até tremer e arrastar; Ajustes > Restaurar arrumação padrão) | `ui/src/handset/homeLayout.ts` (onde cabe cada app, a troca de lugar) + `Home.tsx` (`useArrange`); guardada nas preferências do celular (`homePhone`/`homeIpad`). Um app novo entra sozinho na última tela com espaço |
 | A luz de teto da cabine (app Faróis > Luz de teto; só com a câmera dentro da cabine) | `crates/plugin/src/cab_light.rs` (lugar, alcance, força, cor; guardado por caminhão em `luz-cabine.txt`) + `flashlight_mode.rs` (`render_lamp_on_present`, a mesma luz da lanterna) + `float_screen.rs` (`cab_this_frame`: onde está a cabine) + `ui/src/handset/CabLightSection.tsx`; os comandos vão pelos mesmos toques da tela flutuante (`CAB_LIGHT_*`) |
 | Algo na central da cabine | `ui/src/cabin/` (estado em Zustand) |
+| A sujeira 3D (quanto suja, perfis, lama depois da chuva, texturas) | Simulação em `crates/plugin/src/dirt.rs` (`Rates`, `AfterRain`), desenho em `dirt_render.rs` + `dirt_tex.rs`; as situações e perfis em `crates/shared/src/dirt_rates.rs` (iguais em `ui/src/shared/dirtRates.ts`); a tela no celular, app Caminhão, `ui/src/handset/DirtRates.tsx`; o que muda e como testar em `docs/sujeira/AJUSTES.md` |
 | Uma mensagem nova entre motor e página | `crates/host/src/protocol.rs` (Rust) e `ui/src/shared/protocol/*.ts` (TypeScript) |
 | Um dado novo do jogo para o motor | Campo em `crates/shared/src/bridge.rs` (**sobe `BRIDGE_VERSION`**), escrita no plugin, leitura no host |
 | Desenho novo dentro do jogo (HUD, overlay) | `crates/plugin/src/`, chamado de `d3d::on_present` **respeitando a ordem** descrita em `ARCHITECTURE.md` §3 |

@@ -13,6 +13,7 @@
 
 pub mod bridge;
 pub mod cityhash;
+pub mod dirt_rates;
 pub mod economy;
 pub mod input;
 pub mod names;

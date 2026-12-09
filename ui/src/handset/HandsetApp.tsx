@@ -19,6 +19,7 @@ import { PhoneVolume } from '../phone/PhoneVolume'
 import { useNowPlaying } from '../cabin/dashboard/useNowPlaying'
 import { CharacterApp, CHARACTER_WORDS } from './CharacterApp'
 import { CommandsApp } from './CommandsApp'
+import { DirtLevel, DirtSliders } from './DirtRates'
 import { CouplingStep } from './FifthWheel'
 import { COMMAND_WORDS } from './commandWords'
 import { goFullScreen } from './fullScreen'
@@ -561,8 +562,8 @@ function TruckApp({ words, units, language }: { words: Words; units: Prefs['unit
         footer={
           dirt.intensity === 0
             ? pt
-              ? 'Sujeira 3D vem desligada por padrão. Escolha um nível acima (Leve, Realista ou Intenso) se quiser ativar.'
-              : '3D dirt is off by default. Choose a level above (Light, Realistic, or Intense) if you want to enable it.'
+              ? 'Sujeira 3D vem desligada por padrão. Escolha um nível acima (Leve, Realista, Intenso ou Personalizado) se quiser ativar.'
+              : '3D dirt is off by default. Choose a level above (Light, Realistic, Intense, or Custom) if you want to enable it.'
             : dirt.simulateStation
               ? dirt.atStation
                 ? pt
@@ -586,25 +587,7 @@ function TruckApp({ words, units, language }: { words: Words; units: Prefs['unit
             value={`${dirt.trailerPct}% · ${dirtLabel(dirt.trailerPct)}`}
           />
         )}
-        <Row
-          label={
-            <Segmented
-              options={[
-                ['0', pt ? 'Off' : 'Off'],
-                ['1', pt ? 'Leve' : 'Light'],
-                ['2', pt ? 'Realista' : 'Realistic'],
-                ['3', pt ? 'Intenso' : 'Intense'],
-                ['4', pt ? 'Teste' : 'Test'],
-              ]}
-              chosen={String(dirt.intensity)}
-              choose={(v) => {
-                const intensity = Number(v)
-                useLive.setState((s) => ({ dirt: { ...s.dirt, intensity } }))
-                postToHost({ type: 'dirt', intensity })
-              }}
-            />
-          }
-        />
+        <DirtLevel pt={pt} />
         <Row
           label={
             <span className="ios-alert-row">
@@ -666,6 +649,7 @@ function TruckApp({ words, units, language }: { words: Words; units: Prefs['unit
                   : 'Wash truck & trailer'}
         </button>
       </List>
+      <DirtSliders pt={pt} />
       <List
         header={pt ? 'Gotas de Água na Lataria' : 'Bodywork Water Drops'}
         footer={

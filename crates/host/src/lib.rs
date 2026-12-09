@@ -401,7 +401,7 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
     let mut brakes_posted: Option<Instant> = None;
     let mut last_weather: Option<weather::Weather> = None;
     let initial_settings = config.settings.get();
-    let mut dirt_intensity: u32 = u32::from(initial_settings.dirt_intensity.min(4));
+    let mut dirt_intensity: u32 = u32::from(initial_settings.dirt_intensity.min(westplay_shared::dirt_rates::LEVEL_CUSTOM));
     let mut dirt_simulate_station: bool = initial_settings.dirt_simulate_station.0;
     // "Ver peças" on the phone: checking only, so not saved; off at every start.
     let mut dirt_show_pieces = false;
@@ -1729,18 +1729,25 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                         log!("[screen] keep screen on with truck off: {}", if on { "on" } else { "off" });
                     }
                 }
-                Some(PageMessage::Dirt { intensity, simulate_station, wash, rain_intensity, rain_test, show_pieces }) => {
+                Some(PageMessage::Dirt { intensity, simulate_station, wash, rain_intensity, rain_test, show_pieces, custom }) => {
                     if let Some(show) = show_pieces {
                         dirt_show_pieces = show;
                     }
                     let mut settings = config.settings.get();
                     let mut changed = false;
                     if let Some(level) = intensity {
-                        dirt_intensity = level.min(4);
+                        dirt_intensity = level.min(u32::from(westplay_shared::dirt_rates::LEVEL_CUSTOM));
                         if settings.dirt_intensity != dirt_intensity as u8 {
                             settings.dirt_intensity = dirt_intensity as u8;
                             changed = true;
                         }
+                    }
+                    if let Some(custom) = custom.map(settings::DirtCustom::sanitized)
+                        && settings.dirt_custom != custom
+                    {
+                        settings.dirt_custom = custom;
+                        changed = true;
+                        log!("dirt: Personalizado {:?}, mud {} game min after the rain", custom.steps(), custom.mud_after_min);
                     }
                     if let Some(sim) = simulate_station {
                         dirt_simulate_station = sim;
@@ -3249,6 +3256,17 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                 | (u32::from(last_weather.as_ref().is_some_and(|w| w.now == weather::Sky::Rain)) << 17)
                 | (1 << 16);
             bridge.bridge().host.dirt_config.store(dirt_cfg, Ordering::Release);
+            // The dirt's pace per situation and the mud after the rain, as the chosen preset (or Personalizado) has them.
+            let (dirt_steps, dirt_mud_after) =
+                settings::dirt_in_force(dirt_intensity as u8, &config.settings.get().dirt_custom);
+            let [rates_a, rates_b] = westplay_shared::dirt_rates::pack(dirt_steps);
+            bridge.bridge().host.dirt_rates[0].store(rates_a, Ordering::Release);
+            bridge.bridge().host.dirt_rates[1].store(rates_b, Ordering::Release);
+            bridge
+                .bridge()
+                .host
+                .dirt_mud_after
+                .store(westplay_shared::dirt_rates::pack_mud_after(dirt_mud_after), Ordering::Release);
             bridge.bridge().host.rain_drops_config.store(
                 westplay_shared::pack_rain_drops_config(
                     rain_drops_intensity as u8,
@@ -3314,6 +3332,8 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                 let at_station = (dirt_raw & (1 << 16)) != 0;
                 let washing = (dirt_raw & (1 << 17)) != 0;
                 let wet_pct = ((dirt_raw >> 24) & 0xFF).min(100);
+                let custom = config.settings.get().dirt_custom;
+                let (steps, mud_after) = settings::dirt_in_force(dirt_intensity as u8, &custom);
                 let msg = serde_json::json!({
                     "type": "dirt",
                     "truckPct": truck_pct,
@@ -3326,6 +3346,10 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                     "rainIntensity": rain_drops_intensity,
                     "rainTest": rain_drops_test,
                     "wetPct": wet_pct,
+                    // The sliders: the pace in force per situation (the preset's or Personalizado's), and
+                    // Personalizado's own, kept while a preset is chosen.
+                    "rates": settings::DirtCustom::from_steps(steps, mud_after),
+                    "custom": custom,
                 });
                 let json = msg.to_string();
                 let _ = webview.post_json(&json);

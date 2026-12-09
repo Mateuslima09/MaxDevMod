@@ -13,7 +13,7 @@ gravada para a próxima vez.
 
 Caminho: a tela chama `admin_sondas` (só com a senha conferida no Rust) → grava `probes` em `settings.json`
 (`config_app::SO_ADMIN`: a tela comum de Configurações não consegue mudar) → o motor põe em `HostBlock::probes`
-(Bridge v66) → o plugin lê uma vez por quadro (`crates/plugin/src/probes.rs`).
+(Bridge v66+) → o plugin lê uma vez por quadro (`crates/plugin/src/probes.rs`).
 
 | Chave | O que faz | Custo ligada |
 |---|---|---|

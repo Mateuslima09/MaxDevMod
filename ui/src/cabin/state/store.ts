@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { REALISTIC as REALISTIC_DIRT, type DirtRates } from '../../shared/dirtRates'
 import { receiveGallery, receiveGalleryUsed, receivePhotoTaken } from './gallery'
 import { isAbertura, useAbertura } from '../boot/abertura/escolha'
 import { createJSONStorage, persist } from 'zustand/middleware'
@@ -393,6 +394,9 @@ export interface LiveState {
     wetPct: number
     /** "Ver peças": the plugin colours the truck pieces it recognises (checking only). */
     showPieces: boolean
+    /** The sliders: the pace per situation in force, and Personalizado's own (kept while a preset is chosen). */
+    rates: DirtRates
+    custom: DirtRates
   }
   /** The kind of screen the game draws WestPlay on; `null` until it has drawn one. */
   screenLayout: ScreenLayoutId | null
@@ -617,6 +621,8 @@ export const useLive = create<LiveState>()(() => ({
     rainTest: false,
     wetPct: 0,
     showPieces: false,
+    rates: REALISTIC_DIRT,
+    custom: REALISTIC_DIRT,
   },
   screenLayout: previewLayout(),
   ownedGarages: [],
@@ -734,6 +740,8 @@ function receiveHostMessage(now: () => number): (message: HostMessage) => void {
             rainTest: message.rainTest ?? was.dirt.rainTest,
             wetPct: message.wetPct ?? was.dirt.wetPct,
             showPieces: message.showPieces ?? was.dirt.showPieces,
+            rates: message.rates ?? was.dirt.rates,
+            custom: message.custom ?? was.dirt.custom,
           },
         }))
         break

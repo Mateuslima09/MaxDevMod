@@ -312,9 +312,10 @@ impl SurfaceKind {
                 dust_rgb: [0.50, 0.46, 0.40],
                 mud_rgb: [0.26, 0.23, 0.20],
             },
+            // No mud on dry ground (owner 2026-12-09: "em estrada de terra sem chuva ... deveria ser só poeira").
             Self::Grass => SurfaceTraits {
                 dust_dry: 0.0030,
-                mud_dry: 0.0010,
+                mud_dry: 0.0,
                 dust_wet: 0.0,
                 mud_wet: 0.020,
                 grime: 0.0008,
@@ -325,7 +326,7 @@ impl SurfaceKind {
             },
             Self::Gravel => SurfaceTraits {
                 dust_dry: 0.0120,
-                mud_dry: 0.0006,
+                mud_dry: 0.0,
                 dust_wet: 0.0,
                 // A wet earth road (the game calls Brazil's red ones gravel) cakes it in mud within a minute or two
                 // (owner's test, 2026-12-06: in the rain on the red road the mud stayed faint).
@@ -338,7 +339,7 @@ impl SurfaceKind {
             },
             Self::Dirt => SurfaceTraits {
                 dust_dry: 0.0110,
-                mud_dry: 0.0012,
+                mud_dry: 0.0,
                 dust_wet: 0.0,
                 mud_wet: 0.0300,
                 grime: 0.0020,
@@ -677,6 +678,8 @@ pub enum DirtIntensity {
     Realistic,
     Intense,
     Test,
+    /// Personalizado: the pace per situation is the player's ([`Rates`]).
+    Custom,
 }
 
 impl DirtIntensity {
@@ -686,6 +689,7 @@ impl DirtIntensity {
             1 => Self::Light,
             3 => Self::Intense,
             4 => Self::Test,
+            5 => Self::Custom,
             _ => Self::Realistic,
         }
     }
@@ -696,10 +700,45 @@ impl DirtIntensity {
             // Tuned so Light / Realistic / Intense build up naturally over real trips instead of saturating in seconds;
             // Test keeps high speed strictly for quick testing of dirt & WAP washing.
             Self::Light => 0.12,
-            Self::Realistic => REALISTIC,
+            Self::Realistic | Self::Custom => REALISTIC,
             Self::Intense => 0.65,
             Self::Test => 3.0,
         }
+    }
+}
+
+/// How fast the dirt goes in each situation (owner 2026-12-09: a slider each, presets like the game's graphics):
+/// `dirty` is the pace (Realistic's [`REALISTIC`] times the slider's factor) on dry asphalt, wet asphalt, dry earth,
+/// wet earth and mud ([`westplay_shared::dirt_rates::DirtSituation`]'s first five); `rinse` how fast the rain takes
+/// it off, `wash` the gas station's wash and `drying` the dirt drying, each against Realistic (1.0).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rates {
+    pub dirty: [f32; 5],
+    pub rinse: f32,
+    pub wash: f32,
+    pub drying: f32,
+}
+
+impl Rates {
+    /// One pace everywhere (`mult`, as the single intensity was), the rain keeping up with it as it did.
+    pub fn uniform(mult: f32) -> Self {
+        Self { dirty: [mult; 5], rinse: mult.max(REALISTIC) / REALISTIC, wash: 1.0, drying: 1.0 }
+    }
+
+    /// From the sliders' steps (Realistic's pace times each one's factor); `Off`, nothing builds.
+    pub fn from_steps(intensity: DirtIntensity, steps: [i8; westplay_shared::dirt_rates::SITUATIONS]) -> Self {
+        use westplay_shared::dirt_rates::factor;
+        let base = if intensity == DirtIntensity::Off { 0.0 } else { REALISTIC };
+        Self {
+            dirty: std::array::from_fn(|i| base * factor(steps[i])),
+            rinse: factor(steps[5]),
+            wash: factor(steps[6]),
+            drying: factor(steps[7]),
+        }
+    }
+
+    fn off(&self) -> bool {
+        self.dirty.iter().all(|d| *d <= 0.0)
     }
 }
 
@@ -783,7 +822,7 @@ impl UnitDirt {
     /// slush and salt. Rain falling (not just a wet road) rinses the loose dust off and, hard and at speed, a
     /// little of the mud and salt; then the mud dries (its wetness falls) faster with wind.
     pub fn step(&mut self, dt: f32, speed_mps: f32, weather: Weather, surface: SurfaceKind, mult: f32) {
-        self.step_on(dt, speed_mps, weather, surface, mult, None);
+        self.step_on(dt, speed_mps, weather, surface, &Rates::uniform(mult), None);
     }
 
     /// [`Self::step`] with the colour of the ground seen under the truck ([`ground_tint`]): the dust and mud take it.
@@ -793,10 +832,10 @@ impl UnitDirt {
         speed_mps: f32,
         weather: Weather,
         surface: SurfaceKind,
-        mult: f32,
+        rates: &Rates,
         ground: Option<[f32; 3]>,
     ) -> f32 {
-        if dt <= 0.0 || !dt.is_finite() || mult <= 0.0 {
+        if dt <= 0.0 || !dt.is_finite() || rates.off() {
             return 0.0;
         }
         let dt = dt.min(0.5);
@@ -804,6 +843,14 @@ impl UnitDirt {
         let road_wet = weather.road_wet.clamp(0.0, 1.0);
         let raining = weather.raining.clamp(0.0, 1.0);
         let wet_ground = road_wet.max(raining);
+        // Mud only when it makes sense (owner 2026-12-09: on an earth road with no rain the truck got full of mud): the
+        // map's mud roads (Brazilian map mods give theirs the `snow` substance, so the truck slides) are earth while
+        // the ground is dry, and turn to mud only in the rain or after it (`weather` says how long: `mud_after`).
+        let surface = if wet_ground <= WET_GROUND && matches!(surface, SurfaceKind::Mud | SurfaceKind::Snow) {
+            SurfaceKind::Dirt
+        } else {
+            surface
+        };
 
         // The dirt's own wetness: soaked fast by rain or a muddy/slushy road, dries slowly, faster with wind.
         let target_wet = match surface {
@@ -814,7 +861,7 @@ impl UnitDirt {
             _ => wet_ground,
         }
         .clamp(0.0, 1.0);
-        let wet_rate = if target_wet > self.wetness { 0.08 } else { 0.012 + (speed / 30.0) * 0.02 };
+        let wet_rate = if target_wet > self.wetness { 0.08 } else { (0.012 + (speed / 30.0) * 0.02) * rates.drying };
         self.wetness = (self.wetness + (target_wet - self.wetness) * (wet_rate * dt).min(1.0)).clamp(0.0, 1.0);
 
         // Rain falling rinses: loose dust first, then it softens the mud and some runs off (parked too, faster with
@@ -822,8 +869,7 @@ impl UnitDirt {
         // dirties (Realistic is the base), or in Test mode the spray of a wet road would always win over the rain.
         if raining > 0.10 {
             let wind = (speed / 22.2).clamp(0.0, 1.4);
-            let pace = mult.max(REALISTIC) / REALISTIC;
-            let rain = raining * pace * dt;
+            let rain = raining * rates.rinse * dt;
             // Rain doesn't wash a truck clean (owner's test, 2026-12-02: parked in the rain it went to 0 %): the
             // caked-on mud and the road film stay, only a wash takes them.
             let dust_before = self.dust;
@@ -863,11 +909,11 @@ impl UnitDirt {
             return 0.0;
         }
         let speed_factor = (speed / 22.2).clamp(0.08, 1.4);
-        let k = dt * speed_factor * mult;
         let dist_m = speed * dt;
         let t = surface.traits().tinted(surface, ground);
         self.spread_cover(dt * speed_factor, t.dust_rgb);
-        let wet = wet_ground > 0.15;
+        let wet = wet_ground > WET_GROUND;
+        let k = dt * speed_factor * rates.dirty[situation(surface, wet) as usize];
 
         // Treads: rolling on clean hard ground wipes them (faster in the wet), loose ground fills them.
         let tread_m = if t.tread_m > 0.0 && wet { t.tread_m * 0.6 } else { t.tread_m };
@@ -933,7 +979,12 @@ impl UnitDirt {
 
     /// Gradually washes the unit over `dt` seconds (for realistic gas-station washing).
     pub fn wash_step(&mut self, dt: f32) -> bool {
-        let rate = (dt.clamp(0.0, 0.5)) * 0.35;
+        self.wash_step_at(dt, 1.0)
+    }
+
+    /// [`Self::wash_step`] at `pace` times the Realistic wash (its slider).
+    pub fn wash_step_at(&mut self, dt: f32, pace: f32) -> bool {
+        let rate = (dt.clamp(0.0, 0.5)) * 0.35 * pace.max(0.05);
         self.dust = (self.dust - rate).max(0.0);
         self.mud = (self.mud - rate * 0.85).max(0.0);
         self.grime = (self.grime - rate).max(0.0);
@@ -974,6 +1025,62 @@ impl UnitDirt {
         Some(unit)
     }
 }
+
+/// Above this the ground counts as wet (mud, not dust; grey spray on asphalt).
+const WET_GROUND: f32 = 0.15;
+
+/// Which slider's pace a surface goes at, dry or wet.
+fn situation(surface: SurfaceKind, wet: bool) -> westplay_shared::dirt_rates::DirtSituation {
+    use westplay_shared::dirt_rates::DirtSituation as S;
+    match (surface, wet) {
+        (SurfaceKind::Paved, false) => S::AsphaltDry,
+        (SurfaceKind::Paved, true) => S::AsphaltWet,
+        (SurfaceKind::Mud | SurfaceKind::Snow, true) => S::Mud,
+        (_, false) => S::EarthDry,
+        (_, true) => S::EarthWet,
+    }
+}
+
+/// How wet the ground is for the dirt (owner 2026-12-09: "por quanto tempo depois que a chuva para o chão continua com
+/// lama"): the game's own while it rains; after, wet for `mud_after` game minutes from when it stopped, drying through
+/// them, then dry, whatever the game's road wetness says (it stays far longer). Game minutes, the game's clock: its
+/// weather turns by it, and a night's sleep dries the roads. `now` (the game's time, minutes) unknown: the game's.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+struct AfterRain {
+    /// When the rain last stopped (or, the road found wet, when that was seen), and how wet it was then.
+    since: Option<(u32, f32)>,
+}
+
+impl AfterRain {
+    fn ground(&mut self, weather: Weather, now: Option<u32>, mud_after: u16) -> Weather {
+        let Some(now) = now else { return weather };
+        if weather.raining > 0.0 {
+            self.since = Some((now, weather.road_wet.max(weather.raining)));
+            return weather;
+        }
+        if self.since.is_none() && weather.road_wet > WET_GROUND {
+            // Wet when first seen (a save made in the rain): drying from now.
+            self.since = Some((now, weather.road_wet));
+        }
+        let dry = Weather { road_wet: 0.0, raining: 0.0 };
+        let Some((at, wet)) = self.since else { return dry };
+        if now < at {
+            // The clock went back (another profile): what was is no more.
+            self.since = None;
+            return dry;
+        }
+        let since = (now - at) as f32;
+        if mud_after == 0 || since >= f32::from(mud_after) {
+            return dry;
+        }
+        let left = 1.0 - since / f32::from(mud_after);
+        // Wet all through (above `WET_GROUND`), less and less: the mud it throws tapers off.
+        Weather { road_wet: wet.max(0.4) * (0.4 + 0.6 * left), raining: 0.0 }
+    }
+}
+
+/// The game minutes the ground stays muddy after the rain when the engine doesn't say (Realistic's).
+const MUD_AFTER_DEFAULT: u16 = 90;
 
 /// The ground most of the wheels are on (a tie: the dirtier). Not the dirtiest of any wheel: a lifted axle's wheels
 /// touch nothing, keep the last ground they rolled on, and kept a rodotrem's tyres "on earth" on the asphalt for good,
@@ -1034,6 +1141,10 @@ struct State {
     rain_time: f32,
     /// The weather as last read from the app (for the shader: rain rinsing the dust).
     weather: Weather,
+    /// The sliders' steps in force (the engine's) and the game minutes of mud after the rain.
+    steps: [i8; westplay_shared::dirt_rates::SITUATIONS],
+    mud_after: u16,
+    after_rain: AfterRain,
 }
 
 impl Default for State {
@@ -1064,6 +1175,9 @@ impl Default for State {
             wind_speed: 0.0,
             rain_time: 0.0,
             weather: Weather { road_wet: 0.0, raining: 0.0 },
+            steps: [0; westplay_shared::dirt_rates::SITUATIONS],
+            mud_after: MUD_AFTER_DEFAULT,
+            after_rain: AfterRain::default(),
         }
     }
 }
@@ -1445,14 +1559,25 @@ pub fn on_frame_end(speed_mps: f32, paused: bool, trailer_connected: bool) {
             s.last_wash_seq = seq;
         }
         let rd_cfg = westplay_shared::unpack_rain_drops_config(b.host.rain_drops_config.load(Ordering::Acquire));
+        if let Some(minutes) = westplay_shared::dirt_rates::unpack_mud_after(b.host.dirt_mud_after.load(Ordering::Acquire)) {
+            s.steps = westplay_shared::dirt_rates::unpack([
+                b.host.dirt_rates[0].load(Ordering::Acquire),
+                b.host.dirt_rates[1].load(Ordering::Acquire),
+            ]);
+            s.mud_after = minutes;
+        }
         let raining_now = (cfg & (1 << 17)) != 0;
         let weather = Weather { road_wet: rain_pct, raining: if raining_now { rain_pct.max(0.65) } else { 0.0 } };
         (weather, at_site, wash_req, rd_cfg)
     } else {
         (Weather::default(), false, false, None)
     };
-    let rain = weather.road_wet;
     s.weather = weather;
+    // The ground as the dirt has it: wet while it rains and `mud_after` game minutes after.
+    let game_minutes = bridge::get().and_then(|b| b.plugin.telemetry.read()).map(|t| t.game_time);
+    let mud_after = s.mud_after;
+    let weather = s.after_rain.ground(weather, game_minutes, mud_after);
+    let rain = weather.road_wet;
     if let Some((rd_intensity, rd_test, _)) = rain_drops_cfg {
         s.rain_drops_intensity = rd_intensity;
         s.rain_drops_test = rd_test;
@@ -1493,10 +1618,11 @@ pub fn on_frame_end(speed_mps: f32, paused: bool, trailer_connected: bool) {
                 // Drove away before finishing wash.
                 s.washing = false;
             } else {
-                let done_truck = s.truck.wash_step(dt);
+                let pace = westplay_shared::dirt_rates::factor(s.steps[westplay_shared::dirt_rates::DirtSituation::Wash as usize]);
+                let done_truck = s.truck.wash_step_at(dt, pace);
                 let mut done_all = done_truck;
                 for t in &mut s.trailers {
-                    if !t.wash_step(dt) {
+                    if !t.wash_step_at(dt, pace) {
                         done_all = false;
                     }
                 }
@@ -1509,6 +1635,8 @@ pub fn on_frame_end(speed_mps: f32, paused: bool, trailer_connected: bool) {
             }
         } else {
             let mult = s.intensity.multiplier();
+            // The single levels are presets of the sliders now: the engine's steps set the pace (Realistic's at 0).
+            let rates = Rates::from_steps(s.intensity, s.steps);
             if mult > 0.0 {
                 let truck_surface = most_wheels_on(s.truck_wheels.iter(), &s.substances).unwrap_or(SurfaceKind::Paved);
 
@@ -1520,7 +1648,7 @@ pub fn on_frame_end(speed_mps: f32, paused: bool, trailer_connected: bool) {
 
                 let before_truck = s.truck.total();
                 let ground = ground_tint();
-                let thrown = s.truck.step_on(dt, speed_mps, weather, truck_surface, mult, ground);
+                let thrown = s.truck.step_on(dt, speed_mps, weather, truck_surface, &rates, ground);
                 // What the road throws dirties a washed patch again even on a truck already full of dirt, whose
                 // amounts can't grow (owner's test, 2026-12-06: a patch washed stayed clean for good).
                 let delta_truck = (s.truck.total() - before_truck).max(thrown).max(0.0);
@@ -1535,7 +1663,7 @@ pub fn on_frame_end(speed_mps: f32, paused: bool, trailer_connected: bool) {
                             continue;
                         }
                         let before_t = s.trailers[i].total();
-                        let thrown = s.trailers[i].step_on(dt, speed_mps, weather, trailer_surface, mult, ground);
+                        let thrown = s.trailers[i].step_on(dt, speed_mps, weather, trailer_surface, &rates, ground);
                         let dt_val = (s.trailers[i].total() - before_t).max(thrown).max(0.0);
                         if dt_val > 0.0 {
                             s.wash_grids[i + 1].decay(dt_val * RESOIL);
@@ -1653,6 +1781,106 @@ mod tests {
     }
 
     #[test]
+    fn dry_earth_and_dry_mud_roads_give_dust_not_mud() {
+        // Owner 2026-12-09: on an earth road with no rain the truck got full of mud.
+        for surface in [SurfaceKind::Dirt, SurfaceKind::Gravel, SurfaceKind::Grass, SurfaceKind::Mud, SurfaceKind::Snow] {
+            let mut unit = UnitDirt::default();
+            drive(&mut unit, 1800, 20.0, DRY, surface);
+            assert_eq!(unit.mud, 0.0, "{surface:?}: mud on dry ground");
+            assert!(unit.dust > 0.3, "{surface:?}: dust {}", unit.dust);
+        }
+        // Wet, the map's mud road is mud again.
+        let mut unit = UnitDirt::default();
+        drive(&mut unit, 120, 15.0, Weather { road_wet: 0.8, raining: 0.0 }, SurfaceKind::Mud);
+        assert!(unit.mud > 0.3, "wet mud road: {}", unit.mud);
+    }
+
+    #[test]
+    fn the_ground_stays_muddy_only_for_the_minutes_set_after_the_rain() {
+        let rain = Weather { road_wet: 0.7, raining: 0.8 };
+        // The game's road keeps its wetness long after the rain: it no longer decides.
+        let after = Weather { road_wet: 0.6, raining: 0.0 };
+        let mut ground = AfterRain::default();
+        assert!(ground.ground(rain, Some(1000), 90).road_wet > WET_GROUND);
+        assert!(ground.ground(after, Some(1001), 90).road_wet > WET_GROUND);
+        assert!(ground.ground(after, Some(1089), 90).road_wet > WET_GROUND);
+        assert_eq!(ground.ground(after, Some(1090), 90).road_wet, 0.0);
+        assert_eq!(ground.ground(after, Some(1500), 90).road_wet, 0.0);
+        // 0 minutes: dry as soon as it stops.
+        let mut ground = AfterRain::default();
+        ground.ground(rain, Some(10), 0);
+        assert_eq!(ground.ground(after, Some(10), 0).road_wet, 0.0);
+        // Found wet (a save made in the rain): drying from then.
+        let mut ground = AfterRain::default();
+        assert!(ground.ground(after, Some(500), 30).road_wet > WET_GROUND);
+        assert_eq!(ground.ground(after, Some(531), 30).road_wet, 0.0);
+        // Dry from the start: dry.
+        assert_eq!(AfterRain::default().ground(DRY, Some(5), 90).road_wet, 0.0);
+        // The clock back (another profile): dry, not wet for hours.
+        let mut ground = AfterRain::default();
+        ground.ground(rain, Some(9000), 90);
+        assert_eq!(ground.ground(DRY, Some(100), 90).road_wet, 0.0);
+        // No game clock: the game's weather as it is.
+        assert_eq!(AfterRain::default().ground(after, None, 90), after);
+    }
+
+    #[test]
+    fn each_slider_sets_its_own_situations_pace() {
+        use westplay_shared::dirt_rates::{DirtSituation, SITUATIONS};
+        let mut steps = [0i8; SITUATIONS];
+        steps[DirtSituation::EarthDry as usize] = 5;
+        let faster = Rates::from_steps(DirtIntensity::Custom, steps);
+        let realistic = Rates::from_steps(DirtIntensity::Realistic, [0; SITUATIONS]);
+        let (mut a, mut b) = (UnitDirt::default(), UnitDirt::default());
+        for _ in 0..120 {
+            a.step_on(0.5, 15.0, DRY, SurfaceKind::Dirt, &faster, None);
+            b.step_on(0.5, 15.0, DRY, SurfaceKind::Dirt, &realistic, None);
+        }
+        assert!((a.dust / b.dust - 2.0).abs() < 0.05, "twice as fast: {} vs {}", a.dust, b.dust);
+        // Asphalt isn't touched by the earth's slider.
+        let (mut a, mut b) = (UnitDirt::default(), UnitDirt::default());
+        for _ in 0..120 {
+            a.step_on(0.5, 15.0, DRY, SurfaceKind::Paved, &faster, None);
+            b.step_on(0.5, 15.0, DRY, SurfaceKind::Paved, &realistic, None);
+        }
+        assert_eq!(a, b);
+        // Off: nothing.
+        let mut c = UnitDirt::default();
+        c.step_on(0.5, 15.0, DRY, SurfaceKind::Dirt, &Rates::from_steps(DirtIntensity::Off, steps), None);
+        assert_eq!(c, UnitDirt::default());
+    }
+
+    #[test]
+    fn the_presets_dirty_as_the_old_levels_did() {
+        use westplay_shared::dirt_rates::{preset, LEVEL_INTENSE, LEVEL_LIGHT, LEVEL_TEST};
+        for (level, intensity) in
+            [(LEVEL_LIGHT, DirtIntensity::Light), (LEVEL_INTENSE, DirtIntensity::Intense), (LEVEL_TEST, DirtIntensity::Test)]
+        {
+            let (steps, _) = preset(level).unwrap();
+            let new = Rates::from_steps(intensity, steps);
+            let old = Rates::uniform(intensity.multiplier());
+            for (n, o) in new.dirty.iter().zip(old.dirty) {
+                assert!((n - o).abs() / o < 0.06, "{intensity:?}: {n} vs {o}");
+            }
+            assert!((new.rinse - old.rinse).abs() / old.rinse < 0.06, "{intensity:?} rinse: {} vs {}", new.rinse, old.rinse);
+        }
+    }
+
+    #[test]
+    fn the_wash_slider_washes_faster() {
+        let dirty = UnitDirt { dust: 0.8, mud: 0.8, grime: 0.5, ..UnitDirt::default() };
+        let (mut slow, mut fast) = (dirty, dirty);
+        let mut steps = (0, 0);
+        while !slow.wash_step_at(0.5, 1.0) {
+            steps.0 += 1;
+        }
+        while !fast.wash_step_at(0.5, 2.0) {
+            steps.1 += 1;
+        }
+        assert!(steps.1 * 2 <= steps.0 + 2, "{steps:?}");
+    }
+
+    #[test]
     fn classifies_the_games_materials_and_map_mod_names() {
         use SurfaceKind::*;
         for (name, kind) in [
@@ -1766,7 +1994,7 @@ mod tests {
         let mut unit = UnitDirt { mud: 0.9, grime: 0.5, mud_rgb: [0.26, 0.23, 0.20], ..UnitDirt::default() };
         let wet = Weather { road_wet: 1.0, raining: 1.0 };
         for _ in 0..600 {
-            unit.step_on(0.5, 12.0, wet, SurfaceKind::Dirt, REALISTIC, Some(road));
+            unit.step_on(0.5, 12.0, wet, SurfaceKind::Dirt, &Rates::uniform(REALISTIC), Some(road));
         }
         assert!(unit.mud_rgb[0] > unit.mud_rgb[2] * 1.8, "took the road's red: {:?}", unit.mud_rgb);
         assert!(unit.grime < 0.3, "fresh mud covers the grey film: {}", unit.grime);
@@ -1831,14 +2059,14 @@ mod tests {
         };
         let mut unit = grey;
         for _ in 0..240 {
-            unit.step_on(0.5, 16.0, dry, SurfaceKind::Gravel, REALISTIC, Some(road));
+            unit.step_on(0.5, 16.0, dry, SurfaceKind::Gravel, &Rates::uniform(REALISTIC), Some(road));
         }
         assert!(unit.dust_rgb[0] > unit.dust_rgb[2] * 1.6, "red dust: {:?}", unit.dust_rgb);
         assert!(unit.mud_rgb[0] > unit.mud_rgb[2] * 1.6, "red mud: {:?}", unit.mud_rgb);
         // Without the ground seen, the old colours stay.
         let mut unseen = grey;
         for _ in 0..240 {
-            unseen.step_on(0.5, 16.0, dry, SurfaceKind::Gravel, REALISTIC, None);
+            unseen.step_on(0.5, 16.0, dry, SurfaceKind::Gravel, &Rates::uniform(REALISTIC), None);
         }
         assert!(unseen.mud_rgb[0] < unseen.mud_rgb[2] * 1.4, "{:?}", unseen.mud_rgb);
     }
@@ -1861,15 +2089,15 @@ mod tests {
         let grey = [0.55, 0.53, 0.50];
         let mut unit = UnitDirt { dust: 1.0, mud: 1.0, ..UnitDirt::default() };
         for _ in 0..600 {
-            unit.step_on(0.5, 20.0, dry, SurfaceKind::Dirt, REALISTIC, Some(red));
+            unit.step_on(0.5, 20.0, dry, SurfaceKind::Dirt, &Rates::uniform(REALISTIC), Some(red));
         }
         for _ in 0..20 {
-            unit.step_on(0.5, 20.0, dry, SurfaceKind::Dirt, REALISTIC, Some(grey));
+            unit.step_on(0.5, 20.0, dry, SurfaceKind::Dirt, &Rates::uniform(REALISTIC), Some(grey));
         }
         assert!(unit.cover < 0.25, "ten seconds in, only a little of the new colour: {}", unit.cover);
         assert!(unit.base_dust_rgb[0] > unit.base_dust_rgb[2] * 1.6, "the red under it: {:?}", unit.base_dust_rgb);
         for _ in 0..200 {
-            unit.step_on(0.5, 20.0, dry, SurfaceKind::Dirt, REALISTIC, Some(grey));
+            unit.step_on(0.5, 20.0, dry, SurfaceKind::Dirt, &Rates::uniform(REALISTIC), Some(grey));
         }
         assert!(unit.cover > 0.9 || unit.base_dust_rgb[0] < unit.base_dust_rgb[2] * 1.4, "after 110 s, most of it");
     }
@@ -1903,11 +2131,11 @@ mod tests {
         let mut unit = UnitDirt { mud: 1.0, dust: 1.0, ..UnitDirt::default() };
         let mut thrown = 0.0;
         for _ in 0..120 {
-            thrown += unit.step_on(0.5, 12.0, rain, SurfaceKind::Dirt, REALISTIC, None);
+            thrown += unit.step_on(0.5, 12.0, rain, SurfaceKind::Dirt, &Rates::uniform(REALISTIC), None);
         }
         assert!(thrown > 0.05, "a minute on a wet earth road throws {thrown}");
         // Parked, nothing is thrown.
-        assert_eq!(unit.step_on(0.5, 0.0, rain, SurfaceKind::Dirt, REALISTIC, None), 0.0);
+        assert_eq!(unit.step_on(0.5, 0.0, rain, SurfaceKind::Dirt, &Rates::uniform(REALISTIC), None), 0.0);
     }
 
     #[test]
@@ -1957,8 +2185,8 @@ mod tests {
 
         let (mut plain, mut tinted) = (UnitDirt::default(), UnitDirt::default());
         for _ in 0..120 {
-            plain.step_on(0.5, 11.0, DRY, SurfaceKind::Gravel, 1.0, None);
-            tinted.step_on(0.5, 11.0, DRY, SurfaceKind::Gravel, 1.0, Some(red_earth));
+            plain.step_on(0.5, 11.0, DRY, SurfaceKind::Gravel, &Rates::uniform(1.0), None);
+            tinted.step_on(0.5, 11.0, DRY, SurfaceKind::Gravel, &Rates::uniform(1.0), Some(red_earth));
         }
         let redness = |c: [f32; 3]| c[0] - c[2];
         assert!(redness(tinted.dust_rgb) > redness(plain.dust_rgb) + 0.15, "{:?} vs {:?}", tinted.dust_rgb, plain.dust_rgb);
@@ -1968,8 +2196,8 @@ mod tests {
         assert!(dust_l > soil_l * 0.9 && dust_l < soil_l * 1.4, "{dust_l} for soil {soil_l}");
 
         let (mut road, mut road_tinted) = (UnitDirt::default(), UnitDirt::default());
-        road.step_on(0.5, 11.0, DRY, SurfaceKind::Paved, 1.0, None);
-        road_tinted.step_on(0.5, 11.0, DRY, SurfaceKind::Paved, 1.0, Some(red_earth));
+        road.step_on(0.5, 11.0, DRY, SurfaceKind::Paved, &Rates::uniform(1.0), None);
+        road_tinted.step_on(0.5, 11.0, DRY, SurfaceKind::Paved, &Rates::uniform(1.0), Some(red_earth));
         assert_eq!(road_tinted.dust_rgb, road.dust_rgb, "asphalt isn't tinted by the earth beside it");
     }
 

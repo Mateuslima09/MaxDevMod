@@ -59,6 +59,9 @@ Novos (09/12/2026):
 - [ ] 23. **Ligar uma sonda**: na mesma tela, ligar a chave geral e "Freio": com o jogo aberto, as linhas `brake fade:`
       voltam ao log em segundos (sem reiniciar). Desligar: param. O log diz `probes: on brakes` / `probes: all off`.
 
+- [ ] 24. **Sujeira sem lama no seco**: estrada de terra sem chuva dá só poeira; com chuva, lama (e pelo tempo escolhido
+      depois). Celular › Caminhão › Sujeira: perfis e controles por situação. Detalhes em `docs/sujeira/AJUSTES.md`.
+
 Se o item 4 falhar (o jogo abrir o app antigo ou nada), volte para o app antigo com:
 `powershell -ExecutionPolicy Bypass -File launcher\tools\etapa.ps1 -Etapa 4 -Acao voltar`
 
