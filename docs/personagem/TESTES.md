@@ -7,6 +7,48 @@ Marque cada item e anote o que achou; a versão anterior de cada mudança está 
 Instalado em 2026-11-05 (app, página do app e plugin, ETS2 e ATS). Nada foi para o GitHub.
 
 
+## Assentos na cabine
+
+Novo (plugin, motor e Launcher, 2026-12-10, Bridge **v63**: instale tudo junto e **reinicie o jogo**). Ainda não
+testado no jogo. Como funciona e por quê: `crates/plugin/src/character/seats.rs` (topo do arquivo).
+
+O que é: na câmera de dentro da cabine (1), com o caminhão parado, olhar para outro banco ou para a cama mostra um
+balão "Aperte E · Ir para o banco do passageiro" (ou do motorista, ou a cama). Apertando a tecla, a câmera desliza
+até lá. A pé (Modo Personagem), dá para entrar pela porta do passageiro, e aí você senta no banco do passageiro.
+Saindo (F8) do banco do passageiro, você sai pela porta dele; da cama, pela do motorista. As opções ficam no
+Launcher: **Personagem › Assentos na cabine** (ligar/desligar, balão, cama, distância da cama, porta do passageiro) e
+**Controles › Assentos na cabine** (a tecla).
+
+O ponto mais incerto: o plugin move a câmera da cabine depois que o jogo a calcula (um gancho na atualização dela).
+Se o jogo desenhar de outro lugar, o plugin percebe sozinho em menos de 1 s, volta para o banco do motorista e
+desliga a troca até reabrir o jogo. O `plugin.log` diz o que aconteceu (linhas que começam com `seats:`).
+
+- [ ] Na cabine (câmera 1), parado: o `plugin.log` tem `seats: the game's cameras: [...]` e `seats: ... its update hooked`?
+- [ ] Olhando para o banco do passageiro aparece o balão sobre ele, com a tecla E? Olhando para a frente, some?
+- [ ] Apertando E, a câmera vai até o banco do passageiro sem pular, passando por trás do câmbio (não pelo painel)?
+      O log diz `the cab camera moved to the seat (the hook works)`?
+- [ ] Sentado no passageiro: o painel, o volante e a cabine aparecem normais (nada transparente, nada faltando)?
+- [ ] Do passageiro, olhando para o banco do motorista, o balão aparece e E volta para lá?
+- [ ] A cama: olhando para trás, para a cama, aparece "Ir para a cama"? E leva até ela? A câmera fica num lugar bom
+      (se ficar dentro da parede ou longe, mude a **Distância da cama** no Launcher e diga qual ficou boa).
+- [ ] Num caminhão sem cama (cabine curta): desligue **Ir para a cama** e confira que o balão da cama não aparece.
+- [ ] O E não liga/desliga o motor enquanto o balão está na tela (o jogo não recebe a tecla nessa hora)? Olhando
+      para a frente, o E volta a ligar o motor normalmente?
+- [ ] Trocar de câmera (2, 3…) com o balão aparecendo: ele some. Voltando para a 1, você continua no banco onde estava?
+- [ ] Sentado no passageiro, soltar o freio de mão e andar: a câmera volta sozinha para o banco do motorista?
+- [ ] Com o caminhão andando, o balão não aparece.
+- [ ] Desligando **Balão sobre o banco**: o balão some, mas olhando para o banco a barra de dicas mostra "E Trocar de
+      assento" e o E continua funcionando?
+- [ ] Mudando a tecla em Controles (ex.: G): o balão mostra G e o E volta a ser só do jogo?
+- [ ] Desligando **Trocar de assento** sentado no passageiro: a câmera volta na hora para o motorista.
+- [ ] A pé (F8): chegando perto da porta do passageiro, a barra mostra "F8 Entrar no caminhão"? Entrando por ela, a
+      câmera sobe pelo lado do passageiro e você termina sentado no banco do passageiro, olhando para a porta dele?
+- [ ] Sentado no passageiro, F8: você sai pela porta do passageiro e anda normalmente?
+- [ ] Sentado na cama, F8: você sai pela porta do motorista?
+- [ ] Desligando **Entrar pela porta do passageiro**: só a porta do motorista funciona, como antes.
+- [ ] No ATS, o mesmo (pelo menos passageiro e volta).
+- [ ] No TruckersMP: nada disso aparece (o balão não aparece e o E é do jogo).
+
 ## 49. Entrar no caminhão em terceira pessoa — novo (plugin, 2026-11-14 22:10)
 
 Antes, ao apertar F8 em terceira pessoa, o personagem sumia na hora e a câmera ia devagar, de onde estivesse, até a porta. Agora a câmera vai primeiro, rápido (0,25 a 0,6 s), até os olhos do personagem. Ele só some ao chegar lá, e daí segue o caminho de sempre: porta, degrau, assento (`climb::Climb::from_behind`).

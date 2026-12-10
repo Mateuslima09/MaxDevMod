@@ -22,6 +22,7 @@ mod fleet;
 mod float_screen;
 mod frame;
 mod fuel_bubble;
+mod seat_bubble;
 mod fuel_meter;
 mod game;
 mod handset;

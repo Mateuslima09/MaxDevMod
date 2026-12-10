@@ -353,10 +353,17 @@ document.addEventListener("change", async (ev) => {
     mudarCfg((c) => { c.graphics = { ...(c.graphics ?? {}), gpu: campo.value || null }; });
   } else if (campo.id === "sensibilidade") {
     mudarCfg((c) => { c.character.sensitivity = Number(campo.value); });
+  } else if (campo.id === "distancia-cama") {
+    mudarCfg((c) => { c.character.bedDistance = Number(campo.value); });
   }
 });
 
 document.addEventListener("input", (ev) => {
+  if (ev.target.id === "distancia-cama") {
+    const valor = document.getElementById("distancia-cama-valor");
+    if (valor) valor.textContent = `${ev.target.value} cm`;
+    return;
+  }
   if (ev.target.id !== "sensibilidade") return;
   const valor = document.getElementById("sensibilidade-valor");
   if (valor) valor.textContent = ev.target.value;

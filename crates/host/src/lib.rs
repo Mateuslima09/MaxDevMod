@@ -954,6 +954,7 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
             host.manual_coupling.store(switch(character.coupling), Ordering::Release);
             host.manual_refuel.store(switch(character.refuel), Ordering::Release);
             host.pay_attendant.store(switch(character.pay_attendant), Ordering::Release);
+            host.cab_seats.store(character.cab_seats().pack(), Ordering::Release);
             host.virtual_mirrors.store(config.settings.get().virtual_mirrors.bridge_value(), Ordering::Release);
             cursor::set_size(config.settings.get().cursor_size.factor());
             let screen = config.settings.get().screen;

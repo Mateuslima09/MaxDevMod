@@ -199,6 +199,16 @@ function telaControles() {
       </div>
     </article>
     <article class="cartao">
+      <div class="cartao-topo"><h3>Assentos na cabine</h3></div>
+      <div class="ajustes">
+        <div class="ajuste"><div><b>Trocar de assento</b><small>Olhar para outro banco ou para a cama e apertar a tecla.</small></div>${chave("/character/seats", bloq)}</div>
+        <div class="ajuste"><div><b>Tecla para trocar de assento</b><small>Só vale olhando para um banco, com o caminhão parado (o jogo não recebe a tecla nessa hora).</small></div>${botaoTecla("/character/seatKey", c.character.seatKey ?? 0x45)}</div>
+        <div class="ajuste"><div><b>Balão sobre o banco</b></div>${chave("/character/seatBubble", bloq)}</div>
+        <div class="ajuste"><div><b>Ir para a cama</b></div>${chave("/character/bed", bloq)}</div>
+        <div class="ajuste"><div><b>Entrar pela porta do passageiro</b></div>${chave("/character/passengerDoor", bloq)}</div>
+      </div>
+    </article>
+    <article class="cartao">
       <div class="cartao-topo"><h3>Recursos</h3></div>
       <div class="ajustes">${recursos}</div>
     </article>
