@@ -10,6 +10,7 @@
 //! - [`registro`]: registro de operações para diagnóstico.
 
 pub mod admin;
+pub mod admin_senha;
 pub mod atualizacao;
 pub mod config_app;
 pub mod confianca;
