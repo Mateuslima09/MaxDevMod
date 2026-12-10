@@ -175,12 +175,36 @@ async function chamar(comando, args) {
     case "salvar_preferencias":
       previaPreferencias = args.preferencias;
       return null;
+    case "admin_estado":
+      return previaAdmin.liberado || !previaAdmin.senha.pedeSenha;
+    case "admin_entrar":
+      if (args.senha !== "teste") throw "senhaErrada";
+      previaAdmin.liberado = true;
+      return null;
+    case "admin_sair":
+      previaAdmin.liberado = false;
+      return null;
+    case "admin_senha_situacao":
+      return previaAdmin.senha;
+    case "admin_pedir_senha":
+      previaAdmin.senha = { ...previaAdmin.senha, pedeSenha: args.pedir };
+      return previaAdmin.senha;
+    case "admin_redefinir_senha":
+      previaAdmin.senha = { ...previaAdmin.senha, senhaPropria: true };
+      return previaAdmin.senha;
+    case "admin_voltar_senha_original":
+      previaAdmin.senha = { ...previaAdmin.senha, senhaPropria: false };
+      return previaAdmin.senha;
+    case "admin_perfis":
+      return [];
     default:
       return null;
   }
 }
 
 let previaDesinstalado = false;
+// Modo administrador na prévia: a senha é "teste".
+const previaAdmin = { liberado: false, senha: { pedeSenha: true, senhaPropria: false } };
 // Grades reais dos códigos QR da prévia (motor_aqui.rs, testes_qr_previa), para a prévia mostrar o desenho de verdade.
 const QR_PREVIA_REAIS = {
   "https://192.168.0.10:47800/p": [33, "111111100101000110100010101111111100000100110000100010000101000001101110101110110001110111101011101101110101111010001111111001011101101110100111001110010001101011101100000100011001101011111001000001111111101010101010101010101111111000000000100010011110010100000000000110110101101001111010000001100101000000011001001101111110111010111100111010100000011010110101001000001001010110100101111101111110100100100000101111011101011110011000100010001000101111101100001010100111100000001101100000111111100011010001001011011011001000100111100011110110011111000001001011111001001001011010011110110101011001100111111101010000100001011111110000001011010010100011001111001111000110100000001000001010110101010111101010010011101011100001010000101111110001110111000110101110101101110000111111011001000000011100110010110011001100010110111110011000000001011111111010001100010100111111101010011111010111101011110100000100000101101010000100010110101110101011000000011101111110010101110101000001111100001110101110101110100101110101000001100011111100000100110101100010011011001111111111100101011001001100100011100"],

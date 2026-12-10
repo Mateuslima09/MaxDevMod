@@ -9,11 +9,31 @@ dinheiro, níveis, pontos de habilidade, habilidades (ADR e as outras cinco), co
   PBKDF2-HMAC-SHA256 com 600 mil iterações e um sal aleatório (`launcher/src/admin.rs`, `SAL` e `HASH`).
 - A comparação é em tempo constante. Cada senha errada espera 0,8 s; 5 erros seguidos travam por 2 minutos.
 - A liberação fica no Rust (`launcher/src/modo_admin.rs`): cada comando confere de novo. Mexer na tela pelo
-  JavaScript não dá acesso. Fechar o Launcher ou "Sair do modo administrador" bloqueia de novo.
+  JavaScript não dá acesso. Fechar o Launcher ou "Sair do modo administrador" bloqueia de novo (com a senha
+  desligada, abrir o Launcher de novo libera sozinho; veja abaixo).
 - Limite honesto: é um programa que roda no PC da pessoa. Ninguém lê a senha, mas alguém que altere o .exe
   (engenharia reversa) poderia pular a tela. Para testes isso basta; não guarde nada secreto atrás dela.
 
-## Trocar a senha
+## Desligar a senha e redefinir (dentro do modo administrador)
+
+No cartão **Senha** da tela Administrador (só aparece depois de entrar):
+
+- **Pedir a senha** (chave): desligada, o Launcher abre a tela Administrador direto **neste PC e nesta conta do
+  Windows**. Ligada de novo, volta a pedir. "Sair do modo administrador" bloqueia até o Launcher ser aberto outra vez.
+- **Redefinir senha**: troca por uma senha escolhida pelo dono (mínimo 4 caracteres). A senha original **continua
+  abrindo**, para o caso de esquecer a nova. "Voltar para a senha original" desfaz.
+
+Fica em `%LOCALAPPDATA%\MaxDevMod Launcher\admin.json` (`launcher/src/admin_senha.rs`). Apagar esse arquivo volta
+tudo ao normal (senha original, sendo pedida). Um `admin.json` copiado ou montado à mão não abre nada:
+
+- senha desligada = a senha original protegida pelo Windows (DPAPI, presa à conta do Windows deste PC), conferida com
+  o `HASH` a cada abertura;
+- senha redefinida = sal + conferência da senha nova (PBKDF2, 600 mil iterações) e a senha original cifrada com a
+  chave da senha nova; entrar com a nova abre a original, que é conferida com o `HASH`.
+
+Ou seja, só quem sabe a senha original consegue montar esse arquivo.
+
+## Trocar a senha original (no código)
 
 No PowerShell, na raiz do projeto (troque `NOVA_SENHA`):
 
