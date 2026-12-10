@@ -34,6 +34,7 @@ pub const PERMITIDAS: &[&str] = &[
     "/brakeFade",
     "/brakeSmoke",
     "/brakeHud",
+    "/policeInspection",
     "/gearHud/enabled",
     "/suspensionAuto",
     "/hintsItems/getOut",

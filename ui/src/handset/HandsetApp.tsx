@@ -14,7 +14,6 @@ import {
   useTikTok,
 } from '../cabin/state/store'
 import { ALERT_GROUPS, type AlertGroup, type CameraNudge, postToHost } from '../shared/host'
-import { useCnh } from './cnh/store'
 import { languageOf } from '../cabin/state/strings'
 import { followTimeZone } from '../cabin/state/timeZone'
 import { PhoneVolume } from '../phone/PhoneVolume'
@@ -108,11 +107,6 @@ export function HandsetApp({ remote }: { remote: boolean }) {
   useEffect(() => {
     if (!remote) postToHost({ type: 'phoneDevice', device: wideDanfe ? 'ipad' : prefs.device })
   }, [remote, prefs.device, wideDanfe])
-  // The PRF's switch is kept on the phone (CNH app › Serviços): told to the engine at start, so one turned off stays
-  // off when the game opens again (it starts on there).
-  useEffect(() => {
-    if (!remote) postToHost({ type: 'policeInspection', on: useCnh.getState().inspectionEnabled })
-  }, [remote])
   // Light or dark as chosen in its Settings, else as the cab is.
   const cab = useLook().appearance
   const appearance = prefs.look === 'auto' ? cab : prefs.look

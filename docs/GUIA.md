@@ -173,7 +173,7 @@ compatibilidade com instalações existentes se feito sem cuidado.
 | Um personagem novo | Siga `docs/personagem/INCLUIR_PERSONAGEM.md` (padrão de 41 ossos, alturas, um Profile por pessoa) |
 | O mapa (Mapa Vivo) | `crates/mapdata` + `launcher/src/mapas.rs` + `launcher/ui/js/11-mapas.js`; estudo em `docs/gps/` |
 | O aviso de radar | Radares do mapa em `crates/mapdata/src/radars.rs` (vira `radars.json`; nos mapas protegidos, linhas `S` do `mapa_vivo_dump.rs`); aviso, voz e Ajustes › Radar em `ui/src/cabin/radar/`; testes em `docs/radar/TESTES.md` |
-| Fiscalização da PRF na balança, mochila, CNH Digital (trabalho do Antigravity) | PRF: `crates/plugin/src/character/inspection.rs` (quando começa, o policial) e `ui/src/handset/Inspection.tsx`; mochila: `ui/src/handset/backpack/` (tecla I, `Keybind::Backpack`); CNH e CRV: `ui/src/handset/cnh/`; revisão em `docs/REVISAO-ANTIGRAVITY.md` |
+| Fiscalização da PRF na balança, mochila, CNH Digital (trabalho do Antigravity) | PRF: `crates/plugin/src/character/inspection.rs` (quando começa, o policial) e `ui/src/handset/Inspection.tsx`; ligar e desligar: a opção `policeInspection` das configurações (`crates/host/src/settings.rs`), a mesma no app CNH › Serviços e no Launcher › Controles; mochila: `ui/src/handset/backpack/` (tecla I, `Keybind::Backpack`); CNH e CRV: `ui/src/handset/cnh/`; revisão em `docs/REVISAO-ANTIGRAVITY.md` |
 | O site | `site/` (ver seção 6.6) |
 
 Para achar código: `graphify query "<pergunta>"` primeiro (regra do `CLAUDE.md`), depois leitura direta.

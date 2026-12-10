@@ -484,6 +484,8 @@ export const useCharacterSwitches = create<{
   suspensionAutoBrake: number
   suspensionLowFront: LowFront
   suspensionDamping: Damping
+  /** The PRF's check at the weigh stations (the CNH app and the Launcher's Controles change the same setting). */
+  policeInspection: boolean
   cursorSize: CursorSize
   audioOutput: AudioOutput
   brakeFade: boolean
@@ -515,6 +517,7 @@ export const useCharacterSwitches = create<{
   suspensionAutoBrake: 2,
   suspensionLowFront: 'normal',
   suspensionDamping: 'normal',
+  policeInspection: true,
   cursorSize: 'normal',
   audioOutput: 'cabin',
   brakeFade: true,
@@ -916,6 +919,7 @@ function receiveHostMessage(now: () => number): (message: HostMessage) => void {
           freightPapers: message.freightPapers ?? was.freightPapers,
           manualCoupling: message.manualCoupling ?? was.manualCoupling,
           manualRefuel: message.manualRefuel ?? was.manualRefuel,
+          policeInspection: message.policeInspection ?? was.policeInspection,
           payAttendant: message.payAttendant ?? was.payAttendant,
           virtualMirrors: message.virtualMirrors ?? was.virtualMirrors,
           suspensionAutoReset: message.suspensionAutoReset ?? was.suspensionAutoReset,

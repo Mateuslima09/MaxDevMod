@@ -255,6 +255,7 @@ pub(crate) fn settings_message(settings: &settings::Settings) -> String {
         "brakeHudOnFoot": settings.brake_hud_on_foot,
         "brakeHudLayout": settings.brake_hud_layout,
         "brakeSmoke": settings.brake_smoke.0,
+        "policeInspection": settings.police_inspection.0,
         "brakeAlarm": settings::brake_alarm_c(settings),
         "audioOutput": settings.audio_output,
         "headlights": settings.headlights,

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { TextField } from '../../cabin/keyboard/TextField'
 import { useKeyboard } from '../../cabin/keyboard/store'
 import { aimCamera, askGallery, useGallery } from '../../cabin/state/gallery'
-import { useLive } from '../../cabin/state/store'
+import { useCharacterSwitches, useLive } from '../../cabin/state/store'
 import { type FleetSnapshot, postToHost } from '../../shared/host'
 import { refreshFleet } from '../bankFleetBridge'
 import { offenceName } from '../offences'
@@ -70,7 +70,7 @@ export function CnhApp({
   const license = useCnh((s) => s.license)
   const savedCrv = useCnh((s) => s.crv)
   const policeFines = useCnh((s) => s.policeFines)
-  const inspectionEnabled = useCnh((s) => s.inspectionEnabled)
+  const inspectionEnabled = useCharacterSwitches((s) => s.policeInspection)
   const pointsClearedAt = useCnh((s) => s.pointsClearedAt)
   const finesClearedAt = useCnh((s) => s.finesClearedAt)
   const lastQuestionIds = useCnh((s) => s.lastQuestionIds)
@@ -78,7 +78,6 @@ export function CnhApp({
   const recordAttempt = useCnh((s) => s.recordAttempt)
   const issueLicense = useCnh((s) => s.issueLicense)
   const issueCrv = useCnh((s) => s.issueCrv)
-  const setInspectionEnabled = useCnh((s) => s.setInspectionEnabled)
   const clearPoints = useCnh((s) => s.clearPoints)
   const clearFines = useCnh((s) => s.clearFines)
   const continueWithoutCnh = useCnh((s) => s.continueWithoutCnh)
@@ -1048,7 +1047,7 @@ export function CnhApp({
               className="cnh-service-row"
               onClick={() => {
                 const next = !inspectionEnabled
-                setInspectionEnabled(next)
+                useCharacterSwitches.setState({ policeInspection: next })
                 postToHost({ type: 'policeInspection', on: next })
                 setToast(
                   next
@@ -1079,7 +1078,7 @@ export function CnhApp({
               type="button"
               className="cnh-service-row"
               onClick={() => {
-                setInspectionEnabled(true)
+                useCharacterSwitches.setState({ policeInspection: true })
                 postToHost({ type: 'policeTrigger' })
                 setToast(
                   pt

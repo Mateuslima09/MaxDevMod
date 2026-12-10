@@ -273,6 +273,16 @@ pub struct Config {
     pub game: Arc<maps::SetUpGame>,
 }
 
+/// The PRF's check at the weigh stations on or off, kept with the player's settings (the Launcher sees it too).
+fn set_police_inspection(config: &mut Config, on: bool) {
+    let mut settings = config.settings.get();
+    if settings.police_inspection.0 != on {
+        settings.police_inspection = settings::Shown(on);
+        config.settings.set(settings.clone());
+        (config.on_settings)(&settings);
+    }
+}
+
 /// Runs until `stop` is set. Blocks the calling thread, which becomes the WebView2 UI thread.
 pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
     startup::mark("host: started");
@@ -1627,11 +1637,11 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                     }
                 }
                 Ok(HandsetMessage::PoliceInspection { on }) => {
-                    host.police_inspection.store(if on { 1 } else { 2 }, Ordering::Release);
+                    set_police_inspection(&mut config, on);
                     log!("[handset] Fiscalização na balança: {}", if on { "ON" } else { "OFF" });
                 }
                 Ok(HandsetMessage::PoliceTrigger) => {
-                    host.police_inspection.store(1, Ordering::Release);
+                    set_police_inspection(&mut config, true);
                     host.police_trigger.fetch_add(1, Ordering::AcqRel);
                     log!("[handset] Fiscalização na balança acionada manualmente");
                 }
@@ -1654,6 +1664,8 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
         // The suspension's auto reset and profile spring stiffness in the games' options as the player chose (with
         // them closed), and whether auto reset is there yet, told to the pages (`{"type":"suspensionOption","applied":…}`).
         let current_settings = config.settings.get();
+        // The PRF's check, as saved (the phone's CNH app and the Launcher's Controles change the same setting).
+        host.police_inspection.store(if current_settings.police_inspection.0 { 1 } else { 2 }, Ordering::Release);
         if let Some(applied) =
             suspension_option.check(current_settings.suspension_auto_reset.0, current_settings.suspension_damping.level())
         {
@@ -3920,6 +3932,7 @@ mod tests {
                 "brakeHudSize": "small",
                 "brakeHudOnFoot": false,
                 "brakeSmoke": true,
+                "policeInspection": true,
                 "brakeAlarm": 360,
                 "audioOutput": "cabin",
             })

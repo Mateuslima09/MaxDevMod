@@ -263,7 +263,7 @@ let previaConfig = {
     roughRoad: { key: 55, withInteractionKey: true }, backpack: { key: 73, withInteractionKey: false },
   },
   character: { enabled: true, key: 119, hints: true },
-  cursorSize: "small", brakeFade: true, brakeSmoke: true, brakeHud: true, gearHud: { enabled: true }, suspensionAuto: true,
+  cursorSize: "small", brakeFade: true, brakeSmoke: true, brakeHud: true, policeInspection: true, gearHud: { enabled: true }, suspensionAuto: true,
   hintsItems: { getOut: true, screen: true, phone: true, character: true, backpack: true, hideBar: true },
 };
 

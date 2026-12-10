@@ -28,6 +28,7 @@ const RECURSOS = [
   ["/brakeHud", "HUD de freio", "Temperatura dos freios na tela"],
   ["/gearHud/enabled", "HUD de câmbio", "Marcha, RPM e modo do câmbio"],
   ["/suspensionAuto", "Suspensão automática", "Baixa na estrada, sobe na cidade e no ruim"],
+  ["/policeInspection", "Fiscalização da PRF", "Na balança, o policial confere CNH, documentos e peso"],
 ];
 const ITENS_HUD = [
   ["/hintsItems/getOut", "Sair do caminhão", "Mostra o atalho F8 quando o caminhão está parado"],

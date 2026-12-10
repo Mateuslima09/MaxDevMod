@@ -101,6 +101,10 @@ pub struct Settings {
     /// 3D smoke rising from overheated brake hubs (owner 2026-11-23; separate truck and trailer wheels). On at first.
     #[serde(deserialize_with = "lenient")]
     pub brake_smoke: Shown,
+    /// The PRF's check at the weigh stations (owner 2026-12-10: on and off on the phone and in the Launcher, the same
+    /// switch). On at first; the plugin reads it as `HostBlock::police_inspection`.
+    #[serde(deserialize_with = "lenient")]
+    pub police_inspection: Shown,
     /// At what temperature the dashboard's warning and the phone's "no brakes" come (°C on the realistic level; the
     /// light and hard ones move it with the fade); 0, the usual 360.
     #[serde(deserialize_with = "lenient")]
