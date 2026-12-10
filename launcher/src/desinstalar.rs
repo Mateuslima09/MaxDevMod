@@ -399,6 +399,17 @@ pub fn atalhos_launcher() -> Vec<PathBuf> {
     atalhos
 }
 
+/// Já na hora (sem esperar o "Fechar o Launcher"): as preferências e a marca das boas-vindas do Launcher saem, para a
+/// próxima instalação começar do zero mesmo se a janela for fechada pelo X (dono 2026-12-09: depois de desinstalar
+/// e instalar de novo, as boas-vindas não apareceram, porque a pasta de dados tinha ficado).
+pub fn esquecer_launcher() {
+    let Some(dados) = crate::pasta_dados() else { return };
+    for nome in ["boas-vindas.txt", "config.json"] {
+        let _ = std::fs::remove_file(dados.join(nome));
+    }
+    let _ = std::fs::write(dados.join("desinstalado.txt"), "");
+}
+
 /// Depois que o Launcher fechar: apaga a pasta de dados dele (registro, backups de atualização) e, se ele estiver
 /// instalado em `Programs\MaxDevMod`, também essa pasta (com o próprio `.exe`, pelo desinstalador dele quando há
 /// um) e os atalhos. Um passo sem janela espera 3 s e apaga. Rodando de outro lugar (uma pasta de compilação), o

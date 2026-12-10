@@ -339,7 +339,9 @@ async fn desinstalar_tudo(app: AppHandle, admin: bool, estado: State<'_, Atualiz
         if !desinstalar::fechar_app() {
             return Err("appNaoFechou".to_owned());
         }
-        Ok(desinstalar::executar(&desinstalar::Lugares::deste_pc(), admin))
+        let relatorio = desinstalar::executar(&desinstalar::Lugares::deste_pc(), admin);
+        desinstalar::esquecer_launcher();
+        Ok(relatorio)
     })
     .await
     .map_err(|e| e.to_string())??;

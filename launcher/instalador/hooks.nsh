@@ -17,6 +17,20 @@
   Delete "$INSTDIR\westplay.dll"
 !macroend
 
+; Instalação pelo instalador (do site): as boas-vindas aparecem na primeira abertura, se ainda não foram vistas ou se
+; o MaxDevMod foi desinstalado antes (dono 2026-12-09). Uma atualização pelo próprio Launcher não passa por aqui.
+!macro NSIS_HOOK_POSTINSTALL
+  StrCpy $0 "$LOCALAPPDATA\MaxDevMod Launcher"
+  ${If} ${FileExists} "$0\desinstalado.txt"
+  ${OrIfNot} ${FileExists} "$0\boas-vindas.txt"
+    CreateDirectory "$0"
+    Delete "$0\desinstalado.txt"
+    FileOpen $1 "$0\boas-vindas.txt" w
+    FileWrite $1 "mostrar"
+    FileClose $1
+  ${EndIf}
+!macroend
+
 ; O que o desinstalador do Tauri não conhece: o Launcher com o nome antigo e a pasta, se ficou vazia. Os dados
 ; (contas, mapas, configurações) e o plugin no jogo ficam: quem tira tudo é a tela Desinstalar do Launcher.
 !macro NSIS_HOOK_POSTUNINSTALL

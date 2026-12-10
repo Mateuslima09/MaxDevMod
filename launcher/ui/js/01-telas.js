@@ -118,7 +118,9 @@ function painelSituacao(s, cfg) {
     ? [etiqueta("ok", "Em dia"), jogos.length > 1 ? "Nos dois jogos." : "No jogo."]
     : [etiqueta("aviso", "Atenção"), `${pendentes.map((j) => SIGLA[j.tipo]).join(" e ")}: ${esc((PLUGIN[pendentes[0].plugin] ?? ["", pendentes[0].plugin])[1])}.`];
   const novo = ["disponivel", "confirmar"].includes(estado.atu.fase);
-  const versao = [novo ? etiqueta("marca", "Versão nova") : etiqueta("", esc(s.app?.versao ?? "—")), `MaxDevMod ${esc(s.app?.versao ?? "")} · Launcher ${esc(s.launcher)}`];
+  const versao = s.app
+    ? [novo ? etiqueta("marca", "Versão nova") : etiqueta("", esc(s.app.versao ?? "—")), `MaxDevMod ${esc(s.app.versao ?? "")} · Launcher ${esc(s.launcher)}`]
+    : [novo ? etiqueta("marca", "Versão nova") : etiqueta("", esc(s.launcher)), `MaxDevMod Launcher ${esc(s.launcher)}`];
   const peca = (titulo, [selo, texto], extra = "") => `<div class="peca"><div class="peca-topo"><span>${titulo}</span>${selo}</div><p>${texto}</p>${extra}</div>`;
   const ligar = s.motor === "desligado"
     ? `<button type="button" class="botao pequeno" data-acao="ligarMotor">Ligar agora</button>`
@@ -155,7 +157,10 @@ async function telaVisao() {
     </div></section>`;
   }
   // "Abrir junto com o jogo" vem das configurações do MaxDevMod (só leitura aqui).
-  const cfg = s.app ? await chamar("config_app").then((x) => x.config).catch(() => null) : null;
+  // O MaxDevMod está no PC: pelo app antigo ou pelo próprio Launcher instalado (que já tem o motor e o plugin; dono
+  // 2026-12-09: instalado do zero, sem o app antigo, a Visão geral perdia o painel e os atalhos).
+  const instalado = Boolean(s.app || s.launcherInstalado);
+  const cfg = instalado ? await chamar("config_app").then((x) => x.config).catch(() => null) : null;
   const jogos = [...s.jogos, ...estado.escolhidos];
   const legado = s.appLegado
     ? nota("info", `Instalação antiga encontrada (${esc(s.appLegado.versao ?? "versão desconhecida")})`, "Há um WestPlay antigo neste PC. O Launcher só avisa e não mexe nele; você pode desinstalá-lo pelo Windows quando quiser.")
@@ -163,7 +168,7 @@ async function telaVisao() {
   const falhaJogar = estado.falhaJogar
     ? nota("erro", "Não deu para abrir o jogo", "Abra pela Steam. Se continuar, mande os registros ao suporte (Configurações → Diagnóstico).")
     : "";
-  const atalhos = s.app
+  const atalhos = instalado
     ? `<div class="atalhos">${ATALHOS_VISAO.map(([tela, nome, texto, icone]) => `<button type="button" class="atalho" data-tela="${tela}">${icone}<span><b>${nome}</b><small>${texto}</small></span></button>`).join("")}</div>`
     : "";
   return `<section class="tela">
@@ -176,7 +181,7 @@ async function telaVisao() {
       <div class="acoes">${r.acao ?? ""}</div>
     </div>
     ${falhaJogar}${novidade()}${legado}
-    ${s.app ? painelSituacao(s, cfg) : ""}
+    ${instalado ? painelSituacao(s, cfg) : ""}
     ${atalhos}
     ${listaJogos(jogos, s)}
   </section>`;
