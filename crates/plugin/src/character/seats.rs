@@ -57,12 +57,12 @@ const LEAST_SIDE: f64 = 0.2;
 const BED_LOWER: f64 = 0.12;
 /// What's looked at: a seat's backrest, under the head sitting there (metres), where its balloon points too.
 const SEAT_AIM_DOWN: f64 = 0.35;
-/// The bed's top, across the cab behind the seats: under the seated driver's eyes, this much nearer than where the
-/// eyes go on it, and out past each seat's head this much (or this far each side, a cab with its seat in the
+/// The bed's top, across the cab behind the seats: under the seated driver's eyes, this far behind them, and out
+/// past each seat's head this much (or this far each side, a cab with its seat in the
 /// middle) (metres). Its every point is looked at, so its end by the passenger's seat is, turned round as far as
 /// the cab's camera goes.
 const BED_TOP_DOWN: f64 = 0.6;
-const BED_AIM_NEARER: f64 = 0.2;
+const BED_TOP_BACK: f64 = 0.8;
 const BED_PAST_SEAT: f64 = 0.45;
 const BED_HALF_MIDDLE: f64 = 0.9;
 /// Points along the bed looked for the one nearest the look.
@@ -111,9 +111,9 @@ pub(crate) fn layout(head: [f32; 3], bed_cm: Option<u32>) -> Layout {
         driver: [x, y, z],
         passenger: (x.abs() >= LEAST_SIDE).then_some([-x, y, z]),
         bed: bed_cm.map(|cm| [0.0, y - BED_LOWER, z + f64::from(cm) / 100.0]),
-        bed_top: bed_cm.map(|cm| {
+        bed_top: bed_cm.map(|_| {
             let half = if x.abs() >= LEAST_SIDE { x.abs() + BED_PAST_SEAT } else { BED_HALF_MIDDLE };
-            let (y, z) = (y - BED_TOP_DOWN, z + f64::from(cm) / 100.0 - BED_AIM_NEARER);
+            let (y, z) = (y - BED_TOP_DOWN, z + BED_TOP_BACK);
             ([-half, y, z], [half, y, z])
         }),
     }

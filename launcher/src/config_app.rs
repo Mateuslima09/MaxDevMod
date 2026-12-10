@@ -33,7 +33,7 @@ pub const PERMITIDAS: &[&str] = &[
     "/character/seatBubble",
     "/character/seatKey",
     "/character/bed",
-    "/character/bedDistance",
+    "/character/bedBack",
     "/character/passengerDoor",
     "/character/seatsWhileMoving",
     "/cursorSize",

@@ -354,7 +354,7 @@ document.addEventListener("change", async (ev) => {
   } else if (campo.id === "sensibilidade") {
     mudarCfg((c) => { c.character.sensitivity = Number(campo.value); });
   } else if (campo.id === "distancia-cama") {
-    mudarCfg((c) => { c.character.bedDistance = Number(campo.value); });
+    mudarCfg((c) => { c.character.bedBack = Number(campo.value); });
   }
 });
 

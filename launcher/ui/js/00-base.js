@@ -202,7 +202,7 @@ let previaMotor = {
 let previaCfgMotor = {
   screen: { truckStrip: "off", split: "off", resolution: "gameDefault", keepScreenOn: false }, graphics: { gpu: null },
   character: { enabled: true, sensitivity: 20, key: 119, person: 6, hints: true, hintsKey: 0, papers: true, coupling: true, refuel: true, payAttendant: true,
-    seats: true, seatBubble: true, seatKey: 69, bed: true, bedDistance: 100, passengerDoor: true, seatsWhileMoving: false },
+    seats: true, seatBubble: true, seatKey: 69, bed: true, bedBack: 55, passengerDoor: true, seatsWhileMoving: false },
   launchWithGame: true, look: { wallpaper: null, iconSet: null },
 };
 let previaContas = [

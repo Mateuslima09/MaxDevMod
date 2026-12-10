@@ -4,11 +4,11 @@
 
 /// The key changing seats at first: E (the owner's example), a Windows virtual-key code.
 pub const SEAT_KEY: u32 = 0x45;
-/// How far behind the driver's head the bed is looked for at first, and the most and least it can be set to
-/// (centimetres, along the truck).
-pub const BED_DISTANCE: u32 = 100;
-pub const BED_DISTANCE_LEAST: u32 = 50;
-pub const BED_DISTANCE_MOST: u32 = 150;
+/// How far behind the driver's head the eyes go sitting on the bed at first, and the most and least it can be set
+/// to (centimetres, along the truck). 100 at first put them at the cab's back wall (owner's test, 2026-12-10).
+pub const BED_DISTANCE: u32 = 55;
+pub const BED_DISTANCE_LEAST: u32 = 20;
+pub const BED_DISTANCE_MOST: u32 = 100;
 
 /// What the player chose in the app.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -105,7 +105,7 @@ mod tests {
                 passenger_door: false,
                 while_moving: false,
                 key: 0xfe,
-                bed_distance: 150,
+                bed_distance: 100,
             },
         ] {
             assert_eq!(CabSeats::unpack(seats.pack()), seats);
