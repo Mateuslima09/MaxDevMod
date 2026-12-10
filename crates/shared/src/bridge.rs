@@ -1,4 +1,4 @@
-//! Shared-memory [`Bridge`] layout (`WPB7` v62) and Windows file-mapping lifecycle ([`BridgeMapping`]).
+//! Shared-memory [`Bridge`] layout (`WPB7` v63) and Windows file-mapping lifecycle ([`BridgeMapping`]).
 
 use std::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
 
@@ -20,7 +20,7 @@ pub fn bridge_name() -> String {
     format!("Local\\MaxDevMod.Bridge.v{BRIDGE_VERSION}")
 }
 pub const BRIDGE_MAGIC: u32 = u32::from_le_bytes(*b"WPB7");
-pub const BRIDGE_VERSION: u32 = 62;
+pub const BRIDGE_VERSION: u32 = 63;
 
 #[repr(C)]
 pub struct Bridge {
@@ -262,6 +262,9 @@ pub struct HostBlock {
     /// `pad_devices`, [`crate::pad::PadButton::device`]. Pressed alone, never with the interaction key.
     pub pad_buttons: [AtomicU32; KEYBIND_COUNT],
     pub pad_devices: [AtomicU32; KEYBIND_COUNT],
+    /// Changing seats in the cab and getting in by the passenger's door (owner 2026-12-10): [`crate::CabSeats::pack`];
+    /// 0 until the app has said (the defaults then).
+    pub cab_seats: AtomicU32,
 }
 
 impl HostBlock {

@@ -954,6 +954,7 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
             host.manual_coupling.store(switch(character.coupling), Ordering::Release);
             host.manual_refuel.store(switch(character.refuel), Ordering::Release);
             host.pay_attendant.store(switch(character.pay_attendant), Ordering::Release);
+            host.cab_seats.store(character.cab_seats().pack(), Ordering::Release);
             host.virtual_mirrors.store(config.settings.get().virtual_mirrors.bridge_value(), Ordering::Release);
             cursor::set_size(config.settings.get().cursor_size.factor());
             let screen = config.settings.get().screen;
@@ -3570,6 +3571,7 @@ mod tests {
             serde_json::json!({ "offsetX": 0, "offsetY": 0, "scalePct": 100, "opacityPct": 100 })
         );
         let headlights = fields.remove("headlights").unwrap();
+        assert_eq!(fields.remove("intro"), Some(serde_json::json!("ignicao")));
         assert_eq!(
             message,
             serde_json::json!({

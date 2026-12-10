@@ -26,6 +26,9 @@ Jogando (ETS2, Eldorado):
 - [ ] 8. No Launcher, com o jogo aberto: **trocar o papel de parede** (Multimídia) muda a tela na hora; **Contas** deixa
       entrar e sair sem fechar nada.
 - [ ] 9. **Modo Personagem** (F8): descer do caminhão, andar, voltar.
+- [ ] 9b. **Trocar de assento** (câmera 1, caminhão parado): olhar para o banco do passageiro, aparece o balão "E · Ir
+      para o banco do passageiro"; apertar E leva a câmera até lá. Depois a cama e de volta ao motorista. A pé, entrar
+      pela porta do passageiro senta no banco do passageiro ([lista completa](personagem/TESTES.md#assentos-na-cabine)).
 - [ ] 10. **Frete**: pegar a nota fiscal com o conferente; **engate manual** (quinta roda e pés de apoio).
 - [ ] 11. **Abastecimento** a pé na bomba e pagar o frentista.
 - [ ] 12. **Câmera de ré** ao dar ré com a carreta.
