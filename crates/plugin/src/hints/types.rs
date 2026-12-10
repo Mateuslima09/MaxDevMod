@@ -55,13 +55,15 @@ pub enum Action {
     PhotoBack,
     /// Opens or closes the driver's backpack / cabin glovebox overlay (owner 2026-12-08).
     Backpack,
+    /// The seat-change key in the cab, looking at another seat (`character::seats`), the balloon hidden.
+    ChangeSeat,
 }
 
 impl Action {
     /// Concise action label in the game's language (two letters), English otherwise.
     pub(crate) fn words(self, language: &str) -> &'static str {
         let i = self as usize;
-        let words: [&str; 29] = match language {
+        let words: [&str; 30] = match language {
             "pt" => [
                 "Sair do caminhão",
                 "Entrar no caminhão",
@@ -92,6 +94,7 @@ impl Action {
                 "Tirar foto",
                 "Voltar ao celular",
                 "Mochila",
+                "Trocar de assento",
             ],
             "es" => [
                 "Bajar del camión",
@@ -123,6 +126,7 @@ impl Action {
                 "Tomar foto",
                 "Volver al móvil",
                 "Mochila",
+                "Cambiar de asiento",
             ],
             "de" => [
                 "Aussteigen",
@@ -154,6 +158,7 @@ impl Action {
                 "Foto machen",
                 "Zurück zum Handy",
                 "Rucksack",
+                "Sitz wechseln",
             ],
             "fr" => [
                 "Descendre du camion",
@@ -185,6 +190,7 @@ impl Action {
                 "Prendre la photo",
                 "Retour au téléphone",
                 "Sac à dos",
+                "Changer de siège",
             ],
             "it" => [
                 "Scendi dal camion",
@@ -216,6 +222,7 @@ impl Action {
                 "Scatta la foto",
                 "Torna al telefono",
                 "Zaino",
+                "Cambia posto",
             ],
             "pl" => [
                 "Wysiądź",
@@ -247,6 +254,7 @@ impl Action {
                 "Zrób zdjęcie",
                 "Wróć do telefonu",
                 "Plecak",
+                "Zmień miejsce",
             ],
             "ru" => [
                 "Выйти",
@@ -278,6 +286,7 @@ impl Action {
                 "Сделать фото",
                 "Назад к телефону",
                 "Рюкзак",
+                "Пересесть",
             ],
             "tr" => [
                 "Tırdan in",
@@ -309,6 +318,7 @@ impl Action {
                 "Fotoğraf çek",
                 "Telefona dön",
                 "Çanta",
+                "Koltuk değiştir",
             ],
             "nl" => [
                 "Uitstappen",
@@ -340,6 +350,7 @@ impl Action {
                 "Foto maken",
                 "Terug naar telefoon",
                 "Rugzak",
+                "Van stoel wisselen",
             ],
             "cs" => [
                 "Vystoupit",
@@ -371,6 +382,7 @@ impl Action {
                 "Vyfotit",
                 "Zpět do telefonu",
                 "Batoh",
+                "Přesednout si",
             ],
             _ => [
                 "Get out",
@@ -402,6 +414,7 @@ impl Action {
                 "Take photo",
                 "Back to phone",
                 "Backpack",
+                "Change seat",
             ],
         };
         words[i]

@@ -101,6 +101,10 @@ pub(super) fn publish_hints(state: &State) {
             if host.screen_enabled.load(Ordering::Acquire) == 1 && show_hint(1) {
                 hints.push(Hint::single(key_name(screen_key), screen_key, Action::Screen));
             }
+            // Looking at another seat, its balloon hidden in the app: the key in the bar instead (`seats`).
+            if let Some(seat_key) = super::seats::hint() {
+                hints.push(Hint::single(key_name(seat_key), seat_key, Action::ChangeSeat));
+            }
         }
     }
     let hints_mask = host.hints_mask.load(Ordering::Relaxed);

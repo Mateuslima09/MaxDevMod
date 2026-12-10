@@ -1096,6 +1096,14 @@ fn icon_sdf(u: f32, v: f32, w: f32, action: Action) -> f32 {
             let pocket = box_outline(0.34, 0.54, 0.66, 0.76, 0.04);
             body.min(handle).min(pocket)
         }
+        Action::ChangeSeat => {
+            // A seat seen from the side (backrest, cushion, its foot) and an arrow over it, to the next one.
+            let seat = line(0.26, 0.30, 0.34, 0.66)
+                .min(line(0.34, 0.66, 0.66, 0.66))
+                .min(line(0.50, 0.66, 0.50, 0.86));
+            let arrow = line(0.48, 0.24, 0.84, 0.24).min(line(0.72, 0.13, 0.84, 0.24)).min(line(0.72, 0.35, 0.84, 0.24));
+            seat.min(arrow)
+        }
     }
 }
 
