@@ -30,7 +30,7 @@ desliga a troca até reabrir o jogo. O `plugin.log` diz o que aconteceu (linhas 
 - [ ] Sentado no passageiro: o painel, o volante e a cabine aparecem normais (nada transparente, nada faltando)?
 - [ ] Do passageiro, olhando para o banco do motorista, o balão aparece e E volta para lá?
 - [ ] A cama: olhando para trás, para a cama, aparece "Ir para a cama"? E leva até ela? A câmera fica num lugar bom
-      (se ficar dentro da parede ou longe, mude a **Distância da cama** no Launcher e diga qual ficou boa).
+      (começa a 55 cm atrás do motorista; se ficar dentro da parede ou longe, mude a **Distância da cama** no Launcher e diga qual ficou boa).
 - [ ] Num caminhão sem cama (cabine curta): desligue **Ir para a cama** e confira que o balão da cama não aparece.
 - [ ] O E não liga/desliga o motor enquanto o balão está na tela (o jogo não recebe a tecla nessa hora)? Olhando
       para a frente, o E volta a ligar o motor normalmente?
