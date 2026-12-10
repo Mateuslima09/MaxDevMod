@@ -3571,6 +3571,7 @@ mod tests {
             serde_json::json!({ "offsetX": 0, "offsetY": 0, "scalePct": 100, "opacityPct": 100 })
         );
         let headlights = fields.remove("headlights").unwrap();
+        assert_eq!(fields.remove("intro"), Some(serde_json::json!("ignicao")));
         assert_eq!(
             message,
             serde_json::json!({
