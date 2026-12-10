@@ -9,7 +9,8 @@ const ADR = [[1, "Explosivos"], [2, "Gases"], [4, "Líquidos inflamáveis"], [8,
 const HABILIDADES = [["longDist", "Longa distância"], ["heavy", "Carga pesada"], ["fragile", "Carga frágil"], ["urgent", "Entregas urgentes"], ["mechanical", "Direção econômica"]];
 const TAMANHOS = { nenhuma: "Sem garagem", minuscula: "Minúscula (1 vaga)", pequena: "Pequena (3 vagas)", grande: "Grande (5 vagas)", desconhecido: "Tamanho desconhecido" };
 const num = (n) => Number(n ?? 0).toLocaleString("pt-BR");
-estado.adm = { liberado: false, carregando: false, perfis: null, caminho: null, resumo: null, erro: null, aviso: null, ocupado: false, sondas: null };
+estado.adm = { liberado: false, carregando: false, perfis: null, caminho: null, resumo: null, erro: null, aviso: null, ocupado: false, sondas: null,
+  senha: null, senhaErro: null, senhaAviso: null, senhaOcupada: false, redefinindo: false };
 
 // Sondas e diagnósticos do plugin (dono, 09/12/2026): cada uma só roda com a sua chave e a geral ligadas; todas
 // desligadas por padrão. Os bits são os de crates/shared/src/probes.rs (Probe), na mesma ordem.
@@ -78,13 +79,71 @@ function textoFalhaAdm(e) {
   if (s === "saveDesconhecido") return "Esse save não existe mais. Recarregue a lista.";
   if (s === "binario") return "Esse save está em formato binário. Use g_save_format 2 no config.cfg do jogo, salve de novo e volte.";
   if (s.startsWith("invalido: ")) return s.slice(10);
+  if (s === "bloqueado") return "O modo administrador foi bloqueado. Entre de novo com a senha.";
   return s;
+}
+
+async function carregarSenhaAdmin() {
+  estado.adm.senha = await chamar("admin_senha_situacao").catch(() => null);
+}
+
+// Chamadas que mudam a senha (desligar, ligar, redefinir): o resultado vai para o cartão "Senha".
+async function mudarSenhaAdmin(comando, args, feito) {
+  const a = estado.adm;
+  a.senhaOcupada = true; a.senhaErro = null; a.senhaAviso = null;
+  desenhar();
+  try {
+    a.senha = await chamar(comando, args);
+    a.senhaAviso = feito;
+    a.redefinindo = false;
+  } catch (e) {
+    if (String(e) === "bloqueado") a.liberado = false;
+    a.senhaErro = textoFalhaAdm(e);
+  }
+  a.senhaOcupada = false;
+  desenhar();
+}
+
+function cartaoSenhaAdmin() {
+  const a = estado.adm;
+  const s = a.senha;
+  if (!s) return "";
+  const bloq = a.senhaOcupada ? "disabled" : "";
+  const redefinir = a.redefinindo
+    ? `<form id="adm-redefinir" class="adm-redefinir" autocomplete="off">
+        <input id="adm-nova" class="adm-campo" type="password" autocomplete="new-password" spellcheck="false" placeholder="Senha nova" ${bloq} />
+        <input id="adm-nova2" class="adm-campo" type="password" autocomplete="new-password" spellcheck="false" placeholder="Repita a senha nova" ${bloq} />
+        <div class="linha-botoes">
+          <button type="submit" class="botao principal" ${bloq}>${a.senhaOcupada ? "Salvando…" : "Salvar senha nova"}</button>
+          <button type="button" class="botao" data-acao="admRedefinirCancelar" ${bloq}>Cancelar</button>
+        </div>
+      </form>`
+    : `<div class="linha-botoes">
+        <button type="button" class="botao" data-acao="admRedefinir" ${bloq}>Redefinir senha</button>
+        ${s.senhaPropria ? `<button type="button" class="botao" data-acao="admVoltarOriginal" ${bloq}>Voltar para a senha original</button>` : ""}
+      </div>`;
+  return `<article class="cartao">
+      <div class="cartao-topo"><h3>Senha</h3>${s.pedeSenha ? etiqueta("ok", "Pedindo a senha") : etiqueta("aviso", "Senha desligada")}</div>
+      ${a.senhaErro ? nota("erro", "Não deu certo", esc(a.senhaErro)) : ""}
+      ${a.senhaAviso ? nota("info", "Feito", esc(a.senhaAviso)) : ""}
+      <div class="ajustes">
+        <div class="ajuste"><div><b>Pedir a senha</b><small>${s.pedeSenha
+          ? "Desligue para o Launcher abrir esta tela direto, sem perguntar a senha, neste PC."
+          : "Desligada: esta tela abre direto neste PC. Ligue de novo para voltar a pedir a senha."}</small></div>
+          <label class="chave"><input type="checkbox" id="adm-pedir-senha" ${s.pedeSenha ? "checked" : ""} ${bloq} /></label></div>
+      </div>
+      <p class="miudo">${s.senhaPropria
+        ? "Você está usando uma senha nova. A senha original também continua abrindo, caso você esqueça a nova."
+        : "Redefinir troca a senha por uma escolhida por você. A original continua abrindo, caso você esqueça a nova."}</p>
+      ${redefinir}
+    </article>`;
 }
 
 async function carregarAdmin() {
   const a = estado.adm;
   a.liberado = !!(await chamar("admin_estado").catch(() => false));
   if (a.liberado) await carregarSondas();
+  if (a.liberado && !a.senha) await carregarSenhaAdmin();
   if (a.liberado && !a.perfis) await carregarPerfisAdmin();
   if (estado.tela === "admin") desenhar();
 }
@@ -160,6 +219,7 @@ function telaAdmin() {
       ${perfis.length ? `<select id="adm-save" class="adm-campo largo">${opcoes}</select>` : `<p class="suave">${a.carregando ? "Procurando perfis…" : "Nenhum perfil com save encontrado."}</p>`}
       <div class="linha-botoes"><button type="button" class="botao" data-acao="admRecarregar">${ICONES.girar}Recarregar</button></div>
     </article>
+    ${cartaoSenhaAdmin()}
     ${cartaoSondas()}
     ${cartaoDiagnostico()}`;
   if (!r) return `${topo}${a.carregando ? `<p class="suave">Lendo o save…</p>` : ""}</section>`;
@@ -223,6 +283,18 @@ function habilidadesDaTela() {
 }
 
 document.addEventListener("submit", async (ev) => {
+  if (ev.target.id !== "adm-redefinir") return;
+  ev.preventDefault();
+  const a = estado.adm;
+  const nova = document.getElementById("adm-nova").value;
+  const repetida = document.getElementById("adm-nova2").value;
+  a.senhaErro = null; a.senhaAviso = null;
+  if (nova.length < 4) { a.senhaErro = "A senha nova precisa de pelo menos 4 caracteres."; desenhar(); return; }
+  if (nova !== repetida) { a.senhaErro = "As duas senhas novas não são iguais."; desenhar(); return; }
+  await mudarSenhaAdmin("admin_redefinir_senha", { nova }, "Senha redefinida. Da próxima vez, entre com a senha nova.");
+});
+
+document.addEventListener("submit", async (ev) => {
   if (ev.target.id !== "adm-form") return;
   ev.preventDefault();
   const campo = document.getElementById("adm-senha");
@@ -237,6 +309,7 @@ document.addEventListener("submit", async (ev) => {
     a.liberado = true;
     a.perfis = null;
     await carregarSondas();
+    await carregarSenhaAdmin();
     await carregarPerfisAdmin();
   } catch (e) {
     a.erro = textoFalhaAdm(e);
@@ -253,6 +326,14 @@ document.addEventListener("change", async (ev) => {
     await gravarSondas(ev.target.checked ? (v | bit) : (v & ~bit));
     return;
   }
+  if (ev.target.id !== "adm-pedir-senha") return;
+  const pedir = ev.target.checked;
+  await mudarSenhaAdmin("admin_pedir_senha", { pedir }, pedir
+    ? "Senha ligada. O Launcher volta a pedir a senha na próxima vez que abrir esta tela."
+    : "Senha desligada. Neste PC, esta tela abre direto, sem pedir a senha.");
+});
+
+document.addEventListener("change", async (ev) => {
   if (ev.target.id !== "adm-save") return;
   estado.adm.caminho = ev.target.value;
   estado.adm.erro = null; estado.adm.aviso = null;
@@ -268,11 +349,23 @@ document.addEventListener("click", async (ev) => {
   switch (alvo.dataset.acao) {
     case "admSair":
       await chamar("admin_sair").catch(() => {});
-      estado.adm = { ...estado.adm, liberado: false, perfis: null, resumo: null, erro: null, aviso: null };
+      estado.adm = { ...estado.adm, liberado: false, perfis: null, resumo: null, erro: null, aviso: null, senha: null, senhaErro: null, senhaAviso: null, redefinindo: false };
       desenhar();
       break;
     case "admSondasDesligar":
       await gravarSondas(0);
+      break;
+    case "admRedefinir":
+      a.redefinindo = true; a.senhaErro = null; a.senhaAviso = null;
+      desenhar();
+      document.getElementById("adm-nova")?.focus();
+      break;
+    case "admRedefinirCancelar":
+      a.redefinindo = false; a.senhaErro = null;
+      desenhar();
+      break;
+    case "admVoltarOriginal":
+      mudarSenhaAdmin("admin_voltar_senha_original", undefined, "Pronto: só a senha original abre de novo.");
       break;
     case "admRecarregar":
       a.erro = null; a.aviso = null; a.perfis = null;

@@ -4,6 +4,8 @@ What changed in each release of WestPlay. The newest release's notes are what th
 update.
 
 ## Unreleased (MAXDEV MOD 3.0 — Preparação Arquitetural)
+- Launcher, modo administrador: chave **Pedir a senha** (desligada, a tela abre direto neste PC) e **Redefinir senha**
+  (a senha original continua valendo, caso esqueça a nova). `docs/launcher/ADMIN.md`.
 - Arquitetura modular preparada para o MAXDEV MOD 3.0 sem alterações funcionais nem quebra de ABI (`Bridge` v60 preservada):
   - **MAXDEV CORE:** `crates/shared` fatiado em `bridge`, `economy`, `input`, `screens`, `seqlock` e `telemetry`; protocolo Host ↔ WebView isolado em `crates/host/src/protocol.rs` e `ui/src/shared/protocol/{vehicle,economy,media,mobile}.ts`.
   - **MAXDEV LIFE:** `character::animation` (Animation Manager), `character::behavior` (Behavior Manager), `character::memory` e fachada `life.rs` preservando 100% dos Movers, relógios individuais e física de caminhada.

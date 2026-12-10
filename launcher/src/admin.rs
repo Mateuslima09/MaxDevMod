@@ -18,7 +18,7 @@ use westplay_setup::game::Kind;
 
 const SAL: [u8; 16] = hex_literal(b"b439700af5b3e0348da43eec7b737c79");
 const HASH: [u8; 32] = hex_literal(b"0c24ed8b2f0cc64e8ea5db839d622188532e0f3b29c2c455213381c90cab56dd");
-const ITERACOES: u32 = 600_000;
+pub const ITERACOES: u32 = 600_000;
 
 const fn hex_literal<const N: usize>(texto: &[u8]) -> [u8; N] {
     const fn valor(c: u8) -> u8 {
