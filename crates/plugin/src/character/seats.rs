@@ -55,10 +55,19 @@ impl Seat {
 const LEAST_SIDE: f64 = 0.2;
 /// Eyes sitting on the bed's edge, under the seated driver's (metres).
 const BED_LOWER: f64 = 0.12;
-/// What's looked at: a seat's backrest, under the head sitting there, and the bed's top, under the eyes on it
-/// (metres); and how big each looks (its radius, metres), as an angle within these (radians).
-const SEAT_AIM_DOWN: f64 = 0.3;
-const BED_AIM_DOWN: f64 = 0.4;
+/// What's looked at: a seat's backrest, under the head sitting there (metres), where its balloon points too.
+const SEAT_AIM_DOWN: f64 = 0.35;
+/// The bed's top, across the cab behind the seats: under the seated driver's eyes, this much nearer than where the
+/// eyes go on it, and out past each seat's head this much (or this far each side, a cab with its seat in the
+/// middle) (metres). Its every point is looked at, so its end by the passenger's seat is, turned round as far as
+/// the cab's camera goes.
+const BED_TOP_DOWN: f64 = 0.6;
+const BED_AIM_NEARER: f64 = 0.2;
+const BED_PAST_SEAT: f64 = 0.45;
+const BED_HALF_MIDDLE: f64 = 0.9;
+/// Points along the bed looked for the one nearest the look.
+const BED_POINTS: u32 = 12;
+/// How big each looks (its radius, metres), as an angle within these (radians).
 const AIM_RADIUS: f64 = 0.4;
 const AIM_LEAST: f64 = 0.12;
 const AIM_MOST: f64 = 0.38;
@@ -91,6 +100,8 @@ pub(crate) struct Layout {
     pub(crate) driver: [f64; 3],
     pub(crate) passenger: Option<[f64; 3]>,
     pub(crate) bed: Option<[f64; 3]>,
+    /// The bed's top, end to end across the cab.
+    pub(crate) bed_top: Option<([f64; 3], [f64; 3])>,
 }
 
 /// The places for the driver's default head `head`, the bed `bed_cm` behind it (none: no bed).
@@ -100,6 +111,11 @@ pub(crate) fn layout(head: [f32; 3], bed_cm: Option<u32>) -> Layout {
         driver: [x, y, z],
         passenger: (x.abs() >= LEAST_SIDE).then_some([-x, y, z]),
         bed: bed_cm.map(|cm| [0.0, y - BED_LOWER, z + f64::from(cm) / 100.0]),
+        bed_top: bed_cm.map(|cm| {
+            let half = if x.abs() >= LEAST_SIDE { x.abs() + BED_PAST_SEAT } else { BED_HALF_MIDDLE };
+            let (y, z) = (y - BED_TOP_DOWN, z + f64::from(cm) / 100.0 - BED_AIM_NEARER);
+            ([-half, y, z], [half, y, z])
+        }),
     }
 }
 
@@ -113,10 +129,12 @@ impl Layout {
         }
     }
 
-    /// The point looked at to go there.
-    pub(crate) fn aim(&self, seat: Seat) -> Option<[f64; 3]> {
-        let down = if seat == Seat::Bed { BED_AIM_DOWN } else { SEAT_AIM_DOWN };
-        self.place(seat).map(|[x, y, z]| [x, y - down, z])
+    /// What's looked at to go there, end to end (a seat: one point, its backrest; the bed: its top, across).
+    pub(crate) fn aim(&self, seat: Seat) -> Option<([f64; 3], [f64; 3])> {
+        match seat {
+            Seat::Bed => self.bed_top,
+            _ => self.place(seat).map(|[x, y, z]| ([x, y - SEAT_AIM_DOWN, z], [x, y - SEAT_AIM_DOWN, z])),
+        }
     }
 }
 
@@ -140,33 +158,40 @@ fn length(a: [f64; 3]) -> f64 {
 }
 
 /// The seat looked at from `eye` along `dir` (the truck's space), not the one sat on (`current`): the one nearest
-/// the look within its size; `kept` (the one looked at last frame) a little more.
+/// the look within its size; `kept` (the one looked at last frame) a little more. With the point of it looked at
+/// (where its balloon points).
 pub(crate) fn looked_at(
     layout: &Layout,
     eye: [f64; 3],
     dir: [f64; 3],
     current: Seat,
     kept: Option<Seat>,
-) -> Option<Seat> {
-    let mut best: Option<(Seat, f64)> = None;
+) -> Option<(Seat, [f64; 3])> {
+    let mut best: Option<(Seat, [f64; 3], f64)> = None;
     for seat in Seat::ALL {
         if seat == current {
             continue;
         }
-        let Some(aim) = layout.aim(seat) else { continue };
-        let to = sub(aim, eye);
-        let far = length(to);
-        if far < 0.2 {
-            continue;
-        }
-        let cos = (to[0] * dir[0] + to[1] * dir[1] + to[2] * dir[2]) / far / length(dir).max(1e-9);
-        let angle = cos.clamp(-1.0, 1.0).acos();
-        let limit = AIM_RADIUS.atan2(far).clamp(AIM_LEAST, AIM_MOST) + if kept == Some(seat) { AIM_KEEP } else { 0.0 };
-        if angle <= limit && best.is_none_or(|(_, a)| angle < a) {
-            best = Some((seat, angle));
+        let Some((from, to)) = layout.aim(seat) else { continue };
+        let points = if from == to { 0 } else { BED_POINTS };
+        for k in 0..=points {
+            let t = if points == 0 { 0.0 } else { f64::from(k) / f64::from(points) };
+            let aim: [f64; 3] = std::array::from_fn(|i| from[i] + (to[i] - from[i]) * t);
+            let towards = sub(aim, eye);
+            let far = length(towards);
+            if far < 0.2 {
+                continue;
+            }
+            let cos = (towards[0] * dir[0] + towards[1] * dir[1] + towards[2] * dir[2]) / far / length(dir).max(1e-9);
+            let angle = cos.clamp(-1.0, 1.0).acos();
+            let keep = if kept == Some(seat) { AIM_KEEP } else { 0.0 };
+            let limit = AIM_RADIUS.atan2(far).clamp(AIM_LEAST, AIM_MOST) + keep;
+            if angle <= limit && best.is_none_or(|(_, _, a)| angle < a) {
+                best = Some((seat, aim, angle));
+            }
         }
     }
-    best.map(|(seat, _)| seat)
+    best.map(|(seat, aim, _)| (seat, aim))
 }
 
 /// A change of seats under way: from, through and to (the truck's space), its time and how long it takes.
@@ -660,7 +685,8 @@ pub(super) fn frame(state: &mut State, shown: bool, paused: bool) {
     let eye = add(add(lay.driver, s.offset), sub(truck.head.map(f64::from), lay.driver));
     let (heading, pitch) = crate::telemetry::head_look();
     let dir = look_dir(heading, pitch);
-    s.looked = if can { looked_at(&lay, eye, dir, s.seat, s.looked) } else { None };
+    let looked = if can { looked_at(&lay, eye, dir, s.seat, s.looked) } else { None };
+    s.looked = looked.map(|(seat, _)| seat);
     let key = cfg.key;
     let down = shown && super::really_down(VIRTUAL_KEY(key as u16));
     let pressed = crate::input::newly_down(&WAS_DOWN, down);
@@ -679,15 +705,12 @@ pub(super) fn frame(state: &mut State, shown: bool, paused: bool) {
     }
     set_taking(if s.looked.is_some() || s.swallow { key } else { 0 });
 
-    let bubble = s.looked.filter(|_| cfg.bubble).and_then(|seat| {
-        let aim = lay.place(seat)?;
-        Some(crate::seat_bubble::Shown {
-            seat,
-            at: sub(add(aim, [0.0, crate::seat_bubble::OVER_SEAT, 0.0]), eye),
-            dir,
-            key: crate::hints::key_name(key),
-            language: super::language().to_owned(),
-        })
+    let bubble = looked.filter(|_| cfg.bubble && s.looked.is_some()).map(|(seat, aim)| crate::seat_bubble::Shown {
+        seat,
+        at: sub(add(aim, [0.0, crate::seat_bubble::OVER_SEAT, 0.0]), eye),
+        dir,
+        key: crate::hints::key_name(key),
+        language: super::language().to_owned(),
     });
     drop(s);
     crate::seat_bubble::set(bubble);
@@ -750,6 +773,27 @@ mod tests {
     }
 
     #[test]
+    fn the_bed_is_found_turned_round_to_the_passengers_side_not_only_straight_behind() {
+        // A left-hand drive cab: the driver's head on the left, the bed across the back.
+        let lay = layout([-0.55, 2.5, -1.8], Some(100));
+        let eye = lay.driver;
+        // Looking over the right shoulder (a third of a turn) and down, at the bed's end behind the passenger.
+        let dir = look_dir(-0.34, -0.06);
+        let (seat, at) = looked_at(&lay, eye, dir, Seat::Driver, None).expect("the bed");
+        assert_eq!(seat, Seat::Bed);
+        assert!(at[0] > 0.3, "{at:?}");
+        // The balloon points at the bed's top, under the eyes.
+        assert!((at[1] - (2.5 - BED_TOP_DOWN)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_seats_balloon_points_at_its_backrest_not_over_the_head() {
+        let lay = layout([-0.6, 2.5, -1.8], None);
+        let (aim, _) = lay.aim(Seat::Passenger).unwrap();
+        assert!((aim[1] - (2.5 - SEAT_AIM_DOWN)).abs() < 1e-9);
+    }
+
+    #[test]
     fn a_look_goes_ahead_left_up_and_back_as_the_sdk_turns_it() {
         let near = |a: [f64; 3], b: [f64; 3]| length(sub(a, b)) < 1e-9;
         assert!(near(look_dir(0.0, 0.0), [0.0, 0.0, -1.0]));
@@ -764,18 +808,22 @@ mod tests {
         let lay = layout([-0.6, 2.5, -1.8], Some(100));
         let eye = lay.driver;
         // Straight at its backrest, from the driver's seat.
-        let aim = lay.aim(Seat::Passenger).unwrap();
+        let aim = lay.aim(Seat::Passenger).unwrap().0;
         let to = sub(aim, eye);
         let dir = to.map(|v| v / length(to));
-        assert_eq!(looked_at(&lay, eye, dir, Seat::Driver, None), Some(Seat::Passenger));
+        let seat = |l: Option<(Seat, [f64; 3])>| l.map(|(s, _)| s);
+        assert_eq!(looked_at(&lay, eye, dir, Seat::Driver, None), Some((Seat::Passenger, aim)));
         // Ahead, at the road: none. At the bed behind: the bed.
         assert_eq!(looked_at(&lay, eye, look_dir(0.0, 0.0), Seat::Driver, None), None);
-        let to_bed = sub(lay.aim(Seat::Bed).unwrap(), eye);
-        assert_eq!(looked_at(&lay, eye, to_bed.map(|v| v / length(to_bed)), Seat::Driver, None), Some(Seat::Bed));
+        let (left, right) = lay.aim(Seat::Bed).unwrap();
+        let middle: [f64; 3] = std::array::from_fn(|i| (left[i] + right[i]) / 2.0);
+        let to_bed = sub(middle, eye);
+        assert_eq!(seat(looked_at(&lay, eye, to_bed.map(|v| v / length(to_bed)), Seat::Driver, None)), Some(Seat::Bed));
         // From the passenger's seat, looking at it does nothing (sat there); the driver's is looked at.
-        let back = sub(lay.aim(Seat::Driver).unwrap(), aim);
+        let back = sub(lay.aim(Seat::Driver).unwrap().0, aim);
         let pass = [0.6, 2.5, -1.8];
-        assert_eq!(looked_at(&lay, pass, back.map(|v| v / length(back)), Seat::Passenger, None), Some(Seat::Driver));
+        let looked = looked_at(&lay, pass, back.map(|v| v / length(back)), Seat::Passenger, None);
+        assert_eq!(seat(looked), Some(Seat::Driver));
         assert_eq!(looked_at(&lay, pass, look_dir(0.0, -0.05), Seat::Passenger, None), None);
     }
 
@@ -783,7 +831,7 @@ mod tests {
     fn the_seat_looked_at_is_kept_a_little_past_where_it_was_found() {
         let lay = layout([-0.6, 2.5, -1.8], None);
         let eye = lay.driver;
-        let aim = lay.aim(Seat::Passenger).unwrap();
+        let aim = lay.aim(Seat::Passenger).unwrap().0;
         let far = length(sub(aim, eye));
         let limit = AIM_RADIUS.atan2(far).clamp(AIM_LEAST, AIM_MOST);
         // Turned a little past the limit, about the vertical.
@@ -793,7 +841,8 @@ mod tests {
         let dir = [base[0] * c + base[2] * s, base[1], -base[0] * s + base[2] * c];
         let dir = dir.map(|v| v / length(dir));
         assert_eq!(looked_at(&lay, eye, dir, Seat::Driver, None), None);
-        assert_eq!(looked_at(&lay, eye, dir, Seat::Driver, Some(Seat::Passenger)), Some(Seat::Passenger));
+        let kept = looked_at(&lay, eye, dir, Seat::Driver, Some(Seat::Passenger));
+        assert_eq!(kept.map(|(s, _)| s), Some(Seat::Passenger));
     }
 
     #[test]

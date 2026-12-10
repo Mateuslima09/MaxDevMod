@@ -25,11 +25,14 @@ use crate::character::seats::Seat;
 use crate::handset::{Quad, view_format};
 use crate::log;
 
-/// How far over the seat's eyes the balloon's tail points (metres).
-pub const OVER_SEAT: f64 = 0.08;
-/// The cab camera's vertical field of view (radians), near enough: the balloon only shows looking at the seat, near
-/// the screen's middle, where a few degrees off move it little.
-const FOV_Y: f64 = 0.87;
+/// How far over the point looked at (a seat's backrest, the bed's top) the balloon's tail points (metres).
+pub const OVER_SEAT: f64 = 0.03;
+/// The cab camera's vertical field of view (degrees): the game's own (`uset g_fov` in its `config.cfg`, read again
+/// now and then: it's changed in the game's options), else this; and within these.
+const FOV_Y_DEFAULT: f64 = 72.0;
+const FOV_Y_LEAST: f64 = 25.0;
+const FOV_Y_MOST: f64 = 120.0;
+const FOV_READ_AGAIN: std::time::Duration = std::time::Duration::from_secs(5);
 /// Fading in and out (seconds), in this many steps (each a texture of its own while it fades).
 const FADE_SECS: f32 = 0.16;
 const FADE_STEPS: f32 = 6.0;
@@ -260,8 +263,42 @@ fn downsample(raw: &[u8], width: usize, height: usize, alpha: f32) -> (u32, u32,
     (w as u32, h as u32, out)
 }
 
+/// The game's vertical field of view (degrees) in its options (`uset g_fov "72"`), if there and sensible.
+fn fov_of(config: &str) -> Option<f64> {
+    config.lines().find_map(|line| {
+        let mut words = line.split_whitespace();
+        (words.next() == Some("uset") && words.next() == Some("g_fov"))
+            .then(|| words.next()?.trim_matches('"').parse::<f64>().ok())
+            .flatten()
+            .filter(|v| (FOV_Y_LEAST..=FOV_Y_MOST).contains(v))
+    })
+}
+
+/// The cab camera's vertical field of view (radians), the game's (read again every few seconds).
+fn fov_y() -> f64 {
+    static READ: std::sync::Mutex<Option<(std::time::Instant, f64)>> = std::sync::Mutex::new(None);
+    let mut read = READ.lock().unwrap_or_else(|e| e.into_inner());
+    let now = std::time::Instant::now();
+    match *read {
+        Some((when, fov)) if now.saturating_duration_since(when) < FOV_READ_AGAIN => fov,
+        _ => {
+            let fov = crate::log::game_documents()
+                .and_then(|dir| std::fs::read_to_string(dir.join("config.cfg")).ok())
+                .and_then(|config| fov_of(&config))
+                .unwrap_or(FOV_Y_DEFAULT)
+                .to_radians();
+            *read = Some((now, fov));
+            fov
+        }
+    }
+}
+
 /// Where the balloon's point is on the screen (pixels), if in front of the eyes.
 fn project(at: [f64; 3], dir: [f64; 3], width: f32, height: f32) -> Option<(f32, f32)> {
+    project_with(at, dir, width, height, fov_y())
+}
+
+fn project_with(at: [f64; 3], dir: [f64; 3], width: f32, height: f32, fov_y: f64) -> Option<(f32, f32)> {
     let right = {
         let r = [-dir[2], 0.0, dir[0]];
         let len = (r[0] * r[0] + r[2] * r[2]).sqrt();
@@ -280,7 +317,7 @@ fn project(at: [f64; 3], dir: [f64; 3], width: f32, height: f32) -> Option<(f32,
     if z < 0.15 {
         return None;
     }
-    let tan_y = (FOV_Y / 2.0).tan();
+    let tan_y = (fov_y / 2.0).tan();
     let tan_x = tan_y * f64::from(width / height.max(1.0));
     let (nx, ny) = ((x / (z * tan_x)) as f32, (y / (z * tan_y)) as f32);
     Some(((nx * 0.5 + 0.5) * width, (0.5 - ny * 0.5) * height))
@@ -389,15 +426,27 @@ mod tests {
     #[test]
     fn the_point_looked_at_is_the_screens_middle_and_one_to_the_right_is_right_of_it() {
         let ahead = [0.0, 0.0, -1.0];
-        let (x, y) = project([0.0, 0.0, -2.0], ahead, 1920.0, 1080.0).unwrap();
+        let (x, y) = project_with([0.0, 0.0, -2.0], ahead, 1920.0, 1080.0, 1.2).unwrap();
         assert!((x - 960.0).abs() < 0.5 && (y - 540.0).abs() < 0.5);
-        let (x, y) = project([0.3, 0.2, -2.0], ahead, 1920.0, 1080.0).unwrap();
+        let (x, y) = project_with([0.3, 0.2, -2.0], ahead, 1920.0, 1080.0, 1.2).unwrap();
         assert!(x > 960.0 && y < 540.0);
         // Behind the eyes: not drawn.
-        assert!(project([0.0, 0.0, 2.0], ahead, 1920.0, 1080.0).is_none());
+        assert!(project_with([0.0, 0.0, 2.0], ahead, 1920.0, 1080.0, 1.2).is_none());
         // Looking right (+x), a point there is in the middle.
-        let (x, _) = project([2.0, 0.0, 0.0], [1.0, 0.0, 0.0], 1920.0, 1080.0).unwrap();
+        let (x, _) = project_with([2.0, 0.0, 0.0], [1.0, 0.0, 0.0], 1920.0, 1080.0, 1.2).unwrap();
         assert!((x - 960.0).abs() < 0.5);
+    }
+
+    #[test]
+    fn the_field_of_view_is_the_games_and_a_wider_one_draws_nearer_the_middle() {
+        assert_eq!(fov_of("uset g_lang \"pt_br\"\r\nuset g_fov \"65\"\r\n"), Some(65.0));
+        assert_eq!(fov_of("uset g_fov 80\n"), Some(80.0));
+        assert_eq!(fov_of("uset g_fov \"1000\"\n"), None);
+        assert_eq!(fov_of("uset g_fps 1"), None);
+        let ahead = [0.0, 0.0, -1.0];
+        let (_, narrow) = project_with([0.0, 0.3, -1.0], ahead, 1920.0, 1080.0, 50f64.to_radians()).unwrap();
+        let (_, wide) = project_with([0.0, 0.3, -1.0], ahead, 1920.0, 1080.0, 72f64.to_radians()).unwrap();
+        assert!(narrow < wide && wide < 540.0);
     }
 
     #[test]
