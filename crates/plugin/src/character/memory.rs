@@ -201,7 +201,6 @@ pub(super) struct Input {
     pub(super) apply: Apply,
 }
 
-
 /// The game's camera 0 (`debug_camera`) from its camera manager, found in the core object by class name.
 ///
 /// # Safety
@@ -463,4 +462,3 @@ pub(super) unsafe fn read<T: Copy + Default>(at: usize) -> Option<T> {
     };
     (ok.is_ok() && got == size_of::<T>()).then_some(value)
 }
-

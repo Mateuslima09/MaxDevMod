@@ -37,7 +37,11 @@ pub(super) fn publish_hints(state: &State) {
                 let soap = crate::wash_mode::is_soap_mode();
                 let lmb_label = if language() == "pt" { "Mouse Esq" } else { "LMB" };
                 let rmb_label = if language() == "pt" { "Mouse Dir" } else { "RMB" };
-                hints.push(Hint::single(lmb_label.into(), 0x01, if soap { Action::SpraySoap } else { Action::SprayWap }));
+                hints.push(Hint::single(
+                    lmb_label.into(),
+                    0x01,
+                    if soap { Action::SpraySoap } else { Action::SprayWap },
+                ));
                 hints.push(Hint::single(
                     rmb_label.into(),
                     0x02,
@@ -121,4 +125,3 @@ pub(super) fn publish_hints(state: &State) {
     }
     crate::hints::set(hints);
 }
-

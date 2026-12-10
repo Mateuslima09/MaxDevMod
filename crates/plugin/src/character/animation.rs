@@ -326,4 +326,3 @@ pub(super) const PEOPLE: [Profile; 7] = [
 pub(super) fn profile(walking: &str) -> Option<&'static Profile> {
     PEOPLE.iter().find(|person| walking.strip_suffix("_walk") == Some(person.prefix))
 }
-

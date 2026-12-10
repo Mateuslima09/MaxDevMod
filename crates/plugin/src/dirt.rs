@@ -43,12 +43,7 @@ struct WashGrid {
 
 impl Default for WashGrid {
     fn default() -> Self {
-        Self {
-            voxels: vec![0u8; WASH_VOXELS * 2],
-            soaped: vec![0u8; WASH_VOXELS],
-            version: 1,
-            dirty_acc: 0.0,
-        }
+        Self { voxels: vec![0u8; WASH_VOXELS * 2], soaped: vec![0u8; WASH_VOXELS], version: 1, dirty_acc: 0.0 }
     }
 }
 
@@ -214,14 +209,13 @@ impl SurfaceKind {
     /// Classifies an SCS substance name (e.g. `"asphalt"`, `"dirt"`, `"gravel"`, `"mud"`, `"grass"`).
     pub fn from_name(name: &str) -> Self {
         let lower = name.to_ascii_lowercase();
-        if ["mud", "clay", "swamp", "water", "puddle", "snow", "slush", "wet_dirt"]
-            .iter()
-            .any(|k| lower.contains(k))
-        {
+        if ["mud", "clay", "swamp", "water", "puddle", "snow", "slush", "wet_dirt"].iter().any(|k| lower.contains(k)) {
             Self::Muddy
-        } else if ["dirt", "gravel", "sand", "soil", "earth", "grass", "terrain", "field", "offroad", "shoulder", "forest"]
-            .iter()
-            .any(|k| lower.contains(k))
+        } else if [
+            "dirt", "gravel", "sand", "soil", "earth", "grass", "terrain", "field", "offroad", "shoulder", "forest",
+        ]
+        .iter()
+        .any(|k| lower.contains(k))
         {
             Self::Dusty
         } else {
@@ -299,11 +293,7 @@ impl UnitDirt {
         let rain = rain.clamp(0.0, 1.0);
 
         // Wetness tracks rain quickly and dries gradually in dry weather / wind.
-        let target_wet = if surface == SurfaceKind::Muddy {
-            rain.max(0.85)
-        } else {
-            rain
-        };
+        let target_wet = if surface == SurfaceKind::Muddy { rain.max(0.85) } else { rain };
         let wet_rate = if target_wet > self.wetness { 0.08 } else { 0.012 + (speed / 30.0) * 0.02 };
         self.wetness = (self.wetness + (target_wet - self.wetness) * (wet_rate * dt).min(1.0)).clamp(0.0, 1.0);
 
@@ -474,12 +464,7 @@ pub fn set_substances(entries: &[(u32, String)]) {
         }
         s.substances.insert(*idx, kind);
     }
-    log!(
-        "dirt: {} substances mapped ({} dusty, {} muddy)",
-        s.substances.len(),
-        dusty,
-        muddy
-    );
+    log!("dirt: {} substances mapped ({} dusty, {} muddy)", s.substances.len(), dusty, muddy);
 }
 
 /// Updates a single wheel's live substance index from `truck.wheel.substance[i]` or `trailer.wheel.substance[i]`.
@@ -665,8 +650,7 @@ pub fn active_road_dust() -> f32 {
 /// or station restriction is disabled in settings.
 pub fn can_use_wap() -> bool {
     let s = STATE.lock().unwrap_or_else(|e| e.into_inner());
-    s.intensity != DirtIntensity::Off
-        && (s.at_wash_site || crate::character::at_wash_notice() || !s.simulate_station)
+    s.intensity != DirtIntensity::Off && (s.at_wash_site || crate::character::at_wash_notice() || !s.simulate_station)
 }
 
 /// Applies the 1st-person WAP pressure-washer jet (`soap_mode == true`: snow-foam soap; `false`: water rinse)
@@ -864,9 +848,9 @@ pub fn on_frame_end(speed_mps: f32, paused: bool, trailer_connected: bool) {
                     0.0
                 };
                 let dust_rate = if dust_target > s.active_road_dust { 3.5 } else { 0.65 };
-                s.active_road_dust =
-                    (s.active_road_dust + (dust_target - s.active_road_dust) * (dust_rate * dt).min(1.0))
-                        .clamp(0.0, 1.0);
+                s.active_road_dust = (s.active_road_dust
+                    + (dust_target - s.active_road_dust) * (dust_rate * dt).min(1.0))
+                .clamp(0.0, 1.0);
 
                 if truck_surface != s.last_surface {
                     s.last_surface = truck_surface;

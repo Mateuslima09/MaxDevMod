@@ -239,7 +239,9 @@ fn mix(sounds: &[Vec<f32>], voices: &mut Vec<Voice>, out: &mut [i16]) {
                 let at = v.at + k as isize;
                 let len = sounds[v.sound].len() as isize;
                 let at = if v.looping && len > 0 { at.rem_euclid(len) } else { at };
-                let fade = v.stopping.map_or(1.0, |from| (1.0 - (v.at + k as isize - from) as f32 / STOP_FADE as f32).max(0.0));
+                let fade = v
+                    .stopping
+                    .map_or(1.0, |from| (1.0 - (v.at + k as isize - from) as f32 / STOP_FADE as f32).max(0.0));
                 usize::try_from(at).ok().and_then(|i| sounds[v.sound].get(i)).map_or(0.0, |s| s * v.gain * fade)
             })
             .sum();
@@ -387,8 +389,8 @@ fn synth_wap_jet() -> Vec<f32> {
         lp_low += (lp_mid - lp_low) * 0.06;
         let mid_band = lp_mid - lp_low;
         // Subtle organic pressure pulsation (~11 Hz + ~3.5 Hz).
-        let flutter = 0.88 + 0.08 * (t * std::f32::consts::TAU * 11.0).sin()
-            + 0.04 * (t * std::f32::consts::TAU * 3.5).cos();
+        let flutter =
+            0.88 + 0.08 * (t * std::f32::consts::TAU * 11.0).sin() + 0.04 * (t * std::f32::consts::TAU * 3.5).cos();
         // Electric washer pump hum (120 Hz + 240 Hz + 360 Hz, low in mix so nozzle hiss dominates).
         let motor = 0.065 * (t * std::f32::consts::TAU * 120.0).sin()
             + 0.032 * (t * std::f32::consts::TAU * 240.0).sin()

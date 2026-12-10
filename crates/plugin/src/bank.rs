@@ -16,9 +16,7 @@ use std::collections::HashSet;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 
-use westplay_shared::{
-    BankAction, BankAnswer, LIVE_LOANS_MAX, LIVE_OFFERS_MAX, LiveBank, LiveLoan, LiveLoanOffer,
-};
+use westplay_shared::{BankAction, BankAnswer, LIVE_LOANS_MAX, LIVE_OFFERS_MAX, LiveBank, LiveLoan, LiveLoanOffer};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 
 use crate::job_market::{PeImage, read_ptr_array, safe_read, valid_ptr};
@@ -233,7 +231,8 @@ fn read_live_bank(engine: &Engine) -> Option<LiveBank> {
             continue;
         }
         let Some(amount) = safe_read::<i64>(loan_ptr + engine.off.loan_amount) else { continue };
-        let original_amount = safe_read::<i64>(loan_ptr + engine.off.loan_original_amount).unwrap_or(amount).max(amount);
+        let original_amount =
+            safe_read::<i64>(loan_ptr + engine.off.loan_original_amount).unwrap_or(amount).max(amount);
         let time_stamp = safe_read::<u32>(loan_ptr + engine.off.loan_time_stamp).unwrap_or(0);
         let interest_rate = safe_read::<f32>(loan_ptr + engine.off.loan_interest_rate).unwrap_or(0.0);
         let duration_weeks = safe_read::<u32>(loan_ptr + engine.off.loan_duration).unwrap_or(0);
@@ -242,11 +241,7 @@ fn read_live_bank(engine: &Engine) -> Option<LiveBank> {
         let days_total = duration_weeks.saturating_mul(7);
         let dp = daily_payment(original_amount, interest_rate, duration_weeks);
         let dprin = daily_principal(original_amount, duration_weeks).max(1);
-        let days_remaining = if amount <= 0 {
-            0
-        } else {
-            (((amount + dprin - 1) / dprin) as u32).min(days_total)
-        };
+        let days_remaining = if amount <= 0 { 0 } else { (((amount + dprin - 1) / dprin) as u32).min(days_total) };
         let days_paid = days_total.saturating_sub(days_remaining);
         let can_repay = app_enabled && balance >= amount.saturating_add(i64::from(min_after_repay));
 
@@ -377,8 +372,8 @@ unsafe fn take_loan(engine: &Engine, offer_index: usize) -> BankAnswer {
     if type_idx == 4 {
         return BankAnswer::Failed;
     }
-    let Some(factory) = safe_read::<usize>((engine.unit_factories_global as usize) + (type_idx as usize) * 8)
-        .filter(|&p| valid_ptr(p))
+    let Some(factory) =
+        safe_read::<usize>((engine.unit_factories_global as usize) + (type_idx as usize) * 8).filter(|&p| valid_ptr(p))
     else {
         return BankAnswer::Failed;
     };
@@ -424,9 +419,7 @@ unsafe fn take_loan(engine: &Engine, offer_index: usize) -> BankAnswer {
         (engine.add_money_fn)(bank_u as *mut u8, mail_ctrl as *mut u8, offer_amount, 1);
     }
 
-    log!(
-        "bank: took live loan #{offer_index}: amount={offer_amount}, rate={offer_rate:.2}, weeks={offer_duration}"
-    );
+    log!("bank: took live loan #{offer_index}: amount={offer_amount}, rate={offer_rate:.2}, weeks={offer_duration}");
     BankAnswer::Ok
 }
 
@@ -560,15 +553,11 @@ unsafe fn locate() -> Option<Engine> {
 
     // 2. Dynamic `.data` reflection tables (zero hardcoded struct offsets).
     let econ_tbl = img.find_attr_table(&["bank", "mail_ctrl", "game_time", "player", "companies"])?;
-    let bank_tbl = img.find_exact_attr_table(
-        &["money_account", "loans", "app_enabled", "loan_limit", "payment_timer"],
-        &[],
-    )?;
+    let bank_tbl =
+        img.find_exact_attr_table(&["money_account", "loans", "app_enabled", "loan_limit", "payment_timer"], &[])?;
     let bdata_tbl = img.find_exact_attr_table(&["min_after_loan_repay", "loan_offers"], &[])?;
-    let loan_tbl = img.find_exact_attr_table(
-        &["amount", "original_amount", "time_stamp", "interest_rate", "duration"],
-        &[],
-    )?;
+    let loan_tbl =
+        img.find_exact_attr_table(&["amount", "original_amount", "time_stamp", "interest_rate", "duration"], &[])?;
     let offer_tbl = img.find_exact_attr_table(&["amount", "interest_rate", "duration"], &["original_amount"])?;
 
     let off = Offsets {

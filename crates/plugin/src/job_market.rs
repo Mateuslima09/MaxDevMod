@@ -227,7 +227,13 @@ pub(crate) fn safe_read_bytes(addr: usize, buf: &mut [u8]) -> Option<usize> {
     let mut read = 0usize;
     // SAFETY: `ReadProcessMemory` safely reads from current process into `buf`.
     let ok = unsafe {
-        ReadProcessMemory(GetCurrentProcess(), addr as *const c_void, buf.as_mut_ptr() as *mut c_void, buf.len(), Some(&mut read))
+        ReadProcessMemory(
+            GetCurrentProcess(),
+            addr as *const c_void,
+            buf.as_mut_ptr() as *mut c_void,
+            buf.len(),
+            Some(&mut read),
+        )
     };
     if ok.is_ok() { Some(read) } else { None }
 }
@@ -253,13 +259,8 @@ pub(crate) fn read_prism_string(addr: usize) -> String {
 /// Must be called on the game's main thread with a valid `unit_ptr` belonging to the live economy.
 unsafe fn read_unit_name(engine: &Engine, unit_ptr: usize) -> String {
     let Some(name_idx) = safe_read::<u32>(unit_ptr + 0x0c) else { return String::new() };
-    let mut out = PrismStackStr {
-        vtable: engine.string_vtable,
-        data: std::ptr::null_mut(),
-        len: 0,
-        cap: 257,
-        buf: [0u8; 257],
-    };
+    let mut out =
+        PrismStackStr { vtable: engine.string_vtable, data: std::ptr::null_mut(), len: 0, cap: 257, buf: [0u8; 257] };
     out.data = out.buf.as_mut_ptr();
     // SAFETY: `out` matches Prism3D's exact stack `string_t` layout verified in `cargo_root`; `engine.unit_name_fn`
     // writes the formatted unit name into `out.data` on the game's main thread.
@@ -338,7 +339,8 @@ fn read_economy_and_player(engine: &Engine) -> Option<(usize, PlayerState)> {
     let current_job = safe_read::<usize>(player_u + engine.off.player_current_job).unwrap_or(0);
     let assigned_truck = safe_read::<usize>(player_u + engine.off.player_assigned_truck).unwrap_or(0);
     let assigned_trailer = safe_read::<usize>(player_u + engine.off.player_assigned_trailer).unwrap_or(0);
-    let assigned_trailer_conn = safe_read::<u8>(player_u + engine.off.player_assigned_trailer_connected).unwrap_or(0) != 0;
+    let assigned_trailer_conn =
+        safe_read::<u8>(player_u + engine.off.player_assigned_trailer_connected).unwrap_or(0) != 0;
     let trucks_count = safe_read::<u64>(player_u + engine.off.player_trucks + 16).unwrap_or(0);
     let my_truck = safe_read::<usize>(player_u + engine.off.player_my_truck).unwrap_or(0);
     let my_trailer = safe_read::<usize>(player_u + engine.off.player_my_trailer).unwrap_or(0);
@@ -456,7 +458,10 @@ unsafe fn refresh_snapshot(engine: &Engine) -> JobMarketAnswer {
         return JobMarketAnswer::NotReady;
     };
     let Some(companies) = read_ptr_array(economy_u + engine.off.econ_companies, 4096) else {
-        log!("job_market: refresh NotReady (companies array unreadable at {:#x})", economy_u + engine.off.econ_companies);
+        log!(
+            "job_market: refresh NotReady (companies array unreadable at {:#x})",
+            economy_u + engine.off.econ_companies
+        );
         return JobMarketAnswer::NotReady;
     };
 
@@ -877,7 +882,13 @@ unsafe fn accept_offer(engine: &Engine, mode: JobMarketMode, company_ptr: usize,
             crate::job_transition::trigger(crate::job_transition::TransitionKind::QuickAccept);
             let truck_cstr_ptr = (offer_ptr + engine.off.offer_company_truck + 8) as *const *const u8;
             let accepted = unsafe {
-                (engine.freight_fn)(economy_u as *mut u8, company_ptr as *mut u8, offer_ptr as *mut u8, truck_cstr_ptr, 0)
+                (engine.freight_fn)(
+                    economy_u as *mut u8,
+                    company_ptr as *mut u8,
+                    offer_ptr as *mut u8,
+                    truck_cstr_ptr,
+                    0,
+                )
             };
             if !accepted {
                 crate::job_transition::clear();
@@ -917,7 +928,9 @@ unsafe fn cancel_active_job(engine: &Engine) -> JobMarketAnswer {
     // Cancelling a Quick Job destroys the temporary company truck (`0x5F7A90`). If the player
     // owns no truck of their own, staying in 3D driving mode with no spawned vehicle crashes Prism3D.
     if !player.has_own_truck {
-        log!("job_market: refusing quick-job cancel while player owns no truck (would leave 3D world without a vehicle)");
+        log!(
+            "job_market: refusing quick-job cancel while player owns no truck (would leave 3D world without a vehicle)"
+        );
         return JobMarketAnswer::NoTruck;
     }
     let player_u = safe_read::<usize>(economy_u + engine.off.econ_player).unwrap_or(0);
@@ -1047,7 +1060,8 @@ fn serialize_snapshot(
         if idx > 0 {
             s.push(',');
         }
-        let dest_co_name = company_names.get(&o.dest_company_id).cloned().unwrap_or_else(|| pretty_id(&o.dest_company_id));
+        let dest_co_name =
+            company_names.get(&o.dest_company_id).cloned().unwrap_or_else(|| pretty_id(&o.dest_company_id));
         s.push_str(r#"{"mode":"#);
         push_json_str(&mut s, o.mode);
         let _ = write!(s, r#","companyPtr":"{:#x}","offerPtr":"{:#x}","originCompanyId":"#, o.company_ptr, o.offer_ptr);
@@ -1296,7 +1310,11 @@ impl PeImage {
     /// Locates a contiguous Prism3D `.data` `attribute_t` reflection table (bounded by non-entry sentinels)
     /// containing all `required` fields and none of `forbidden`. Prevents spilling into adjacent class tables
     /// when two classes share field names (e.g. `bank_loan_u` vs `bank_loan_data_u`).
-    pub(crate) fn find_exact_attr_table(&self, required: &[&str], forbidden: &[&str]) -> Option<HashMap<String, usize>> {
+    pub(crate) fn find_exact_attr_table(
+        &self,
+        required: &[&str],
+        forbidden: &[&str],
+    ) -> Option<HashMap<String, usize>> {
         let first = *required.first()?;
         let data = self.bytes(self.data);
         let r_lo = self.rdata.0;
@@ -1327,7 +1345,8 @@ impl PeImage {
                     found.insert(name.to_string(), field_off);
                     cur += 40;
                 }
-                if required.iter().all(|&k| found.contains_key(k)) && forbidden.iter().all(|&k| !found.contains_key(k)) {
+                if required.iter().all(|&k| found.contains_key(k)) && forbidden.iter().all(|&k| !found.contains_key(k))
+                {
                     return Some(found);
                 }
             }
@@ -1394,12 +1413,10 @@ unsafe fn locate() -> Option<Engine> {
     let (unit_name_va, string_vtable) = find_unit_name_helper(&img, cargo_root)?;
 
     // 5. Optional `cancel_player_job` (true `take_quick_job` is resolved right after `offer_tbl` using `company_truck + 8`).
-    let cancel_root = img
-        .find_rdata(b"[cancel_player_job] Missing actor unit!\0")
-        .and_then(|s| {
-            let xrefs = img.find_lea_xrefs(s);
-            if xrefs.len() == 1 { img.pdata_root(xrefs[0]) } else { None }
-        });
+    let cancel_root = img.find_rdata(b"[cancel_player_job] Missing actor unit!\0").and_then(|s| {
+        let xrefs = img.find_lea_xrefs(s);
+        if xrefs.len() == 1 { img.pdata_root(xrefs[0]) } else { None }
+    });
 
     // 6. `company_u::cargo_offer` offset from `49 8d 8d <u32>` before `cargo_xref`
     let company_cargo_offer = find_cargo_offer_offset(&img, cargo_xref);
@@ -1407,7 +1424,8 @@ unsafe fn locate() -> Option<Engine> {
     let (player_actor, actor_trailer) = find_actor_trailer_offsets(&img, cargo_root).unwrap_or((0xa0, 0x48));
 
     // 8. Dynamic `.data` reflection tables
-    let econ_tbl = img.find_attr_table(&["companies", "game_time", "player", "adr", "long_dist", "heavy", "fragile", "urgent"])?;
+    let econ_tbl =
+        img.find_attr_table(&["companies", "game_time", "player", "adr", "long_dist", "heavy", "fragile", "urgent"])?;
     let player_tbl = img.find_attr_table(&[
         "current_job",
         "trucks",
@@ -1587,7 +1605,13 @@ fn find_actor_trailer_offsets(img: &PeImage, cargo_root: usize) -> Option<(usize
     // In `cargo_root` prologue: `48 8b 81 <u32>` (`mov rax, [rcx + player_actor]`) followed immediately by
     // `4c 8b 40 <u8>` (`mov r8, [rax + actor_trailer]`).
     for i in 0..b.len().saturating_sub(11) {
-        if b[i] == 0x48 && b[i + 1] == 0x8B && b[i + 2] == 0x81 && b[i + 7] == 0x4C && b[i + 8] == 0x8B && b[i + 9] == 0x40 {
+        if b[i] == 0x48
+            && b[i + 1] == 0x8B
+            && b[i + 2] == 0x81
+            && b[i + 7] == 0x4C
+            && b[i + 8] == 0x8B
+            && b[i + 9] == 0x40
+        {
             let actor = u32::from_le_bytes(b[i + 3..i + 7].try_into().unwrap()) as usize;
             let trailer = b[i + 10] as usize;
             if (0x40..=0x300).contains(&actor) && (0x10..=0x100).contains(&trailer) {
@@ -1604,11 +1628,11 @@ mod tests {
 
     #[test]
     fn parses_company_unit_and_target() {
+        assert_eq!(parse_company_unit_name("company.volatile.posped.berlin"), Some(("posped".into(), "berlin".into())));
         assert_eq!(
-            parse_company_unit_name("company.volatile.posped.berlin"),
-            Some(("posped".into(), "berlin".into()))
+            parse_company_unit_name("company.volatile.wal_mkt.los_angeles"),
+            Some(("wal_mkt".into(), "los_angeles".into()))
         );
-        assert_eq!(parse_company_unit_name("company.volatile.wal_mkt.los_angeles"), Some(("wal_mkt".into(), "los_angeles".into())));
         assert_eq!(parse_company_unit_name("other.foo.bar"), None);
         assert_eq!(parse_target("trameri.hamburg"), Some(("trameri".into(), "hamburg".into())));
         assert_eq!(parse_target("invalid"), None);

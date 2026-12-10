@@ -140,7 +140,12 @@ impl FrameSource {
 
     /// # Safety
     /// As [`Self::update`]: the game's live device, on its render thread.
-    unsafe fn try_open(&mut self, device: &ID3D11Device, generation: u32, host: &HostBlock) -> windows::core::Result<()> {
+    unsafe fn try_open(
+        &mut self,
+        device: &ID3D11Device,
+        generation: u32,
+        host: &HostBlock,
+    ) -> windows::core::Result<()> {
         // SAFETY: the game's live device (the caller's contract); the descriptions are locals, and the shared texture
         // is refused unless it's the frame the screens are made for.
         unsafe {

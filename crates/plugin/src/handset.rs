@@ -487,7 +487,8 @@ mod tests {
         let tall = (top - bottom) / 2.0 * 1080.0;
         assert!((wide / tall - PHONE_WIDTH as f32 / PHONE_HEIGHT as f32).abs() < 0.01);
 
-        let [il, it, ir, ib] = place_on(1920.0, 1080.0, WHOLE, westplay_shared::IPAD_WIDTH, westplay_shared::IPAD_HEIGHT);
+        let [il, it, ir, ib] =
+            place_on(1920.0, 1080.0, WHOLE, westplay_shared::IPAD_WIDTH, westplay_shared::IPAD_HEIGHT);
         let iw = (ir - il) / 2.0 * 1920.0;
         let ih = (it - ib) / 2.0 * 1080.0;
         assert!((iw / ih - westplay_shared::IPAD_WIDTH as f32 / westplay_shared::IPAD_HEIGHT as f32).abs() < 0.01);

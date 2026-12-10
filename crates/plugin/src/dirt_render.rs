@@ -20,8 +20,8 @@
 //!      with every tank/fender/accessory, and works on 100% of stock trucks, trailers, and locked mods!
 
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
 use windows::Win32::Graphics::Direct3D::{D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST, ID3DBlob};
@@ -1082,16 +1082,7 @@ impl PieceTargets {
             // Full 32-bit float piece-local coordinates eliminate FP16 7.8 mm quantization stair-stepping on 13-25 m trailers.
             let (pos_tex, pos_rtv, pos_srv) = make_rt(DXGI_FORMAT_R32G32B32A32_FLOAT)?;
             let (depth_tex, depth_rtv, depth_srv) = make_rt(DXGI_FORMAT_R32_FLOAT)?;
-            Ok(Self {
-                width,
-                height,
-                _pos_tex: pos_tex,
-                pos_rtv,
-                pos_srv,
-                _depth_tex: depth_tex,
-                depth_rtv,
-                depth_srv,
-            })
+            Ok(Self { width, height, _pos_tex: pos_tex, pos_rtv, pos_srv, _depth_tex: depth_tex, depth_rtv, depth_srv })
         }
     }
 }
@@ -1106,7 +1097,10 @@ impl Renderer {
             let mut tag_ps = None;
             device
                 .CreatePixelShader(
-                    std::slice::from_raw_parts(tag_ps_blob.GetBufferPointer() as *const u8, tag_ps_blob.GetBufferSize()),
+                    std::slice::from_raw_parts(
+                        tag_ps_blob.GetBufferPointer() as *const u8,
+                        tag_ps_blob.GetBufferSize(),
+                    ),
                     None,
                     Some(&mut tag_ps),
                 )
@@ -1116,7 +1110,10 @@ impl Renderer {
             let mut comp_vs = None;
             device
                 .CreateVertexShader(
-                    std::slice::from_raw_parts(comp_vs_blob.GetBufferPointer() as *const u8, comp_vs_blob.GetBufferSize()),
+                    std::slice::from_raw_parts(
+                        comp_vs_blob.GetBufferPointer() as *const u8,
+                        comp_vs_blob.GetBufferSize(),
+                    ),
                     None,
                     Some(&mut comp_vs),
                 )
@@ -1126,7 +1123,10 @@ impl Renderer {
             let mut comp_ps = None;
             device
                 .CreatePixelShader(
-                    std::slice::from_raw_parts(comp_ps_blob.GetBufferPointer() as *const u8, comp_ps_blob.GetBufferSize()),
+                    std::slice::from_raw_parts(
+                        comp_ps_blob.GetBufferPointer() as *const u8,
+                        comp_ps_blob.GetBufferSize(),
+                    ),
                     None,
                     Some(&mut comp_ps),
                 )
@@ -1218,7 +1218,9 @@ impl Renderer {
             device.CreateTexture3D(&wash_desc, None, Some(&mut wash_tex)).map_err(|e| format!("Wash3D: {e}"))?;
             let wash_tex = wash_tex.ok_or("Wash3D null")?;
             let mut wash_srv = None;
-            device.CreateShaderResourceView(&wash_tex, None, Some(&mut wash_srv)).map_err(|e| format!("WashSRV: {e}"))?;
+            device
+                .CreateShaderResourceView(&wash_tex, None, Some(&mut wash_srv))
+                .map_err(|e| format!("WashSRV: {e}"))?;
             let wash_srv = wash_srv.ok_or("WashSRV null")?;
 
             let samp_desc = D3D11_SAMPLER_DESC {
@@ -1273,9 +1275,10 @@ impl Renderer {
     }
 
     fn ensure_scene_copy(&mut self, desc: &D3D11_TEXTURE2D_DESC) -> Option<ID3D11ShaderResourceView> {
-        let matches = self.scene_copy.as_ref().is_some_and(|c| {
-            c.width == desc.Width && c.height == desc.Height && c.format == desc.Format.0
-        });
+        let matches = self
+            .scene_copy
+            .as_ref()
+            .is_some_and(|c| c.width == desc.Width && c.height == desc.Height && c.format == desc.Format.0);
         if !matches {
             // SAFETY: live device creating a same-size copy of the backbuffer for read-only shadow luminance sampling.
             unsafe {
@@ -1302,13 +1305,8 @@ impl Renderer {
                     return None;
                 }
                 let srv = srv?;
-                self.scene_copy = Some(SceneColorCopy {
-                    width: desc.Width,
-                    height: desc.Height,
-                    format: desc.Format.0,
-                    tex,
-                    srv,
-                });
+                self.scene_copy =
+                    Some(SceneColorCopy { width: desc.Width, height: desc.Height, format: desc.Format.0, tex, srv });
             }
         }
         self.scene_copy.as_ref().map(|c| c.srv.clone())
@@ -1711,12 +1709,7 @@ mod tests {
 
     #[test]
     fn invert_m4_recovers_identity() {
-        let m: M4 = [
-            [1.5, 0.2, 0.0, 3.0],
-            [-0.2, 1.2, 0.3, -1.5],
-            [0.0, -0.3, 2.0, 4.0],
-            [0.0, 0.0, 0.0, 1.0],
-        ];
+        let m: M4 = [[1.5, 0.2, 0.0, 3.0], [-0.2, 1.2, 0.3, -1.5], [0.0, -0.3, 2.0, 4.0], [0.0, 0.0, 0.0, 1.0]];
         let inv = invert_m4(&m).expect("invertible");
         for r in 0..4 {
             for c in 0..4 {
@@ -1732,7 +1725,7 @@ mod tests {
         use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_WARP, D3D_SRV_DIMENSION_TEXTURE2D};
         use windows::Win32::Graphics::Direct3D11::{
             D3D11_BIND_DEPTH_STENCIL, D3D11_CLEAR_DEPTH, D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_FLAG,
-            D3D11_DSV_DIMENSION_TEXTURE2D, D3D11_DEPTH_STENCIL_VIEW_DESC, D3D11_DEPTH_STENCIL_VIEW_DESC_0,
+            D3D11_DEPTH_STENCIL_VIEW_DESC, D3D11_DEPTH_STENCIL_VIEW_DESC_0, D3D11_DSV_DIMENSION_TEXTURE2D,
             D3D11_MAP_READ, D3D11_SHADER_RESOURCE_VIEW_DESC, D3D11_SHADER_RESOURCE_VIEW_DESC_0, D3D11_TEX2D_DSV,
             D3D11_TEX2D_SRV, D3D11_USAGE_STAGING, D3D11CreateDevice,
         };
@@ -1882,7 +1875,8 @@ mod tests {
             context.Draw(6, 0);
 
             // 2) Tag that piece draw into our per-piece targets!
-            let proj: M4 = [[1.2, 0.0, 0.0, 0.0], [0.0, 1.2, 0.0, 0.0], [0.0, 0.0, 0.000125, 0.25], [0.0, 0.0, -1.0, 0.0]];
+            let proj: M4 =
+                [[1.2, 0.0, 0.0, 0.0], [0.0, 1.2, 0.0, 0.0], [0.0, 0.0, 0.000125, 0.25], [0.0, 0.0, -1.0, 0.0]];
             let mv: M4 = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, -0.6], [0.0, 0.0, 1.0, -5.0], [0.0, 0.0, 0.0, 1.0]];
             let inv_proj = invert_m4(&proj).unwrap();
             let inv_mv = invert_m4(&mv).unwrap();
@@ -1956,7 +1950,7 @@ mod tests {
                 [bytes[off], bytes[off + 1], bytes[off + 2], bytes[off + 3]]
             };
             let truck_px = px(20, 32); // inside tagged truck piece (was red R=204)
-            let curb_px = px(48, 32);  // untagged curb on the right (was white 230,230,230)
+            let curb_px = px(48, 32); // untagged curb on the right (was white 230,230,230)
             context.Unmap(&staging, 0);
 
             assert!(truck_px[2] < 195, "tagged truck piece must be dirty, got BGRA={truck_px:?}");
@@ -1967,12 +1961,8 @@ mod tests {
             // 4) Independent Rain-Drops test: zero dirt, active wind-driven raindrops -> alters tagged truck
             //    bodywork pixels cleanly while keeping the untagged curb 100% untouched!
             context.ClearRenderTargetView(&rtv, &[0.8, 0.2, 0.2, 1.0]);
-            units[0] = Some(DirtUnitInfo {
-                mv,
-                ground_y: 0.0,
-                bounds: [-1.5, 1.5, -5.0, 5.0],
-                dirt: UnitDirt::default(),
-            });
+            units[0] =
+                Some(DirtUnitInfo { mv, ground_y: 0.0, bounds: [-1.5, 1.5, -5.0, 5.0], dirt: UnitDirt::default() });
             let rain_scene = DirtScene {
                 proj,
                 depth_srv: &depth_srv,

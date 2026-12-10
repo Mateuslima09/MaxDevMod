@@ -207,7 +207,8 @@ pub fn truck_configured(configured: &Configured) {
         let wheel = configured.wheels[at];
         vehicles.front[at] = at < configured.count && (wheel.at[2] - front).abs() < (wheel.at[2] - rear).abs();
         vehicles.truck_wheel_at[at] = if at < configured.count { wheel.at } else { [0.0; 3] };
-        vehicles.truck_wheel_radius[at] = if at < configured.count && wheel.radius > 0.05 { wheel.radius } else { 0.50 };
+        vehicles.truck_wheel_radius[at] =
+            if at < configured.count && wheel.radius > 0.05 { wheel.radius } else { 0.50 };
     }
     crate::log!("reversing: truck laid out as {:?}", vehicles.truck);
 }
@@ -219,8 +220,11 @@ pub fn trailer_configured(configured: &Configured) {
     vehicles.trailer_wheels = configured.count;
     for at in 0..MOST_WHEELS {
         vehicles.trailer_wheel_at[at] = if at < configured.count { configured.wheels[at].at } else { [0.0; 3] };
-        vehicles.trailer_wheel_radius[at] =
-            if at < configured.count && configured.wheels[at].radius > 0.05 { configured.wheels[at].radius } else { 0.50 };
+        vehicles.trailer_wheel_radius[at] = if at < configured.count && configured.wheels[at].radius > 0.05 {
+            configured.wheels[at].radius
+        } else {
+            0.50
+        };
     }
     crate::log!("reversing: trailer laid out as {:?}", vehicles.trailer);
 }

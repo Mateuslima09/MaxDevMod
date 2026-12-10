@@ -34,8 +34,8 @@ use windows::Win32::Graphics::Direct3D11::{
     D3D11_BUFFER_DESC, D3D11_COLOR_WRITE_ENABLE_ALL, D3D11_CREATE_DEVICE_SINGLETHREADED, D3D11_CULL_NONE,
     D3D11_DEVICE_CONTEXT_IMMEDIATE, D3D11_FILL_SOLID, D3D11_FILTER_ANISOTROPIC, D3D11_MAP_WRITE_NO_OVERWRITE,
     D3D11_MAPPED_SUBRESOURCE, D3D11_RASTERIZER_DESC, D3D11_RENDER_TARGET_BLEND_DESC, D3D11_RENDER_TARGET_VIEW_DESC,
-    D3D11_RENDER_TARGET_VIEW_DESC_0, D3D11_RTV_DIMENSION_TEXTURE2D, D3D11_TEX2D_RTV, D3D11_SAMPLER_DESC,
-    D3D11_SDK_VERSION, D3D11_SHADER_RESOURCE_VIEW_DESC, D3D11_SHADER_RESOURCE_VIEW_DESC_0, D3D11_TEX2D_SRV,
+    D3D11_RENDER_TARGET_VIEW_DESC_0, D3D11_RTV_DIMENSION_TEXTURE2D, D3D11_SAMPLER_DESC, D3D11_SDK_VERSION,
+    D3D11_SHADER_RESOURCE_VIEW_DESC, D3D11_SHADER_RESOURCE_VIEW_DESC_0, D3D11_TEX2D_RTV, D3D11_TEX2D_SRV,
     D3D11_TEXTURE_ADDRESS_CLAMP, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11_VIEWPORT, ID3D11BlendState,
     ID3D11Buffer, ID3D11Device, ID3D11Device1, ID3D11DeviceContext, ID3D11DeviceContext1, ID3D11PixelShader,
     ID3D11RasterizerState, ID3D11RenderTargetView, ID3D11SamplerState, ID3D11ShaderResourceView, ID3D11Texture2D,
@@ -466,7 +466,11 @@ pub unsafe fn on_vs_constant_buffers1(
     }
     STATS.lock().unwrap_or_else(|e| e.into_inner()).blocks += 1;
     let order = ORDER.fetch_add(1, Ordering::Relaxed);
-    let (window, budget) = if gbuffer_only() { (0, READS_PER_FRAME) } else { (WINDOW.load(Ordering::Relaxed), BUDGET.load(Ordering::Relaxed)) };
+    let (window, budget) = if gbuffer_only() {
+        (0, READS_PER_FRAME)
+    } else {
+        (WINDOW.load(Ordering::Relaxed), BUDGET.load(Ordering::Relaxed))
+    };
     if order < window || READS.fetch_add(1, Ordering::Relaxed) >= budget {
         return;
     }
@@ -669,7 +673,8 @@ fn take_cab() -> Option<(M4, M4)> {
     };
     let found = found.filter(|(_, projection)| projection[3][2] < -0.5);
     if let Some((modelview, projection)) = found {
-        *LAST_CAB.lock().unwrap_or_else(|e| e.into_inner()) = Some(([modelview[0], modelview[1], modelview[2]], presents));
+        *LAST_CAB.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some(([modelview[0], modelview[1], modelview[2]], presents));
         *LAST_DRAWN.lock().unwrap_or_else(|e| e.into_inner()) = Some((modelview, projection, presents));
         return Some((modelview, projection));
     }
@@ -839,7 +844,11 @@ unsafe fn probe_block(
             }
             let wanted = (constants.min(16) * 4) as usize;
             let mut numbers = vec![0f32; wanted];
-            std::ptr::copy_nonoverlapping((mapped.pData as *const f32).add(first as usize * 4), numbers.as_mut_ptr(), wanted);
+            std::ptr::copy_nonoverlapping(
+                (mapped.pData as *const f32).add(first as usize * 4),
+                numbers.as_mut_ptr(),
+                wanted,
+            );
             context.Unmap(buffer, 0);
             probe.blocks += 1;
             let mut block = [0f32; 32];
@@ -1018,7 +1027,8 @@ pub unsafe fn capture_gps_map(context: &ID3D11DeviceContext, device: &ID3D11Devi
         let Ok(mut slot) = GPS_UNDER.try_lock() else { return };
         let device_raw = device.as_raw() as usize;
         let size = (desc.Width, desc.Height);
-        let matches = slot.as_ref().is_some_and(|c| c.device == device_raw && c.size == size && c.format == desc.Format);
+        let matches =
+            slot.as_ref().is_some_and(|c| c.device == device_raw && c.size == size && c.format == desc.Format);
         if !matches {
             let mut texture = None;
             if device
@@ -1052,14 +1062,7 @@ pub unsafe fn capture_gps_map(context: &ID3D11DeviceContext, device: &ID3D11Devi
             }
             let Some(view) = view else { return };
             log!("tela flutuante: capturing game GPS map ({}x{}, format {:?})", desc.Width, desc.Height, desc.Format);
-            *slot = Some(GpsCapture {
-                device: device_raw,
-                size,
-                format: desc.Format,
-                texture,
-                view,
-                captured_at: 0,
-            });
+            *slot = Some(GpsCapture { device: device_raw, size, format: desc.Format, texture, view, captured_at: 0 });
         }
         if let Some(capture) = slot.as_mut() {
             context.CopySubresourceRegion(&capture.texture, 0, 0, 0, 0, rt, 0, None);
@@ -1145,7 +1148,11 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
                 // the app the screen's in view so it sends frames. Skip when the truck already has a dashboard cab mark
                 // (screens.rs tracks the cab accurately) or when the camera is physically outside the cab, so orbiting
                 // the outside camera can never unmuffle cab audio.
-                if drawn && !crate::screens::cab_mark_seen() && !camera_outside_cab() && let Some(bridge) = bridge::get() {
+                if drawn
+                    && !crate::screens::cab_mark_seen()
+                    && !camera_outside_cab()
+                    && let Some(bridge) = bridge::get()
+                {
                     let plugin = &bridge.plugin;
                     plugin.cab_frame.store(plugin.heartbeat.load(Ordering::Relaxed), Ordering::Release);
                 }
@@ -1172,7 +1179,8 @@ fn log_stats(presents: u64, found: bool) {
     if presents % 600 != 0 {
         return;
     }
-    let nearest = if stats.nearest == f32::MAX { "none".to_string() } else { format!("{:.0} cm", stats.nearest * 100.0) };
+    let nearest =
+        if stats.nearest == f32::MAX { "none".to_string() } else { format!("{:.0} cm", stats.nearest * 100.0) };
     log!(
         "tela flutuante: 10 s: main-view blocks {}, read {}, the cab's {}, nearest head {nearest}; cab found in {} frames, drawn {}; window at {} of {}; screen seen at {:.2?}; by its blocks {}, held {}; G-buffer only {}",
         stats.blocks,
@@ -1313,39 +1321,44 @@ impl Drawing {
             };
             if !matches!(&self.view, Some((made_size, made, ..)) if *made_size == size && *made == format) {
                 let mut texture = None;
-                self.device.CreateTexture2D(
-                    &D3D11_TEXTURE2D_DESC {
-                        Width: size.0,
-                        Height: size.1,
-                        MipLevels: 0,
-                        ArraySize: 1,
-                        Format: windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_TYPELESS,
-                        SampleDesc: windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
-                        Usage: D3D11_USAGE_DEFAULT,
-                        BindFlags: (windows::Win32::Graphics::Direct3D11::D3D11_BIND_SHADER_RESOURCE.0
-                            | windows::Win32::Graphics::Direct3D11::D3D11_BIND_RENDER_TARGET.0)
-                            as u32,
-                        MiscFlags: windows::Win32::Graphics::Direct3D11::D3D11_RESOURCE_MISC_GENERATE_MIPS.0 as u32,
-                        ..Default::default()
-                    },
-                    None,
-                    Some(&mut texture),
-                )
-                .map_err(|e| step(e, "the picture's texture"))?;
+                self.device
+                    .CreateTexture2D(
+                        &D3D11_TEXTURE2D_DESC {
+                            Width: size.0,
+                            Height: size.1,
+                            MipLevels: 0,
+                            ArraySize: 1,
+                            Format: windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_TYPELESS,
+                            SampleDesc: windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC {
+                                Count: 1,
+                                Quality: 0,
+                            },
+                            Usage: D3D11_USAGE_DEFAULT,
+                            BindFlags: (windows::Win32::Graphics::Direct3D11::D3D11_BIND_SHADER_RESOURCE.0
+                                | windows::Win32::Graphics::Direct3D11::D3D11_BIND_RENDER_TARGET.0)
+                                as u32,
+                            MiscFlags: windows::Win32::Graphics::Direct3D11::D3D11_RESOURCE_MISC_GENERATE_MIPS.0 as u32,
+                            ..Default::default()
+                        },
+                        None,
+                        Some(&mut texture),
+                    )
+                    .map_err(|e| step(e, "the picture's texture"))?;
                 let texture = texture.ok_or_else(windows::core::Error::empty)?;
                 let mut view = None;
-                self.device.CreateShaderResourceView(
-                    &texture,
-                    Some(&D3D11_SHADER_RESOURCE_VIEW_DESC {
-                        Format: format,
-                        ViewDimension: D3D_SRV_DIMENSION_TEXTURE2D,
-                        Anonymous: D3D11_SHADER_RESOURCE_VIEW_DESC_0 {
-                            Texture2D: D3D11_TEX2D_SRV { MostDetailedMip: 0, MipLevels: u32::MAX },
-                        },
-                    }),
-                    Some(&mut view),
-                )
-                .map_err(|e| step(e, "the picture's view"))?;
+                self.device
+                    .CreateShaderResourceView(
+                        &texture,
+                        Some(&D3D11_SHADER_RESOURCE_VIEW_DESC {
+                            Format: format,
+                            ViewDimension: D3D_SRV_DIMENSION_TEXTURE2D,
+                            Anonymous: D3D11_SHADER_RESOURCE_VIEW_DESC_0 {
+                                Texture2D: D3D11_TEX2D_SRV { MostDetailedMip: 0, MipLevels: u32::MAX },
+                            },
+                        }),
+                        Some(&mut view),
+                    )
+                    .map_err(|e| step(e, "the picture's view"))?;
                 self.view = Some((size, format, texture, view.ok_or_else(windows::core::Error::empty)?, u64::MAX));
                 log!("tela flutuante: the picture kept with its mipmaps ({}x{})", size.0, size.1);
             }
@@ -1395,24 +1408,27 @@ impl Drawing {
             }
             if !matches!(&self.logo_view, Some((made, _)) if *made == format) {
                 let mut view = None;
-                self.device.CreateShaderResourceView(
-                    &self.logo,
-                    Some(&D3D11_SHADER_RESOURCE_VIEW_DESC {
-                        Format: format,
-                        ViewDimension: D3D_SRV_DIMENSION_TEXTURE2D,
-                        Anonymous: D3D11_SHADER_RESOURCE_VIEW_DESC_0 {
-                            Texture2D: D3D11_TEX2D_SRV { MostDetailedMip: 0, MipLevels: 1 },
-                        },
-                    }),
-                    Some(&mut view),
-                )
-                .map_err(|e| step(e, "the logo's view"))?;
+                self.device
+                    .CreateShaderResourceView(
+                        &self.logo,
+                        Some(&D3D11_SHADER_RESOURCE_VIEW_DESC {
+                            Format: format,
+                            ViewDimension: D3D_SRV_DIMENSION_TEXTURE2D,
+                            Anonymous: D3D11_SHADER_RESOURCE_VIEW_DESC_0 {
+                                Texture2D: D3D11_TEX2D_SRV { MostDetailedMip: 0, MipLevels: 1 },
+                            },
+                        }),
+                        Some(&mut view),
+                    )
+                    .map_err(|e| step(e, "the logo's view"))?;
                 self.logo_view = Some((format, view.ok_or_else(windows::core::Error::empty)?));
             }
             let Some((_, _, _, view, _)) = &self.view else { return Ok(false) };
             let Some((_, logo_view)) = &self.logo_view else { return Ok(false) };
             let mut target = None;
-            self.device.CreateRenderTargetView(&back, None, Some(&mut target)).map_err(|e| step(e, "the back buffer's target"))?;
+            self.device
+                .CreateRenderTargetView(&back, None, Some(&mut target))
+                .map_err(|e| step(e, "the back buffer's target"))?;
             let target = target.ok_or_else(windows::core::Error::empty)?;
             let under = if black { None } else { gps_under_view(&self.device) };
             self.render(
@@ -1477,10 +1493,7 @@ impl Drawing {
             context.PSSetShader(&self.pixel, None);
             // The frame's layout is the pixel shader's too (owner 2026-11-20: without it the frame came out empty).
             context.PSSetConstantBuffers(0, Some(&[Some(self.place.clone())]));
-            context.PSSetShaderResources(
-                0,
-                Some(&[Some(view.clone()), Some(logo_view.clone()), under_view.cloned()]),
-            );
+            context.PSSetShaderResources(0, Some(&[Some(view.clone()), Some(logo_view.clone()), under_view.cloned()]));
             context.PSSetSamplers(0, Some(&[Some(self.sampler.clone())]));
             context.Draw(4, 0);
             // Let go of the game's back buffer: it's resized only once nothing holds it.
@@ -1701,7 +1714,11 @@ mod tests {
             let size = 256u32;
             let texture = |format, bind: u32, data: Option<&[u8]>| {
                 let mut made = None;
-                let init = data.map(|d| D3D11_SUBRESOURCE_DATA { pSysMem: d.as_ptr().cast(), SysMemPitch: size * 4, SysMemSlicePitch: 0 });
+                let init = data.map(|d| D3D11_SUBRESOURCE_DATA {
+                    pSysMem: d.as_ptr().cast(),
+                    SysMemPitch: size * 4,
+                    SysMemSlicePitch: 0,
+                });
                 device
                     .CreateTexture2D(
                         &D3D11_TEXTURE2D_DESC {
@@ -1744,7 +1761,8 @@ mod tests {
             let mut rtv = None;
             device.CreateRenderTargetView(&target, None, Some(&mut rtv)).unwrap();
             // The screen 0.6 m straight ahead, through the game's lens (the probe's).
-            let projection: M4 = [[0.943, 0.0, 0.0, 0.0], [0.0, 1.676, 0.0, 0.0], [0.0, 0.0, 0.0066, 0.1], [0.0, 0.0, -1.0, 0.0]];
+            let projection: M4 =
+                [[0.943, 0.0, 0.0, 0.0], [0.0, 1.676, 0.0, 0.0], [0.0, 0.0, 0.0066, 0.1], [0.0, 0.0, -1.0, 0.0]];
             let place: M4 = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, -0.6], [0.0, 0.0, 0.0, 1.0]];
             let mvp = product(&projection, &place);
             drawing
@@ -1830,11 +1848,12 @@ mod tests {
     fn the_picture_gets_its_mipmaps() {
         use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_WARP;
         use windows::Win32::Graphics::Direct3D11::{
-            D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_CREATE_DEVICE_FLAG, D3D11_RESOURCE_MISC_GENERATE_MIPS,
-            D3D11CreateDevice,
+            D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_CREATE_DEVICE_FLAG,
+            D3D11_RESOURCE_MISC_GENERATE_MIPS, D3D11CreateDevice,
         };
         use windows::Win32::Graphics::Dxgi::Common::{
-            DXGI_FORMAT_B8G8R8A8_TYPELESS, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_B8G8R8A8_UNORM_SRGB, DXGI_SAMPLE_DESC,
+            DXGI_FORMAT_B8G8R8A8_TYPELESS, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_B8G8R8A8_UNORM_SRGB,
+            DXGI_SAMPLE_DESC,
         };
         unsafe {
             let (mut device, mut context) = (None, None);
@@ -1943,9 +1962,11 @@ mod tests {
         assert_eq!(moved([0.0; 7], westplay_shared::FLOAT_TOGGLE), None);
         assert_eq!(moved([0.0; 7], westplay_shared::FLOAT_SMALLER).unwrap()[6], -SIZE_STEP);
         // A line kept before the size (six numbers) is read with the size as it was.
-        let (_, old) = read_kept("ligada 1
+        let (_, old) = read_kept(
+            "ligada 1
 truck:vehicle.man.tgx 0.32 -0.6 0.74 26 0 -2
-");
+",
+        );
         assert_eq!(old["truck:vehicle.man.tgx"], [0.32, -0.6, 0.74, 26.0, 0.0, -2.0, 0.0]);
     }
 }

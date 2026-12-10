@@ -69,7 +69,11 @@ pub fn on_frame_end() {
         if found || last {
             let path = crate::log::log_dir().join("mapa-vivo-sonda-5.txt");
             let _ = std::fs::write(&path, report);
-            log!("mapa vivo: sonda escrita em {} (tabela de nós {})", path.display(), if found { "achada" } else { "não achada" });
+            log!(
+                "mapa vivo: sonda escrita em {} (tabela de nós {})",
+                path.display(),
+                if found { "achada" } else { "não achada" }
+            );
             STATE.store(2, Ordering::Relaxed);
         } else {
             STATE.store(0, Ordering::Relaxed);
@@ -206,7 +210,8 @@ fn text_at(at: usize) -> Option<String> {
     let mut b = [0u8; 48];
     let got = safe_read_bytes(at, &mut b)?;
     let end = b[..got].iter().position(|&c| c == 0)?;
-    (end >= 3 && b[..end].iter().all(|c| (0x20..0x7f).contains(c))).then(|| String::from_utf8_lossy(&b[..end]).into_owned())
+    (end >= 3 && b[..end].iter().all(|c| (0x20..0x7f).contains(c)))
+        .then(|| String::from_utf8_lossy(&b[..end]).into_owned())
 }
 
 /// `len` bytes at `object`, 8 at a time, with what each could be.
@@ -290,9 +295,11 @@ unsafe fn probe() -> (String, bool) {
 
     // 1. Classes.
     let classes = classes(&image);
-    let mut map_classes: Vec<(&String, &usize)> = classes.by_vtable.iter().filter(|(_, n)| of_the_map(n)).map(|(v, n)| (n, v)).collect();
+    let mut map_classes: Vec<(&String, &usize)> =
+        classes.by_vtable.iter().filter(|(_, n)| of_the_map(n)).map(|(v, n)| (n, v)).collect();
     map_classes.sort();
-    let _ = writeln!(out, "\n[1] classes com RTTI: {} vtables; do mapa: {}", classes.by_vtable.len(), map_classes.len());
+    let _ =
+        writeln!(out, "\n[1] classes com RTTI: {} vtables; do mapa: {}", classes.by_vtable.len(), map_classes.len());
     for (name, vtable) in &map_classes {
         let _ = writeln!(out, "    {name}  (vtable +{:#x})", **vtable - base);
     }
@@ -303,7 +310,11 @@ unsafe fn probe() -> (String, bool) {
         return (out, false);
     };
     let core = safe_read::<usize>(global).unwrap_or(0);
-    let _ = writeln!(out, "\n[2] objeto central: global +{:#x} -> {core:#x}, navegador +{navigator_offset:#x}", global - base);
+    let _ = writeln!(
+        out,
+        "\n[2] objeto central: global +{:#x} -> {core:#x}, navegador +{navigator_offset:#x}",
+        global - base
+    );
     if !valid_ptr(core) {
         let _ = writeln!(out, "    vazio (jogo no menu?)");
         return (out, false);
@@ -319,7 +330,9 @@ unsafe fn probe() -> (String, bool) {
         if let Some(child) = safe_read::<usize>(core + off).filter(|&p| valid_ptr(p)) {
             for c_off in (0..CHILD_SPAN).step_by(8) {
                 let name = classes.of(child).unwrap_or("?");
-                if let Some(f) = look_at_array(format!("central+{off:#x} -> [{name}]+{c_off:#x}"), child + c_off, &classes) {
+                if let Some(f) =
+                    look_at_array(format!("central+{off:#x} -> [{name}]+{c_off:#x}"), child + c_off, &classes)
+                {
                     found.push(f);
                 }
             }
@@ -329,11 +342,23 @@ unsafe fn probe() -> (String, bool) {
     found.dedup_by(|a, b| a.data == b.data);
     let _ = writeln!(out, "    arrays achados: {}", found.len());
     for f in &found {
-        let _ = writeln!(out, "    {}  dados {:#x}  {} itens  parecem nós {}/{}  {:?}", f.at, f.data, f.count, f.nodes, SAMPLE.min(f.count as usize), f.classes);
+        let _ = writeln!(
+            out,
+            "    {}  dados {:#x}  {} itens  parecem nós {}/{}  {:?}",
+            f.at,
+            f.data,
+            f.count,
+            f.nodes,
+            SAMPLE.min(f.count as usize),
+            f.classes
+        );
     }
 
     // 3. The node table: the biggest array of node-like elements.
-    let table = found.iter().filter(|f| f.count >= MIN_NODES && f.nodes * 4 >= SAMPLE.min(f.count as usize) * 3).max_by_key(|f| f.count);
+    let table = found
+        .iter()
+        .filter(|f| f.count >= MIN_NODES && f.nodes * 4 >= SAMPLE.min(f.count as usize) * 3)
+        .max_by_key(|f| f.count);
     let Some(table) = table else {
         let _ = writeln!(out, "\n[3] tabela de nós: não achada");
         return (out, false);
@@ -341,7 +366,8 @@ unsafe fn probe() -> (String, bool) {
     let count = table.count as usize;
     let mut raw = vec![0u8; count * 8];
     let got = safe_read_bytes(table.data, &mut raw).unwrap_or(0);
-    let nodes: Vec<usize> = raw[..got - got % 8].chunks_exact(8).map(|c| usize::from_le_bytes(c.try_into().unwrap())).collect();
+    let nodes: Vec<usize> =
+        raw[..got - got % 8].chunks_exact(8).map(|c| usize::from_le_bytes(c.try_into().unwrap())).collect();
     let index: HashMap<usize, usize> = nodes.iter().enumerate().map(|(i, &p)| (p, i)).collect();
     let _ = writeln!(out, "\n[3] tabela de nós: {} ({} nós)", table.at, nodes.len());
     let (mut min, mut max) = ([f64::MAX; 3], [f64::MIN; 3]);
@@ -354,11 +380,19 @@ unsafe fn probe() -> (String, bool) {
             }
         }
     }
-    let _ = writeln!(out, "    posições (amostra, /256 m): x {:.0}..{:.0}  y {:.0}..{:.0}  z {:.0}..{:.0}", min[0], max[0], min[1], max[1], min[2], max[2]);
+    let _ = writeln!(
+        out,
+        "    posições (amostra, /256 m): x {:.0}..{:.0}  y {:.0}..{:.0}  z {:.0}..{:.0}",
+        min[0], max[0], min[1], max[1], min[2], max[2]
+    );
     let route = route_nodes(core + navigator_offset);
     let inside = route.iter().filter(|n| index.contains_key(n)).count();
-    let _ = writeln!(out, "    conferência com a rota: {inside} de {} nós da rota estão na tabela{}", route.len(), if route.is_empty() { " (sem rota no momento)" } else { "" });
-
+    let _ = writeln!(
+        out,
+        "    conferência com a rota: {inside} de {} nós da rota estão na tabela{}",
+        route.len(),
+        if route.is_empty() { " (sem rota no momento)" } else { "" }
+    );
 
     // 4. The items the nodes lead to (a node's item ahead at `+0x20`, behind at `+0x28`, as sonda 1 showed), by
     //    the game's item type number (sonda 3: the byte at `+0x0A`, as in the sector files, mapdata's
@@ -380,10 +414,20 @@ unsafe fn probe() -> (String, bool) {
             .and_then(|()| std::fs::write(dir.join("ultimo.tmp"), &text))
             .and_then(|()| std::fs::write(dir.join("ultimo-bruto.txt"), &raw))
             .and_then(|()| std::fs::rename(dir.join("ultimo.tmp"), dir.join("ultimo.txt")));
-        let line = format!("mapa vivo: mapa gravado em {} ({summary}; {:.1} s, {} KB + {} KB bruto){}", dir.join("ultimo.txt").display(), started.elapsed().as_secs_f32(), text.len() / 1024, raw.len() / 1024, saved.err().map(|e| format!(" ERRO {e}")).unwrap_or_default());
+        let line = format!(
+            "mapa vivo: mapa gravado em {} ({summary}; {:.1} s, {} KB + {} KB bruto){}",
+            dir.join("ultimo.txt").display(),
+            started.elapsed().as_secs_f32(),
+            text.len() / 1024,
+            raw.len() / 1024,
+            saved.err().map(|e| format!(" ERRO {e}")).unwrap_or_default()
+        );
         log!("{line}");
-        let _ = writeln!(out, "
-[fase 2] {line}");
+        let _ = writeln!(
+            out,
+            "
+[fase 2] {line}"
+        );
     }
     let mut by_kind: BTreeMap<u8, Vec<usize>> = BTreeMap::new();
     for &item in items.keys() {
@@ -403,7 +447,13 @@ unsafe fn probe() -> (String, bool) {
             *joins.entry(items[&it].len()).or_insert(0) += 1;
         }
         let vt: Vec<String> = vtables.iter().map(|(v, n)| format!("+{v:#x} ({n})")).collect();
-        let _ = writeln!(out, "    tipo {k:>2} {:<16} {:>6} itens  vtable {}  nós por item {joins:?}", kind_name(*k), list.len(), vt.join(" "));
+        let _ = writeln!(
+            out,
+            "    tipo {k:>2} {:<16} {:>6} itens  vtable {}  nós por item {joins:?}",
+            kind_name(*k),
+            list.len(),
+            vt.join(" ")
+        );
     }
     let empty = Vec::new();
     let of_kind = |k: u8| by_kind.get(&k).unwrap_or(&empty);
@@ -418,7 +468,12 @@ unsafe fn probe() -> (String, bool) {
     }
     let mut looks: Vec<(usize, usize)> = looks.into_iter().collect();
     looks.sort_by(|a, b| b.1.cmp(&a.1));
-    let _ = writeln!(out, "\n[5] estradas: {} itens, {} modelos (+0x78): usadas | nome (+0x18) | arquivo (+0x160) | +0x08", roads.len(), looks.len());
+    let _ = writeln!(
+        out,
+        "\n[5] estradas: {} itens, {} modelos (+0x78): usadas | nome (+0x18) | arquivo (+0x160) | +0x08",
+        roads.len(),
+        looks.len()
+    );
     for (look, n) in &looks {
         let name = text_ptr(look + 0x18).unwrap_or_default();
         let file = text_ptr(look + 0x160).unwrap_or_default();
@@ -447,7 +502,12 @@ unsafe fn probe() -> (String, bool) {
     }
 
     // 7. Cities (12), companies (6), map areas (42), map overlays (18): a few each, one level deep.
-    for (k, label, len, take) in [(12u8, "cidades", 0x100usize, 4usize), (6, "empresas", 0x100, 2), (42, "áreas do mapa", 0x80, 3), (18, "ícones do mapa", 0x100, 3)] {
+    for (k, label, len, take) in [
+        (12u8, "cidades", 0x100usize, 4usize),
+        (6, "empresas", 0x100, 2),
+        (42, "áreas do mapa", 0x80, 3),
+        (18, "ícones do mapa", 0x100, 3),
+    ] {
         let list = of_kind(k);
         let _ = writeln!(out, "\n[7] {label} (tipo {k}): {} itens", list.len());
         describe_shared(&mut out, list, len, &classes, &index, &image);
@@ -523,7 +583,14 @@ fn text_ptr(at: usize) -> Option<String> {
 /// For items of one kind: each field holding a heap pointer, how many different targets it has (a field shared by
 /// many items is a model, a look, a definition), and for the fields with few targets, the most used ones written
 /// out with the texts found up to two pointers inside.
-fn describe_shared(out: &mut String, list: &[usize], len: usize, classes: &Classes, nodes: &HashMap<usize, usize>, image: &Image) {
+fn describe_shared(
+    out: &mut String,
+    list: &[usize],
+    len: usize,
+    classes: &Classes,
+    nodes: &HashMap<usize, usize>,
+    image: &Image,
+) {
     if list.is_empty() {
         return;
     }
@@ -553,7 +620,8 @@ fn describe_shared(out: &mut String, list: &[usize], len: usize, classes: &Class
         }
         let mut t: Vec<(usize, usize)> = targets.iter().map(|(p, n)| (*p, *n)).collect();
         t.sort_by(|a, b| b.1.cmp(&a.1));
-        let _ = writeln!(out, "  campo +{at:#05x} (compartilhado: {} alvos): os mais usados e os textos neles", t.len());
+        let _ =
+            writeln!(out, "  campo +{at:#05x} (compartilhado: {} alvos): os mais usados e os textos neles", t.len());
         for (p, n) in t.iter().take(40) {
             let texts = texts_within(*p, 2);
             let _ = writeln!(out, "    {n:>5}x {p:#x}  {}", texts.join(" | "));
@@ -598,7 +666,14 @@ fn walk_texts(p: usize, depth: u32, found: &mut Vec<String>, seen: &mut std::col
 }
 
 /// `len` bytes at `target` written out, and the first bytes of each heap pointer inside (12 at most).
-fn dump_deep(out: &mut String, target: usize, len: usize, classes: &Classes, nodes: &HashMap<usize, usize>, image: &Image) {
+fn dump_deep(
+    out: &mut String,
+    target: usize,
+    len: usize,
+    classes: &Classes,
+    nodes: &HashMap<usize, usize>,
+    image: &Image,
+) {
     dump(out, target, len, classes, nodes);
     let mut b = vec![0u8; len];
     let got = safe_read_bytes(target, &mut b).unwrap_or(0);

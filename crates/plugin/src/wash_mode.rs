@@ -116,7 +116,10 @@ pub fn update_input(can_spray: bool) {
     let prev_rmb = WAS_RMB.swap(rmb, Ordering::AcqRel);
     if rmb && !prev_rmb {
         let now_soap = !SOAP_MODE.fetch_xor(true, Ordering::AcqRel);
-        log!("wash_mode: switched nozzle to {}", if now_soap { "SOAP (snow-foam)" } else { "WATER (high-pressure rinse)" });
+        log!(
+            "wash_mode: switched nozzle to {}",
+            if now_soap { "SOAP (snow-foam)" } else { "WATER (high-pressure rinse)" }
+        );
     }
     SPRAYING.store(lmb, Ordering::Release);
     let hitting = lmb && HITTING_VEHICLE.load(Ordering::Acquire);
@@ -162,11 +165,11 @@ struct GunCB {
 #[derive(Clone, Copy)]
 struct JetCB {
     proj: M4,
-    nozzle_view: [f32; 4], // xyz = nozzle tip in camera view space, w = time
-    hit_view: [f32; 4],    // xyz = impact point in camera view space, w = intensity (0..1)
-    depth_info: [f32; 4],  // x = depth_w/bb_w, y = depth_h/bb_h, z = depth_w-1, w = depth_h-1
-    depth_z: [f32; 4],     // x = z_min, y = z_max, z = proj[2][2], w = proj[2][3]
-    mode: [f32; 4],        // x = soap_mode (0 = water, 1 = snow-foam), y = hitting_veh
+    nozzle_view: [f32; 4],               // xyz = nozzle tip in camera view space, w = time
+    hit_view: [f32; 4],                  // xyz = impact point in camera view space, w = intensity (0..1)
+    depth_info: [f32; 4],                // x = depth_w/bb_w, y = depth_h/bb_h, z = depth_w-1, w = depth_h-1
+    depth_z: [f32; 4],                   // x = z_min, y = z_max, z = proj[2][2], w = proj[2][3]
+    mode: [f32; 4],                      // x = soap_mode (0 = water, 1 = snow-foam), y = hitting_veh
     drop_pos: [[f32; 4]; MAX_DROPLETS],  // xyz = view pos, w = radius
     drop_meta: [[f32; 4]; MAX_DROPLETS], // x = kind (0=droplet, 1=water mist, 2=soap foam flake/mist), y = alpha, z = seed, w = stretch
 }
@@ -823,11 +826,11 @@ fn push_tube_path(verts: &mut Vec<GunVertex>, pts: &[([f32; 3], f32, f32)], segs
 fn build_wap_gun_mesh() -> Vec<GunVertex> {
     let mut v = Vec::with_capacity(4800);
     let yellow = [0.96, 0.76, 0.04, 0.56]; // glossy molded WAP/Kärcher yellow ABS
-    let black = [0.10, 0.11, 0.13, 0.22];  // matte rubberized black grip & housing accents
-    let dark = [0.17, 0.19, 0.22, 0.34];   // satin charcoal polymer
-    let red = [0.90, 0.14, 0.09, 0.42];    // sculpted red trigger
+    let black = [0.10, 0.11, 0.13, 0.22]; // matte rubberized black grip & housing accents
+    let dark = [0.17, 0.19, 0.22, 0.34]; // satin charcoal polymer
+    let red = [0.90, 0.14, 0.09, 0.42]; // sculpted red trigger
     let chrome = [0.84, 0.87, 0.90, 0.96]; // polished stainless steel lance
-    let brass = [0.86, 0.68, 0.24, 0.92];  // machined brass fittings & fan nozzle
+    let brass = [0.86, 0.68, 0.24, 0.92]; // machined brass fittings & fan nozzle
 
     // 1) Sculpted rounded yellow receiver body (smooth superelliptic taper front-to-back).
     push_loft_z(
@@ -932,15 +935,7 @@ fn build_wap_gun_mesh() -> Vec<GunVertex> {
     );
 
     // 7) Swivel brass hose fitting + curved flexible high-pressure rubber hose hanging from grip base.
-    push_tube_path(
-        &mut v,
-        &[
-            ([0.0, -0.180, 0.056], 0.013, 0.013),
-            ([0.0, -0.205, 0.062], 0.012, 0.012),
-        ],
-        12,
-        brass,
-    );
+    push_tube_path(&mut v, &[([0.0, -0.180, 0.056], 0.013, 0.013), ([0.0, -0.205, 0.062], 0.012, 0.012)], 12, brass);
     push_tube_path(
         &mut v,
         &[
@@ -957,10 +952,7 @@ fn build_wap_gun_mesh() -> Vec<GunVertex> {
     // 8) Polished stainless steel lance barrel (20-sided smooth chrome cylinder).
     push_loft_z(
         &mut v,
-        &[
-            ([0.0, 0.004, -0.300], 0.0092, 0.0092, 1.0),
-            ([0.0, 0.004, -0.680], 0.0086, 0.0086, 1.0),
-        ],
+        &[([0.0, 0.004, -0.300], 0.0092, 0.0092, 1.0), ([0.0, 0.004, -0.680], 0.0086, 0.0086, 1.0)],
         20,
         chrome,
         false,
@@ -984,10 +976,7 @@ fn build_wap_gun_mesh() -> Vec<GunVertex> {
     // Accent yellow band on lance sleeve.
     push_loft_z(
         &mut v,
-        &[
-            ([0.0, 0.004, -0.445], 0.0144, 0.0144, 1.0),
-            ([0.0, 0.004, -0.462], 0.0144, 0.0144, 1.0),
-        ],
+        &[([0.0, 0.004, -0.445], 0.0144, 0.0144, 1.0), ([0.0, 0.004, -0.462], 0.0144, 0.0144, 1.0)],
         18,
         yellow,
         true,
@@ -1022,10 +1011,7 @@ fn build_wap_gun_mesh() -> Vec<GunVertex> {
     );
     push_loft_z(
         &mut v,
-        &[
-            ([0.0, 0.004, -0.783], 0.0072, 0.0072, 1.0),
-            ([0.0, 0.004, -0.802], 0.0052, 0.0038, 0.85),
-        ],
+        &[([0.0, 0.004, -0.783], 0.0072, 0.0072, 1.0), ([0.0, 0.004, -0.802], 0.0052, 0.0038, 0.85)],
         14,
         brass,
         false,
@@ -1033,10 +1019,10 @@ fn build_wap_gun_mesh() -> Vec<GunVertex> {
     );
 
     // 11) Attachable Snow-Foam Soap Cannon Canister hanging beneath the nozzle (`col.a += 2.0` so GunVS hides it cleanly in Water mode).
-    let soap_cap = [0.10, 0.11, 0.13, 2.28];      // matte black threaded bottle collar
-    let soap_dial = [0.96, 0.76, 0.04, 2.56];     // yellow foam-mix dial on top of nozzle
-    let soap_bottle = [0.84, 0.93, 0.99, 2.62];   // frosty translucent-look white-blue snow-foam bottle
-    let soap_liquid = [0.22, 0.74, 0.98, 2.52];   // vibrant blue detergent stripe around mid-bottle
+    let soap_cap = [0.10, 0.11, 0.13, 2.28]; // matte black threaded bottle collar
+    let soap_dial = [0.96, 0.76, 0.04, 2.56]; // yellow foam-mix dial on top of nozzle
+    let soap_bottle = [0.84, 0.93, 0.99, 2.62]; // frosty translucent-look white-blue snow-foam bottle
+    let soap_liquid = [0.22, 0.74, 0.98, 2.52]; // vibrant blue detergent stripe around mid-bottle
     // Top foam-mix dial on the nozzle block.
     push_tube_path(
         &mut v,
@@ -1268,7 +1254,9 @@ impl WapRenderer {
             device.CreateTexture2D(&p_rt_desc, None, Some(&mut probe_rt_tex)).map_err(|e| format!("PRT: {e}"))?;
             let probe_rt_tex = probe_rt_tex.ok_or("PRT null")?;
             let mut probe_rtv = None;
-            device.CreateRenderTargetView(&probe_rt_tex, None, Some(&mut probe_rtv)).map_err(|e| format!("PRTV: {e}"))?;
+            device
+                .CreateRenderTargetView(&probe_rt_tex, None, Some(&mut probe_rtv))
+                .map_err(|e| format!("PRTV: {e}"))?;
             let probe_rtv = probe_rtv.ok_or("PRTV null")?;
             let p_stg_desc = D3D11_TEXTURE2D_DESC {
                 Usage: D3D11_USAGE_STAGING,
@@ -1631,12 +1619,7 @@ fn gun_model_view(t: f32, trigger: f32, spraying: bool) -> (M4, [f32; 3]) {
     let (cy, sy) = (yaw.cos(), yaw.sin());
     let (cp, sp) = (pitch.cos(), pitch.sin());
 
-    let mv: M4 = [
-        [cy, sy * sp, sy * cp, tx],
-        [0.0, cp, -sp, ty],
-        [-sy, cy * sp, cy * cp, tz],
-        [0.0, 0.0, 0.0, 1.0],
-    ];
+    let mv: M4 = [[cy, sy * sp, sy * cp, tx], [0.0, cp, -sp, ty], [-sy, cy * sp, cy * cp, tz], [0.0, 0.0, 0.0, 1.0]];
     let (lx, ly, lz) = (0.0f32, 0.004f32, -0.805f32);
     let nozzle_view = [
         mv[0][0] * lx + mv[0][1] * ly + mv[0][2] * lz + mv[0][3],
@@ -1722,9 +1705,12 @@ pub unsafe fn render_on_present(swapchain: &IDXGISwapChain, frame: &WapRenderFra
             for (u, info) in frame.units.iter().enumerate() {
                 let Some(info) = info else { continue };
                 let Some(inv_mv) = invert_m4(&info.mv) else { continue };
-                let cx = inv_mv[0][0] * hit_view[0] + inv_mv[0][1] * hit_view[1] + inv_mv[0][2] * hit_view[2] + inv_mv[0][3];
-                let cy = inv_mv[1][0] * hit_view[0] + inv_mv[1][1] * hit_view[1] + inv_mv[1][2] * hit_view[2] + inv_mv[1][3];
-                let cz = inv_mv[2][0] * hit_view[0] + inv_mv[2][1] * hit_view[1] + inv_mv[2][2] * hit_view[2] + inv_mv[2][3];
+                let cx =
+                    inv_mv[0][0] * hit_view[0] + inv_mv[0][1] * hit_view[1] + inv_mv[0][2] * hit_view[2] + inv_mv[0][3];
+                let cy =
+                    inv_mv[1][0] * hit_view[0] + inv_mv[1][1] * hit_view[1] + inv_mv[1][2] * hit_view[2] + inv_mv[1][3];
+                let cz =
+                    inv_mv[2][0] * hit_view[0] + inv_mv[2][1] * hit_view[1] + inv_mv[2][2] * hit_view[2] + inv_mv[2][3];
                 let pad = 0.45f32;
                 if cx >= info.bounds[0] - pad
                     && cx <= info.bounds[1] + pad

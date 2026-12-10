@@ -215,13 +215,8 @@ pub unsafe fn serve() {
 
 unsafe fn read_unit_name(engine: &Engine, unit_ptr: usize) -> String {
     let Some(name_idx) = safe_read::<u32>(unit_ptr + 0x0c) else { return String::new() };
-    let mut out = PrismStackStr {
-        vtable: engine.string_vtable,
-        data: std::ptr::null_mut(),
-        len: 0,
-        cap: 257,
-        buf: [0u8; 257],
-    };
+    let mut out =
+        PrismStackStr { vtable: engine.string_vtable, data: std::ptr::null_mut(), len: 0, cap: 257, buf: [0u8; 257] };
     out.data = out.buf.as_mut_ptr();
     // SAFETY: `out` matches Prism3D's exact stack `string_t` layout; called on game main thread.
     unsafe { (engine.unit_name_fn)(&mut out, name_idx, unit_ptr as *const u8) };
@@ -805,7 +800,14 @@ unsafe fn use_trailer(engine: &Engine, target_trailer_ptr: usize) -> FleetAnswer
         if active_trailer != 0 {
             (engine.store_trailer_fn)(player_u as *mut u8, economy_u as *mut u8);
         }
-        (engine.assign_trailer_fn)(player_u as *mut u8, economy_u as *mut u8, 0, target_trailer_ptr as *mut u8, &empty, 1);
+        (engine.assign_trailer_fn)(
+            player_u as *mut u8,
+            economy_u as *mut u8,
+            0,
+            target_trailer_ptr as *mut u8,
+            &empty,
+            1,
+        );
         (engine.sync_actor_fn)(player_u as *mut u8, economy_u as *mut u8, 0, 1, 0);
     }
     FleetAnswer::Ok
@@ -1165,8 +1167,10 @@ unsafe fn locate() -> Option<Engine> {
     let veh_tbl = img.find_exact_attr_table(&["accessories", "odometer", "license_plate", "chassis_wear"], &[])?;
     let acc_tbl = img.find_exact_attr_table(&["data_path", "refund"], &[])?;
     let trailer_tbl = img.find_attr_table(&["trailer_definition", "slave_trailer", "is_private"])?;
-    let tdef_tbl =
-        img.find_exact_attr_table(&["gross_trailer_weight_limit", "volume", "body_type", "chain_type", "axles"], &["chassis"])?;
+    let tdef_tbl = img.find_exact_attr_table(
+        &["gross_trailer_weight_limit", "volume", "body_type", "chain_type", "axles"],
+        &["chassis"],
+    )?;
 
     // Dynamically extract live runtime actor offsets from `store_trailer` (`add rcx, actors_off`, `mov rax, [r8 + trailer_off]`)
     // and `sync_actor` (`mov rcx, [rax + truck_off]`), falling back to verified Prism3D 1.6x defaults.

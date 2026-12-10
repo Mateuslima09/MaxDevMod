@@ -73,7 +73,6 @@ const MIRROR_OUT: f32 = 1.45;
 const MIRROR_UP: f32 = 0.15;
 const MIRROR_FORWARD: f32 = 0.3;
 
-
 /// Whether the camera is being moved (the reversing camera on the screen, the mirrors drawn).
 static ON: AtomicBool = AtomicBool::new(false);
 /// Whether our camera is on (the screen shows it alone: `mirror::ours_place`).
@@ -368,7 +367,9 @@ pub fn nudged(t: &westplay_shared::Telemetry) -> Nudge {
             } else {
                 nudges.by_key.insert(key.clone(), moved);
             }
-            log!("retrovisor: the camera moved by the player for {key}: {moved:?} (back, up, tilt, turn, wide, side, roll)");
+            log!(
+                "retrovisor: the camera moved by the player for {key}: {moved:?} (back, up, tilt, turn, wide, side, roll)"
+            );
             if let Err(e) = std::fs::write(nudges_file(), write_nudges(&nudges.by_key)) {
                 log!("retrovisor: the camera's moves not kept ({e})");
             }
@@ -399,10 +400,9 @@ static MIRROR_UP_BACK: Mutex<Option<[f32; 2]>> = Mutex::new(None);
 /// seen from, counted. The truck's parts share its origin, so the most counted is the truck's origin from the mirror.
 /// Whether it is one (it's left out of our camera's picture).
 fn chassis(numbers: &[f32; 48]) -> bool {
-    let (Some(mirror), Some(axes)) = (
-        *TURN.lock().unwrap_or_else(|e| e.into_inner()),
-        *TRUCK_AXES.lock().unwrap_or_else(|e| e.into_inner()),
-    ) else {
+    let (Some(mirror), Some(axes)) =
+        (*TURN.lock().unwrap_or_else(|e| e.into_inner()), *TRUCK_AXES.lock().unwrap_or_else(|e| e.into_inner()))
+    else {
         return false;
     };
     let m = rows(numbers, 0);
@@ -477,7 +477,8 @@ pub fn new_pass() {
 
 /// Whether the game's draw now is one of the truck's own parts in our camera's picture: left out.
 pub fn skip_draw(kind: &str, count: u32) -> bool {
-    let skip = HIDE_TRUCK && TRUCK_NEXT.load(Ordering::Relaxed) && ON.load(Ordering::Relaxed) && crate::mirror::drawing_ours();
+    let skip =
+        HIDE_TRUCK && TRUCK_NEXT.load(Ordering::Relaxed) && ON.load(Ordering::Relaxed) && crate::mirror::drawing_ours();
     note(|| format!("{kind} {count}{}", if skip { " (left out: the truck's)" } else { "" }));
     skip
 }
@@ -497,7 +498,11 @@ fn tally(numbers: &[f32; 48], votes: &mut Votes, truck_turns: &mut Votes) {
     let unit = turn.iter().all(|r| (dot(*r, *r) - 1.0).abs() < 2e-3);
     let square = dot(turn[0], turn[1]).abs() < 2e-3 && dot(turn[1], turn[2]).abs() < 2e-3;
     let identity = (turn[0][0] - 1.0).abs() < 1e-4 && (turn[1][1] - 1.0).abs() < 1e-4;
-    if !unit || !square || identity || cross(turn[0], turn[1]).iter().zip(turn[2]).map(|(a, b)| a * b).sum::<f32>() < 0.9 {
+    if !unit
+        || !square
+        || identity
+        || cross(turn[0], turn[1]).iter().zip(turn[2]).map(|(a, b)| a * b).sum::<f32>() < 0.9
+    {
         return;
     }
     let key: [i32; 6] = std::array::from_fn(|i| (turn[i / 3][i % 3] * 500.0).round() as i32);
@@ -642,7 +647,11 @@ fn vote(numbers: &[f32; 48]) {
     let unit = turn.iter().all(|r| (dot(*r, *r) - 1.0).abs() < 2e-3);
     let square = dot(turn[0], turn[1]).abs() < 2e-3 && dot(turn[1], turn[2]).abs() < 2e-3;
     let identity = (turn[0][0] - 1.0).abs() < 1e-4 && (turn[1][1] - 1.0).abs() < 1e-4;
-    if !unit || !square || identity || cross(turn[0], turn[1]).iter().zip(turn[2]).map(|(a, b)| a * b).sum::<f32>() < 0.9 {
+    if !unit
+        || !square
+        || identity
+        || cross(turn[0], turn[1]).iter().zip(turn[2]).map(|(a, b)| a * b).sum::<f32>() < 0.9
+    {
         return;
     }
     let key: [i32; 6] = std::array::from_fn(|i| (turn[i / 3][i % 3] * 500.0).round() as i32);
@@ -718,7 +727,13 @@ fn check_group(frame: u64, behind: [f32; 3], voted: Option<[[f32; 3]; 3]>) {
         }
     }
     if n < FRAMES_LOGGED {
-        const KINDS: [&str; 5] = ["driver's side", "other side", "looking back, not the truck's parts'", "no turn looking back", "not moved (a frame of the glass mirror's own)"];
+        const KINDS: [&str; 5] = [
+            "driver's side",
+            "other side",
+            "looking back, not the truck's parts'",
+            "no turn looking back",
+            "not moved (a frame of the glass mirror's own)",
+        ];
         log!(
             "retrovisor: camera frame {n}: our view {} (side {side:?}, driver {driver}), groups {groups}, ours {}{}",
             KINDS[kind],
@@ -730,7 +745,12 @@ fn check_group(frame: u64, behind: [f32; 3], voted: Option<[[f32; 3]; 3]>) {
         let mut seen = GROUP_SEEN.lock().unwrap_or_else(|e| e.into_inner());
         log!(
             "retrovisor: our mirror's own view, the last 600 frames: {} the driver's side, {} the other side, {} looking back but not the truck's parts', {} no turn looking back, {} not moved (groups {groups}, ours {})",
-            seen[0], seen[1], seen[2], seen[3], seen[4], crate::mirror::our_group()
+            seen[0],
+            seen[1],
+            seen[2],
+            seen[3],
+            seen[4],
+            crate::mirror::our_group()
         );
         *seen = [0; 5];
     }
@@ -901,7 +921,12 @@ pub fn on_present(frame: u64) {
     }
     if frame.is_multiple_of(600) && on {
         let mut counts = COUNTS.lock().unwrap_or_else(|e| e.into_inner());
-        log!("retrovisor: our camera, the last 600 frames: {} blocks moved, {} left, {} failed", counts[0], counts[1], counts[2]);
+        log!(
+            "retrovisor: our camera, the last 600 frames: {} blocks moved, {} left, {} failed",
+            counts[0],
+            counts[1],
+            counts[2]
+        );
         *counts = [0; 3];
         let refused = TURN_REFUSED.lock().unwrap_or_else(|e| e.into_inner()).take();
         log!(
@@ -909,11 +934,14 @@ pub fn on_present(frame: u64) {
             TURNS_TAKEN.swap(0, Ordering::Relaxed)
         );
         let mut near = CHASSIS_NEAR.lock().unwrap_or_else(|e| e.into_inner());
-        log!("retrovisor: the truck's parts looked for: {} blocks near the mirror, the closest turn off by {:.3} (0.04 at most)", near.0, near.1);
+        log!(
+            "retrovisor: the truck's parts looked for: {} blocks near the mirror, the closest turn off by {:.3} (0.04 at most)",
+            near.0,
+            near.1
+        );
         *near = (0, f32::MAX);
     }
 }
-
 
 /// A main mirror's block read (not changed), for its texture's side (`SIDE_VOTES` a frame at most each): every main
 /// mirror, ours too while our camera isn't moving it.
@@ -976,12 +1004,13 @@ pub unsafe fn on_vs_constant_buffers1(
         return;
     }
     if start != 0 || count == 0 || buffers.is_null() || firsts.is_null() {
-        note(|| format!("VSSetConstantBuffers1 b{start} x{count}{}", if firsts.is_null() { " (no offsets)" } else { "" }));
+        note(|| {
+            format!("VSSetConstantBuffers1 b{start} x{count}{}", if firsts.is_null() { " (no offsets)" } else { "" })
+        });
         return;
     }
     // SAFETY: the game's first buffer and its range (the caller's contract).
-    let (raw, first, constants) =
-        unsafe { (*buffers, *firsts, if counts.is_null() { 0 } else { *counts }) };
+    let (raw, first, constants) = unsafe { (*buffers, *firsts, if counts.is_null() { 0 } else { *counts }) };
     if raw.is_null() || constants < 12 {
         return;
     }
@@ -1081,7 +1110,6 @@ fn affine_inverse(m: &M4) -> Option<M4> {
     Some(out)
 }
 
-
 /// How every object moves in view space when the camera moves FORWARD, level, the way it looks: the camera looks
 /// along view -z, that is the world's -row 2, flattened (y, up, taken out).
 fn shift(turn: &[[f32; 3]; 3]) -> [f32; 3] {
@@ -1180,7 +1208,8 @@ fn plan(mirror: &[[f32; 3]; 3]) -> Move {
     // level axes it was measured in.
     let (pitch_sign, roll_sign) = WAY_SIGNS[WAY.load(Ordering::Relaxed)];
     let [t_right, t_up, t_behind] = tilted_axes(truck.heading, truck.pitch * pitch_sign, truck.roll * roll_sign);
-    let tilted = |v: [f32; 3]| -> [f32; 3] { std::array::from_fn(|i| t_right[i] * v[0] + t_up[i] * v[1] + t_behind[i] * v[2]) };
+    let tilted =
+        |v: [f32; 3]| -> [f32; 3] { std::array::from_fn(|i| t_right[i] * v[0] + t_up[i] * v[1] + t_behind[i] * v[2]) };
     // The mirror: on the side it looks out to.
     let side = if dot(looks, right) >= 0.0 { 1.0 } else { -1.0 };
     let measured = *MIRROR_SIDE.lock().unwrap_or_else(|e| e.into_inner());
@@ -1211,7 +1240,8 @@ fn plan(mirror: &[[f32; 3]; 3]) -> Move {
     let (target, looking_back, camera_up, camera_right) = if trailer_near {
         // Tilted as the trailer is (its own pitch and roll, turned the way the truck's parts matched), owner
         // 2026-11-14: "the trailer's too, to be 100%".
-        let [r_right, r_up, r_behind] = tilted_axes(trailer.heading, trailer.pitch * pitch_sign, trailer.roll * roll_sign);
+        let [r_right, r_up, r_behind] =
+            tilted_axes(trailer.heading, trailer.pitch * pitch_sign, trailer.roll * roll_sign);
         let end = trailer_camera_end(layout.1, layout.4);
         let at = [n_side, layout.3 + HEIGHT_TRAILER + n_up, end + PAST_REAR - TRAILER_IN + n_back];
         let rear: [f32; 3] = std::array::from_fn(|i| r_right[i] * at[0] + r_up[i] * at[1] + r_behind[i] * at[2]);
@@ -1311,7 +1341,8 @@ fn camera(numbers: &mut [f32; 48], how: &Move) -> bool {
     let old = modelview;
     for r in 0..3 {
         for c in 0..4 {
-            modelview[r][c] = (0..3).map(|k| how.turn[r][k] * old[k][c]).sum::<f32>() + if c == 3 { how.shift[r] } else { 0.0 };
+            modelview[r][c] =
+                (0..3).map(|k| how.turn[r][k] * old[k][c]).sum::<f32>() + if c == 3 { how.shift[r] } else { 0.0 };
         }
     }
     for r in 0..4 {
@@ -1530,7 +1561,11 @@ mod look_tests {
     #[test]
     fn the_logged_town_turn_is_not_a_mirrors() {
         // Logged 2026-11-14 in a town: houses' turn, looking 130 degrees off the truck's back.
-        let houses = [[0.99293846, -0.014178419, -0.117789835], [-0.002288539, -0.9949383, 0.10046911], [-0.11861858, -0.0994899, -0.9879437]];
+        let houses = [
+            [0.99293846, -0.014178419, -0.117789835],
+            [-0.002288539, -0.9949383, 0.10046911],
+            [-0.11861858, -0.0994899, -0.9879437],
+        ];
         assert!(!looks_back(&houses, back(0.6309, (1.0, 1.0))));
     }
 

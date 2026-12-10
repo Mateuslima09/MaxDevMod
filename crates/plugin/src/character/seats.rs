@@ -219,8 +219,11 @@ fn world_of(truck: &Truck, local: [f64; 3]) -> [f64; 3] {
 
 // ---- The hook on the cab camera's update ----
 
-/// The cab camera's vtable (its objects are told by it, made again or not), and the update's original.
-static VTABLE: AtomicUsize = AtomicUsize::new(0);
+/// The cab cameras' vtables (their objects are told by them, made again or not; 0: none), and the update's
+/// original (one for all of them).
+static VTABLES: [AtomicUsize; CABS] = [const { AtomicUsize::new(0) }; CABS];
+/// The most cab cameras hooked: ETS2 1.62 has two `vehicle_interior_camera` (the cab's and the leaning out one).
+const CABS: usize = 4;
 static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
 /// What's added to its place now (world metres, `f32` bits): set at each frame's end, read by the update.
 static DELTA: [AtomicU32; 3] = [AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0)];
@@ -228,8 +231,8 @@ static DELTA: [AtomicU32; 3] = [AtomicU32::new(0), AtomicU32::new(0), AtomicU32:
 /// second): the update, later in the next frame, takes it on by that (driving from another seat, the truck goes on
 /// up to a metre a frame meanwhile).
 static HEAD: Mutex<Option<HeadAt>> = Mutex::new(None);
-/// What the update last added.
-static ADDED: Mutex<[f32; 3]> = Mutex::new([0.0; 3]);
+/// What the update last added, camera by camera (its pointer; 0: a free slot).
+static ADDED: Mutex<[(usize, [f32; 3]); CABS]> = Mutex::new([(0, [0.0; 3]); CABS]);
 
 #[derive(Clone, Copy, Debug)]
 struct HeadAt {
@@ -265,14 +268,16 @@ unsafe extern "system" fn update_detour(camera: *mut u8, secs: f32) -> usize {
 /// # Safety
 /// `camera` is an object of the game's (any; only the cab camera's class is moved).
 unsafe fn shift(camera: *mut u8) {
-    let vtable = VTABLE.load(Ordering::Acquire);
     // SAFETY: reads guarded.
-    if vtable == 0 || unsafe { read::<usize>(camera as usize) } != Some(vtable) {
+    let Some(vtable) = (unsafe { read::<usize>(camera as usize) }) else { return };
+    if vtable == 0 || !VTABLES.iter().any(|v| v.load(Ordering::Acquire) == vtable) {
         return;
     }
     let Some(head) = *HEAD.lock().unwrap_or_else(|e| e.into_inner()) else { return };
     let delta = DELTA.each_ref().map(|d| f32::from_bits(d.load(Ordering::Acquire)));
-    let mut added = ADDED.lock().unwrap_or_else(|e| e.into_inner());
+    let mut slots = ADDED.lock().unwrap_or_else(|e| e.into_inner());
+    let slot = slot_of(&mut slots, camera as usize);
+    let added = &mut slot.1;
     if delta == [0.0; 3] && *added == [0.0; 3] {
         return;
     }
@@ -300,7 +305,27 @@ unsafe fn shift(camera: *mut u8) {
     MOVES.fetch_add(1, Ordering::Relaxed);
 }
 
-/// Finds the cab camera in the camera manager and hooks its update.
+/// `camera`'s slot in `slots`: its own, a free one, or else the first (taken over, as if new).
+fn slot_of(slots: &mut [(usize, [f32; 3]); CABS], camera: usize) -> &mut (usize, [f32; 3]) {
+    let at = slots.iter().position(|s| s.0 == camera).or_else(|| slots.iter().position(|s| s.0 == 0)).unwrap_or(0);
+    let slot = &mut slots[at];
+    if slot.0 != camera {
+        *slot = (camera, [0.0; 3]);
+    }
+    slot
+}
+
+/// The cab cameras among the game's (pointer, class name): the `interior_camera`s, or else every one whose name
+/// has "interior" in it (`vehicle_interior_camera` in ETS2 1.62, twice).
+fn cab_cameras(list: &[(usize, String)]) -> Vec<usize> {
+    let exact: Vec<usize> = list.iter().filter(|(_, n)| n == "interior_camera").map(|&(c, _)| c).collect();
+    if !exact.is_empty() {
+        return exact;
+    }
+    list.iter().filter(|(_, n)| n.contains("interior")).map(|&(c, _)| c).collect()
+}
+
+/// Finds the cab cameras in the camera manager and hooks their update (one for all of them).
 ///
 /// # Safety
 /// On the game's main thread, `game` as `locate` found it.
@@ -311,19 +336,33 @@ unsafe fn install(game: &Game) -> Result<(), String> {
         let list = cameras(&game.image, core)?;
         let names: Vec<&str> = list.iter().map(|(_, name)| name.as_str()).collect();
         log!("seats: the game's cameras: {names:?}");
-        let exact: Vec<usize> = list.iter().filter(|(_, n)| n == "interior_camera").map(|&(c, _)| c).collect();
-        let near: Vec<usize> = list.iter().filter(|(_, n)| n.contains("interior")).map(|&(c, _)| c).collect();
-        let camera = match (exact.as_slice(), near.as_slice()) {
-            ([one], _) | ([], [one]) => *one,
-            _ => return Err(format!("not one cab camera among them ({} like it)", near.len())),
-        };
-        let vtable = read::<usize>(camera).filter(|&v| game.image.in_constants(v)).ok_or("no vtable")?;
-        let update = read::<usize>(vtable + UPDATE_SLOT * 8).filter(|&f| game.image.in_code(f)).ok_or("no update")?;
-        VTABLE.store(vtable, Ordering::Release);
+        let cabs = cab_cameras(&list);
+        if cabs.is_empty() {
+            return Err("no cab camera among them".into());
+        }
+        let mut vtables: Vec<usize> = Vec::new();
+        let mut update = None;
+        for &camera in &cabs {
+            let vtable = read::<usize>(camera).filter(|&v| game.image.in_constants(v)).ok_or("no vtable")?;
+            let its = read::<usize>(vtable + UPDATE_SLOT * 8).filter(|&f| game.image.in_code(f)).ok_or("no update")?;
+            if update.is_some_and(|u| u != its) {
+                return Err(format!("the {} cab cameras update apart", cabs.len()));
+            }
+            update = Some(its);
+            if !vtables.contains(&vtable) {
+                vtables.push(vtable);
+            }
+        }
+        let update = update.ok_or("no update")?;
+        for (slot, &vtable) in VTABLES.iter().zip(vtables.iter().take(CABS)) {
+            slot.store(vtable, Ordering::Release);
+        }
         crate::hooks::hook_now(update, update_detour as *mut c_void, &ORIGINAL, "the cab camera's update")?;
         log!(
-            "seats: the cab camera {camera:#x} ({}), its update hooked",
-            super::memory::class_name(&game.image, camera).unwrap_or_default()
+            "seats: {} cab camera(s) {cabs:#x?} ({}), {} vtable(s), the update hooked",
+            cabs.len(),
+            super::memory::class_name(&game.image, cabs[0]).unwrap_or_default(),
+            vtables.len()
         );
         Ok(())
     }
@@ -656,6 +695,34 @@ pub(super) fn frame(state: &mut State, shown: bool, paused: bool) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn finds_both_cab_cameras_of_ets2_1_62() {
+        let list: Vec<(usize, String)> = [
+            "debug_camera",
+            "vehicle_behind_rotation_camera",
+            "vehicle_interior_camera",
+            "vehicle_bumper_camera",
+            "vehicle_interior_camera",
+            "vehicle_cabin_camera",
+        ]
+        .iter()
+        .enumerate()
+        .map(|(i, n)| (0x100 + i, n.to_string()))
+        .collect();
+        assert_eq!(super::cab_cameras(&list), vec![0x102, 0x104]);
+        let older = vec![(1, "interior_camera".to_string()), (2, "vehicle_interior_camera".to_string())];
+        assert_eq!(super::cab_cameras(&older), vec![1]);
+        assert!(super::cab_cameras(&[(1, "debug_camera".to_string())]).is_empty());
+    }
+
+    #[test]
+    fn each_cab_camera_keeps_what_was_added_to_it() {
+        let mut slots = [(0, [0.0; 3]); super::CABS];
+        super::slot_of(&mut slots, 7).1 = [1.0, 0.0, 0.0];
+        assert_eq!(super::slot_of(&mut slots, 9).1, [0.0; 3]);
+        assert_eq!(super::slot_of(&mut slots, 7).1, [1.0, 0.0, 0.0]);
+    }
+
     use super::*;
 
     fn truck(heading: f32) -> Truck {

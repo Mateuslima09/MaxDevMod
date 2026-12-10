@@ -7,7 +7,9 @@ use std::ffi::c_void;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use windows::Win32::Graphics::Direct3D11::{D3D11_TEXTURE2D_DESC, ID3D11Device, ID3D11ShaderResourceView, ID3D11Texture2D};
+use windows::Win32::Graphics::Direct3D11::{
+    D3D11_TEXTURE2D_DESC, ID3D11Device, ID3D11ShaderResourceView, ID3D11Texture2D,
+};
 use windows::Win32::Graphics::Dxgi::IDXGISwapChain;
 use windows::core::Interface;
 
@@ -130,7 +132,9 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
         let Some(made) = drawing.as_ref() else { return };
         let Ok(context) = made.device.GetImmediateContext() else { return };
         // The whole back buffer (the quad's corners in clip space, top left first).
-        if let Err(e) = made.quad.draw(&made.device, &context, swapchain, &made.black, [-1.0, 1.0, 1.0, -1.0], opacity, None) {
+        if let Err(e) =
+            made.quad.draw(&made.device, &context, swapchain, &made.black, [-1.0, 1.0, 1.0, -1.0], opacity, None)
+        {
             log!("fade: not drawn: {e}");
         }
     }

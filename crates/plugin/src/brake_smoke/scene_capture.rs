@@ -11,17 +11,17 @@ use windows::Win32::Graphics::Direct3D::D3D11_SRV_DIMENSION_TEXTURE2D;
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_BIND_SHADER_RESOURCE, D3D11_CPU_ACCESS_READ, D3D11_DEVICE_CONTEXT_IMMEDIATE, D3D11_MAP_READ,
     D3D11_MAP_WRITE_NO_OVERWRITE, D3D11_MAPPED_SUBRESOURCE, D3D11_SHADER_RESOURCE_VIEW_DESC,
-    D3D11_SHADER_RESOURCE_VIEW_DESC_0, D3D11_TEX2D_SRV, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT,
-    D3D11_USAGE_STAGING, D3D11_VIEWPORT, ID3D11Buffer, ID3D11DepthStencilView, ID3D11Device, ID3D11DeviceContext,
-    ID3D11RenderTargetView, ID3D11ShaderResourceView, ID3D11Texture2D,
+    D3D11_SHADER_RESOURCE_VIEW_DESC_0, D3D11_TEX2D_SRV, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11_USAGE_STAGING,
+    D3D11_VIEWPORT, ID3D11Buffer, ID3D11DepthStencilView, ID3D11Device, ID3D11DeviceContext, ID3D11RenderTargetView,
+    ID3D11ShaderResourceView, ID3D11Texture2D,
 };
 use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_FORMAT, DXGI_FORMAT_B8G8R8A8_TYPELESS, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_B8G8R8A8_UNORM_SRGB,
     DXGI_FORMAT_D16_UNORM, DXGI_FORMAT_D24_UNORM_S8_UINT, DXGI_FORMAT_D32_FLOAT, DXGI_FORMAT_D32_FLOAT_S8X24_UINT,
     DXGI_FORMAT_R8G8B8A8_TYPELESS, DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,
-    DXGI_FORMAT_R16_TYPELESS, DXGI_FORMAT_R16_UNORM, DXGI_FORMAT_R16G16B16A16_FLOAT,
-    DXGI_FORMAT_R16G16B16A16_TYPELESS, DXGI_FORMAT_R16G16B16A16_UINT, DXGI_FORMAT_R24_UNORM_X8_TYPELESS,
-    DXGI_FORMAT_R24G8_TYPELESS, DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS, DXGI_FORMAT_R32_TYPELESS,
+    DXGI_FORMAT_R16_TYPELESS, DXGI_FORMAT_R16_UNORM, DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R16G16B16A16_TYPELESS,
+    DXGI_FORMAT_R16G16B16A16_UINT, DXGI_FORMAT_R24_UNORM_X8_TYPELESS, DXGI_FORMAT_R24G8_TYPELESS,
+    DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS, DXGI_FORMAT_R32_TYPELESS,
     DXGI_FORMAT_R32G8X24_TYPELESS, DXGI_SAMPLE_DESC,
 };
 use windows::core::Interface;
@@ -123,8 +123,10 @@ static PENDING_VIEWPORT_DEPTH: Mutex<(f32, f32)> = Mutex::new((0.0, 1.0));
 static VEHICLE_AXES: LazyLock<Mutex<Vec<M3>>> = LazyLock::new(|| Mutex::new(Vec::new()));
 
 /// Per-frame votes for the main 3D world view.
-pub(super) static WORLD_VOTES: LazyLock<Mutex<HashMap<[i32; 6], (u32, M3, M4)>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
-pub(super) static VEHICLE_VOTES: LazyLock<Mutex<HashMap<[i32; 6], (u32, M3, M4)>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+pub(super) static WORLD_VOTES: LazyLock<Mutex<HashMap<[i32; 6], (u32, M3, M4)>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+pub(super) static VEHICLE_VOTES: LazyLock<Mutex<HashMap<[i32; 6], (u32, M3, M4)>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 /// Live current-frame `R_view` leader updated as `WORLD_VOTES` accumulate during this G-buffer pass (eliminates
 /// 1-frame camera lag / flickering during fast camera rotation when tagging per-piece dirt draws).
 pub(super) static FRAME_VIEW_ROT: Mutex<Option<(u32, M3)>> = Mutex::new(None);
@@ -169,14 +171,14 @@ pub(super) static LAST_CAMERA: Mutex<Option<(M3, M4, u64)>> = Mutex::new(None);
 
 /// Snapshot of live vehicle poses, tight local boxes, and exact SDK wheel hub positions updated each frame.
 pub(super) static POSES_SNAPSHOT: LazyLock<Mutex<[Option<VehiclePose>; 5]>> = LazyLock::new(|| Mutex::new([None; 5]));
-pub(super) static BOXES_SNAPSHOT: LazyLock<Mutex<[Option<([f32; 3], [f32; 3])>; 5]>> = LazyLock::new(|| Mutex::new([None; 5]));
+pub(super) static BOXES_SNAPSHOT: LazyLock<Mutex<[Option<([f32; 3], [f32; 3])>; 5]>> =
+    LazyLock::new(|| Mutex::new([None; 5]));
 pub(super) static WHEELS_SNAPSHOT: LazyLock<Mutex<[Vec<[f32; 3]>; 5]>> =
     LazyLock::new(|| Mutex::new(std::array::from_fn(|_| Vec::new())));
 
 /// Diagnostic counters `(window_start, cam_hits, cam_misses, min_tags, max_tags, min_locked)` logged every 3 s.
 pub(super) static DIAG_START: LazyLock<Mutex<(Instant, u32, u32, u32, u32, usize)>> =
     LazyLock::new(|| Mutex::new((Instant::now(), 0, 0, u32::MAX, 0, usize::MAX)));
-
 
 // ---------------------------------------------------------------------------------------------------------------
 // Camera & G-buffer depth capture hooks (pure read/CopyResource only — zero D3D pipeline state mutation mid-frame).
@@ -202,11 +204,7 @@ pub(super) fn depth_srv_formats(src: DXGI_FORMAT) -> Option<(DXGI_FORMAT, DXGI_F
 ///
 /// # Safety
 /// Live immediate `context` and `dsv` on the game's render thread.
-unsafe fn snapshot_gbuffer_depth(
-    context: &ID3D11DeviceContext,
-    dsv: &ID3D11DepthStencilView,
-    vp_depth: (f32, f32),
-) {
+unsafe fn snapshot_gbuffer_depth(context: &ID3D11DeviceContext, dsv: &ID3D11DepthStencilView, vp_depth: (f32, f32)) {
     // SAFETY: live D3D11 context, DSV, and device on the render thread.
     unsafe {
         let Ok(src_tex) = dsv.GetResource().and_then(|r| r.cast::<ID3D11Texture2D>()) else { return };
@@ -544,14 +542,18 @@ pub unsafe fn on_set_render_targets(context: *mut c_void, count: u32, views: *co
     crate::dirt_render::set_current_piece(None);
     let was_gbuffer = IN_MAIN_GBUFFER.swap(false, Ordering::Relaxed);
     let pass_blocks = PASS_WORLD_BLOCKS.swap(0, Ordering::Relaxed);
-    let prev_dsv = if was_gbuffer { ACTIVE_GBUFFER_DSV.lock().unwrap_or_else(|e| e.into_inner()).0.take() } else { None };
+    let prev_dsv =
+        if was_gbuffer { ACTIVE_GBUFFER_DSV.lock().unwrap_or_else(|e| e.into_inner()).0.take() } else { None };
     let prev_rts = if was_gbuffer {
         std::mem::replace(&mut ACTIVE_GBUFFER_RTS.lock().unwrap_or_else(|e| e.into_inner()).0, [None, None, None])
     } else {
         [None, None, None]
     };
     let prev_probe = if was_gbuffer {
-        std::mem::replace(&mut ACTIVE_GBUFFER_PROBE.lock().unwrap_or_else(|e| e.into_inner()).0, [None, None, None, None])
+        std::mem::replace(
+            &mut ACTIVE_GBUFFER_PROBE.lock().unwrap_or_else(|e| e.into_inner()).0,
+            [None, None, None, None],
+        )
     } else {
         [None, None, None, None]
     };
@@ -642,10 +644,13 @@ pub unsafe fn on_set_render_targets(context: *mut c_void, count: u32, views: *co
                                 continue;
                             }
                             let Some(rtv) = ID3D11RenderTargetView::from_raw_borrowed(&raw_rt) else { continue };
-                            let Ok(rt_tex) = rtv.GetResource().and_then(|r| r.cast::<ID3D11Texture2D>()) else { continue };
+                            let Ok(rt_tex) = rtv.GetResource().and_then(|r| r.cast::<ID3D11Texture2D>()) else {
+                                continue;
+                            };
                             let mut rdesc = D3D11_TEXTURE2D_DESC::default();
                             rt_tex.GetDesc(&mut rdesc);
-                            let mut vdesc = windows::Win32::Graphics::Direct3D11::D3D11_RENDER_TARGET_VIEW_DESC::default();
+                            let mut vdesc =
+                                windows::Win32::Graphics::Direct3D11::D3D11_RENDER_TARGET_VIEW_DESC::default();
                             rtv.GetDesc(&mut vdesc);
                             if log_rts {
                                 use std::fmt::Write;
@@ -706,8 +711,10 @@ pub unsafe fn after_set_render_targets(context: *mut c_void) {
     let prev_depth = PENDING_DEPTH_COPY.lock().unwrap_or_else(|e| e.into_inner()).0.take();
     let prev_rts =
         std::mem::replace(&mut PENDING_GBUFFER_RTS.lock().unwrap_or_else(|e| e.into_inner()).0, [None, None, None]);
-    let prev_probe =
-        std::mem::replace(&mut PENDING_ALBEDO_PROBE.lock().unwrap_or_else(|e| e.into_inner()).0, [None, None, None, None]);
+    let prev_probe = std::mem::replace(
+        &mut PENDING_ALBEDO_PROBE.lock().unwrap_or_else(|e| e.into_inner()).0,
+        [None, None, None, None],
+    );
     let has_rts = prev_rts.iter().any(Option::is_some);
     let has_probe = prev_probe.iter().any(Option::is_some);
     if prev_depth.is_none() && !has_rts && !has_probe {
@@ -758,9 +765,8 @@ pub unsafe fn on_vs_constant_buffers1(
         return;
     }
     // SAFETY: the game's first buffer and its range (the caller's contract).
-    let (raw, first, constants) = unsafe {
-        (*buffers, if firsts.is_null() { 0 } else { *firsts }, if counts.is_null() { 0 } else { *counts })
-    };
+    let (raw, first, constants) =
+        unsafe { (*buffers, if firsts.is_null() { 0 } else { *firsts }, if counts.is_null() { 0 } else { *counts }) };
     if raw.is_null() || (constants > 0 && constants < 8) {
         crate::dirt_render::set_current_piece(None);
         return;
@@ -834,11 +840,8 @@ pub unsafe fn on_vs_constant_buffers1(
         }
     }
 
-    let axes_list = if is_unit_scale {
-        VEHICLE_AXES.lock().unwrap_or_else(|e| e.into_inner()).clone()
-    } else {
-        Vec::new()
-    };
+    let axes_list =
+        if is_unit_scale { VEHICLE_AXES.lock().unwrap_or_else(|e| e.into_inner()).clone() } else { Vec::new() };
     if !axes_list.is_empty() {
         let mut seen = Vec::with_capacity(axes_list.len());
         let mut v_votes = VEHICLE_VOTES.lock().unwrap_or_else(|e| e.into_inner());
@@ -910,15 +913,12 @@ pub unsafe fn on_vs_constant_buffers1(
                 let dx = cam_imp[0] - cam_approx[0];
                 let dy = cam_imp[1] - cam_approx[1];
                 let dz = cam_imp[2] - cam_approx[2];
-                let ex = dx * f64::from(pose.axes[0][0])
-                    + dy * f64::from(pose.axes[0][1])
-                    + dz * f64::from(pose.axes[0][2]);
-                let ey = dx * f64::from(pose.axes[1][0])
-                    + dy * f64::from(pose.axes[1][1])
-                    + dz * f64::from(pose.axes[1][2]);
-                let ez_raw = dx * f64::from(pose.axes[2][0])
-                    + dy * f64::from(pose.axes[2][1])
-                    + dz * f64::from(pose.axes[2][2]);
+                let ex =
+                    dx * f64::from(pose.axes[0][0]) + dy * f64::from(pose.axes[0][1]) + dz * f64::from(pose.axes[0][2]);
+                let ey =
+                    dx * f64::from(pose.axes[1][0]) + dy * f64::from(pose.axes[1][1]) + dz * f64::from(pose.axes[1][2]);
+                let ez_raw =
+                    dx * f64::from(pose.axes[2][0]) + dy * f64::from(pose.axes[2][1]) + dz * f64::from(pose.axes[2][2]);
                 let ez_pred = ez_raw - ez_expected;
                 let lat_vert_sq = ex * ex + ey * ey;
                 let rank_sq = lat_vert_sq + z_weight * ez_pred * ez_pred;
@@ -927,11 +927,8 @@ pub unsafe fn on_vs_constant_buffers1(
                     && (ez_pred.abs() < 0.95 || ez_raw.abs() < z_tol)
                     && cand[0][1].abs() < 0.25
                 {
-                    let tkey = [
-                        (t[0] * 25.0).round() as i32,
-                        (t[1] * 25.0).round() as i32,
-                        (t[2] * 25.0).round() as i32,
-                    ];
+                    let tkey =
+                        [(t[0] * 25.0).round() as i32, (t[1] * 25.0).round() as i32, (t[2] * 25.0).round() as i32];
                     let entry = mv_votes[u].entry(tkey).or_insert(UnitMvEntry {
                         votes: 0,
                         mv,
@@ -961,12 +958,14 @@ pub unsafe fn on_vs_constant_buffers1(
                     // chassis-origin cluster: NEVER let a stray 1-vote front-bumper or fifth-wheel sub-pivot freeze
                     // `FRAME_CAM_IMP` for the rest of the frame!
                     if cand[1][1] > 0.05 {
-                        let close_to_last = LAST_CAMERA
-                            .lock()
-                            .unwrap_or_else(|e| e.into_inner())
-                            .is_none_or(|(last_r, _, _)| {
+                        let close_to_last =
+                            LAST_CAMERA.lock().unwrap_or_else(|e| e.into_inner()).is_none_or(|(last_r, _, _)| {
                                 (0..3)
-                                    .map(|r| cand[r][0] * last_r[r][0] + cand[r][1] * last_r[r][1] + cand[r][2] * last_r[r][2])
+                                    .map(|r| {
+                                        cand[r][0] * last_r[r][0]
+                                            + cand[r][1] * last_r[r][1]
+                                            + cand[r][2] * last_r[r][2]
+                                    })
                                     .fold(1.0f32, f32::min)
                                     > 0.40
                             });
@@ -987,7 +986,8 @@ pub unsafe fn on_vs_constant_buffers1(
                                         if is_tractor != prev_tr {
                                             is_tractor && (entry_votes >= 2 || prev_v < 2)
                                         } else {
-                                            entry_cost < prev_cost || (entry_votes > prev_v && entry_cost <= prev_cost + 0.05)
+                                            entry_cost < prev_cost
+                                                || (entry_votes > prev_v && entry_cost <= prev_cost + 0.05)
                                         }
                                     }
                                 };
@@ -1037,11 +1037,7 @@ pub unsafe fn on_vs_constant_buffers1(
             ];
             // Only exclude the 3rd-person walking character model (never exclude a verified wheel hub or chassis origin,
             // so standing right next to a tire in 3rd-person Modo Personagem never makes its dirt disappear!).
-            let walker_pos = if crate::character::body_visible() {
-                crate::character::world_position()
-            } else {
-                None
-            };
+            let walker_pos = if crate::character::body_visible() { crate::character::world_position() } else { None };
             let walker_dist = walker_pos.map(|cpos| (piece_world[0] - cpos[0]).hypot(piece_world[2] - cpos[2]));
             {
                 let dirt_units = crate::dirt::all_units();
@@ -1089,7 +1085,9 @@ pub unsafe fn on_vs_constant_buffers1(
                     // covers cab air-suspension roll and fast 1-frame mouse whips while rejecting tilted world props).
                     let cand = mul3(&rot, &pose.axes);
                     let align = (0..3)
-                        .map(|r| cand[r][0] * view_rot[r][0] + cand[r][1] * view_rot[r][1] + cand[r][2] * view_rot[r][2])
+                        .map(|r| {
+                            cand[r][0] * view_rot[r][0] + cand[r][1] * view_rot[r][1] + cand[r][2] * view_rot[r][2]
+                        })
                         .fold(1.0f32, f32::min);
                     let body_score = if align > 0.42 && cand[0][1].abs() < 0.38 && cand[1][1] > 0.02 {
                         // Compute local pivot with `cand` itself (zero camera-lag error even on draw #0!).
@@ -1116,8 +1114,7 @@ pub unsafe fn on_vs_constant_buffers1(
                             let wdist_c = walker_pos
                                 .map(|cpos| (pw_c[0] - cpos[0]).hypot(pw_c[2] - cpos[2]))
                                 .unwrap_or(f64::INFINITY);
-                            let near_character =
-                                wdist_c < 0.95 || walker_dist.is_some_and(|d| d < 0.95);
+                            let near_character = wdist_c < 0.95 || walker_dist.is_some_and(|d| d < 0.95);
                             if hub_dist.is_finite() && hub_dist < 0.65 {
                                 Some((hub_dist * 0.05, true))
                             } else if near_character && dist > 0.35 {
@@ -1138,7 +1135,9 @@ pub unsafe fn on_vs_constant_buffers1(
                     // pivot at wheel track |x| >= 0.40m and hub height -0.25..1.55m above ground).
                     let wheel_score = if body_score.is_none() {
                         let right = pose.axes[0];
-                        let axle_dot = (wheel_axis_w[0] * right[0] + wheel_axis_w[1] * right[1] + wheel_axis_w[2] * right[2]).abs();
+                        let axle_dot =
+                            (wheel_axis_w[0] * right[0] + wheel_axis_w[1] * right[1] + wheel_axis_w[2] * right[2])
+                                .abs();
                         if wheel_axis_w[1].abs() < 0.48 && axle_dot > 0.15 {
                             let loc = pose.world_to_local(piece_world);
                             if loc[0].abs() >= 0.40
@@ -1192,12 +1191,8 @@ pub unsafe fn on_vs_constant_buffers1(
                     && let (Some(inv_piece_mv), Some(inv_proj)) =
                         (crate::dirt_render::invert_m4(&mv), crate::dirt_render::invert_m4(&proj))
                 {
-                    matched_piece = Some(crate::dirt_render::ActivePiece {
-                        unit_idx,
-                        is_wheel,
-                        inv_piece_mv,
-                        inv_proj,
-                    });
+                    matched_piece =
+                        Some(crate::dirt_render::ActivePiece { unit_idx, is_wheel, inv_piece_mv, inv_proj });
                 }
             }
         }
@@ -1256,11 +1251,8 @@ pub(super) fn take_camera(presents: u64) -> Option<CameraPick> {
         .iter()
         .filter(|(wc, wrot, _)| *wc >= 2 && wrot[0][1].abs() < 0.25)
         .filter_map(|&(wc, wrot, wproj)| {
-            let vc: u32 = v_votes
-                .values()
-                .filter(|(_, vrot, _)| rot_close(&wrot, vrot, 0.10))
-                .map(|(c, _, _)| *c)
-                .sum();
+            let vc: u32 =
+                v_votes.values().filter(|(_, vrot, _)| rot_close(&wrot, vrot, 0.10)).map(|(c, _, _)| *c).sum();
             (vc >= 2).then_some((continuous(&wrot), wc + vc, wrot, wproj))
         })
         .max_by_key(|(cont, score, _, _)| (*cont, *score))
@@ -1290,12 +1282,7 @@ pub(super) fn take_camera(presents: u64) -> Option<CameraPick> {
         .max_by_key(|(c, _, _)| *c)
         .map(|&(_, rot, proj)| (rot, proj, "vehicle"));
 
-    let chosen = by_unit_lock
-        .or(agreed)
-        .or(by_vehicle_cont)
-        .or(by_world_cont)
-        .or(by_vehicle_any)
-        .or(by_world_any);
+    let chosen = by_unit_lock.or(agreed).or(by_vehicle_cont).or(by_world_cont).or(by_vehicle_any).or(by_world_any);
 
     w_votes.clear();
     v_votes.clear();
@@ -1322,7 +1309,9 @@ pub(super) fn take_unit_mvs(rot: &M3, speed_abs: f32) -> ([Option<M4>; 5], Optio
         let winner = map
             .values()
             .filter(|e| e.votes >= 1 && rot_close(&e.view_rot, rot, 0.22))
-            .min_by(|a, b| unit_mv_cost(a, speed_abs).total_cmp(&unit_mv_cost(b, speed_abs)).then_with(|| b.votes.cmp(&a.votes)))
+            .min_by(|a, b| {
+                unit_mv_cost(a, speed_abs).total_cmp(&unit_mv_cost(b, speed_abs)).then_with(|| b.votes.cmp(&a.votes))
+            })
             .copied();
         map.clear();
         if let Some(e) = winner {
@@ -1345,7 +1334,6 @@ pub(super) fn clear_unit_mvs() {
         map.clear();
     }
 }
-
 
 pub(super) fn deactivate() {
     ACTIVE.store(false, Ordering::Relaxed);
@@ -1408,4 +1396,3 @@ pub(super) fn update_vehicle_axes(
     }
     *VEHICLE_AXES.lock().unwrap_or_else(|e| e.into_inner()) = axes;
 }
-

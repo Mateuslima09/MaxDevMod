@@ -7,7 +7,6 @@
 mod bank;
 mod brake_hud;
 mod brake_smoke;
-mod gear_hud;
 mod bridge;
 mod cab_windows;
 mod camera;
@@ -18,15 +17,17 @@ mod d3d;
 mod dirt;
 mod dirt_render;
 mod fade;
+mod flashlight_mode;
 mod fleet;
 mod float_screen;
 mod frame;
 mod fuel_bubble;
-mod seat_bubble;
 mod fuel_meter;
 mod game;
+mod gear_hud;
 mod handset;
 mod headlights;
+mod hide_virtual;
 mod hints;
 mod hires;
 mod hooks;
@@ -39,29 +40,28 @@ mod keybinds;
 mod keyboard;
 mod life;
 mod log;
-mod mapa_vivo_sonda;
 mod mapa_vivo_dump;
-mod hide_virtual;
+mod mapa_vivo_sonda;
 mod mirror;
 mod mirror_camera_probe;
 mod mirror_memory_scan;
 mod mirror_probe;
 mod mirror_stack;
-mod query_probe;
-mod rear_camera;
-mod virtual_toggle;
 mod mod_mount;
 mod money;
 mod navigation;
+mod query_probe;
 mod ray;
+mod rear_camera;
 mod reversing;
 mod screens;
-mod shaders;
 mod scs;
+mod seat_bubble;
+mod shaders;
 mod telemetry;
 mod truckersmp;
 mod typing;
-mod flashlight_mode;
+mod virtual_toggle;
 mod wash_mode;
 
 use std::ffi::{CStr, CString};
@@ -222,9 +222,9 @@ fn maybe_launch_app() {
 
         // Already running: `Local\WestPlay.Instance` is held by `westplay.exe` for its lifetime.
         // SAFETY: static wide string; if the mutex exists, we immediately close our handle and skip launching.
-        if let Ok(handle) = unsafe {
-            OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, windows::core::w!(r"Local\MaxDevMod.Instance"))
-        } {
+        if let Ok(handle) =
+            unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, windows::core::w!(r"Local\MaxDevMod.Instance")) }
+        {
             unsafe {
                 let _ = CloseHandle(handle);
             }

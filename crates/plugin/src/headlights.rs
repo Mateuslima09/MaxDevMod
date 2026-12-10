@@ -77,25 +77,21 @@ pub fn is_live() -> bool {
 /// so switching from `Original` to any color at `100%` maintains exact 1.0× road brightness with zero blow-out!
 fn preset_rgb(code: u8) -> Option<[f32; 3]> {
     match code {
-        0 => None,                       // Original
-        1 => Some([1.28, 0.96, 0.24]),   // 2700K Fog Yellow
-        2 => Some([1.18, 0.99, 0.68]),   // 3200K Warm Halogen
-        3 => Some([1.05, 1.00, 0.91]),   // 4300K Neutral OEM
-        4 => Some([0.94, 0.99, 1.12]),   // 6000K Super LED
-        5 => Some([0.70, 0.95, 1.44]),   // 8000K Xenon
-        6 => Some([0.50, 0.88, 1.60]),   // 10000K Ice Blue
-        7 => Some([1.14, 0.56, 1.62]),   // Custom Purple
+        0 => None,                     // Original
+        1 => Some([1.28, 0.96, 0.24]), // 2700K Fog Yellow
+        2 => Some([1.18, 0.99, 0.68]), // 3200K Warm Halogen
+        3 => Some([1.05, 1.00, 0.91]), // 4300K Neutral OEM
+        4 => Some([0.94, 0.99, 1.12]), // 6000K Super LED
+        5 => Some([0.70, 0.95, 1.44]), // 8000K Xenon
+        6 => Some([0.50, 0.88, 1.60]), // 10000K Ice Blue
+        7 => Some([1.14, 0.56, 1.62]), // Custom Purple
         _ => None,
     }
 }
 
 /// Resolves `high_color` (`0 = SameAsLow`, `1..=8 = Original..Purple`) to a preset code `0..=7`.
 fn resolve_high_color(high_code: u8, low_code: u8) -> u8 {
-    if high_code == 0 {
-        low_code
-    } else {
-        high_code.saturating_sub(1).min(7)
-    }
+    if high_code == 0 { low_code } else { high_code.saturating_sub(1).min(7) }
 }
 
 /// Tints an RGB triplet while preserving its EXACT physical ETS2 luminance (`0.2126*R + 0.7152*G + 0.0722*B`),
@@ -135,11 +131,8 @@ fn transform_beam(
     pitch_delta: f32,
     is_low: bool,
 ) -> BeamSnapshot {
-    let (r_min, r_max, a_min, a_max) = if is_low {
-        (20.0f32, 260.0f32, 25.0f32, 135.0f32)
-    } else {
-        (40.0f32, 450.0f32, 20.0f32, 130.0f32)
-    };
+    let (r_min, r_max, a_min, a_max) =
+        if is_low { (20.0f32, 260.0f32, 25.0f32, 135.0f32) } else { (40.0f32, 450.0f32, 20.0f32, 130.0f32) };
     let range = if orig.range > 0.5 { (orig.range * range_scale).clamp(r_min, r_max) } else { orig.range };
     let angle = if orig.angle > 1.0 { (orig.angle * angle_scale).clamp(a_min, a_max) } else { orig.angle };
     // Keep ambient slightly gentler when boosting intensity so trees/sky never wash out flat white.
@@ -423,8 +416,9 @@ mod tests {
         let patched = apply_config(&oem, low_bits, high_bits);
 
         let oem_luma = 0.2126 * oem.beams[0].color[0] + 0.7152 * oem.beams[0].color[1] + 0.0722 * oem.beams[0].color[2];
-        let low_luma =
-            0.2126 * patched.beams[0].color[0] + 0.7152 * patched.beams[0].color[1] + 0.0722 * patched.beams[0].color[2];
+        let low_luma = 0.2126 * patched.beams[0].color[0]
+            + 0.7152 * patched.beams[0].color[1]
+            + 0.0722 * patched.beams[0].color[2];
         // At 100% Super LED, low-beam luminance MUST match OEM luminance within 2% (never 4.5× blown out!).
         assert!(
             (low_luma - oem_luma).abs() / oem_luma < 0.02,

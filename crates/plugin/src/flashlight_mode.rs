@@ -19,28 +19,27 @@ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::time::Instant;
 
+use windows::Win32::Graphics::Direct3D::D3D_SRV_DIMENSION_TEXTURE2D;
 use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
 use windows::Win32::Graphics::Direct3D::{D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST, ID3DBlob};
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_BIND_CONSTANT_BUFFER, D3D11_BIND_DEPTH_STENCIL, D3D11_BIND_SHADER_RESOURCE, D3D11_BIND_VERTEX_BUFFER,
-    D3D11_BLEND_DESC, D3D11_BUFFER_DESC, D3D11_CLEAR_DEPTH, D3D11_COLOR_WRITE_ENABLE_ALL,
-    D3D11_COMPARISON_LESS_EQUAL, D3D11_CPU_ACCESS_WRITE, D3D11_CREATE_DEVICE_SINGLETHREADED, D3D11_CULL_NONE,
-    D3D11_DEPTH_STENCIL_DESC, D3D11_DEPTH_WRITE_MASK_ALL, D3D11_FILL_SOLID, D3D11_INPUT_ELEMENT_DESC,
-    D3D11_INPUT_PER_VERTEX_DATA, D3D11_MAP_WRITE_DISCARD, D3D11_MAPPED_SUBRESOURCE, D3D11_RASTERIZER_DESC,
-    D3D11_RENDER_TARGET_BLEND_DESC, D3D11_SDK_VERSION, D3D11_SHADER_RESOURCE_VIEW_DESC,
-    D3D11_SHADER_RESOURCE_VIEW_DESC_0, D3D11_SUBRESOURCE_DATA, D3D11_TEX2D_SRV, D3D11_TEXTURE2D_DESC,
-    D3D11_USAGE_DEFAULT, D3D11_USAGE_DYNAMIC, D3D11_USAGE_IMMUTABLE, D3D11_VIEWPORT, ID3D11BlendState, ID3D11Buffer,
-    ID3D11DepthStencilState, ID3D11DepthStencilView, ID3D11Device, ID3D11Device1, ID3D11DeviceContext,
-    ID3D11DeviceContext1, ID3D11InputLayout, ID3D11PixelShader, ID3D11RasterizerState, ID3D11RenderTargetView,
-    ID3D11ShaderResourceView, ID3D11Texture2D, ID3D11VertexShader, ID3DDeviceContextState,
+    D3D11_BLEND_DESC, D3D11_BUFFER_DESC, D3D11_CLEAR_DEPTH, D3D11_COLOR_WRITE_ENABLE_ALL, D3D11_COMPARISON_LESS_EQUAL,
+    D3D11_CPU_ACCESS_WRITE, D3D11_CREATE_DEVICE_SINGLETHREADED, D3D11_CULL_NONE, D3D11_DEPTH_STENCIL_DESC,
+    D3D11_DEPTH_WRITE_MASK_ALL, D3D11_FILL_SOLID, D3D11_INPUT_ELEMENT_DESC, D3D11_INPUT_PER_VERTEX_DATA,
+    D3D11_MAP_WRITE_DISCARD, D3D11_MAPPED_SUBRESOURCE, D3D11_RASTERIZER_DESC, D3D11_RENDER_TARGET_BLEND_DESC,
+    D3D11_SDK_VERSION, D3D11_SHADER_RESOURCE_VIEW_DESC, D3D11_SHADER_RESOURCE_VIEW_DESC_0, D3D11_SUBRESOURCE_DATA,
+    D3D11_TEX2D_SRV, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11_USAGE_DYNAMIC, D3D11_USAGE_IMMUTABLE,
+    D3D11_VIEWPORT, ID3D11BlendState, ID3D11Buffer, ID3D11DepthStencilState, ID3D11DepthStencilView, ID3D11Device,
+    ID3D11Device1, ID3D11DeviceContext, ID3D11DeviceContext1, ID3D11InputLayout, ID3D11PixelShader,
+    ID3D11RasterizerState, ID3D11RenderTargetView, ID3D11ShaderResourceView, ID3D11Texture2D, ID3D11VertexShader,
+    ID3DDeviceContextState,
 };
-use windows::Win32::Graphics::Direct3D::D3D_SRV_DIMENSION_TEXTURE2D;
 use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_FORMAT, DXGI_FORMAT_B8G8R8A8_TYPELESS, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_B8G8R8A8_UNORM_SRGB,
-    DXGI_FORMAT_D32_FLOAT, DXGI_FORMAT_R8G8B8A8_TYPELESS, DXGI_FORMAT_R8G8B8A8_UNORM,
-    DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, DXGI_FORMAT_R10G10B10A2_TYPELESS, DXGI_FORMAT_R10G10B10A2_UNORM,
-    DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R16G16B16A16_TYPELESS, DXGI_FORMAT_R32G32B32_FLOAT,
-    DXGI_FORMAT_R32G32B32A32_FLOAT, DXGI_SAMPLE_DESC,
+    DXGI_FORMAT_D32_FLOAT, DXGI_FORMAT_R8G8B8A8_TYPELESS, DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,
+    DXGI_FORMAT_R10G10B10A2_TYPELESS, DXGI_FORMAT_R10G10B10A2_UNORM, DXGI_FORMAT_R16G16B16A16_FLOAT,
+    DXGI_FORMAT_R16G16B16A16_TYPELESS, DXGI_FORMAT_R32G32B32_FLOAT, DXGI_FORMAT_R32G32B32A32_FLOAT, DXGI_SAMPLE_DESC,
 };
 use windows::Win32::Graphics::Dxgi::IDXGISwapChain;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_RBUTTON};
@@ -501,41 +500,35 @@ float4 TorchPS(VSOut inp) : SV_Target {
 /// Builds a sculpted 3D tactical LED flashlight mesh centered along `-Z` (emitter lens at `z ≈ -0.155 m`).
 fn build_torch_mesh() -> Vec<TorchVertex> {
     let mut verts = Vec::with_capacity(6000);
-    let add_ring_strip = |verts: &mut Vec<TorchVertex>,
-                          z0: f32,
-                          r0: f32,
-                          z1: f32,
-                          r1: f32,
-                          segs: usize,
-                          col: [f32; 4],
-                          knurl: f32| {
-        let dz = z1 - z0;
-        let dr = r1 - r0;
-        let len = (dz * dz + dr * dr).sqrt().max(1e-5);
-        // Outward normal for cylinder progressing from +z toward -z:
-        let nz = dr / len;
-        let nr = -dz / len;
-        for i in 0..segs {
-            let a0 = (i as f32 / segs as f32) * std::f32::consts::TAU;
-            let a1 = ((i + 1) as f32 / segs as f32) * std::f32::consts::TAU;
-            let k0 = 1.0 + knurl * if i % 2 == 0 { 1.0 } else { -1.0 };
-            let k1 = 1.0 + knurl * if (i + 1) % 2 == 0 { 1.0 } else { -1.0 };
-            let (c0, s0) = (a0.cos(), a0.sin());
-            let (c1, s1) = (a1.cos(), a1.sin());
-            let p00 = [c0 * r0 * k0, s0 * r0 * k0, z0];
-            let p10 = [c1 * r0 * k1, s1 * r0 * k1, z0];
-            let p01 = [c0 * r1 * k0, s0 * r1 * k0, z1];
-            let p11 = [c1 * r1 * k1, s1 * r1 * k1, z1];
-            let n0 = [c0 * nr, s0 * nr, nz];
-            let n1 = [c1 * nr, s1 * nr, nz];
-            verts.push(TorchVertex { pos: p00, nrm: n0, col });
-            verts.push(TorchVertex { pos: p10, nrm: n1, col });
-            verts.push(TorchVertex { pos: p11, nrm: n1, col });
-            verts.push(TorchVertex { pos: p00, nrm: n0, col });
-            verts.push(TorchVertex { pos: p11, nrm: n1, col });
-            verts.push(TorchVertex { pos: p01, nrm: n0, col });
-        }
-    };
+    let add_ring_strip =
+        |verts: &mut Vec<TorchVertex>, z0: f32, r0: f32, z1: f32, r1: f32, segs: usize, col: [f32; 4], knurl: f32| {
+            let dz = z1 - z0;
+            let dr = r1 - r0;
+            let len = (dz * dz + dr * dr).sqrt().max(1e-5);
+            // Outward normal for cylinder progressing from +z toward -z:
+            let nz = dr / len;
+            let nr = -dz / len;
+            for i in 0..segs {
+                let a0 = (i as f32 / segs as f32) * std::f32::consts::TAU;
+                let a1 = ((i + 1) as f32 / segs as f32) * std::f32::consts::TAU;
+                let k0 = 1.0 + knurl * if i % 2 == 0 { 1.0 } else { -1.0 };
+                let k1 = 1.0 + knurl * if (i + 1) % 2 == 0 { 1.0 } else { -1.0 };
+                let (c0, s0) = (a0.cos(), a0.sin());
+                let (c1, s1) = (a1.cos(), a1.sin());
+                let p00 = [c0 * r0 * k0, s0 * r0 * k0, z0];
+                let p10 = [c1 * r0 * k1, s1 * r0 * k1, z0];
+                let p01 = [c0 * r1 * k0, s0 * r1 * k0, z1];
+                let p11 = [c1 * r1 * k1, s1 * r1 * k1, z1];
+                let n0 = [c0 * nr, s0 * nr, nz];
+                let n1 = [c1 * nr, s1 * nr, nz];
+                verts.push(TorchVertex { pos: p00, nrm: n0, col });
+                verts.push(TorchVertex { pos: p10, nrm: n1, col });
+                verts.push(TorchVertex { pos: p11, nrm: n1, col });
+                verts.push(TorchVertex { pos: p00, nrm: n0, col });
+                verts.push(TorchVertex { pos: p11, nrm: n1, col });
+                verts.push(TorchVertex { pos: p01, nrm: n0, col });
+            }
+        };
 
     let segs = 28;
     let body_black = [0.09, 0.10, 0.12, 0.42];
@@ -710,12 +703,7 @@ fn make_torch_mv(pos: [f32; 3], yaw: f32, pitch: f32, roll: f32) -> M4 {
     let r20 = -sy * cr + cy * sp * sr;
     let r21 = sy * sr + cy * sp * cr;
     let r22 = cy * cp;
-    [
-        [r00, r01, r02, pos[0]],
-        [r10, r11, r12, pos[1]],
-        [r20, r21, r22, pos[2]],
-        [0.0, 0.0, 0.0, 1.0],
-    ]
+    [[r00, r01, r02, pos[0]], [r10, r11, r12, pos[1]], [r20, r21, r22, pos[2]], [0.0, 0.0, 0.0, 1.0]]
 }
 
 fn make_torch_proj(aspect: f32) -> M4 {
@@ -724,12 +712,7 @@ fn make_torch_proj(aspect: f32) -> M4 {
     let near = 0.04f32;
     let far = 5.0f32;
     let q = far / (near - far);
-    [
-        [f / aspect.max(0.5), 0.0, 0.0, 0.0],
-        [0.0, f, 0.0, 0.0],
-        [0.0, 0.0, q, q * near],
-        [0.0, 0.0, -1.0, 0.0],
-    ]
+    [[f / aspect.max(0.5), 0.0, 0.0, 0.0], [0.0, f, 0.0, 0.0], [0.0, 0.0, q, q * near], [0.0, 0.0, -1.0, 0.0]]
 }
 
 struct FlashlightRenderer {
@@ -1068,13 +1051,10 @@ impl FlashlightRenderer {
         let equip_ease = 1.0 - (1.0 - equip_t).powi(3);
 
         // Brief button-press click impulse when switching modes (0.14 s).
-        let click_t = CLICK_EPOCH
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .map_or(0.0, |st| {
-                let s = now.saturating_duration_since(st).as_secs_f32();
-                if s < 0.14 { (1.0 - s / 0.14).powi(2) } else { 0.0 }
-            });
+        let click_t = CLICK_EPOCH.lock().unwrap_or_else(|e| e.into_inner()).map_or(0.0, |st| {
+            let s = now.saturating_duration_since(st).as_secs_f32();
+            if s < 0.14 { (1.0 - s / 0.14).powi(2) } else { 0.0 }
+        });
 
         // Natural breathing & walking sway.
         let bob_x = (self.walk_phase * 0.5).sin() * (0.003 + 0.008 * move_blend);
@@ -1084,9 +1064,33 @@ impl FlashlightRenderer {
 
         // Beam optics per mode: (tint_rgb, max_range, power, inner_in_deg, inner_out_deg, spill_in_deg, spill_out_deg, k_lin, k_quad, haze)
         let (tint_rgb, max_range, power, in_in, in_out, sp_in, sp_out, k_lin, k_quad, base_haze) = match mode {
-            BeamMode::Normal => ([0.97, 0.98, 1.00], 38.0f32, 1.28f32, 9.0f32, 19.0f32, 20.0f32, 48.0f32, 0.048f32, 0.013f32, 0.0060f32),
-            BeamMode::Turbo => ([0.92, 0.97, 1.00], 56.0f32, 1.85f32, 6.0f32, 12.5f32, 13.5f32, 38.0f32, 0.030f32, 0.0070f32, 0.0105f32),
-            BeamMode::Warm => ([1.00, 0.82, 0.54], 34.0f32, 1.24f32, 10.0f32, 21.0f32, 22.0f32, 50.0f32, 0.052f32, 0.015f32, 0.0075f32),
+            BeamMode::Normal => {
+                ([0.97, 0.98, 1.00], 38.0f32, 1.28f32, 9.0f32, 19.0f32, 20.0f32, 48.0f32, 0.048f32, 0.013f32, 0.0060f32)
+            }
+            BeamMode::Turbo => (
+                [0.92, 0.97, 1.00],
+                56.0f32,
+                1.85f32,
+                6.0f32,
+                12.5f32,
+                13.5f32,
+                38.0f32,
+                0.030f32,
+                0.0070f32,
+                0.0105f32,
+            ),
+            BeamMode::Warm => (
+                [1.00, 0.82, 0.54],
+                34.0f32,
+                1.24f32,
+                10.0f32,
+                21.0f32,
+                22.0f32,
+                50.0f32,
+                0.052f32,
+                0.015f32,
+                0.0075f32,
+            ),
         };
 
         // Strong & dramatic at night/dusk, still subtly visible if tested during daytime.
@@ -1206,11 +1210,8 @@ impl FlashlightRenderer {
                 context.ClearDepthStencilView(&dsv, D3D11_CLEAR_DEPTH.0 as u32, 1.0, 0);
                 let aspect = w as f32 / h.max(1) as f32;
                 let torch_proj = make_torch_proj(aspect);
-                let torch_pos = [
-                    0.195 + bob_x * 1.15,
-                    -0.145 - bob_y * 1.15 - (1.0 - equip_ease) * 0.16,
-                    -0.31 + click_t * 0.008,
-                ];
+                let torch_pos =
+                    [0.195 + bob_x * 1.15, -0.145 - bob_y * 1.15 - (1.0 - equip_ease) * 0.16, -0.31 + click_t * 0.008];
                 let torch_mv = make_torch_mv(
                     torch_pos,
                     0.18 + sway_yaw * 1.4,
@@ -1295,7 +1296,17 @@ unsafe fn render_passes_on_present(
         }
         let Some(rtv) = rtv else { return };
 
-        r.render_into_rtv(&context, &backbuffer, &bb_desc, &rtv, frame, first_person, beam_mode(), draw_beam, draw_torch);
+        r.render_into_rtv(
+            &context,
+            &backbuffer,
+            &bb_desc,
+            &rtv,
+            frame,
+            first_person,
+            beam_mode(),
+            draw_beam,
+            draw_torch,
+        );
     }
 }
 
@@ -1445,7 +1456,8 @@ mod tests {
             let depth_srv = depth_srv.unwrap();
 
             let mut renderer = FlashlightRenderer::new(&device).unwrap();
-            let proj: M4 = [[1.2, 0.0, 0.0, 0.0], [0.0, 1.2, 0.0, 0.0], [0.0, 0.0, 0.000125, 0.25], [0.0, 0.0, -1.0, 0.0]];
+            let proj: M4 =
+                [[1.2, 0.0, 0.0, 0.0], [0.0, 1.2, 0.0, 0.0], [0.0, 0.0, 0.000125, 0.25], [0.0, 0.0, -1.0, 0.0]];
             let frame = FlashlightRenderFrame {
                 proj,
                 depth_srv: &depth_srv,
@@ -1464,7 +1476,17 @@ mod tests {
             };
             // Ensure equip ease is fully raised for test.
             *EQUIP_EPOCH.lock().unwrap_or_else(|e| e.into_inner()) = None;
-            renderer.render_into_rtv(&context, &color_tex, &color_desc, &rtv, &frame, true, BeamMode::Normal, true, true);
+            renderer.render_into_rtv(
+                &context,
+                &color_tex,
+                &color_desc,
+                &rtv,
+                &frame,
+                true,
+                BeamMode::Normal,
+                true,
+                true,
+            );
 
             let mut staging = None;
             device
@@ -1490,7 +1512,7 @@ mod tests {
                 [bytes[off], bytes[off + 1], bytes[off + 2], bytes[off + 3]]
             };
             let center_wall = px(32, 32); // BGRA: should be strongly lit red (R >> original 20)
-            let sky_corner = px(2, 2);    // BGRA: far outside cone + sky -> unchanged (~[5, 5, 20])
+            let sky_corner = px(2, 2); // BGRA: far outside cone + sky -> unchanged (~[5, 5, 20])
             context.Unmap(&staging, 0);
 
             assert!(

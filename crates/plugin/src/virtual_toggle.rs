@@ -11,8 +11,8 @@
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, VK_MENU,
-    INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_SCANCODE, SendInput, VIRTUAL_KEY,
+    GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_SCANCODE, SendInput,
+    VIRTUAL_KEY, VK_MENU,
 };
 
 use crate::log;
@@ -84,7 +84,8 @@ pub fn on_present(frame: u64) {
     // `heartbeat`; comparing against `frame` made `in_cab` go permanently false after a few minutes, blocking F2
     // and preventing the player from getting out of the truck (owner 2026-11-22).
     let heartbeat = plugin.heartbeat.load(Ordering::Relaxed);
-    let in_cab = heartbeat.saturating_sub(plugin.cab_frame.load(Ordering::Relaxed)) <= CAB_LATELY && !crate::character::walking();
+    let in_cab = heartbeat.saturating_sub(plugin.cab_frame.load(Ordering::Relaxed)) <= CAB_LATELY
+        && !crate::character::walking();
     // Paused (the game's menu): nothing pressed, left as they are till the game goes on.
     if crate::telemetry::paused() {
         return;
@@ -111,8 +112,9 @@ pub fn on_present(frame: u64) {
     let since = frame.saturating_sub(pressed);
     let settle_max = if getting_out { 35 } else { SETTLE };
     let settle_change = if getting_out { 10 } else { 20 };
-    let settled =
-        pressed == 0 || since >= settle_max || (since >= settle_change && counted != COUNT_AT_PRESS.load(Ordering::Relaxed));
+    let settled = pressed == 0
+        || since >= settle_max
+        || (since >= settle_change && counted != COUNT_AT_PRESS.load(Ordering::Relaxed));
     SETTLED.store(settled, Ordering::Relaxed);
     if !settled {
         return;
@@ -147,7 +149,13 @@ pub fn on_present(frame: u64) {
     }
     log!(
         "retrovisor: F2 pressed ({}; {counted} virtual mirrors on, {target} wanted, press {presses})",
-        if !wanted { "off, out of reverse" } else if always { "both on, one or both shown" } else { "both on for reversing" }
+        if !wanted {
+            "off, out of reverse"
+        } else if always {
+            "both on, one or both shown"
+        } else {
+            "both on for reversing"
+        }
     );
     PRESSED_AT.store(frame, Ordering::Relaxed);
     COUNT_AT_PRESS.store(counted, Ordering::Relaxed);

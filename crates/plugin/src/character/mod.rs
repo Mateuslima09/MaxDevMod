@@ -89,7 +89,6 @@ const HOLD_TO_LEAVE: std::time::Duration = std::time::Duration::from_secs(2);
 const STOPPED: f32 = 0.2;
 const MOVING: f32 = 1.0;
 
-
 struct Walking {
     /// Measurements for the walk's timing, in the log only (`meter`: TRANSICOES.md 7.7, test B).
     meter: meter::Meter,
@@ -283,7 +282,8 @@ fn pulled_in(walking: &mut Walking, pivot: [f64; 3], full: [f64; 3], dt: f32) ->
         _ => 1.0,
     };
     let reach = walking.camera_reach.max(nearest);
-    walking.camera_reach = if allowed < reach { allowed } else { (reach + CAMERA_BACK * f64::from(dt) / length).min(allowed) };
+    walking.camera_reach =
+        if allowed < reach { allowed } else { (reach + CAMERA_BACK * f64::from(dt) / length).min(allowed) };
     let r = walking.camera_reach;
     [pivot[0] + d[0] * r, pivot[1] + d[1] * r, pivot[2] + d[2] * r]
 }
@@ -457,8 +457,7 @@ pub fn on_frame_end() {
         crate::input::newly_down(&WAS_FLASHLIGHT, really_down(VIRTUAL_KEY(virtual_key(FLASHLIGHT_KEY))))
             && shown
             && FLASHLIGHT_ON;
-    let wash_pressed =
-        crate::input::newly_down(&WAS_WASH, really_down(VIRTUAL_KEY(virtual_key(WASH_KEY)))) && shown;
+    let wash_pressed = crate::input::newly_down(&WAS_WASH, really_down(VIRTUAL_KEY(virtual_key(WASH_KEY)))) && shown;
     let hints_key = crate::bridge::get().map_or(0, |b| b.host.character_hints_key.load(Ordering::Acquire));
     let hints_down = hints_key != 0 && really_down(VIRTUAL_KEY(hints_key as u16)) && shown;
     if crate::input::newly_down(&WAS_HINTS, hints_down) {
@@ -784,7 +783,6 @@ pub fn on_frame_end() {
 pub fn language() -> &'static str {
     notice::language()
 }
-
 
 /// When the plugin is unloaded (on the game's main thread): walking stops.
 pub fn shutdown() {
@@ -1158,14 +1156,12 @@ unsafe fn thin_capsule(physics: &Physics, camera: *mut u8, body: *mut u8, system
             return Err("the game made no shape");
         }
         let shape_vtable = read::<usize>(thin as usize).ok_or("no shape vtable")?;
-        let set: SetShapeLayer = std::mem::transmute(
-            read::<usize>(shape_vtable + physics.shape_layer_slot).ok_or("no shape layer setter")?,
-        );
+        let set: SetShapeLayer =
+            std::mem::transmute(read::<usize>(shape_vtable + physics.shape_layer_slot).ok_or("no shape layer setter")?);
         set(thin, BODY_LAYER);
         let system_vtable = read::<usize>(system as usize).ok_or("no system vtable")?;
-        let destroy: DestroyShape = std::mem::transmute(
-            read::<usize>(system_vtable + physics.destroy_shape_slot).ok_or("no shape destroyer")?,
-        );
+        let destroy: DestroyShape =
+            std::mem::transmute(read::<usize>(system_vtable + physics.destroy_shape_slot).ok_or("no shape destroyer")?);
         destroy(system, old as *mut u8);
         slot.write_unaligned(thin as usize);
         log!(
@@ -2302,7 +2298,6 @@ fn stop(state: &mut State, why: &str, to_cab: bool) {
     }
     log!("character: stopped walking ({why})");
 }
-
 
 #[cfg(test)]
 mod tests {

@@ -35,7 +35,11 @@ fn text(at: usize, max: usize) -> Option<String> {
 
 /// The text a pointer at `at` leads to.
 fn text_ptr(at: usize) -> String {
-    safe_read::<usize>(at).filter(|&p| valid_ptr(p)).and_then(|p| text(p, 256)).unwrap_or_default().replace(['\t', '\n'], " ")
+    safe_read::<usize>(at)
+        .filter(|&p| valid_ptr(p))
+        .and_then(|p| text(p, 256))
+        .unwrap_or_default()
+        .replace(['\t', '\n'], " ")
 }
 
 /// Texts found in the first 0x300 bytes at `p` and one pointer further in (lane names and the like).
@@ -86,17 +90,37 @@ fn token_text(value: u64) -> String {
 
 /// Writes the map: `nodes` the node table (pointers), `index` a node pointer's place in it, `items` each item
 /// with the nodes leading to it. Returns the file's text and a one-line summary.
-pub fn write(nodes: &[usize], index: &HashMap<usize, usize>, items: &HashMap<usize, Vec<usize>>) -> (String, String, String) {
+pub fn write(
+    nodes: &[usize],
+    index: &HashMap<usize, usize>,
+    items: &HashMap<usize, Vec<usize>>,
+) -> (String, String, String) {
     let mut out = String::with_capacity(nodes.len() * 120);
     let _ = writeln!(out, "# MaxDevMod mapa vivo 1");
-    let uid_of: HashMap<usize, u64> = nodes.iter().filter_map(|&n| safe_read::<u64>(n + 0x30).map(|u| (n, u))).collect();
-    let uids = |list: &[usize]| list.iter().filter_map(|n| uid_of.get(n)).map(u64::to_string).collect::<Vec<_>>().join(",");
+    let uid_of: HashMap<usize, u64> =
+        nodes.iter().filter_map(|&n| safe_read::<u64>(n + 0x30).map(|u| (n, u))).collect();
+    let uids =
+        |list: &[usize]| list.iter().filter_map(|n| uid_of.get(n)).map(u64::to_string).collect::<Vec<_>>().join(",");
 
     for &n in nodes {
-        let (Some(p), Some(r), Some(&uid)) = (safe_read::<[i32; 3]>(n), safe_read::<[f32; 4]>(n + 0x10), uid_of.get(&n)) else { continue };
+        let (Some(p), Some(r), Some(&uid)) =
+            (safe_read::<[i32; 3]>(n), safe_read::<[f32; 4]>(n + 0x10), uid_of.get(&n))
+        else {
+            continue;
+        };
         let m = |v: i32| v as f64 / 256.0;
         let (f0, f1) = (safe_read::<u32>(n + 0x0c).unwrap_or(0), safe_read::<u32>(n + 0x38).unwrap_or(0));
-        let _ = writeln!(out, "N\t{uid}\t{:.3}\t{:.3}\t{:.3}\t{}\t{}\t{}\t{}\t{f0:x}\t{f1:x}", m(p[0]), m(p[1]), m(p[2]), r[0], r[1], r[2], r[3]);
+        let _ = writeln!(
+            out,
+            "N\t{uid}\t{:.3}\t{:.3}\t{:.3}\t{}\t{}\t{}\t{}\t{f0:x}\t{f1:x}",
+            m(p[0]),
+            m(p[1]),
+            m(p[2]),
+            r[0],
+            r[1],
+            r[2],
+            r[3]
+        );
     }
 
     let mut sorted: Vec<usize> = items.keys().copied().collect();
@@ -114,12 +138,28 @@ pub fn write(nodes: &[usize], index: &HashMap<usize, usize>, items: &HashMap<usi
         let next = looks.len();
         let li = *looks.entry(look).or_insert_with(|| {
             let strings = texts_in(look);
-            let _ = writeln!(out, "L\t{next}\t{}\t{}\t{}", text_ptr(look + 0x18), text_ptr(look + 0x160), strings.join("\t"));
+            let _ = writeln!(
+                out,
+                "L\t{next}\t{}\t{}\t{}",
+                text_ptr(look + 0x18),
+                text_ptr(look + 0x160),
+                strings.join("\t")
+            );
             next
         });
         // The start is the node whose item ahead (`+0x20`) the road is.
-        let (start, end) = if safe_read::<usize>(b + 0x20) == Some(it) && safe_read::<usize>(a + 0x20) != Some(it) { (b, a) } else { (a, b) };
-        let _ = writeln!(out, "R\t{}\t{li}\t{}\t{}", item_uid(it), uid_of.get(&start).unwrap_or(&0), uid_of.get(&end).unwrap_or(&0));
+        let (start, end) = if safe_read::<usize>(b + 0x20) == Some(it) && safe_read::<usize>(a + 0x20) != Some(it) {
+            (b, a)
+        } else {
+            (a, b)
+        };
+        let _ = writeln!(
+            out,
+            "R\t{}\t{li}\t{}\t{}",
+            item_uid(it),
+            uid_of.get(&start).unwrap_or(&0),
+            uid_of.get(&end).unwrap_or(&0)
+        );
         counts[0] += 1;
     }
 
@@ -157,7 +197,13 @@ pub fn write(nodes: &[usize], index: &HashMap<usize, usize>, items: &HashMap<usi
         let Some(city) = safe_read::<usize>(it + 0x48).filter(|&p| valid_ptr(p)) else { continue };
         let [w, h] = safe_read::<[f32; 2]>(it + 0x50).unwrap_or([0.0, 0.0]);
         let node = node_at(it + 0x58).and_then(|n| uid_of.get(&n)).copied().unwrap_or(0);
-        let _ = writeln!(out, "C\t{}\t{}\t{}\t{w}\t{h}\t{node}", item_uid(it), text_ptr(city + 0x18), text_ptr(city + 0x38));
+        let _ = writeln!(
+            out,
+            "C\t{}\t{}\t{}\t{w}\t{h}\t{node}",
+            item_uid(it),
+            text_ptr(city + 0x18),
+            text_ptr(city + 0x38)
+        );
         counts[2] += 1;
     }
 
@@ -172,7 +218,14 @@ pub fn write(nodes: &[usize], index: &HashMap<usize, usize>, items: &HashMap<usi
             .filter(|&p| valid_ptr(p))
             .map(|p| text_ptr(p + 0x18))
             .unwrap_or_default();
-        let _ = writeln!(out, "E\t{}\t{}\t{}\t{name}\t{}", item_uid(it), token_text(city), token_text(company), uids(&array_nodes(it + 0x68, index)));
+        let _ = writeln!(
+            out,
+            "E\t{}\t{}\t{}\t{name}\t{}",
+            item_uid(it),
+            token_text(city),
+            token_text(company),
+            uids(&array_nodes(it + 0x68, index))
+        );
         counts[3] += 1;
     }
 
@@ -229,7 +282,9 @@ pub fn write(nodes: &[usize], index: &HashMap<usize, usize>, items: &HashMap<usi
     let mut looked: HashMap<usize, Vec<String>> = HashMap::new();
     for &it in sorted.iter().filter(|&&it| kind(it) == 36) {
         // `items` names nodes by their place in the table.
-        let Some(node) = items.get(&it).and_then(|list| list.first()).and_then(|&i| nodes.get(i)).copied() else { continue };
+        let Some(node) = items.get(&it).and_then(|list| list.first()).and_then(|&i| nodes.get(i)).copied() else {
+            continue;
+        };
         let mut b = vec![0u8; 0x100];
         let got = safe_read_bytes(it + 0x48, &mut b).unwrap_or(0);
         let mut texts: Vec<String> = Vec::new();
@@ -240,7 +295,10 @@ pub fn write(nodes: &[usize], index: &HashMap<usize, usize>, items: &HashMap<usi
             }
             let found = looked.entry(q).or_insert_with(|| match text(q, 256) {
                 Some(t) => vec![t.replace(['\t', '\n'], " ")],
-                None => texts_in(q).into_iter().map(|t| t.split_once('=').map_or(t.clone(), |(_, v)| v.to_owned())).collect(),
+                None => texts_in(q)
+                    .into_iter()
+                    .map(|t| t.split_once('=').map_or(t.clone(), |(_, v)| v.to_owned()))
+                    .collect(),
             });
             for t in found.iter() {
                 if !texts.contains(t) {
@@ -302,7 +360,9 @@ pub fn write(nodes: &[usize], index: &HashMap<usize, usize>, items: &HashMap<usi
 /// Brazilian map mod's.
 fn maybe_camera(text: &str) -> bool {
     let t = text.to_ascii_lowercase();
-    ["camera", "radar", "speedcam", "lombada", "fiscaliza", "pardal", "fotossensor", "velocidade"].iter().any(|w| t.contains(w))
+    ["camera", "radar", "speedcam", "lombada", "fiscaliza", "pardal", "fotossensor", "velocidade"]
+        .iter()
+        .any(|w| t.contains(w))
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -316,7 +376,16 @@ fn hex(bytes: &[u8]) -> String {
 /// `len` bytes at `p` as hex, and, `depth` levels further, each heap object it points to (an array, a pointer
 /// followed by a count: its elements, up to 0x800 bytes). An object already written is named, not written again.
 #[allow(clippy::too_many_arguments)]
-fn tree(raw: &mut String, model: usize, path: &str, p: usize, len: usize, depth: u32, seen: &mut std::collections::HashSet<usize>, nodes: &HashMap<usize, usize>) {
+fn tree(
+    raw: &mut String,
+    model: usize,
+    path: &str,
+    p: usize,
+    len: usize,
+    depth: u32,
+    seen: &mut std::collections::HashSet<usize>,
+    nodes: &HashMap<usize, usize>,
+) {
     if !seen.insert(p) {
         let _ = writeln!(raw, "Y\t{model}\t{path}\t{p:x}\t=");
         return;

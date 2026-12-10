@@ -355,15 +355,19 @@ fn brake_sounds() {
     let Some(bridge) = bridge::get().filter(|_| bridge::host_alive()) else { return };
     let Some(t) = bridge.plugin.telemetry.read().filter(|t| !t.paused) else { return };
     let said = bridge.host.brake_sound.load(Ordering::Acquire);
-    let (squeal, warning) =
-        if said & 0x1_0000 != 0 { ((said & 0xff) as f32 / 100.0, ((said >> 8) & 0xff) as f32 / 100.0) } else { (0.7, 0.7) };
+    let (squeal, warning) = if said & 0x1_0000 != 0 {
+        ((said & 0xff) as f32 / 100.0, ((said >> 8) & 0xff) as f32 / 100.0)
+    } else {
+        (0.7, 0.7)
+    };
     let strength = brake_strength();
     let chosen = f32::from_bits(bridge.host.brake_alarm.load(Ordering::Acquire));
     let alarm = if chosen.is_finite() && chosen > 0.0 { chosen } else { westplay_shared::BRAKE_ALARM_STRENGTH };
     let least = strength <= alarm;
     // The grinding braking from orange to red (about 320 °C).
     // As the app says (the hottest disc, later with a cooler one beside it); an app that hasn't said, by the brake left.
-    let hot = if said & 0x1_0000 != 0 { said & 0x2_0000 != 0 } else { strength <= westplay_shared::BRAKE_SQUEAL_STRENGTH };
+    let hot =
+        if said & 0x1_0000 != 0 { said & 0x2_0000 != 0 } else { strength <= westplay_shared::BRAKE_SQUEAL_STRENGTH };
     let due = |until: Option<Instant>| until.is_none_or(|until| now >= until);
     if least && warning > 0.0 && due(sounds.warning_until) {
         let lasts = crate::character::brake_sound(crate::character::BrakeSound::Warning, warning);

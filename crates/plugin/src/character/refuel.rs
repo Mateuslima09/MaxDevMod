@@ -153,9 +153,7 @@ enum Say {
 impl Say {
     fn icon(self) -> i32 {
         match self {
-            Say::EnteredMode | Say::Filled(_) | Say::Full(_) | Say::Paid(_) | Say::PressToEnter => {
-                notice::ANNOUNCEMENT
-            }
+            Say::EnteredMode | Say::Filled(_) | Say::Full(_) | Say::Paid(_) | Say::PressToEnter => notice::ANNOUNCEMENT,
             _ => notice::ALERT,
         }
     }
@@ -198,9 +196,7 @@ impl Say {
             ("pt", Say::EnteredMode) => {
                 "Modo abastecimento: segure Enter para abastecer · aperte E para sair".to_owned()
             }
-            ("es", Say::EnteredMode) => {
-                "Modo repostaje: mantén Enter para repostar · pulsa E para salir".to_owned()
-            }
+            ("es", Say::EnteredMode) => "Modo repostaje: mantén Enter para repostar · pulsa E para salir".to_owned(),
             (_, Say::EnteredMode) => "Refuelling mode: hold Enter to pump · press E to exit".to_owned(),
             ("pt", Say::Paid(total)) => format!("Pago: {}", money(total)),
             ("es", Say::Paid(total)) => format!("Pagado: {}", money(total)),
@@ -498,11 +494,7 @@ const GRIP_AHEAD: std::ops::RangeInclusive<f64> = 0.32..=0.6;
 pub(super) fn nozzle() -> Option<(f32, f64, bool)> {
     let yaw = f32::from_bits(NOZZLE_YAW.load(Ordering::Acquire));
     (!yaw.is_nan()).then(|| {
-        (
-            yaw,
-            f64::from(f32::from_bits(NOZZLE_AHEAD.load(Ordering::Acquire))),
-            NOZZLE_PUMPING.load(Ordering::Acquire),
-        )
+        (yaw, f64::from(f32::from_bits(NOZZLE_AHEAD.load(Ordering::Acquire))), NOZZLE_PUMPING.load(Ordering::Acquire))
     })
 }
 
@@ -540,12 +532,7 @@ pub(super) fn in_mode(state: &State) -> bool {
 
 /// Primary virtual key for `activate` (defaults to Enter `0x0D`) for the HUD key hints bar.
 pub(super) fn activate_vk(state: &State) -> u32 {
-    state
-        .refuel
-        .as_ref()
-        .and_then(|refuel| refuel.keys.first().copied())
-        .filter(|&k| k != 0)
-        .unwrap_or(0x0D)
+    state.refuel.as_ref().and_then(|refuel| refuel.keys.first().copied()).filter(|&k| k != 0).unwrap_or(0x0D)
 }
 
 /// Floating payment speech bubble target above the attendant, when a fuel bill is pending payment on foot:
@@ -830,9 +817,7 @@ pub(super) unsafe fn frame(state: &mut State) {
         }
     }
     // Active Refuelling Mode: keep player standing by the tank; hold Enter to pump, release Enter to pause.
-    if !exit_mode
-        && let Some(session) = refuel.session.as_mut()
-    {
+    if !exit_mode && let Some(session) = refuel.session.as_mut() {
         super::HELD_STILL.store(true, Ordering::Release);
         // Complete the initial live-price probe as soon as Prism3D reports the station's price
         // (typically 1-2 frames) or after the short timeout, then zero the session counter.
@@ -916,9 +901,7 @@ pub(super) unsafe fn frame(state: &mut State) {
             }
         }
     }
-    if exit_mode
-        && let Some(session) = refuel.session.take()
-    {
+    if exit_mode && let Some(session) = refuel.session.take() {
         crate::commands::hold(crate::commands::ACTIVATE, false);
         super::HELD_STILL.store(false, Ordering::Release);
         set_nozzle(None, false);
@@ -1018,7 +1001,9 @@ pub(super) unsafe fn frame(state: &mut State) {
     }
     // Back in the cab with it owed: said so (once each time).
     let on_foot_now = on_foot.is_some();
-    if refuel.was_on_foot && !on_foot_now && to_say.is_none()
+    if refuel.was_on_foot
+        && !on_foot_now
+        && to_say.is_none()
         && let Some(bill) = refuel.bill.as_ref()
     {
         to_say = Some(Say::StillOwed(bill.total));

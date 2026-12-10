@@ -178,7 +178,6 @@ pub(super) struct Person {
 // SAFETY: used only on the game's main thread.
 unsafe impl Send for Person {}
 
-
 // Animation timing descriptors and character profiles live in character::animation (MAXDEV LIFE).
 pub(super) use super::animation::*;
 
