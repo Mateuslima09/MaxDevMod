@@ -60,6 +60,9 @@ async function doGitHub() {
   });
   if (!resposta.ok) throw new Error(`GitHub ${resposta.status}`);
   const releases = (await resposta.json()).filter((r) => !r.draft && !r.prerelease);
+  // A mais nova primeiro, pela data de publicação: o GitHub ordena pela data do commit da tag, e as tags do Launcher
+  // saem do mesmo commit (2026-12-09: o site ficou na 0.4.1 com a 0.4.3 publicada).
+  releases.sort((a, b) => Date.parse(b.published_at) - Date.parse(a.published_at));
   const info = { mod: null, launcher: null, instalador: null };
   for (const r of releases) {
     const launcher = r.assets.find((a) => /launcher/i.test(a.name) && /\.exe$/i.test(a.name));

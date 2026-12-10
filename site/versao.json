@@ -1,6 +1,11 @@
 {
   "mod": "2.5.3",
-  "launcher": { "versao": "0.3.0", "url": null, "tamanho": null, "data": null },
+  "launcher": {
+    "versao": "0.4.3",
+    "url": "https://github.com/Mateuslima09/MaxDevMod/releases/download/launcher-v0.4.3/MaxDevMod.Launcher_0.4.3_x64-setup.exe",
+    "tamanho": 51167986,
+    "data": "2026-12-10T02:09:47Z"
+  },
   "instalador": {
     "url": "https://github.com/Mateuslima09/MaxDevMod/releases/download/v2.5.3/MaxDevMod_2.5.3_x64-setup.exe",
     "tamanho": 58076281,
