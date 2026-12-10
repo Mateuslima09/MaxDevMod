@@ -141,9 +141,13 @@ if ($Acao -eq 'instalar') {
         # Etapa 4 em diante: o plugin no jogo não muda (fica o que está lá, igual ao da pasta do app). Só o app (agora
         # por cima do motor) e o Launcher, que leva o motor dentro.
         Write-Host 'Instalando o app (com o motor) e o MaxDevMod Launcher...'
-        Copy-Item $exe (Join-Path $app 'westplay.exe') -Force
-        if (Test-Path $uiDestino) { Remove-Item $uiDestino -Recurse -Force }
-        Copy-Item $ui $uiDestino -Recurse
+        # O programa antigo (westplay.exe na pasta do app) só é atualizado se ainda existir: em 2026-12-09 ele foi
+        # guardado em MaxDevMod-backups\2026-12-09-programa-antigo, e o Launcher já leva o motor dentro.
+        if (Test-Path $app) {
+            Copy-Item $exe (Join-Path $app 'westplay.exe') -Force
+            if (Test-Path $uiDestino) { Remove-Item $uiDestino -Recurse -Force }
+            Copy-Item $ui $uiDestino -Recurse
+        }
         $launcherExe = Join-Path $raiz 'target\release\maxdev-launcher.exe'
         if (-not (Test-Path $launcherExe)) { throw "Falta compilar: $launcherExe" }
         New-Item -ItemType Directory -Force $prog | Out-Null
@@ -214,7 +218,8 @@ if ($Acao -eq 'instalar') {
         if (Test-Path $marca) { [IO.File]::WriteAllText($marca, $instalado) }
     }
     # Guarda só os 3 backups mais novos (o dono pediu, 2026-12-03: 29 backups ocupavam 59 GB do SSD).
-    Get-ChildItem $backups -Directory -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -SkipLast 3 |
+    # Só os backups deste script (*-etapa-*): os guardados à mão (programa-antigo, antes-do-teste...) ficam.
+    Get-ChildItem $backups -Directory -Filter '*-etapa-*' -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -SkipLast 3 |
         ForEach-Object { Remove-Item $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }
     Write-Host "Etapa $Etapa instalada. Backup: $destino"
 } else {
