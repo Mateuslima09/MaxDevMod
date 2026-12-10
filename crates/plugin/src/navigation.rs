@@ -145,7 +145,14 @@ pub unsafe fn route_to_job_company(company_item: *mut u8) -> bool {
         let empty = List { allocator, data: std::ptr::null(), count: 0, capacity: 0 };
         let route = [target];
         let route_list = List { allocator, data: route.as_ptr(), count: 1, capacity: 1 };
-        (game.set_targets)(navigator, 1, &empty, &route_list, navigator.add(lists.avoid) as *const List, &empty);
+        (game.set_targets)(
+            navigator,
+            1,
+            &empty,
+            &route_list,
+            navigator.add(lists.avoid) as *const List,
+            &empty,
+        );
         log!(
             "job_market: plotted native GPS route to pickup company (prev_mode={cur_mode}, prev_targets={cur_route_count}, kind={kind}, node={:#x})",
             node_of(&target),

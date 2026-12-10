@@ -9,16 +9,16 @@ use std::ffi::c_void;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{COLORREF, RECT, SIZE};
 use windows::Win32::Graphics::Direct3D11::{ID3D11Device, ID3D11ShaderResourceView};
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT;
 use windows::Win32::Graphics::Dxgi::IDXGISwapChain;
 use windows::Win32::Graphics::Gdi::{
-    ANTIALIASED_QUALITY, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CLIP_DEFAULT_PRECIS, CreateCompatibleDC,
-    CreateDIBSection, CreateFontW, CreateSolidBrush, DEFAULT_CHARSET, DIB_RGB_COLORS, DeleteDC, DeleteObject, FW_BOLD,
-    FW_MEDIUM, FW_SEMIBOLD, FillRect, GdiFlush, GetTextExtentPoint32W, HFONT, HGDIOBJ, OUT_DEFAULT_PRECIS,
-    SelectObject, SetBkMode, SetTextColor, TRANSPARENT, TextOutW,
+    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, CreateFontW, CreateSolidBrush,
+    DIB_RGB_COLORS, DeleteDC, DeleteObject, FW_BOLD, FW_MEDIUM, FW_SEMIBOLD, FillRect, GdiFlush, HFONT, HGDIOBJ,
+    OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, ANTIALIASED_QUALITY, SelectObject, SetBkMode,
+    SetTextColor, TRANSPARENT, TextOutW, GetTextExtentPoint32W,
 };
+use windows::Win32::Foundation::{COLORREF, RECT, SIZE};
 use windows::core::{Interface, w};
 
 use crate::handset::Quad;
@@ -188,13 +188,7 @@ fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().collect()
 }
 
-fn paint_card(
-    kind: TransitionKind,
-    progress: f32,
-    alpha: u8,
-    scale: f32,
-    language: &str,
-) -> Option<(u32, u32, Vec<u8>)> {
+fn paint_card(kind: TransitionKind, progress: f32, alpha: u8, scale: f32, language: &str) -> Option<(u32, u32, Vec<u8>)> {
     let w = (540.0 * scale).round() as i32;
     let h = (168.0 * scale).round() as i32;
     let (kicker, title, subtitle) = match (language, kind) {
@@ -203,57 +197,83 @@ fn paint_card(
             "Aguardando liberação do caminhão...",
             "Carregando veículo da empresa e cenário",
         ),
-        ("pt", TransitionKind::QuickCancel) => {
-            ("MAXDEVMOD  ·  FRETE RÁPIDO", "Retornando ao seu caminhão...", "Preparando seu veículo na estrada")
-        }
-        ("pt", TransitionKind::TruckSwap) => {
-            ("MAXDEVMOD  ·  MINHA FROTA", "Trocando de caminhão...", "Preparando veículo da garagem e cabine")
-        }
-        ("pt", TransitionKind::TrailerAttach) => {
-            ("MAXDEVMOD  ·  GARAGEM DE CARRETAS", "Preparando sua carreta...", "Acoplando implemento ao caminhão")
-        }
-        ("pt", TransitionKind::TrailerStore) => {
-            ("MAXDEVMOD  ·  GARAGEM DE CARRETAS", "Guardando carreta na garagem...", "Liberando engate do caminhão")
-        }
+        ("pt", TransitionKind::QuickCancel) => (
+            "MAXDEVMOD  ·  FRETE RÁPIDO",
+            "Retornando ao seu caminhão...",
+            "Preparando seu veículo na estrada",
+        ),
+        ("pt", TransitionKind::TruckSwap) => (
+            "MAXDEVMOD  ·  MINHA FROTA",
+            "Trocando de caminhão...",
+            "Preparando veículo da garagem e cabine",
+        ),
+        ("pt", TransitionKind::TrailerAttach) => (
+            "MAXDEVMOD  ·  GARAGEM DE CARRETAS",
+            "Preparando sua carreta...",
+            "Acoplando implemento ao caminhão",
+        ),
+        ("pt", TransitionKind::TrailerStore) => (
+            "MAXDEVMOD  ·  GARAGEM DE CARRETAS",
+            "Guardando carreta na garagem...",
+            "Liberando engate do caminhão",
+        ),
         ("es", TransitionKind::QuickAccept) => (
             "MAXDEVMOD  ·  TRABAJO RÁPIDO",
             "Esperando liberación del camión...",
             "Cargando vehículo de la empresa y mapa",
         ),
-        ("es", TransitionKind::QuickCancel) => {
-            ("MAXDEVMOD  ·  TRABAJO RÁPIDO", "Volviendo a tu camión...", "Preparando tu vehículo en carretera")
-        }
-        ("es", TransitionKind::TruckSwap) => {
-            ("MAXDEVMOD  ·  MI FLOTA", "Cambiando de camión...", "Preparando vehículo del garaje y cabina")
-        }
-        ("es", TransitionKind::TrailerAttach) => {
-            ("MAXDEVMOD  ·  REMOLQUES", "Preparando tu remolque...", "Acoplando remolque al camión")
-        }
-        ("es", TransitionKind::TrailerStore) => {
-            ("MAXDEVMOD  ·  REMOLQUES", "Guardando remolque en el garaje...", "Desacoplando del camión")
-        }
-        (_, TransitionKind::QuickAccept) => {
-            ("MAXDEVMOD  ·  QUICK JOB", "Waiting for truck clearance...", "Loading company vehicle and world scenery")
-        }
-        (_, TransitionKind::QuickCancel) => {
-            ("MAXDEVMOD  ·  QUICK JOB", "Returning to your truck...", "Restoring your vehicle on the road")
-        }
-        (_, TransitionKind::TruckSwap) => {
-            ("MAXDEVMOD  ·  MY FLEET", "Switching trucks...", "Preparing your garage truck and cabin")
-        }
-        (_, TransitionKind::TrailerAttach) => {
-            ("MAXDEVMOD  ·  TRAILER MANAGER", "Preparing your trailer...", "Coupling trailer to your truck")
-        }
-        (_, TransitionKind::TrailerStore) => {
-            ("MAXDEVMOD  ·  TRAILER MANAGER", "Storing trailer in garage...", "Detaching trailer from your truck")
-        }
+        ("es", TransitionKind::QuickCancel) => (
+            "MAXDEVMOD  ·  TRABAJO RÁPIDO",
+            "Volviendo a tu camión...",
+            "Preparando tu vehículo en carretera",
+        ),
+        ("es", TransitionKind::TruckSwap) => (
+            "MAXDEVMOD  ·  MI FLOTA",
+            "Cambiando de camión...",
+            "Preparando vehículo del garaje y cabina",
+        ),
+        ("es", TransitionKind::TrailerAttach) => (
+            "MAXDEVMOD  ·  REMOLQUES",
+            "Preparando tu remolque...",
+            "Acoplando remolque al camión",
+        ),
+        ("es", TransitionKind::TrailerStore) => (
+            "MAXDEVMOD  ·  REMOLQUES",
+            "Guardando remolque en el garaje...",
+            "Desacoplando del camión",
+        ),
+        (_, TransitionKind::QuickAccept) => (
+            "MAXDEVMOD  ·  QUICK JOB",
+            "Waiting for truck clearance...",
+            "Loading company vehicle and world scenery",
+        ),
+        (_, TransitionKind::QuickCancel) => (
+            "MAXDEVMOD  ·  QUICK JOB",
+            "Returning to your truck...",
+            "Restoring your vehicle on the road",
+        ),
+        (_, TransitionKind::TruckSwap) => (
+            "MAXDEVMOD  ·  MY FLEET",
+            "Switching trucks...",
+            "Preparing your garage truck and cabin",
+        ),
+        (_, TransitionKind::TrailerAttach) => (
+            "MAXDEVMOD  ·  TRAILER MANAGER",
+            "Preparing your trailer...",
+            "Coupling trailer to your truck",
+        ),
+        (_, TransitionKind::TrailerStore) => (
+            "MAXDEVMOD  ·  TRAILER MANAGER",
+            "Storing trailer in garage...",
+            "Detaching trailer from your truck",
+        ),
     };
     // Distinct accent palette per transition kind (BGR format for Win32 COLORREF).
     let (accent_bar, kicker_color, border_color) = match kind {
         TransitionKind::QuickAccept | TransitionKind::QuickCancel => (0x0035_39E5, 0x0048_4AE5, 0x0026_2022), // Crimson red
-        TransitionKind::TruckSwap => (0x00FF_840A, 0x00FF_A23A, 0x0032_2418), // iOS Blue
-        TransitionKind::TrailerAttach => (0x000B_9EF5, 0x002C_B8FB, 0x001E_2630), // Amber gold
-        TransitionKind::TrailerStore => (0x005E_C522, 0x007A_DE4A, 0x001E_2C22), // Emerald green
+        TransitionKind::TruckSwap => (0x00FF_840A, 0x00FF_A23A, 0x0032_2418),                                 // iOS Blue
+        TransitionKind::TrailerAttach => (0x000B_9EF5, 0x002C_B8FB, 0x001E_2630),                             // Amber gold
+        TransitionKind::TrailerStore => (0x005E_C522, 0x007A_DE4A, 0x001E_2C22),                              // Emerald green
     };
 
     // SAFETY: local GDI objects cleaned up before returning.

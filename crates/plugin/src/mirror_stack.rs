@@ -45,13 +45,7 @@ pub fn on_mirror(count: u64) {
             let _ = writeln!(text, "\n== {n}: {at:#x} (fora do jogo)");
             continue;
         };
-        let _ = writeln!(
-            text,
-            "\n== {n}: retorno +{:#x}, função +{:#x} (+{:#x} dentro dela)",
-            at - base,
-            start - base,
-            at - start
-        );
+        let _ = writeln!(text, "\n== {n}: retorno +{:#x}, função +{:#x} (+{:#x} dentro dela)", at - base, start - base, at - start);
         let from = start.max(at.saturating_sub(BEFORE));
         if let Some(code) = image.code_at(from, at + 16 - from) {
             let _ = writeln!(text, "codigo desde +{:#x}:", from - base);
@@ -63,13 +57,10 @@ pub fn on_mirror(count: u64) {
     }
     let dir = crate::log::log_dir().join("retrovisor");
     let file = dir.join(format!("pilha-{number}.txt"));
-    let _ =
-        std::thread::Builder::new().name("westplay-mirror-stack".into()).spawn(move || match std::fs::create_dir_all(
-            &dir,
-        )
-        .and_then(|_| std::fs::write(&file, text))
-        {
+    let _ = std::thread::Builder::new().name("westplay-mirror-stack".into()).spawn(move || {
+        match std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&file, text)) {
             Ok(()) => log!("retrovisor: the mirror's call stack saved in {}", file.display()),
             Err(e) => log!("retrovisor: the mirror's call stack not saved: {e}"),
-        });
+        }
+    });
 }

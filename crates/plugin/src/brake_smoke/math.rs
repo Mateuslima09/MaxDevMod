@@ -139,6 +139,8 @@ pub(super) fn segment_distance_to_aabb(a: [f32; 3], b: [f32; 3], min: [f32; 3], 
     best
 }
 
+
+
 pub(super) fn rot_key(rot: &M3, scale: f32) -> [i32; 6] {
     std::array::from_fn(|i| (rot[i / 3][i % 3] * scale).round() as i32)
 }
@@ -201,6 +203,7 @@ pub(super) fn extract_view_and_proj(numbers: &[f32; 32]) -> Option<(M3, M4, bool
     Some((rot, proj, is_unit_scale))
 }
 
+
 /// Builds an analytical 4×4 view-space `MV` matrix from a vehicle's world pose and the camera `(cam, rot)`.
 /// Used as a seamless fallback when the GPU constant-buffer lock misses a unit at extreme camera angles.
 pub(super) fn analytical_mv(pose: &VehiclePose, cam: [f64; 3], rot: &M3) -> M4 {
@@ -237,6 +240,7 @@ pub(super) fn cab_inv_matrix(pivot: [f32; 3], offset: [f32; 3], rot: [f32; 3]) -
 
 /// Projects vehicle-local particles into a camera's view space, using each unit's exact GPU `MV` when locked.
 
+
 pub(super) fn rows(numbers: &[f32; 32], first: usize) -> M4 {
     std::array::from_fn(|r| std::array::from_fn(|c| numbers[(first + r) * 4 + c]))
 }
@@ -271,3 +275,4 @@ pub(super) fn affine_inverse(m: &M4) -> Option<M4> {
     out[3][3] = 1.0;
     Some(out)
 }
+

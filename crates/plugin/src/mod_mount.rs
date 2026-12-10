@@ -225,11 +225,7 @@ pub unsafe fn mount(game_id: &str) {
                     log!(
                         "mod mount: {}: {}",
                         text.to_string_lossy(),
-                        if device.is_null() {
-                            "the game refused it".to_string()
-                        } else {
-                            format!("device {:#x}", device as usize)
-                        }
+                        if device.is_null() { "the game refused it".to_string() } else { format!("device {:#x}", device as usize) }
                     );
                 }
             }

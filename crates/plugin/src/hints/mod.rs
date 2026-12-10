@@ -205,8 +205,7 @@ impl Bar {
             let Some(painted) = &self.painted else { return Ok(()) };
             let quad_size = self.animator.smooth_quad_size(painted.size, now);
             let rect = crate::hud::place_on(width as f32, height as f32, quad_size, slide);
-            let active =
-                pulse_slot.and_then(|(idx, strength)| painted.capsules_uv.get(idx).copied().map(|uv| (uv, strength)));
+            let active = pulse_slot.and_then(|(idx, strength)| painted.capsules_uv.get(idx).copied().map(|uv| (uv, strength)));
             let context = self.device.GetImmediateContext()?;
             self.quad.draw(&self.device, &context, swapchain, &painted.view, rect, opacity, active)
         }

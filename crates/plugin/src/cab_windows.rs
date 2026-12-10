@@ -53,10 +53,7 @@ unsafe extern "system" fn update_cab_anims_detour(actor: *mut c_void, dt: f32) {
             let r = (base.add(off_r) as *const f32).read_unaligned();
             (l, r)
         };
-        if !left.is_finite()
-            || !right.is_finite()
-            || !(-0.05..=1.05).contains(&left)
-            || !(-0.05..=1.05).contains(&right)
+        if !left.is_finite() || !right.is_finite() || !(-0.05..=1.05).contains(&left) || !(-0.05..=1.05).contains(&right)
         {
             return;
         }
@@ -65,8 +62,8 @@ unsafe extern "system" fn update_cab_anims_detour(actor: *mut c_void, dt: f32) {
             if let Some(b) = bridge::get() {
                 b.plugin.windows_open.store(packed, Ordering::Release);
             }
-            let bucket =
-                ((left.clamp(0.0, 1.0) * 4.0).round() as u32) << 8 | ((right.clamp(0.0, 1.0) * 4.0).round() as u32);
+            let bucket = ((left.clamp(0.0, 1.0) * 4.0).round() as u32) << 8
+                | ((right.clamp(0.0, 1.0) * 4.0).round() as u32);
             if bucket != LAST_LOGGED_BUCKET.swap(bucket, Ordering::AcqRel) {
                 log!(
                     "cab_windows: left={:.0}% right={:.0}%",

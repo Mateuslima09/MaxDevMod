@@ -33,8 +33,8 @@ use windows::Win32::Graphics::Direct3D11::{
     ID3D11Texture2D, ID3D11VertexShader, ID3DDeviceContextState,
 };
 use windows::Win32::Graphics::Dxgi::Common::{
-    DXGI_FORMAT_B8G8R8A8_TYPELESS, DXGI_FORMAT_B8G8R8A8_UNORM_SRGB, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,
-    DXGI_FORMAT_R11G11B10_FLOAT, DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_SAMPLE_DESC,
+    DXGI_FORMAT_B8G8R8A8_TYPELESS, DXGI_FORMAT_B8G8R8A8_UNORM_SRGB, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, DXGI_FORMAT_R11G11B10_FLOAT, DXGI_FORMAT_R16G16B16A16_FLOAT,
+    DXGI_SAMPLE_DESC,
 };
 use windows::Win32::Graphics::Dxgi::IDXGISwapChain;
 use windows::core::{Interface, PCSTR, s};
@@ -363,8 +363,7 @@ pub unsafe fn on_set_render_targets(context: *mut c_void, count: u32, views: *co
         // has two small ones (128 x 256) drawn apart, without steps, and one was taken for ours (owner 2026-11-14:
         // its turn never looked back, every picture left unshown, the screen kept an old one).
         MAX_NOW.fetch_max(desc.Width, Ordering::Relaxed);
-        if !grouped && (HIGH_QUALITY_LAST.load(Ordering::Relaxed) || desc.Width < MAX_PORTRAIT.load(Ordering::Relaxed))
-        {
+        if !grouped && (HIGH_QUALITY_LAST.load(Ordering::Relaxed) || desc.Width < MAX_PORTRAIT.load(Ordering::Relaxed)) {
             return;
         }
         let frame = FRAME.load(Ordering::Relaxed);
@@ -483,8 +482,7 @@ unsafe fn keep_normal(context: &ID3D11DeviceContext, state: &mut State, texture:
         let fits = state.normal.as_ref().is_some_and(|normal| {
             let mut had = D3D11_TEXTURE2D_DESC::default();
             normal.GetDesc(&mut had);
-            normal.GetDevice().ok().as_ref() == Some(&device)
-                && (had.Width, had.Height, had.Format) == (now.Width, now.Height, now.Format)
+            normal.GetDevice().ok().as_ref() == Some(&device) && (had.Width, had.Height, had.Format) == (now.Width, now.Height, now.Format)
         });
         if !fits {
             state.normal = None;
@@ -604,17 +602,14 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
             let mut restores = RESTORES.lock().unwrap_or_else(|e| e.into_inner());
             log!(
                 "retrovisor: the glass mirror given back its own view {} times, not {}; our camera's picture not shown {} times, of the other mirror (the last 600 frames)",
-                restores[0],
-                restores[1],
-                restores[2]
+                restores[0], restores[1], restores[2]
             );
             *restores = [0; 3];
         }
         LAST_PORTRAITS.store(if counted == now { count } else { 0 }, Ordering::Relaxed);
         // The main mirrors' steadiness: drawn this frame +1, every one fading. Ours the steadiest, changed only when
         // it's gone a few frames or another is drawn far more often (the virtual mirrors: drawn even zoomed in).
-        let drawn_now =
-            if state.0.portraits_now.0 == now { std::mem::take(&mut state.0.portraits_now.1) } else { Vec::new() };
+        let drawn_now = if state.0.portraits_now.0 == now { std::mem::take(&mut state.0.portraits_now.1) } else { Vec::new() };
         for score in state.0.scores.values_mut() {
             *score *= 0.98;
         }
@@ -635,10 +630,7 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
             (!any_virtual || crate::hide_virtual::is_virtual(*address))
                 && crate::rear_camera::side_of_texture(*address) != -driver
         });
-        let best = state
-            .0
-            .scores
-            .iter()
+        let best = state.0.scores.iter()
             .filter(|(address, _)| !any_virtual || crate::hide_virtual::is_virtual(**address))
             .filter(|(address, _)| !any_driver || crate::rear_camera::side_of_texture(**address) == driver)
             .filter(|(address, _)| !any_not_wrong || crate::rear_camera::side_of_texture(**address) != -driver)
@@ -652,9 +644,8 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
             let gone = now.saturating_sub(state.0.ours_seen) > 3;
             let ours_glass = any_virtual && !crate::hide_virtual::is_virtual(ours);
             let since_switch = now.saturating_sub(OURS_CHANGED_AT.load(Ordering::Relaxed));
-            let ours_wrong = any_driver
-                && crate::rear_camera::side_of_texture(ours) == -driver
-                && since_switch >= WRONG_SIDE_COOLDOWN;
+            let ours_wrong =
+                any_driver && crate::rear_camera::side_of_texture(ours) == -driver && since_switch >= WRONG_SIDE_COOLDOWN;
             if best != ours && (ours == 0 || gone || ours_glass || ours_wrong || best_score > ours_score * 1.5) {
                 log!("retrovisor: our mirror is now {best:#x} (drawn {best_score:.1}, the one before {ours_score:.1})");
                 state.0.ours = best;
@@ -670,13 +661,8 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
                 if HIGH_QUALITY_LAST.load(Ordering::Relaxed) && !crate::rear_camera::active() {
                     flip_group("the one before held the other side's view");
                 }
-                let other = state
-                    .0
-                    .scores
-                    .iter()
-                    .filter(|(address, _)| {
-                        **address != ours && (!any_virtual || crate::hide_virtual::is_virtual(**address))
-                    })
+                let other = state.0.scores.iter()
+                    .filter(|(address, _)| **address != ours && (!any_virtual || crate::hide_virtual::is_virtual(**address)))
                     .max_by(|a, b| a.1.total_cmp(b.1))
                     .map(|(a, _)| *a);
                 if let Some(other) = other {
@@ -692,10 +678,7 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
         let drawn = if state.0.mirrors_now.0 == now { state.0.mirrors_now.1.clone() } else { String::new() };
         if drawn != state.0.mirrors_logged && now.saturating_sub(state.0.mirrors_logged_at) >= 30 {
             state.0.mirrors_logged_at = now;
-            log!(
-                "retrovisor: the game drew these mirrors this frame:{}",
-                if drawn.is_empty() { " none" } else { &drawn }
-            );
+            log!("retrovisor: the game drew these mirrors this frame:{}", if drawn.is_empty() { " none" } else { &drawn });
             state.0.mirrors_logged = drawn;
         }
     }
@@ -1120,9 +1103,7 @@ mod tests {
 /// # Safety
 /// The game's live immediate context and our copy, on its render thread.
 unsafe fn check_copy(context: &ID3D11DeviceContext, copy: &ID3D11Texture2D) {
-    use windows::Win32::Graphics::Direct3D11::{
-        D3D11_BOX, D3D11_CPU_ACCESS_READ, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_USAGE_STAGING,
-    };
+    use windows::Win32::Graphics::Direct3D11::{D3D11_BOX, D3D11_CPU_ACCESS_READ, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_USAGE_STAGING};
     // SAFETY: as the caller says; the staging texture is ours, of the copy's format, 16 x 16, mapped and unmapped here.
     unsafe {
         let mut desc = D3D11_TEXTURE2D_DESC::default();
@@ -1168,11 +1149,6 @@ unsafe fn check_copy(context: &ID3D11DeviceContext, copy: &ID3D11Texture2D) {
             }
         }
         context.Unmap(&staging, 0);
-        log!(
-            "retrovisor: our mirror's copy, {}x{} format {}, middle's mean colour {sum:?}",
-            desc.Width,
-            desc.Height,
-            desc.Format.0
-        );
+        log!("retrovisor: our mirror's copy, {}x{} format {}, middle's mean colour {sum:?}", desc.Width, desc.Height, desc.Format.0);
     }
 }

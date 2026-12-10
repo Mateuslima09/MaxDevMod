@@ -351,9 +351,7 @@ fn read_guard() -> (Guard, u32) {
 /// "testing N" (N closes before): one more; "retry N": N; "off N vX" of another version, or an "off" of before the
 /// closes were counted: tried again.
 fn guard_from(text: &str, version: &str) -> (Guard, u32, Option<String>) {
-    let number = |rest: &str| {
-        rest.split_whitespace().next().and_then(|n| n.trim_end_matches(':').parse::<u32>().ok()).unwrap_or(0)
-    };
+    let number = |rest: &str| rest.split_whitespace().next().and_then(|n| n.trim_end_matches(':').parse::<u32>().ok()).unwrap_or(0);
     if text.is_empty() || text.starts_with("ok") {
         return (Guard::Clear, 0, None);
     }
@@ -843,62 +841,22 @@ mod tests {
     #[test]
     fn the_guard_tries_again_after_a_close_and_is_off_after_three() {
         assert_eq!(guard_from("", "2.3.4").0, Guard::Clear);
-        assert_eq!(
-            guard_from(
-                "ok: worked
-",
-                "2.3.4"
-            )
-            .0,
-            Guard::Clear
-        );
-        let (guard, strikes, write) = guard_from(
-            "testing 0
-",
-            "2.3.4",
-        );
+        assert_eq!(guard_from("ok: worked
+", "2.3.4").0, Guard::Clear);
+        let (guard, strikes, write) = guard_from("testing 0
+", "2.3.4");
         assert_eq!((guard, strikes), (Guard::Clear, 1));
         assert!(write.is_some_and(|w| w.starts_with("retry 1")));
-        assert_eq!(
-            guard_from(
-                "testing
-", "2.3.4"
-            )
-            .1,
-            1
-        );
-        assert_eq!(
-            guard_from(
-                "retry 1: closed
-",
-                "2.3.4"
-            )
-            .0,
-            Guard::Clear
-        );
-        assert_eq!(
-            guard_from(
-                "retry 1: closed
-",
-                "2.3.4"
-            )
-            .1,
-            1
-        );
-        assert_eq!(
-            guard_from(
-                "testing 1
-",
-                "2.3.4"
-            )
-            .1,
-            2
-        );
-        let (guard, strikes, write) = guard_from(
-            "testing 2
-",
-            "2.3.4",
-        );
+        assert_eq!(guard_from("testing
+", "2.3.4").1, 1);
+        assert_eq!(guard_from("retry 1: closed
+", "2.3.4").0, Guard::Clear);
+        assert_eq!(guard_from("retry 1: closed
+", "2.3.4").1, 1);
+        assert_eq!(guard_from("testing 1
+", "2.3.4").1, 2);
+        let (guard, strikes, write) = guard_from("testing 2
+", "2.3.4");
         assert_eq!((guard, strikes), (Guard::Off, 3));
         let write = write.unwrap();
         assert!(write.starts_with("off 3 v2.3.4"));

@@ -23,9 +23,9 @@ pub enum InteractionDomain {
 }
 
 #[allow(unused_imports)]
-pub(crate) use crate::character::{freight, prompts, refuel};
-#[allow(unused_imports)]
 pub(crate) use crate::{
     brake_hud, commands, fade, flashlight_mode, fuel_bubble, fuel_meter, gear_hud, hints, hud, input, job_transition,
     keybinds, keyboard, typing, wash_mode,
 };
+#[allow(unused_imports)]
+pub(crate) use crate::character::{freight, prompts, refuel};

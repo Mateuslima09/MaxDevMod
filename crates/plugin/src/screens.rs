@@ -452,10 +452,7 @@ unsafe fn refresh(context: &ID3D11DeviceContext, texture: ID3D11Texture2D, heigh
             let supported =
                 truck.as_ref().map_or_else(on_supported_truck, |truck| screen_supported(layout, truck.id.as_str()));
             if supported && !tablet && !OWN_SCREEN_SEEN.swap(true, Ordering::AcqRel) {
-                log!(
-                    "screen: {} shows WestPlay in this truck: the tablet kept blank in it",
-                    screen_layouts()[layout].id
-                );
+                log!("screen: {} shows WestPlay in this truck: the tablet kept blank in it", screen_layouts()[layout].id);
             }
             let here = shows_here(
                 tablet,

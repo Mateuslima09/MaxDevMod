@@ -176,11 +176,7 @@ pub unsafe fn on_ps_resources(start: u32, count: u32, views: *const *mut c_void)
             };
             if let Some(desc) = unknown {
                 UNKNOWN_LOGGED.fetch_add(1, Ordering::Relaxed);
-                log!(
-                    "retrovisor: a mirror's picture not known put on the screen ({}x{}, slot {slot}): not hidden",
-                    desc.Width,
-                    desc.Height
-                );
+                log!("retrovisor: a mirror's picture not known put on the screen ({}x{}, slot {slot}): not hidden", desc.Width, desc.Height);
             }
         }
         // A mirror's picture put on the screen: a virtual mirror's (a glass one's goes into the scene, never here).
@@ -203,10 +199,7 @@ pub unsafe fn on_ps_resources(start: u32, count: u32, views: *const *mut c_void)
             PLAIN.store(plain, Ordering::Relaxed);
             // The game's test picture where a virtual mirror is while walking (the mirrors aren't drawn then):
             // 64 x 128, BC3 (owner's interface-andando-3.txt 2026-11-14).
-            TEST_PICTURE.store(
-                desc.is_some_and(|desc| desc.Width == 64 && desc.Height == 128 && desc.Format.0 == 78),
-                Ordering::Relaxed,
-            );
+            TEST_PICTURE.store(desc.is_some_and(|desc| desc.Width == 64 && desc.Height == 128 && desc.Format.0 == 78), Ordering::Relaxed);
         }
         if is_mirror {
             bound |= 1 << slot;
@@ -263,12 +256,7 @@ pub fn skip_draw(kind: &str, count: u32, start: u32) -> bool {
         let mut text = PROBE.lock().unwrap_or_else(|e| e.into_inner());
         if text.len() < 200_000 {
             use std::fmt::Write as _;
-            let _ = writeln!(
-                text,
-                "{kind} {count} from {start}{} | {}",
-                if mirror { " ESPELHO" } else { "" },
-                slots.join(" ")
-            );
+            let _ = writeln!(text, "{kind} {count} from {start}{} | {}", if mirror { " ESPELHO" } else { "" }, slots.join(" "));
         }
     }
     // Nothing hidden with the game paused (its menu): no virtual mirrors are shown there, and its own pictures could
@@ -330,16 +318,11 @@ pub fn skip_draw(kind: &str, count: u32, start: u32) -> bool {
             frames.not_frames.retain(|(seen, _)| *seen != place);
             frames.not_frames.push((place, now));
             if new && NOT_FRAMES_LOGGED.fetch_add(1, Ordering::Relaxed) < 20 {
-                log!(
-                    "retrovisor: a plain quad hidden as a frame wasn't one (draw {}, plain quad {}): shown again",
-                    place.0,
-                    place.1
-                );
+                log!("retrovisor: a plain quad hidden as a frame wasn't one (draw {}, plain quad {}): shown again", place.0, place.1);
             }
         }
         frames.not_frames.retain(|(_, seen)| now.saturating_sub(*seen) <= 120);
-        let not_frame =
-            plain_index.is_some_and(|index| frames.not_frames.iter().any(|(place, _)| *place == (ordinal, index)));
+        let not_frame = plain_index.is_some_and(|index| frames.not_frames.iter().any(|(place, _)| *place == (ordinal, index)));
         frames.last_plain = plain.then_some(ordinal);
         frames.last_plain_index = plain_index;
         // Frames at the places of the last 30 frames' (the order can change for a frame, a mirror coming or going:
@@ -363,10 +346,7 @@ pub fn skip_draw(kind: &str, count: u32, start: u32) -> bool {
             || (plain
                 && !not_frame
                 && ((known && frames_on && !walking) || (in_run && (walking || (frames_on && hidden_last)))));
-        if hide
-            && !mirror
-            && let Some(index) = plain_index
-        {
+        if hide && !mirror && let Some(index) = plain_index {
             frames.hidden_plain = Some((ordinal, index));
         }
         // A frame let through (owner 2026-11-14: their black frames still flicker now and then): a plain quad shown
@@ -445,18 +425,19 @@ struct Frames {
     hidden_plain: Option<(u64, u64)>,
     not_frames: Vec<((u64, u64), u64)>,
 }
-static FRAMES: Mutex<Frames> = Mutex::new(Frames {
-    now: Vec::new(),
-    recent: std::collections::VecDeque::new(),
-    next: Vec::new(),
-    last_plain: None,
-    plain_count: 0,
-    plain_recent: std::collections::VecDeque::new(),
-    plain_next: Vec::new(),
-    last_plain_index: None,
-    hidden_plain: None,
-    not_frames: Vec::new(),
-});
+static FRAMES: Mutex<Frames> =
+    Mutex::new(Frames {
+        now: Vec::new(),
+        recent: std::collections::VecDeque::new(),
+        next: Vec::new(),
+        last_plain: None,
+        plain_count: 0,
+        plain_recent: std::collections::VecDeque::new(),
+        plain_next: Vec::new(),
+        last_plain_index: None,
+        hidden_plain: None,
+        not_frames: Vec::new(),
+    });
 
 /// The virtual mirrors' pictures (their textures' addresses), each with the frame it was last put on the screen in.
 static VIRTUAL: LazyLock<Mutex<std::collections::HashMap<usize, u64>>> =
@@ -505,8 +486,7 @@ pub fn on_present() {
             );
         }
     }
-    DRAWN_RECENT.lock().unwrap_or_else(|e| e.into_inner())[(frame % 10) as usize] =
-        DRAWN_NOW.swap(0, Ordering::Relaxed);
+    DRAWN_RECENT.lock().unwrap_or_else(|e| e.into_inner())[(frame % 10) as usize] = DRAWN_NOW.swap(0, Ordering::Relaxed);
     ORDINAL.store(0, Ordering::Relaxed);
     {
         let mut order = ORDER.lock().unwrap_or_else(|e| e.into_inner());

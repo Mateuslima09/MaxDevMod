@@ -67,7 +67,11 @@ pub fn set(reading: Option<Reading>) {
             MeterMode::Pumping => 10.0,
             _ => 100.0,
         };
-        let fill = if r.tank_fill < 0.0 { -1.0 } else { (r.tank_fill.clamp(0.0, 1.0) * 200.0).round() / 200.0 };
+        let fill = if r.tank_fill < 0.0 {
+            -1.0
+        } else {
+            (r.tank_fill.clamp(0.0, 1.0) * 200.0).round() / 200.0
+        };
         Reading { amount: (r.amount * steps).round() / steps, tank_fill: fill, ..r }
     });
     let mut now = NOW.lock().unwrap_or_else(|e| e.into_inner());
@@ -623,8 +627,13 @@ mod tests {
 
     #[test]
     fn the_pump_shows_total_amount_and_price() {
-        let reading =
-            Reading { amount: 120.0, price: Some(5.46), gallons: false, tank_fill: 0.65, mode: MeterMode::Pumping };
+        let reading = Reading {
+            amount: 120.0,
+            price: Some(5.46),
+            gallons: false,
+            tank_fill: 0.65,
+            mode: MeterMode::Pumping,
+        };
         let (fuel, state, windows) = face(&reading, "pt");
         assert_eq!((fuel.as_str(), state.as_str()), ("DIESEL", "● ABASTECENDO"));
         assert_eq!(windows[0].label, "TOTAL A PAGAR");
@@ -655,8 +664,13 @@ mod tests {
     #[test]
     #[ignore]
     fn write_a_meter() {
-        let reading =
-            Reading { amount: 87.4, price: Some(5.46), gallons: false, tank_fill: 0.72, mode: MeterMode::Pumping };
+        let reading = Reading {
+            amount: 87.4,
+            price: Some(5.46),
+            gallons: false,
+            tank_fill: 0.72,
+            mode: MeterMode::Pumping,
+        };
         let (w, h, pixels) = paint(&reading, (1080.0 * LETTERS_OF_SCREEN).round() as i32, "pt").unwrap();
         let mut out = Vec::new();
         let size = 54 + pixels.len() as u32;
@@ -675,8 +689,13 @@ mod tests {
 
     #[test]
     fn the_meter_is_painted_and_placed_top_right() {
-        let reading =
-            Reading { amount: 12.3, price: Some(5.46), gallons: false, tank_fill: 0.45, mode: MeterMode::Ready };
+        let reading = Reading {
+            amount: 12.3,
+            price: Some(5.46),
+            gallons: false,
+            tank_fill: 0.45,
+            mode: MeterMode::Ready,
+        };
         let (w, h, pixels) = paint(&reading, 18, "pt").unwrap();
         assert_eq!(pixels.len(), (w * h * 4) as usize);
         assert!(w > 18 * 5 && h > 18 * 5);

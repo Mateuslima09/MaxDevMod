@@ -88,13 +88,10 @@ impl Animator {
 
     /// Advances visibility (`want_visible`) and key-press feedback for `hints` at `now`.
     /// Returns `(opacity, slide_progress, active_capsule_index_and_pulse)` when the HUD should be drawn.
-    pub fn step(
-        &mut self,
-        want_visible: bool,
-        hints: &[Hint],
-        now: Instant,
-    ) -> Option<(f32, f32, Option<(usize, f32)>)> {
-        let dt = self.last_tick.map_or(0.016, |prev| now.saturating_duration_since(prev).as_secs_f32().clamp(0.0, 0.1));
+    pub fn step(&mut self, want_visible: bool, hints: &[Hint], now: Instant) -> Option<(f32, f32, Option<(usize, f32)>)> {
+        let dt = self
+            .last_tick
+            .map_or(0.016, |prev| now.saturating_duration_since(prev).as_secs_f32().clamp(0.0, 0.1));
         self.last_tick = Some(now);
         self.visible = want_visible;
 
@@ -190,7 +187,11 @@ fn key_is_pressed(vk: u32, second_vk: u32) -> bool {
         crate::hooks::guarded(|| is_down = unsafe { GetAsyncKeyState(code as i32) } as u16 & 0x8000 != 0);
         is_down
     };
-    if second_vk != 0 { down(vk) && down(second_vk) } else { down(vk) }
+    if second_vk != 0 {
+        down(vk) && down(second_vk)
+    } else {
+        down(vk)
+    }
 }
 
 /// Clip-space placement `[left, top, right, bottom]` on `screen_w x screen_h`, shifted down by `slide` (`0..1`).
@@ -466,7 +467,11 @@ pub(crate) fn paint(hints: &[Hint], screen_w: u32, screen_h: u32, language: &str
         return Some(first);
     }
     let scaled = ((base_letters as f32 * (max_w as f32 / first.width as f32)).floor() as i32).clamp(10, base_letters);
-    if scaled == base_letters { Some(first) } else { paint_at_size(hints, scaled, language).or(Some(first)) }
+    if scaled == base_letters {
+        Some(first)
+    } else {
+        paint_at_size(hints, scaled, language).or(Some(first))
+    }
 }
 
 /// Paints at a specific font height (`letters` px).
@@ -523,8 +528,10 @@ pub(crate) fn paint_at_size(hints: &[Hint], letters: i32, language: &str) -> Opt
             (size.cx, size.cy)
         };
 
-        let encoded: Vec<(Vec<u16>, Vec<u16>, Action)> =
-            hints.iter().map(|h| (wide(&h.key.to_uppercase()), wide(h.action.words(language)), h.action)).collect();
+        let encoded: Vec<(Vec<u16>, Vec<u16>, Action)> = hints
+            .iter()
+            .map(|h| (wide(&h.key.to_uppercase()), wide(h.action.words(language)), h.action))
+            .collect();
 
         let mut tall = letters;
         let mut cursor_x = pad_x;
@@ -654,9 +661,17 @@ pub(crate) fn paint_at_size(hints: &[Hint], letters: i32, language: &str) -> Opt
 
         // 3. Compose Liquid Glass layers in premultiplied BGRA.
         let mut pixels = vec![0u8; (width * height * 4) as usize];
-        let pill_rect = [pill_left as f32, pill_top as f32, (pill_left + pill_w) as f32, (pill_top + pill_h) as f32];
+        let pill_rect = [
+            pill_left as f32,
+            pill_top as f32,
+            (pill_left + pill_w) as f32,
+            (pill_top + pill_h) as f32,
+        ];
         let pill_radius = pill_h as f32 * 0.5;
-        let brand_gap = [(brand_x - (em * 0.35) as i32) as f32, (brand_x + brand_total_w + (em * 0.35) as i32) as f32];
+        let brand_gap = [
+            (brand_x - (em * 0.35) as i32) as f32,
+            (brand_x + brand_total_w + (em * 0.35) as i32) as f32,
+        ];
 
         compose_pill_glass(&mut pixels, width as u32, height as u32, pill_rect, pill_radius, brand_gap);
 
@@ -737,7 +752,14 @@ fn blend_over(dst: &mut [u8], rgb: [f32; 3], alpha: f32) {
 }
 
 /// Draws the outer crimson edge halo, layered dark Liquid Glass stadium body, specular sheen, and metallic/red rim.
-fn compose_pill_glass(pixels: &mut [u8], width: u32, height: u32, rect: [f32; 4], radius: f32, brand_gap: [f32; 2]) {
+fn compose_pill_glass(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    rect: [f32; 4],
+    radius: f32,
+    brand_gap: [f32; 2],
+) {
     let [x0, y0, x1, y1] = rect;
     let pill_w = (x1 - x0).max(1.0);
     let pill_h = (y1 - y0).max(1.0);
@@ -798,7 +820,11 @@ fn compose_pill_glass(pixels: &mut [u8], width: u32, height: u32, rect: [f32; 4]
                     // Top rim catches silver light (#AEB4BA) + crimson accent lines flanking the brand badge;
                     // curved ends glow crimson (#D71920); bottom rim carries a discrete red/silver reflection.
                     let top_flank = if py < y0 + 2.5 {
-                        let dist_from_gap = if px < brand_gap[0] { brand_gap[0] - px } else { px - brand_gap[1] };
+                        let dist_from_gap = if px < brand_gap[0] {
+                            brand_gap[0] - px
+                        } else {
+                            px - brand_gap[1]
+                        };
                         (1.0 - dist_from_gap / (pill_w * 0.32)).clamp(0.0, 1.0)
                     } else {
                         0.0
@@ -935,16 +961,22 @@ fn icon_sdf(u: f32, v: f32, w: f32, action: Action) -> f32 {
     match action {
         Action::GetOut => {
             // Cab door frame + arrow pointing out to left/right
-            let door = line(0.55, 0.16, 0.22, 0.16).min(line(0.22, 0.16, 0.22, 0.84)).min(line(0.22, 0.84, 0.55, 0.84));
-            let arrow =
-                line(0.42, 0.50, 0.84, 0.50).min(line(0.68, 0.34, 0.84, 0.50)).min(line(0.68, 0.66, 0.84, 0.50));
+            let door = line(0.55, 0.16, 0.22, 0.16)
+                .min(line(0.22, 0.16, 0.22, 0.84))
+                .min(line(0.22, 0.84, 0.55, 0.84));
+            let arrow = line(0.42, 0.50, 0.84, 0.50)
+                .min(line(0.68, 0.34, 0.84, 0.50))
+                .min(line(0.68, 0.66, 0.84, 0.50));
             door.min(arrow)
         }
         Action::GetIn => {
             // Cab door frame on right + arrow pointing inside
-            let door = line(0.48, 0.16, 0.82, 0.16).min(line(0.82, 0.16, 0.82, 0.84)).min(line(0.82, 0.84, 0.48, 0.84));
-            let arrow =
-                line(0.16, 0.50, 0.62, 0.50).min(line(0.46, 0.34, 0.62, 0.50)).min(line(0.46, 0.66, 0.62, 0.50));
+            let door = line(0.48, 0.16, 0.82, 0.16)
+                .min(line(0.82, 0.16, 0.82, 0.84))
+                .min(line(0.82, 0.84, 0.48, 0.84));
+            let arrow = line(0.16, 0.50, 0.62, 0.50)
+                .min(line(0.46, 0.34, 0.62, 0.50))
+                .min(line(0.46, 0.66, 0.62, 0.50));
             door.min(arrow)
         }
         Action::Phone => {
@@ -954,7 +986,9 @@ fn icon_sdf(u: f32, v: f32, w: f32, action: Action) -> f32 {
         Action::Screen => {
             // Multimedia screen frame + play triangle inside
             let frame = box_outline(0.14, 0.20, 0.86, 0.80, 0.08);
-            let play = line(0.43, 0.38, 0.43, 0.62).min(line(0.43, 0.38, 0.63, 0.50)).min(line(0.43, 0.62, 0.63, 0.50));
+            let play = line(0.43, 0.38, 0.43, 0.62)
+                .min(line(0.43, 0.38, 0.63, 0.50))
+                .min(line(0.43, 0.62, 0.63, 0.50));
             frame.min(play)
         }
         Action::Character => {
@@ -968,7 +1002,11 @@ fn icon_sdf(u: f32, v: f32, w: f32, action: Action) -> f32 {
             let left_link = ring(0.38, 0.54, 0.19);
             let right_link = ring(0.62, 0.46, 0.19);
             let base = left_link.min(right_link);
-            if action == Action::Uncouple { base.min(line(0.22, 0.80, 0.78, 0.20)) } else { base }
+            if action == Action::Uncouple {
+                base.min(line(0.22, 0.80, 0.78, 0.20))
+            } else {
+                base
+            }
         }
         Action::SignNote => {
             // Freight clipboard / document with signature lines
@@ -980,7 +1018,9 @@ fn icon_sdf(u: f32, v: f32, w: f32, action: Action) -> f32 {
         Action::Refuel | Action::StopRefuel | Action::PumpFuel => {
             // Fuel pump + nozzle hose
             let pump = box_outline(0.20, 0.22, 0.60, 0.84, 0.06).min(line(0.28, 0.42, 0.52, 0.42));
-            let hose = line(0.60, 0.38, 0.78, 0.38).min(line(0.78, 0.38, 0.78, 0.66)).min(line(0.68, 0.66, 0.78, 0.66));
+            let hose = line(0.60, 0.38, 0.78, 0.38)
+                .min(line(0.78, 0.38, 0.78, 0.66))
+                .min(line(0.68, 0.66, 0.78, 0.66));
             pump.min(hose)
         }
         Action::PayFuel => {
@@ -992,13 +1032,21 @@ fn icon_sdf(u: f32, v: f32, w: f32, action: Action) -> f32 {
         Action::Flashlight | Action::FlashlightOff | Action::FlashlightMode => {
             // Flashlight body + light rays
             let body = box_outline(0.18, 0.38, 0.58, 0.62, 0.05);
-            let rays = line(0.68, 0.32, 0.84, 0.22).min(line(0.70, 0.50, 0.86, 0.50)).min(line(0.68, 0.68, 0.84, 0.78));
+            let rays = line(0.68, 0.32, 0.84, 0.22)
+                .min(line(0.70, 0.50, 0.86, 0.50))
+                .min(line(0.68, 0.68, 0.84, 0.78));
             let base = body.min(rays);
-            if action == Action::FlashlightOff { base.min(line(0.20, 0.82, 0.80, 0.18)) } else { base }
+            if action == Action::FlashlightOff {
+                base.min(line(0.20, 0.82, 0.80, 0.18))
+            } else {
+                base
+            }
         }
         Action::Camera => {
             // Camera body + lens ring
-            box_outline(0.16, 0.28, 0.84, 0.78, 0.08).min(line(0.36, 0.20, 0.64, 0.20)).min(ring(0.50, 0.53, 0.14))
+            box_outline(0.16, 0.28, 0.84, 0.78, 0.08)
+                .min(line(0.36, 0.20, 0.64, 0.20))
+                .min(ring(0.50, 0.53, 0.14))
         }
         Action::Crouch => {
             // Double downward chevron
@@ -1014,9 +1062,15 @@ fn icon_sdf(u: f32, v: f32, w: f32, action: Action) -> f32 {
         Action::WashWap | Action::StopWashWap | Action::SprayWap | Action::SwitchToWater => {
             // Pressure-washer wand + fan spray rays
             let wand = line(0.18, 0.76, 0.54, 0.44).min(line(0.18, 0.76, 0.26, 0.86));
-            let rays = line(0.60, 0.38, 0.84, 0.20).min(line(0.62, 0.44, 0.86, 0.44)).min(line(0.60, 0.50, 0.84, 0.66));
+            let rays = line(0.60, 0.38, 0.84, 0.20)
+                .min(line(0.62, 0.44, 0.86, 0.44))
+                .min(line(0.60, 0.50, 0.84, 0.66));
             let base = wand.min(rays);
-            if action == Action::StopWashWap { base.min(line(0.20, 0.82, 0.80, 0.18)) } else { base }
+            if action == Action::StopWashWap {
+                base.min(line(0.20, 0.82, 0.80, 0.18))
+            } else {
+                base
+            }
         }
         Action::SpraySoap | Action::SwitchToSoap => {
             // Cluster of 3 soap foam bubbles!
@@ -1024,9 +1078,10 @@ fn icon_sdf(u: f32, v: f32, w: f32, action: Action) -> f32 {
         }
         Action::ChangeSeat => {
             // A seat seen from the side (backrest, cushion, its foot) and an arrow over it, to the next one.
-            let seat = line(0.26, 0.30, 0.34, 0.66).min(line(0.34, 0.66, 0.66, 0.66)).min(line(0.50, 0.66, 0.50, 0.86));
-            let arrow =
-                line(0.48, 0.24, 0.84, 0.24).min(line(0.72, 0.13, 0.84, 0.24)).min(line(0.72, 0.35, 0.84, 0.24));
+            let seat = line(0.26, 0.30, 0.34, 0.66)
+                .min(line(0.34, 0.66, 0.66, 0.66))
+                .min(line(0.50, 0.66, 0.50, 0.86));
+            let arrow = line(0.48, 0.24, 0.84, 0.24).min(line(0.72, 0.13, 0.84, 0.24)).min(line(0.72, 0.35, 0.84, 0.24));
             seat.min(arrow)
         }
     }

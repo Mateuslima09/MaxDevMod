@@ -117,8 +117,7 @@ pub fn cached(source: &[u8], entry: PCSTR, target: PCSTR) -> Option<ID3DBlob> {
 pub fn keep(source: &[u8], entry: PCSTR, target: PCSTR, blob: &ID3DBlob) {
     let key = key(source, entry, target);
     // SAFETY: the blob's buffer is its own, alive and of its size while the blob is.
-    let bytes =
-        unsafe { std::slice::from_raw_parts(blob.GetBufferPointer().cast::<u8>(), blob.GetBufferSize()) }.to_vec();
+    let bytes = unsafe { std::slice::from_raw_parts(blob.GetBufferPointer().cast::<u8>(), blob.GetBufferSize()) }.to_vec();
     let bytes = Arc::new(bytes);
     kept().lock().unwrap_or_else(|e| e.into_inner()).insert(key, bytes.clone());
     let _ = std::thread::Builder::new().name("westplay-shader-keep".into()).spawn(move || {

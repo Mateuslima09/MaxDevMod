@@ -93,8 +93,10 @@ impl Climb {
     pub fn from_behind(from: [f64; 3], eyes: [f64; 3], yaw: f32, pitch: f32, truck: &Truck, door: Door) -> Self {
         let apart = (from[0] - eyes[0]).hypot(from[1] - eyes[1]).hypot(from[2] - eyes[2]) as f32;
         let secs = (apart * APPROACH_PER_METRE).clamp(APPROACH_LEAST, APPROACH_MOST);
-        let mut keys =
-            vec![Key { at: from, yaw, pitch, secs: 0.0, step: false }, Key { at: eyes, yaw, pitch, secs, step: false }];
+        let mut keys = vec![
+            Key { at: from, yaw, pitch, secs: 0.0, step: false },
+            Key { at: eyes, yaw, pitch, secs, step: false },
+        ];
         keys.extend(path(eyes, yaw, pitch, truck, door).into_iter().skip(1));
         Climb { keys, time: 0.0, approach: true, entering: true, door }
     }

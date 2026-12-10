@@ -524,8 +524,10 @@ fn joy_binds_of(mix: &str) -> Vec<JoyBind> {
             };
             if let Some(slot) = slot {
                 let tail = &mix[after_dot..];
-                let tok: &str =
-                    tail.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).next().unwrap_or_default();
+                let tok: &str = tail
+                    .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                    .next()
+                    .unwrap_or_default();
                 if let Some(num) = tok.strip_prefix('b')
                     && let Ok(n) = num.parse::<u32>()
                     && (1..=128).contains(&n)
@@ -895,18 +897,10 @@ pub(crate) fn xinput_attach_block_for(user_index: u32) -> u16 {
         }
         // ETS2 XInput mapping: pov1 = D-pad, b1..b10 = A, B, X, Y, LB, RB, Back, Start, LS, RS.
         let p = bind.povs[0];
-        if p & (1 << 0) != 0 {
-            mask |= 0x0001;
-        } // DPAD_UP
-        if p & (1 << 2) != 0 {
-            mask |= 0x0002;
-        } // DPAD_DOWN
-        if p & (1 << 3) != 0 {
-            mask |= 0x0004;
-        } // DPAD_LEFT
-        if p & (1 << 1) != 0 {
-            mask |= 0x0008;
-        } // DPAD_RIGHT
+        if p & (1 << 0) != 0 { mask |= 0x0001; } // DPAD_UP
+        if p & (1 << 2) != 0 { mask |= 0x0002; } // DPAD_DOWN
+        if p & (1 << 3) != 0 { mask |= 0x0004; } // DPAD_LEFT
+        if p & (1 << 1) != 0 { mask |= 0x0008; } // DPAD_RIGHT
         const XINPUT_BTNS: [(u32, u16); 10] = [
             (0, 0x1000), // b1 = A
             (1, 0x2000), // b2 = B
@@ -1245,10 +1239,7 @@ pub(super) fn offer(state: &State) -> Option<Action> {
 
 /// Active Nota Fiscal clerk bubble info `(world_ground_pos, is_delivery, cargo_label, in_range, distance_m)`
 /// when a clerk is standing and waiting for the player to sign the pickup/load or delivery papers.
-pub(super) fn bubble_target(
-    freight: Option<&Freight>,
-    player: [f64; 3],
-) -> Option<([f64; 3], bool, String, bool, f32)> {
+pub(super) fn bubble_target(freight: Option<&Freight>, player: [f64; 3]) -> Option<([f64; 3], bool, String, bool, f32)> {
     let freight = freight?;
     if freight.paper.is_some() || freight.coupling.is_some() || freight.need_now == Need::None {
         return None;
@@ -1893,16 +1884,12 @@ pub(super) unsafe fn frame(state: &mut State) {
                     log!("freight: coupling by hand");
                 }
             }
-        } else if by_hand && let Some(bridge) = by_steps.filter(|_| by_legs(player)) {
+        } else if by_hand
+            && let Some(bridge) = by_steps.filter(|_| by_legs(player))
+        {
             // The trailer's legs, cranked: down or up while coupled; up once the lock is pushed (it couples then).
             let raise = if trailer.connected { !freight.legs_up } else { freight.locked };
-            freight.offer = if raise {
-                Some(Action::RaiseLegs)
-            } else if trailer.connected {
-                Some(Action::LowerLegs)
-            } else {
-                None
-            };
+            freight.offer = if raise { Some(Action::RaiseLegs) } else if trailer.connected { Some(Action::LowerLegs) } else { None };
             if use_pressed && !trailer.connected && !freight.locked {
                 to_say = Some(Say::LockFirst);
             } else if use_pressed {
@@ -2141,13 +2128,21 @@ config_lines[351]: "mix attach `keyboard.t?0 | joy.b25?0 | mouse.button_4?0 | se
         assert_eq!(keys.attach_joy.len(), 1);
         assert_eq!(keys.attach_joy[0].slot, 0);
         assert_eq!(keys.attach_joy[0].buttons_lo, 1u64 << 24); // b25 -> 0-based index 24
-        assert_eq!(keys.joy_devices[0].guid_instance.as_deref(), Some("a4bb4870-ebf8-11f1-8001-444553540000"));
-        assert_eq!(keys.joy_devices[0].guid_product.as_deref(), Some("c24f046d-0000-0000-0000-504944564944"));
+        assert_eq!(
+            keys.joy_devices[0].guid_instance.as_deref(),
+            Some("a4bb4870-ebf8-11f1-8001-444553540000")
+        );
+        assert_eq!(
+            keys.joy_devices[0].guid_product.as_deref(),
+            Some("c24f046d-0000-0000-0000-504944564944")
+        );
 
         // Verify DirectInput lookup matches by GUID and blocks button 24 (`joy.b25`)
         keep_attach(&keys, true);
-        let blocked =
-            joy_attach_block_for("a4bb4870-ebf8-11f1-8001-444553540000", "c24f046d-0000-0000-0000-504944564944");
+        let blocked = joy_attach_block_for(
+            "a4bb4870-ebf8-11f1-8001-444553540000",
+            "c24f046d-0000-0000-0000-504944564944",
+        );
         assert_eq!(blocked, Some(([1u64 << 24, 0], [0; 4])));
         assert!(takes_mouse_button(3));
         assert!(!takes_mouse_button(0));
@@ -2155,7 +2150,10 @@ config_lines[351]: "mix attach `keyboard.t?0 | joy.b25?0 | mouse.button_4?0 | se
         keep_none();
         assert!(!blocks_attach());
         assert_eq!(
-            joy_attach_block_for("a4bb4870-ebf8-11f1-8001-444553540000", "c24f046d-0000-0000-0000-504944564944",),
+            joy_attach_block_for(
+                "a4bb4870-ebf8-11f1-8001-444553540000",
+                "c24f046d-0000-0000-0000-504944564944",
+            ),
             None
         );
 
@@ -2191,15 +2189,8 @@ config_lines[351]: "mix attach `keyboard.numenter?0 || long_press(joy.pov1_left?
     /// in; with the truck parked there, the other side; never on the player.
     #[test]
     fn by_a_lone_trailer_the_clerk_stands_before_its_nose() {
-        let trailer = Trailer {
-            connected: false,
-            placed: true,
-            position: [100.0, 0.0, 200.0],
-            heading: 0.0,
-            pitch: 0.0,
-            roll: 0.0,
-            hook: None,
-        };
+        let trailer =
+            Trailer { connected: false, placed: true, position: [100.0, 0.0, 200.0], heading: 0.0, pitch: 0.0, roll: 0.0, hook: None };
         let far = truck_at([300.0, 0.0, 300.0], 0.0);
         let spot = clerk_spot(&trailer, &far, None);
         assert_eq!(in_vehicle(trailer.position, 0.0, spot.at).map(|v| v.round()), [-3.0, -4.0]);
@@ -2219,15 +2210,8 @@ config_lines[351]: "mix attach `keyboard.numenter?0 || long_press(joy.pov1_left?
     /// side, clear of it (owner 2026-11-12: beside the trailer, a wall); on the player, the other side.
     #[test]
     fn with_the_truck_at_the_trailer_the_clerk_stands_in_front_of_it() {
-        let trailer = Trailer {
-            connected: false,
-            placed: true,
-            position: [100.0, 0.0, 200.0],
-            heading: 0.25,
-            pitch: 0.0,
-            roll: 0.0,
-            hook: None,
-        };
+        let trailer =
+            Trailer { connected: false, placed: true, position: [100.0, 0.0, 200.0], heading: 0.25, pitch: 0.0, roll: 0.0, hook: None };
         // Turned a quarter, its fifth wheel under the pin: the truck ahead of the trailer.
         let truck =
             truck_at(from_vehicle([100.0, 0.0, 200.0], 0.25, [0.0, -hook_back(&truck_at([0.0; 3], 0.0))]), 0.25);

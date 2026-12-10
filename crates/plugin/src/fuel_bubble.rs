@@ -17,9 +17,10 @@ use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT;
 use windows::Win32::Graphics::Dxgi::IDXGISwapChain;
 use windows::Win32::Graphics::Gdi::{
     ANTIALIASED_QUALITY, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CLIP_DEFAULT_PRECIS, CreateCompatibleDC,
-    CreateDIBSection, CreateFontW, CreateSolidBrush, DEFAULT_CHARSET, DIB_RGB_COLORS, DeleteDC, DeleteObject, Ellipse,
-    FW_BOLD, FW_EXTRABOLD, FW_SEMIBOLD, FillRect, GdiFlush, GetStockObject, GetTextExtentPoint32W, HFONT, HGDIOBJ,
-    NULL_PEN, OUT_DEFAULT_PRECIS, Polygon, RoundRect, SelectObject, SetBkMode, SetTextColor, TRANSPARENT, TextOutW,
+    CreateDIBSection, CreateFontW, CreateSolidBrush, DEFAULT_CHARSET, DIB_RGB_COLORS, DeleteDC, DeleteObject,
+    Ellipse, FW_BOLD, FW_EXTRABOLD, FW_SEMIBOLD, FillRect, GdiFlush, GetStockObject, GetTextExtentPoint32W,
+    HFONT, HGDIOBJ, NULL_PEN, OUT_DEFAULT_PRECIS, Polygon, RoundRect, SelectObject, SetBkMode, SetTextColor,
+    TRANSPARENT, TextOutW,
 };
 use windows::core::{Interface, w};
 
@@ -300,7 +301,12 @@ fn paint_bubble(key: &PaintKey) -> Option<(u32, u32, Vec<u8>)> {
             draw_round(dx0, dy0, dx0 + dw, dy0 + dh, 3, DOC_PAPER);
             // Colored header bar + 2 text lines on the document.
             let hdr_brush = CreateSolidBrush(COLORREF(base_accent));
-            let hdr_rect = RECT { left: dx0 + 2, top: dy0 + 2, right: dx0 + dw - 2, bottom: dy0 + 2 + (dh / 5).max(2) };
+            let hdr_rect = RECT {
+                left: dx0 + 2,
+                top: dy0 + 2,
+                right: dx0 + dw - 2,
+                bottom: dy0 + 2 + (dh / 5).max(2),
+            };
             FillRect(dc, &hdr_rect, hdr_brush);
             let _ = DeleteObject(HGDIOBJ(hdr_brush.0));
 
@@ -308,7 +314,12 @@ fn paint_bubble(key: &PaintKey) -> Option<(u32, u32, Vec<u8>)> {
             let l1_top = dy0 + (dh * 45 / 100);
             let l2_top = dy0 + (dh * 68 / 100);
             for (top, w_frac) in [(l1_top, 100), (l2_top, 72)] {
-                let r = RECT { left: dx0 + 3, top, right: dx0 + 3 + ((dw - 6) * w_frac / 100).max(3), bottom: top + 2 };
+                let r = RECT {
+                    left: dx0 + 3,
+                    top,
+                    right: dx0 + 3 + ((dw - 6) * w_frac / 100).max(3),
+                    bottom: top + 2,
+                };
                 FillRect(dc, &r, line_brush);
             }
             let _ = DeleteObject(HGDIOBJ(line_brush.0));
@@ -514,7 +525,12 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
         let right = left + bw;
         let bottom = top + bh;
 
-        let rect = [left / sw * 2.0 - 1.0, 1.0 - top / sh * 2.0, right / sw * 2.0 - 1.0, 1.0 - bottom / sh * 2.0];
+        let rect = [
+            left / sw * 2.0 - 1.0,
+            1.0 - top / sh * 2.0,
+            right / sw * 2.0 - 1.0,
+            1.0 - bottom / sh * 2.0,
+        ];
 
         let Ok(context) = device.GetImmediateContext() else { return };
         if let Err(e) = renderer.quad.draw(&renderer.device, &context, swapchain, &tex.view, rect) {

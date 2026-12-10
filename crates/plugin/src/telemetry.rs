@@ -8,7 +8,9 @@ use std::ffi::{CStr, CString, c_char, c_void};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use westplay_shared::{FixedStr, GearboxSnapshot, JobInfo, ShifterKind, Telemetry, TruckInfo, pack_gearbox_state};
+use westplay_shared::{
+    FixedStr, GearboxSnapshot, JobInfo, ShifterKind, Telemetry, TruckInfo, pack_gearbox_state,
+};
 
 use crate::scs::{
     ChannelCallback, ConfigurationEvent, EventCallback, SCS_RESULT_OK, SCS_TELEMETRY_EVENT_CONFIGURATION,
@@ -98,15 +100,8 @@ pub struct Trailer {
     pub hook: Option<[f32; 3]>,
 }
 
-static TRAILER: Mutex<Trailer> = Mutex::new(Trailer {
-    connected: false,
-    placed: false,
-    position: [0.0; 3],
-    heading: 0.0,
-    pitch: 0.0,
-    roll: 0.0,
-    hook: None,
-});
+static TRAILER: Mutex<Trailer> =
+    Mutex::new(Trailer { connected: false, placed: false, position: [0.0; 3], heading: 0.0, pitch: 0.0, roll: 0.0, hook: None });
 
 /// Additional coupled trailers (`trailer.1`..=`trailer.3`) for multi-trailer combinations (bitrem / rodotrem / triples),
 /// tracked with their own world placements and SDK wheel hub coordinates so brake smoke emits from every trailer's wheels.
@@ -215,9 +210,7 @@ impl GearboxState {
                 let rh = self.range_bit.is_some_and(|b| self.selectors[b]);
                 let hs = self.split_bit.is_some();
                 let sh = self.split_bit.is_some_and(|b| self.selectors[b]);
-                if displayed_gear > 0
-                    && ((fg == 14 || fg == 18) && displayed_gear <= 2 || (fg == 13 && displayed_gear == 1))
-                {
+                if displayed_gear > 0 && ((fg == 14 || fg == 18) && displayed_gear <= 2 || (fg == 13 && displayed_gear == 1)) {
                     crawler = true;
                 }
                 self.last_range_high = rh;
@@ -646,9 +639,10 @@ pub unsafe fn register(params: &TelemetryInitParamsV100) {
             log!("telemetry: {channel} of {wheels} wheels registered");
         }
         // Road surface substance under each wheel (Phase 1 dirt simulator).
-        for (channel, base) in
-            [("truck.wheel.substance", TRUCK_SUBSTANCE_CONTEXT), ("trailer.wheel.substance", TRAILER_SUBSTANCE_CONTEXT)]
-        {
+        for (channel, base) in [
+            ("truck.wheel.substance", TRUCK_SUBSTANCE_CONTEXT),
+            ("trailer.wheel.substance", TRAILER_SUBSTANCE_CONTEXT),
+        ] {
             let Ok(c_name) = CString::new(channel) else { continue };
             let wheels = (0..crate::reversing::MOST_WHEELS)
                 .filter(|&wheel| {
@@ -846,8 +840,7 @@ unsafe fn on_game_event(event: u32, info: *const c_void) {
                         published.camera_side,
                         published.camera_roll,
                     ] = crate::rear_camera::nudged(&published);
-                    (published.float_on, published.float_seen, published.float_pose) =
-                        crate::float_screen::published(&published);
+                    (published.float_on, published.float_seen, published.float_pose) = crate::float_screen::published(&published);
                     bridge.plugin.telemetry.write(&published);
                     let gb = GEARBOX.lock().unwrap_or_else(|e| e.into_inner()).snapshot(published.displayed_gear);
                     bridge.plugin.gearbox_state.store(pack_gearbox_state(gb), Ordering::Release);
@@ -1123,7 +1116,12 @@ unsafe fn on_extra_trailer(slot: usize, configuration: &ConfigurationEvent) {
                 t.wheel_at[at] = if at < configured.count { configured.wheels[at].at } else { [0.0; 3] };
             }
             if configured.count > 0 {
-                log!("trailer.{}: hook_z={:.2}, {} wheels", slot + 1, t.hook_z, configured.count);
+                log!(
+                    "trailer.{}: hook_z={:.2}, {} wheels",
+                    slot + 1,
+                    t.hook_z,
+                    configured.count
+                );
             }
         }
     }

@@ -7,8 +7,8 @@
 
 use std::collections::BTreeMap;
 use std::ffi::c_void;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::Mutex;
 
 use windows::Win32::Graphics::Direct3D11::{D3D11_QUERY_DESC, ID3D11Query};
 use windows::core::{HRESULT, Interface};
@@ -69,11 +69,7 @@ pub unsafe fn install(device: *const usize, context: *const usize) -> Result<(),
     Ok(())
 }
 
-unsafe extern "system" fn create_query(
-    this: *mut c_void,
-    desc: *const D3D11_QUERY_DESC,
-    out: *mut *mut c_void,
-) -> HRESULT {
+unsafe extern "system" fn create_query(this: *mut c_void, desc: *const D3D11_QUERY_DESC, out: *mut *mut c_void) -> HRESULT {
     // SAFETY: the game's arguments, looked at only; then the original with them.
     unsafe {
         if !desc.is_null() {
@@ -101,13 +97,7 @@ unsafe extern "system" fn create_predicate(
     }
 }
 
-unsafe extern "system" fn get_data(
-    this: *mut c_void,
-    query: *mut c_void,
-    data: *mut c_void,
-    size: u32,
-    flags: u32,
-) -> HRESULT {
+unsafe extern "system" fn get_data(this: *mut c_void, query: *mut c_void, data: *mut c_void, size: u32, flags: u32) -> HRESULT {
     // SAFETY: the original first, with the game's arguments; then its answer looked at (the game's buffer, `size`
     // bytes, when it says it's there).
     unsafe {

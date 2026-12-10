@@ -214,6 +214,7 @@ impl Sim {
 
 pub(super) static SIM: LazyLock<Mutex<Sim>> = LazyLock::new(|| Mutex::new(Sim::default()));
 
+
 /// When `use_obb_fallback` is true (e.g. ETS2 resolution scaling != 100% where hardware DSV cannot be bound),
 /// applies analytical OBB fading against the vehicle bodies.
 pub(super) fn project_particles(
@@ -267,6 +268,7 @@ pub(super) fn project_particles(
         })
         .collect()
 }
+
 
 /// Builds live vehicle poses, fallback OBBs, and wheel emitters for truck & all coupled trailers.
 pub(super) fn collect_vehicles(
@@ -367,3 +369,4 @@ pub(super) fn collect_vehicles(
 
     (poses, boxes, truck_out, trailer_out, trailer_units)
 }
+

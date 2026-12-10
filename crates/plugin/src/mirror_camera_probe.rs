@@ -595,7 +595,14 @@ unsafe extern "system" fn vs_cb(this: *mut c_void, start: u32, count: u32, buffe
         crate::rear_camera::note_vs_cb(start, count);
         guarded(|| crate::float_screen::on_vs_constant_buffers(this, start, count, buffers));
         guarded(|| {
-            crate::brake_smoke::on_vs_constant_buffers1(this, start, count, buffers, std::ptr::null(), std::ptr::null())
+            crate::brake_smoke::on_vs_constant_buffers1(
+                this,
+                start,
+                count,
+                buffers,
+                std::ptr::null(),
+                std::ptr::null(),
+            )
         });
         let original: VsCb = std::mem::transmute(VS_CB.original(this));
         original(this, start, count, buffers)
@@ -630,9 +637,7 @@ unsafe extern "system" fn draw_indexed(this: *mut c_void, count: u32, start: u32
         if crate::dirt_render::in_draw() {
             return original(this, count, start, base);
         }
-        if crate::hide_virtual::skip_draw("DrawIndexed", count, start)
-            || crate::rear_camera::skip_draw("DrawIndexed", count)
-        {
+        if crate::hide_virtual::skip_draw("DrawIndexed", count, start) || crate::rear_camera::skip_draw("DrawIndexed", count) {
             return;
         }
         if armed() {
@@ -673,9 +678,7 @@ unsafe extern "system" fn draw_indexed_instanced(
         if crate::dirt_render::in_draw() {
             return original(this, count, instances, start, base, first_instance);
         }
-        if crate::hide_virtual::skip_draw("DrawIndexedInstanced", count, start)
-            || crate::rear_camera::skip_draw("DrawIndexedInstanced", count)
-        {
+        if crate::hide_virtual::skip_draw("DrawIndexedInstanced", count, start) || crate::rear_camera::skip_draw("DrawIndexedInstanced", count) {
             return;
         }
         if armed() {
@@ -695,9 +698,7 @@ unsafe extern "system" fn draw_indexed_instanced(
 unsafe extern "system" fn draw_instanced(this: *mut c_void, count: u32, instances: u32, start: u32, first: u32) {
     // SAFETY: see above.
     unsafe {
-        if crate::hide_virtual::skip_draw("DrawInstanced", count, start)
-            || crate::rear_camera::skip_draw("DrawInstanced", count)
-        {
+        if crate::hide_virtual::skip_draw("DrawInstanced", count, start) || crate::rear_camera::skip_draw("DrawInstanced", count) {
             return;
         }
         if armed() {

@@ -303,9 +303,9 @@ unsafe extern "system" fn notify_detour(
     if let Some(price) = all.as_deref().and_then(price_in).or_else(|| second_words.as_deref().and_then(price_in)) {
         keep_price(price);
     }
-    let words = all
-        .filter(|words| super::refuel::pump_panel(words))
-        .or_else(|| second_words.filter(|words| super::refuel::pump_panel(words)));
+    let words = all.filter(|words| super::refuel::pump_panel(words)).or_else(|| {
+        second_words.filter(|words| super::refuel::pump_panel(words))
+    });
     if words.is_some() && !HIDE_PUMP_PANEL.load(Ordering::Acquire) && !PUMP_PANEL_SHOWN.swap(true, Ordering::AcqRel) {
         log!("notice: the game's pump panel shown (filling by hand off here)");
     }

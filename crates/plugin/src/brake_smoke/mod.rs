@@ -14,6 +14,7 @@
 //!   `Present` so smoke never bleeds through the truck cab, trailer bodywork, or AI traffic (with analytical OBB
 //!   occlusion as fallback when ETS2 resolution scaling != 100%).
 
+
 pub(crate) mod math;
 pub(crate) mod renderer;
 pub(crate) mod scene_capture;
@@ -200,8 +201,11 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
                 let saved_albedo = grab(&SAVED_ALBEDO);
                 let saved_normal = grab(&SAVED_GBUF_NORMAL);
                 let saved_spec = grab(&SAVED_GBUF_SPEC);
-                let fallback_proj =
-                    LAST_CAMERA.lock().unwrap_or_else(|e| e.into_inner()).map(|(_, p, _)| p).unwrap_or_else(|| {
+                let fallback_proj = LAST_CAMERA
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .map(|(_, p, _)| p)
+                    .unwrap_or_else(|| {
                         let aspect = (depth_w as f32 / depth_h.max(1) as f32).max(0.5);
                         let fy = 1.0 / (60.0f32.to_radians() * 0.5).tan();
                         [[fy / aspect, 0.0, 0.0, 0.0], [0.0, fy, 0.0, 0.0], [0.0, 0.0, 0.0, 0.1], [0.0, 0.0, -1.0, 0.0]]
@@ -282,10 +286,9 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
     // Use the SRV snapshot of the main 3D G-buffer depth copied right after G-buffer exit this frame.
     let saved_depth = {
         let saved = SAVED_DEPTH.lock().unwrap_or_else(|e| e.into_inner());
-        saved
-            .as_ref()
-            .filter(|s| s.captured_present == presents)
-            .map(|s| (s.srv.clone(), s.width, s.height, s.src_format, s.copies_this_frame, s.min_depth, s.max_depth))
+        saved.as_ref().filter(|s| s.captured_present == presents).map(|s| {
+            (s.srv.clone(), s.width, s.height, s.src_format, s.copies_this_frame, s.min_depth, s.max_depth)
+        })
     };
 
     // Determine active depth mode from our zero-stall 4×1 depth probe (falls back to OBB if probe detects empty/constant depth).
@@ -298,13 +301,7 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
         let mode = if saved_depth.is_some() {
             match samples {
                 Some(s) => classify_depth_mode(s, proj[2][3]),
-                None => {
-                    if proj[2][3] > 0.0 {
-                        1
-                    } else {
-                        3
-                    }
-                }
+                None => if proj[2][3] > 0.0 { 1 } else { 3 },
             }
         } else {
             0
@@ -339,12 +336,7 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
                 .filter(|s| s.captured_present == presents)
                 .map(|s| (s.srv.clone(), s.width, s.height, s.is_linear))
         };
-        Some((
-            grab(&SAVED_ALBEDO),
-            grab(&SAVED_GBUF_NORMAL),
-            grab(&SAVED_GBUF_SPEC),
-            crate::dirt::rain_drops_state().active_rain,
-        ))
+        Some((grab(&SAVED_ALBEDO), grab(&SAVED_GBUF_NORMAL), grab(&SAVED_GBUF_SPEC), crate::dirt::rain_drops_state().active_rain))
     } else {
         None
     };
@@ -476,7 +468,9 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
     }
 
     // 1st-person WAP pressure-washer overlay (3D lance, high-pressure water jet, impact spray & HUD progress).
-    if wap_active && let Some((ref depth_srv, depth_w, depth_h, _, _, z_min, z_max)) = saved_depth {
+    if wap_active
+        && let Some((ref depth_srv, depth_w, depth_h, _, _, z_min, z_max)) = saved_depth
+    {
         let mut wap_units: [Option<crate::wash_mode::WapUnit>; crate::dirt_render::MAX_UNITS] =
             [None; crate::dirt_render::MAX_UNITS];
         for (idx, body) in boxes.iter().enumerate().take(crate::dirt_render::MAX_UNITS) {
@@ -517,8 +511,7 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
     if !projected.is_empty() {
         projected.sort_by(|a, b| a.0[2].total_cmp(&b.0[2]));
         let count = projected.len().min(MAX_PARTICLES);
-        let mut constants =
-            ParticleConstants { pos_radius: [[0.0; 4]; MAX_PARTICLES], meta: [[0.0; 4]; MAX_PARTICLES] };
+        let mut constants = ParticleConstants { pos_radius: [[0.0; 4]; MAX_PARTICLES], meta: [[0.0; 4]; MAX_PARTICLES] };
         for (i, (pr, m)) in projected.into_iter().take(count).enumerate() {
             constants.pos_radius[i] = pr;
             constants.meta[i] = m;
@@ -581,13 +574,14 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
     }
 }
 
+
 #[cfg(test)]
 mod tests {
+    use super::*;
     use super::math::*;
     use super::renderer::*;
     use super::scene_capture::*;
     use super::sim::*;
-    use super::*;
     use windows::Win32::Graphics::Direct3D::D3D11_SRV_DIMENSION_TEXTURE2D;
     use windows::Win32::Graphics::Direct3D11::{
         D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_CPU_ACCESS_READ, D3D11_MAP_READ,
@@ -664,19 +658,14 @@ mod tests {
         let near_left_wheel = [-1.25, 0.6, 2.5];
         let far_right_wheel = [1.25, 0.6, 2.5];
         assert!(body.visibility(cam_left, near_left_wheel) > 0.9, "near-side left wheel must be clearly visible");
-        assert_eq!(
-            body.visibility(cam_left, far_right_wheel),
-            0.0,
-            "far-side right wheel must be occluded behind trailer"
-        );
+        assert_eq!(body.visibility(cam_left, far_right_wheel), 0.0, "far-side right wheel must be occluded behind trailer");
     }
 
     #[test]
     fn extracts_world_camera_and_rejects_short_range_cab_projection() {
         let c = std::f32::consts::FRAC_1_SQRT_2;
         let mv: M4 = [[c, 0.0, c, 5.0], [0.0, 1.0, 0.0, -1.0], [-c, 0.0, c, -12.0], [0.0, 0.0, 0.0, 1.0]];
-        let p_world: M4 =
-            [[1.2, 0.0, 0.0, 0.0], [0.0, 2.1, 0.0, 0.0], [0.0, 0.0, 0.000125, 0.25], [0.0, 0.0, -1.0, 0.0]];
+        let p_world: M4 = [[1.2, 0.0, 0.0, 0.0], [0.0, 2.1, 0.0, 0.0], [0.0, 0.0, 0.000125, 0.25], [0.0, 0.0, -1.0, 0.0]];
         let pmv = product(&p_world, &mv);
         let mut buf = [0.0f32; 32];
         for r in 0..4 {
@@ -690,8 +679,7 @@ mod tests {
         assert!((rot[0][0] - c).abs() < 1e-4);
         assert!((proj[0][0] - 1.2).abs() < 1e-4);
 
-        let p_cab: M4 =
-            [[1.2, 0.0, 0.0, 0.0], [0.0, 2.1, 0.0, 0.0], [0.0, 0.0, 0.00673, 0.1006], [0.0, 0.0, -1.0, 0.0]];
+        let p_cab: M4 = [[1.2, 0.0, 0.0, 0.0], [0.0, 2.1, 0.0, 0.0], [0.0, 0.0, 0.00673, 0.1006], [0.0, 0.0, -1.0, 0.0]];
         let pmv_cab = product(&p_cab, &mv);
         for r in 0..4 {
             for col in 0..4 {
@@ -861,8 +849,7 @@ mod tests {
                 .unwrap();
             let staging = staging.unwrap();
 
-            let proj: M4 =
-                [[1.5, 0.0, 0.0, 0.0], [0.0, 1.5, 0.0, 0.0], [0.0, 0.0, 0.00012, 0.20], [0.0, 0.0, -1.0, 0.0]];
+            let proj: M4 = [[1.5, 0.0, 0.0, 0.0], [0.0, 1.5, 0.0, 0.0], [0.0, 0.0, 0.00012, 0.20], [0.0, 0.0, -1.0, 0.0]];
             let mut constants =
                 ParticleConstants { pos_radius: [[0.0; 4]; MAX_PARTICLES], meta: [[0.0; 4]; MAX_PARTICLES] };
             constants.pos_radius[0] = [0.0, 0.0, -10.0, 1.2];
@@ -873,14 +860,18 @@ mod tests {
                 let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
                 ctx.Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped)).unwrap();
                 let row = (color_size / 2) as usize * mapped.RowPitch as usize;
-                let px =
-                    std::slice::from_raw_parts((mapped.pData as *const u8).add(row + (color_size / 2) as usize * 4), 4);
+                let px = std::slice::from_raw_parts(
+                    (mapped.pData as *const u8).add(row + (color_size / 2) as usize * 4),
+                    4,
+                );
                 let alpha = px[3];
                 ctx.Unmap(&staging, 0);
                 alpha
             };
 
-            let probe = ProbeCoords { coords: [[128, 4, 0, 0], [4, 4, 0, 0], [128, 250, 0, 0], [128, 128, 0, 0]] };
+            let probe = ProbeCoords {
+                coords: [[128, 4, 0, 0], [4, 4, 0, 0], [128, 250, 0, 0], [128, 128, 0, 0]],
+            };
 
             // Case 1: ETS2 real MinDepth=0.01..MaxDepth=1.0!
             // Smoke at 24.3 m: wheel depth = 0.01 + 0.99 * ((0.20 - 0.00012*24.3)/24.3) = 0.01803 -> VISIBLE!
@@ -906,10 +897,7 @@ mod tests {
             drawing.poll_probe(&context, 1, true);
             assert!((drawing.probe_samples.unwrap()[0] - 0.01803).abs() < 1e-4);
             let wheel_alpha = read_center_alpha(&context);
-            assert!(
-                wheel_alpha > 20,
-                "smoke at 24.3 m must be visible at wheel depth 0.01803 with MinDepth=0.01 (got {wheel_alpha})"
-            );
+            assert!(wheel_alpha > 20, "smoke at 24.3 m must be visible at wheel depth 0.01803 with MinDepth=0.01 (got {wheel_alpha})");
 
             // Case 2: Sky cleared to 0.0 (< MinDepth 0.01) -> smoke MUST be visible!
             context.ClearRenderTargetView(&rtv, &[0.0, 0.0, 0.0, 0.0]);
@@ -994,10 +982,16 @@ mod tests {
 
         // Inverse via cab_inv_matrix must recover p_rest identically!
         let m = cab_inv_matrix(pivot, offset, rot);
-        let recovered: [f32; 3] =
-            std::array::from_fn(|r| m[r][0] * p_chassis[0] + m[r][1] * p_chassis[1] + m[r][2] * p_chassis[2] + m[r][3]);
+        let recovered: [f32; 3] = std::array::from_fn(|r| {
+            m[r][0] * p_chassis[0] + m[r][1] * p_chassis[1] + m[r][2] * p_chassis[2] + m[r][3]
+        });
         for i in 0..3 {
-            assert!((recovered[i] - p_rest[i]).abs() < 1e-4, "axis {i}: expected {}, got {}", p_rest[i], recovered[i]);
+            assert!(
+                (recovered[i] - p_rest[i]).abs() < 1e-4,
+                "axis {i}: expected {}, got {}",
+                p_rest[i],
+                recovered[i]
+            );
         }
     }
 

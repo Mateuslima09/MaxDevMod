@@ -235,17 +235,11 @@ pub fn note_frame(
     let split = bridge.host.screen_split.load(Ordering::Acquire);
     // Handed to the truck: the game's own screen (its map) shows, not our picture over it.
     let handed_over = bridge.host.screen_handed_over.load(Ordering::Acquire) != 0;
-    if tier_spec(tier).is_none()
-        || split != 0
-        || handed_over
-        || !full_viewport
-        || is_cropped_layout(layout_id)
+    if tier_spec(tier).is_none() || split != 0 || handed_over || !full_viewport || is_cropped_layout(layout_id)
         || shares_its_target(layout_id)
         || target_tex_raw == 0
     {
-        if tier_spec(tier).is_none()
-            && LAST_TIER.swap(SCREEN_RES_GAME_DEFAULT, Ordering::AcqRel) != SCREEN_RES_GAME_DEFAULT
-        {
+        if tier_spec(tier).is_none() && LAST_TIER.swap(SCREEN_RES_GAME_DEFAULT, Ordering::AcqRel) != SCREEN_RES_GAME_DEFAULT {
             log!("screen hires: off (game default {target_w}x{target_h})");
         }
         disable_for_frame();
@@ -256,8 +250,16 @@ pub fn note_frame(
         return;
     }
     GPS_RT_FRAME.store(frame, Ordering::Release);
-    PENDING.lock().unwrap_or_else(|e| e.into_inner()).0 =
-        Some(Pending { source, version, target_tex_raw, target_w, target_h, layout_id, frame, force: false });
+    PENDING.lock().unwrap_or_else(|e| e.into_inner()).0 = Some(Pending {
+        source,
+        version,
+        target_tex_raw,
+        target_w,
+        target_h,
+        layout_id,
+        frame,
+        force: false,
+    });
 }
 
 /// Live GPS-only render-target fallback for locked/encrypted truck mods whose GPS `.sii` script
@@ -747,11 +749,7 @@ impl Blitter {
         // SAFETY: `self.device` is live on the render thread.
         let srv_raw = unsafe { self.ensure_target(width, height)? }.srv.as_raw() as usize;
         let under_srv = crate::float_screen::gps_under_view(&self.device);
-        if under_srv.is_none()
-            && self.last_version == version
-            && self.last_source == source_raw
-            && self.last_tier == tier
-        {
+        if under_srv.is_none() && self.last_version == version && self.last_source == source_raw && self.last_tier == tier {
             return Ok(srv_raw);
         }
         // SAFETY: `self.device`, `context`, and `source` are live on the render thread; game state is swapped back.

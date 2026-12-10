@@ -194,7 +194,11 @@ impl Canvas {
                 ([0.22, 0.50], [0.85, 0.50]),
                 ([0.15, 0.92], [0.85, 0.92]),
             ],
-            '4' => &[([0.15, 0.08], [0.15, 0.52]), ([0.15, 0.52], [0.85, 0.52]), ([0.82, 0.08], [0.82, 0.92])],
+            '4' => &[
+                ([0.15, 0.08], [0.15, 0.52]),
+                ([0.15, 0.52], [0.85, 0.52]),
+                ([0.82, 0.08], [0.82, 0.92]),
+            ],
             '5' => &[
                 ([0.85, 0.08], [0.15, 0.08]),
                 ([0.15, 0.08], [0.15, 0.48]),
@@ -284,7 +288,11 @@ pub fn main_gear_label(gear: i32, reverse_gears: u8) -> String {
     if gear == 0 {
         String::from("N")
     } else if gear < 0 {
-        if reverse_gears <= 1 { String::from("R") } else { format!("R{}", -gear) }
+        if reverse_gears <= 1 {
+            String::from("R")
+        } else {
+            format!("R{}", -gear)
+        }
     } else {
         format!("{gear}")
     }
@@ -369,7 +377,9 @@ fn paint(shown: Shown) -> Canvas {
 
     // 1) Frosted dark glass card + subtle outer rim (red-tinted near redline).
     let rad = (h * 0.16).max(6.0);
-    canvas.fill([0x10, 0x11, 0x15], 0.80, [0.0, 0.0, w, h], |x, y| round_rect(x, y, [0.5, 0.5, w - 0.5, h - 0.5], rad));
+    canvas.fill([0x10, 0x11, 0x15], 0.80, [0.0, 0.0, w, h], |x, y| {
+        round_rect(x, y, [0.5, 0.5, w - 0.5, h - 0.5], rad)
+    });
     let rim_col = if redline { [0xff, 0x45, 0x3a] } else { [0xff, 0xff, 0xff] };
     let rim_alpha = if redline { 0.45 } else { 0.13 };
     canvas.fill(rim_col, rim_alpha, [0.0, 0.0, w, h], |x, y| {
@@ -518,11 +528,15 @@ fn paint(shown: Shown) -> Canvas {
         if row_h >= 24.0 && avail_w >= cap_w {
             let cap_y = ry0 + row_h * 0.14;
             let val_y = ry0 + row_h * 0.48;
-            let val_s = (pill_scale * 0.86).min(avail_w / ((val_text.chars().count() as f32 * 6.0).max(1.0))).max(1.0);
+            let val_s = (pill_scale * 0.86)
+                .min(avail_w / ((val_text.chars().count() as f32 * 6.0).max(1.0)))
+                .max(1.0);
             canvas.text_left(caption, text_x, cap_y, (lbl_scale * 0.72).max(1.0), [0xae, 0xb4, 0xbe], 0.90);
             canvas.text_left(val_text, text_x, val_y, val_s, [0xff, 0xff, 0xff], 1.0);
         } else {
-            let val_s = pill_scale.min(avail_w / ((val_text.chars().count() as f32 * 6.0).max(1.0))).max(1.0);
+            let val_s = pill_scale
+                .min(avail_w / ((val_text.chars().count() as f32 * 6.0).max(1.0)))
+                .max(1.0);
             let val_y = dot_cy - val_s * 3.5;
             canvas.text_left(val_text, text_x, val_y, val_s, [0xff, 0xff, 0xff], 1.0);
         }
