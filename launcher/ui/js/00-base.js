@@ -30,7 +30,7 @@ const jogoAts = {
   versao: "1.61.1.9", testado: true, encontradoPor: "steam", plugin: "igual", conflitos: [],
 };
 const base = {
-  launcher: "0.4.3",
+  launcher: "0.4.4",
   app: { pasta: "%USERPROFILE%\\AppData\\Local\\MaxDevMod", versao: "2.5.3", temPlugin: true },
   appLegado: null, jogos: [jogoEts2, jogoAts], jogoAberto: null, versoesTestadas: "1.61.*",
   transacaoPendente: null, temChave: true, launcherInstalado: true, appAberto: false, motor: "launcher",
