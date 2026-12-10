@@ -21,6 +21,9 @@ pub struct CabSeats {
     pub bed: bool,
     /// Getting in by the passenger's door too (Modo Personagem), onto the passenger's seat.
     pub passenger_door: bool,
+    /// Staying on (and changing to) any seat with the truck moving (owner 2026-12-10: "if they want to drive from the
+    /// passenger's seat, or the bed, they turn it on"); off at first: moving off takes them back to the driver's.
+    pub while_moving: bool,
     /// The key, a Windows virtual-key code (1 to 254).
     pub key: u32,
     /// How far behind the driver's head the bed is (centimetres).
@@ -29,7 +32,15 @@ pub struct CabSeats {
 
 impl Default for CabSeats {
     fn default() -> Self {
-        Self { enabled: true, bubble: true, bed: true, passenger_door: true, key: SEAT_KEY, bed_distance: BED_DISTANCE }
+        Self {
+            enabled: true,
+            bubble: true,
+            bed: true,
+            passenger_door: true,
+            while_moving: false,
+            key: SEAT_KEY,
+            bed_distance: BED_DISTANCE,
+        }
     }
 }
 
@@ -37,8 +48,8 @@ impl Default for CabSeats {
 const SAID: u32 = 1 << 31;
 
 impl CabSeats {
-    /// As [`crate::HostBlock::cab_seats`] carries it: bit 31 said, bits 0..4 the switches (on, balloon, bed,
-    /// passenger's door), bits 8..16 the key, bits 16..24 the bed's distance.
+    /// As [`crate::HostBlock::cab_seats`] carries it: bit 31 said, bits 0..5 the switches (on, balloon, bed,
+    /// passenger's door, while moving), bits 8..16 the key, bits 16..24 the bed's distance.
     pub fn pack(self) -> u32 {
         let key = if (1..=254).contains(&self.key) { self.key } else { SEAT_KEY };
         let bed = self.bed_distance.clamp(BED_DISTANCE_LEAST, BED_DISTANCE_MOST);
@@ -46,6 +57,7 @@ impl CabSeats {
             | u32::from(self.bubble) << 1
             | u32::from(self.bed) << 2
             | u32::from(self.passenger_door) << 3
+            | u32::from(self.while_moving) << 4
             | key << 8
             | bed << 16
     }
@@ -62,6 +74,7 @@ impl CabSeats {
             bubble: bits & 1 << 1 != 0,
             bed: bits & 1 << 2 != 0,
             passenger_door: bits & 1 << 3 != 0,
+            while_moving: bits & 1 << 4 != 0,
             key: if (1..=254).contains(&key) { key } else { SEAT_KEY },
             bed_distance: bed.clamp(BED_DISTANCE_LEAST, BED_DISTANCE_MOST),
         }
@@ -76,8 +89,24 @@ mod tests {
     fn the_choices_go_across_and_come_back_as_they_were() {
         for seats in [
             CabSeats::default(),
-            CabSeats { enabled: false, bubble: false, bed: false, passenger_door: false, key: 0x47, bed_distance: 60 },
-            CabSeats { enabled: true, bubble: false, bed: true, passenger_door: false, key: 0xfe, bed_distance: 150 },
+            CabSeats {
+                enabled: false,
+                bubble: false,
+                bed: false,
+                passenger_door: false,
+                while_moving: true,
+                key: 0x47,
+                bed_distance: 60,
+            },
+            CabSeats {
+                enabled: true,
+                bubble: false,
+                bed: true,
+                passenger_door: false,
+                while_moving: false,
+                key: 0xfe,
+                bed_distance: 150,
+            },
         ] {
             assert_eq!(CabSeats::unpack(seats.pack()), seats);
         }

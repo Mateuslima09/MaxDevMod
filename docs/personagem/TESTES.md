@@ -37,6 +37,9 @@ desliga a troca até reabrir o jogo. O `plugin.log` diz o que aconteceu (linhas 
 - [ ] Trocar de câmera (2, 3…) com o balão aparecendo: ele some. Voltando para a 1, você continua no banco onde estava?
 - [ ] Sentado no passageiro, soltar o freio de mão e andar: a câmera volta sozinha para o banco do motorista?
 - [ ] Com o caminhão andando, o balão não aparece.
+- [ ] Ligando **Dirigir de qualquer assento**: sentado no passageiro (ou na cama), dá para dirigir e a câmera fica lá;
+      o balão aparece também andando e dá para trocar de lugar em movimento. A câmera acompanha o caminhão sem tremer
+      nem ficar para trás em curvas e na velocidade?
 - [ ] Desligando **Balão sobre o banco**: o balão some, mas olhando para o banco a barra de dicas mostra "E Trocar de
       assento" e o E continua funcionando?
 - [ ] Mudando a tecla em Controles (ex.: G): o balão mostra G e o E volta a ser só do jogo?

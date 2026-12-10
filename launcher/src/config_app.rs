@@ -35,6 +35,7 @@ pub const PERMITIDAS: &[&str] = &[
     "/character/bed",
     "/character/bedDistance",
     "/character/passengerDoor",
+    "/character/seatsWhileMoving",
     "/cursorSize",
     "/brakeFade",
     "/brakeSmoke",

@@ -26,7 +26,7 @@
 
 use std::ffi::c_void;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use westplay_shared::CabSeats;
@@ -222,13 +222,29 @@ fn world_of(truck: &Truck, local: [f64; 3]) -> [f64; 3] {
 /// The cab camera's vtable (its objects are told by it, made again or not), and the update's original.
 static VTABLE: AtomicUsize = AtomicUsize::new(0);
 static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
-/// What's added to its place now (world metres, `f32` bits), and where the driver's head is (world metres, `f64`
-/// bits): set at each frame's end, read by the update.
+/// What's added to its place now (world metres, `f32` bits): set at each frame's end, read by the update.
 static DELTA: [AtomicU32; 3] = [AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0)];
-static HEAD: [AtomicU64; 3] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
-/// What the update last added, and whether the head is known yet.
+/// Where the driver's head was at the last frame's end (world metres), when, and how fast it went (metres a
+/// second): the update, later in the next frame, takes it on by that (driving from another seat, the truck goes on
+/// up to a metre a frame meanwhile).
+static HEAD: Mutex<Option<HeadAt>> = Mutex::new(None);
+/// What the update last added.
 static ADDED: Mutex<[f32; 3]> = Mutex::new([0.0; 3]);
-static HEAD_KNOWN: AtomicBool = AtomicBool::new(false);
+
+#[derive(Clone, Copy, Debug)]
+struct HeadAt {
+    at: [f64; 3],
+    when: Instant,
+    velocity: [f64; 3],
+}
+
+impl HeadAt {
+    /// Where it is now, taken on from where it was (at most a tenth of a second on: a frame or two).
+    fn now(&self, now: Instant) -> [f64; 3] {
+        let secs = now.saturating_duration_since(self.when).as_secs_f64().min(0.1);
+        std::array::from_fn(|i| self.at[i] + self.velocity[i] * secs)
+    }
+}
 /// Updates it moved, for the log.
 static MOVES: AtomicU32 = AtomicU32::new(0);
 
@@ -251,9 +267,10 @@ unsafe extern "system" fn update_detour(camera: *mut u8, secs: f32) -> usize {
 unsafe fn shift(camera: *mut u8) {
     let vtable = VTABLE.load(Ordering::Acquire);
     // SAFETY: reads guarded.
-    if vtable == 0 || unsafe { read::<usize>(camera as usize) } != Some(vtable) || !HEAD_KNOWN.load(Ordering::Acquire) {
+    if vtable == 0 || unsafe { read::<usize>(camera as usize) } != Some(vtable) {
         return;
     }
+    let Some(head) = *HEAD.lock().unwrap_or_else(|e| e.into_inner()) else { return };
     let delta = DELTA.each_ref().map(|d| f32::from_bits(d.load(Ordering::Acquire)));
     let mut added = ADDED.lock().unwrap_or_else(|e| e.into_inner());
     if delta == [0.0; 3] && *added == [0.0; 3] {
@@ -261,7 +278,7 @@ unsafe fn shift(camera: *mut u8) {
     }
     // SAFETY: the camera's placement, read guarded.
     let Some(mut placement) = (unsafe { read::<Placement>(camera as usize + PLACEMENT) }) else { return };
-    let head = HEAD.each_ref().map(|h| f64::from_bits(h.load(Ordering::Acquire)));
+    let head = head.now(Instant::now());
     let at = placement.world();
     let own = length(sub(at, head));
     let kept = length(sub(at, add(head, added.map(f64::from))));
@@ -448,11 +465,16 @@ fn publish(s: &Seats, truck: &Truck) {
     for (slot, value) in DELTA.iter().zip(delta) {
         slot.store((value as f32).to_bits(), Ordering::Release);
     }
-    let head = world_of(truck, truck.head.map(f64::from));
-    for (slot, value) in HEAD.iter().zip(head) {
-        slot.store(value.to_bits(), Ordering::Release);
-    }
-    HEAD_KNOWN.store(true, Ordering::Release);
+    let at = world_of(truck, truck.head.map(f64::from));
+    let when = Instant::now();
+    let mut head = HEAD.lock().unwrap_or_else(|e| e.into_inner());
+    let velocity = head
+        .map(|last| (last, when.saturating_duration_since(last.when).as_secs_f64()))
+        .filter(|&(_, secs)| (0.004..0.5).contains(&secs))
+        .map_or([0.0; 3], |(last, secs)| std::array::from_fn(|i| (at[i] - last.at[i]) / secs));
+    // Not a jump (a new truck, a teleport) taken for speed.
+    let velocity = if length(velocity) < 60.0 { velocity } else { [0.0; 3] };
+    *head = Some(HeadAt { at, when, velocity });
 }
 
 /// Once a frame, at its end, on the game's main thread (`character::on_frame_end`): the cab camera's hook, the
@@ -492,7 +514,9 @@ pub(super) fn frame(state: &mut State, shown: bool, paused: bool) {
         log!("seats: the drawn camera isn't known (camera.rs): the cab's camera can't be told, no changing seats");
     }
     let head = world_of(&truck, truck.head.map(f64::from));
-    let at_head = drawn.is_some_and(|d| length(sub(d, head)) < AT_SEAT);
+    // Moving, the drawn camera and the SDK's truck can be a frame apart: a little more room for that.
+    let room = AT_SEAT + f64::from(truck.speed.abs()) * 0.04;
+    let at_head = drawn.is_some_and(|d| length(sub(d, head)) < room);
 
     // The cab camera's hook, looked for with the cab's camera drawn (it's there then).
     if let Hook::NotYet { tries } = s.hook
@@ -524,7 +548,8 @@ pub(super) fn frame(state: &mut State, shown: bool, paused: bool) {
 
     // A seat gone from the choices (the bed turned off), or the truck moving off the driver's: back there.
     let lost = lay.place(s.seat).is_none();
-    let moving = truck.speed.abs() > MOVING;
+    // (Moving is fine where the app says so: driving from any seat.)
+    let moving = truck.speed.abs() > MOVING && !cfg.while_moving;
     if s.seat != Seat::Driver && (lost || moving) && s.hook == Hook::On && !out_of_cab {
         let from = add(lay.driver, s.offset);
         s.glide = Some(Glide::new(from, lay.driver));
@@ -552,10 +577,12 @@ pub(super) fn frame(state: &mut State, shown: bool, paused: bool) {
 
     // Proved: away from the driver's seat, the drawn camera there. At the driver's head instead, it didn't move.
     let expected = add(head, turned(&truck, s.offset));
-    let at_seat = drawn.is_some_and(|d| length(sub(d, expected)) < AT_SEAT);
+    let at_seat = drawn.is_some_and(|d| length(sub(d, expected)) < room);
     let away = length(s.offset) > MOVED;
-    if s.hook == Hook::On && !out_of_cab && !paused && away {
-        if at_head {
+    // Told only nearly stopped (moving, the room above could take the seat for the head).
+    let still = truck.speed.abs() <= MOVING;
+    if s.hook == Hook::On && !out_of_cab && !paused && away && still {
+        if drawn.is_some_and(|d| length(sub(d, head)) < AT_SEAT) {
             s.misses += 1;
             if s.misses >= MISSES {
                 log!(
@@ -586,7 +613,7 @@ pub(super) fn frame(state: &mut State, shown: bool, paused: bool) {
         && s.glide.is_none()
         && shown
         && !paused
-        && truck.speed.abs() <= STOPPED
+        && (cfg.while_moving || truck.speed.abs() <= STOPPED)
         && state.cab_settle.is_none()
         && !crate::bridge::phone_out()
         && !crate::bridge::paper_out()

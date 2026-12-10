@@ -553,6 +553,9 @@ pub struct CharacterSettings {
     pub bed_distance: BedDistance,
     #[serde(deserialize_with = "lenient")]
     pub passenger_door: Shown,
+    /// Staying on any seat with the truck moving (driving from the passenger's seat or the bed); off at first.
+    #[serde(deserialize_with = "lenient")]
+    pub seats_while_moving: bool,
 }
 
 impl CharacterSettings {
@@ -563,6 +566,7 @@ impl CharacterSettings {
             bubble: self.seat_bubble.0,
             bed: self.bed.0,
             passenger_door: self.passenger_door.0,
+            while_moving: self.seats_while_moving,
             key: self.seat_key.get(),
             bed_distance: self.bed_distance.get(),
         }
@@ -659,6 +663,7 @@ impl Default for CharacterSettings {
             bed: Shown::default(),
             bed_distance: BedDistance::default(),
             passenger_door: Shown::default(),
+            seats_while_moving: false,
         }
     }
 }
@@ -1379,6 +1384,7 @@ mod tests {
                 bed: Shown(false),
                 bed_distance: BedDistance::new(80.0),
                 passenger_door: Shown(true),
+                seats_while_moving: true,
             },
             ..Settings::default()
         };
