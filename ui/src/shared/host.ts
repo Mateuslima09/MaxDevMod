@@ -178,6 +178,7 @@ export type HostMessage =
       brakeHudOnFoot?: boolean
       brakeHudLayout?: BrakeHudLayout
       brakeSmoke?: boolean
+      policeInspection?: boolean
       brakeAlarm?: number
       /** How low the front may go (the Suspensão app). */
       suspensionLowFront?: LowFront
