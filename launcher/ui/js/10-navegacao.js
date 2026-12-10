@@ -322,6 +322,25 @@ document.addEventListener("click", async (ev) => {
   } else if (alvo.dataset.acao === "mapasDeNovo") {
     alvo.disabled = true;
     await chamar("prepare_maps_again").catch(() => {});
+  } else if (alvo.dataset.acao === "instalarDaVisao") {
+    // Da Visão geral: liga o motor se preciso, acha o jogo e instala nele (o mesmo da tela Instalação).
+    alvo.disabled = true;
+    estado.noJogo = { fase: "instalando", relatorio: null, erro: null };
+    await desenhar();
+    try {
+      if (!motorAqui()) {
+        await chamar("ligar_motor");
+        estado.situacao = await chamar("situacao");
+      }
+      await carregarSetup();
+      const st = estado.setup;
+      const dir = st?.game?.dir ?? st?.found?.[0]?.dir;
+      if (!dir) throw new Error("gameGone");
+      await instalarNoJogo(dir, alvo.dataset.admin === "1");
+    } catch (e) {
+      estado.noJogo = { fase: "parado", relatorio: null, erro: String(e?.message ?? e) };
+      desenhar();
+    }
   } else if (alvo.dataset.acao === "instalarJogo" || alvo.dataset.acao === "instalarJogoAdmin") {
     instalarNoJogo(alvo.dataset.dir, alvo.dataset.acao === "instalarJogoAdmin");
   } else if (alvo.dataset.acao === "abrir") {

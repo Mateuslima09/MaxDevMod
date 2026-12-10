@@ -34,7 +34,23 @@ function resumo(s) {
     };
   }
   if (!jogos.length) return { semJogo: true };
-  if (!s.app) {
+  // O Launcher instalado já é o MaxDevMod (motor e plugin dentro dele): sem o app antigo, ele mesmo instala no jogo
+  // (dono 2026-12-09: depois de instalar do zero, a tela mandava baixar o app antigo da página de releases).
+  const semPlugin = jogos.find((j) => j.plugin === "ausente");
+  if (s.launcherInstalado && semPlugin) {
+    const ocupado = estado.noJogo?.fase === "instalando";
+    const r = estado.noJogo?.relatorio;
+    const precisaAdmin = r?.plugin?.state === "needsAdministrator" || r?.plugin?.state === "declined";
+    const erro = estado.noJogo?.erro || (r && !r.done && r.plugin?.state && r.plugin.state !== "installed")
+      ? `<small class="erro-texto">${precisaAdmin ? "A pasta do jogo é protegida: clique de novo e diga Sim no Windows." : "Não deu para instalar. Feche o jogo e tente de novo, ou use a tela Instalação."}</small>`
+      : "";
+    return {
+      titulo: `Falta instalar no ${SIGLA[semPlugin.tipo]}`,
+      texto: "O MaxDevMod já está no seu PC. Falta só colocar o plugin no jogo: um clique, com o jogo fechado.",
+      acao: `<button type="button" class="botao principal grande" data-acao="instalarDaVisao" data-admin="${precisaAdmin ? "1" : ""}" ${ocupado || s.jogoAberto ? "disabled" : ""}>${ICONES.download ?? ""}${ocupado ? "Instalando…" : "Instalar no jogo"}</button>${erro}`,
+    };
+  }
+  if (!s.app && !s.launcherInstalado) {
     return {
       titulo: "Falta instalar o MaxDevMod",
       texto: "Encontramos o jogo, mas não o MaxDevMod. Por enquanto, instale pelo instalador oficial da página de releases.",
