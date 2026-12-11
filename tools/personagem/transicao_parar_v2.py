@@ -29,6 +29,7 @@ LOOK = dict(walk=4.0, run=3.0)   # frames ahead to see which foot is on the grou
 # quadros com o seu 1º quadro parado e MARGEM_DEPOIS quadros com o quadro 1 do parado. O plugin pula as duas
 # (Settle { lead, tail }); se o jogo desenhar um pouco adiantado ou atrasado, aparece o parado (ou o passo) imóvel,
 # nunca o começo do pedaço seguinte. Devem bater com MARGIN_BEFORE e MARGIN_AFTER em animation.rs.
+GROUND_BALL = 0.03   # the ball of the foot on the ground: this close to the floor (m)
 MARGEM_ANTES = int(A[3]) if len(A) > 3 else 6
 MARGEM_DEPOIS = int(A[4]) if len(A) > 4 else 12
 
@@ -55,6 +56,11 @@ def use(action):
 
 
 def basis_at(action, frame):
+    # The bones the action has no keys for (the hands, the end bones, in the walk, the run and standing) at rest, as
+    # the game shows them (their .pia has no channel for them), not left as the last action evaluated had them: that
+    # left the right hand turned 21° in every way into standing and in the crouch (medir_parar.py, 2026-12-11).
+    for pb in PB:
+        pb.matrix_basis = Matrix.Identity(4)
     use(action)
     f = math.floor(frame)
     sc.frame_set(f, subframe=frame - f)
@@ -186,6 +192,13 @@ def make(src_name, idle_name, N, kind, first):
         goal = {s: world_pos(idle_pose, P + s + 'Foot') for s in ('Left', 'Right')}
         ankle_h = {s: goal[s].z - floor for s in ('Left', 'Right')}      # ankle height over the floor when flat
         pin_rot0 = foot_rot_w(start_pose, planted)
+        # Heel up (pushing off, as running stops), the foot comes down flat turning about its ball, which stays on
+        # the ground: turned about the ankle the toes slid up to 20 cm (medir_parar.py, 2026-12-11).
+        ball0 = world_pos(start_pose, P + planted + 'ToeBase')
+        ball_off = pin_rot0.inverted() @ (ball0 - pin0)
+        # (only with the ball down: a foot all in the air comes down to the floor as before)
+        heel_up = pin0.z - (floor + ankle_h[planted]) > 0.02 and ball0.z - floor < GROUND_BALL
+        sw_rot0 = foot_rot_w(start_pose, swing)
         # each knee's side for the whole piece: where it points as the piece starts (forward-biased, so a straight
         # leg doesn't flip it)
         poles = {}
@@ -222,11 +235,23 @@ def make(src_name, idle_name, N, kind, first):
             fk_cache_basis = basis
             pose = fk(basis)
             if i < N - 1:
-                ik_w = min(smooth(i / 3.0), 1.0 - smooth((t - 0.86) / 0.14))   # in over 3 frames: frame 1 is the walk's own
+                # Full from the 2nd frame (2026-12-11, medir_parar.py): blended in over 3 frames, the walk's own legs
+                # (going on and braking) slid the planted foot back up to 20 cm while the body had stopped (the
+                # "little hop forward"). The targets start where the walk's feet are, so there is no jump.
+                ik_w = min(1.0 if i > 0 else 0.0, 1.0 - smooth((t - 0.86) / 0.14))
                 # the planted foot: pinned where it was, down to the floor; a small step later if far from its place
                 a2, b2 = cfg['step2']
                 g = goal[planted]
-                if far:
+                rot_p = pin_rot0.slerp(foot_rot_w(idle_pose, planted), smooth(t / 0.25))
+                at = ball0 - (rot_p @ ball_off) if heel_up else pin0   # the ankle, the foot turned about its ball
+                if far and heel_up:
+                    s = smooth((t - a2) / (b2 - a2))
+                    xy = at.lerp(g, smooth((s - 0.15) / 0.7))
+                    z = at.z * (1 - s) + g.z * s + cfg['lift2'] * math.sin(math.pi * s) * (0 < s < 1)
+                elif heel_up:
+                    s = smooth((t - 0.5) / 0.4)
+                    xy = at.lerp(g, s); z = at.z + (g.z - at.z) * s
+                elif far:
                     s = smooth((t - a2) / (b2 - a2))
                     xy = pin0.lerp(g, smooth((s - 0.15) / 0.7))      # up first, across, down last: no scraping
                     z_flat = floor + ankle_h[planted]
@@ -235,7 +260,6 @@ def make(src_name, idle_name, N, kind, first):
                     s = smooth((t - 0.5) / 0.4)
                     xy = pin0.lerp(g, s); z = pin0.z + (g.z - pin0.z) * smooth(t / 0.3)
                 tgt_p = Vector((xy.x, xy.y, z))
-                rot_p = pin_rot0.slerp(foot_rot_w(idle_pose, planted), smooth(t / 0.25)) if True else None
                 # the swing foot: an arc to its place in standing
                 a1, b1 = cfg['step1']
                 s = smooth((t - a1) / (b1 - a1))
@@ -244,7 +268,9 @@ def make(src_name, idle_name, N, kind, first):
                 lift = max(cfg['lift1'], min(0.14, 0.04 + 0.18 * dist)) * math.sin(math.pi * s) if 0 < s < 1 else 0.0
                 z = sw0.z + (goal[swing].z - sw0.z) * s + lift
                 tgt_s = Vector((xy.x, xy.y, max(z, floor + 0.5 * ankle_h[swing])))
-                rot_s = foot_rot_w(pose, swing).slerp(foot_rot_w(idle_pose, swing), smooth(s / 0.6))
+                # from its own turn as the piece starts, not the walk's going on (pushing off, it turned the foot on its
+                # toes while the ankle stayed: the toes slid along the ground, 20 cm running; 2026-12-11)
+                rot_s = sw_rot0.slerp(foot_rot_w(idle_pose, swing), smooth(s / 0.6))
                 fk_pose = {k: v.copy() for k, v in pose.items()}
                 for side, tgt, rot in ((planted, tgt_p, rot_p), (swing, tgt_s, rot_s)):
                     pose = ik_leg(pose, side, tgt, rot, poles[side])

@@ -548,3 +548,39 @@ agachado, o dedo do pé esquerdo virava num quadro (28).
   mesmos lugares (a mesma velocidade, 1,24 m/s), sem o dedo virado;
 - `agachado_andar` (10 quadros) e `agachado_parar` (8 pedaços de **16** quadros: `WT_CROUCH_WALKING` em `animation.rs`).
 Depois o `engatar.py` refaz o `engatar` a partir do agachar novo. Vídeo: `tatuado_agachar_antes_depois.mp4`.
+
+
+## 11. O "recomeço" no fim da parada e a mão que pulava (2026-12-11, noite)
+
+O dono, em vídeo: às vezes freia certo, às vezes errado, e no fim "começa a animação de novo por alguns segundos";
+ao parar dá um "pulinho para frente"; no agachar, a troca é seca. Medido com `tools/personagem/medir_parar.py` (mede
+cada pedaço na cena do Blender, sem mudar nada):
+
+1. **Fim de cada pedaço = começo do seguinte.** No `settle` os pedaços ficavam colados: o último quadro de um (o
+   parado) e logo depois o 1º do próximo (o andar). Se o jogo desenhar a pessoa um pouco adiantada em relação à conta
+   do plugin, o fim mostra o começo do pedaço seguinte: o passo de novo. **Correção:** cada pedaço agora tem 6 quadros
+   antes (o seu 1º quadro parado) e 12 depois (o quadro 1 do parado), que o plugin pula (`Settle { lead, tail }`,
+   `MARGIN_BEFORE`, `MARGIN_AFTER`). Até 0,4 s de adiantamento mostra o parado imóvel. O mesmo no `csettle`.
+2. **A mão direita virada 21°.** O parado, o andar e a corrida não têm chave nas mãos (nem nas pontas): o .pia deles não
+   tem esses canais, e o jogo mostra a mão na pose de descanso. Os scripts liam a pose dessas animações no Blender, e
+   os ossos sem chave ficavam como a última animação avaliada os deixou: a mão direita girada 21° em todo pedaço da
+   parada, no agachar e no engatar. Na troca para o parado (e no começo da parada, vindo do andar), a mão pulava
+   (0,88 cm de média em todas as juntas). **Correção:** os scripts põem esses ossos em descanso antes de ler a pose.
+3. **O pé de apoio escorregava no começo.** O IK que prende o pé entrava em 3 quadros, e nesses quadros o andar (que
+   continua e freia) levava o pé para trás até 20 cm com o corpo já parado: o "pulinho para frente". Também: correndo,
+   o pé que empurra (calcanhar erguido) girava em volta do tornozelo, e os dedos escorregavam. **Correção:** o pé fica
+   preso desde o 2º quadro; com o calcanhar erguido, gira em volta da bola do pé; o pé que vai dar o passo parte do giro
+   que tinha. No agachado parar, o passinho de ajuste do pé de apoio parte de onde ele está (antes pulava 16 cm num
+   quadro) e sobe 7 cm (antes raspava no chão).
+
+| medido (pior pedaço) | antes | depois |
+|---|---|---|
+| fim da parada x quadro 1 do parado (média das juntas) | 0,88 cm | 0,00 |
+| pé no chão escorregando, parar (andando e correndo) | 20,5 cm | 4,8 cm |
+| pé no chão escorregando, agachado parar | 24,4 cm | 0,0 |
+| agachar: 1º e último quadro x parado | 0,88 cm | 0,00 |
+
+**Ainda não resolvido (precisa de animação nova):** soltar o Ctrl andando agachado (ou no começo do andar agachado)
+troca na hora para o andar em pé, sem transição. O plugin não tem como fazer essa passagem sem uma animação "levantar
+andando". E a causa do adiantamento não está confirmada: as sondas de animação (`probe:`) nunca foram ligadas. Com a
+sonda Animation ligada, o log agora diz qual pedaço cada parada tocou e o relógio da pessoa (`settling piece …`).

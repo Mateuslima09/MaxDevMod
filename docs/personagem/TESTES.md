@@ -7,6 +7,17 @@ Marque cada item e anote o que achou; a versão anterior de cada mudança está 
 Instalado em 2026-11-05 (app, página do app e plugin, ETS2 e ATS). Nada foi para o GitHub.
 
 
+## Tatuado: parar e agachar sem o "recomeço" no fim (11/12, noite; compilado, **ainda não instalado**)
+
+- [ ] Andando, solte o W várias vezes seguidas (umas 20): ele freia e fica parado, **sem** voltar a dar um passo
+  no finalzinho e sem o "pulinho" para a frente no começo.
+- [ ] O mesmo correndo (Shift + W, soltar os dois).
+- [ ] Na troca para o parado, a mão direita não dá mais um tranco (estava virada 21° nas transições).
+- [ ] Agachar e levantar (Ctrl): a mão direita não pula ao terminar de levantar.
+- [ ] Andando agachado, pare: o pé não escorrega no chão até o agachado.
+- Voltar atrás: as animações antigas estão em `Documents\MaxDevMod\personagem_scs\backup-margens-2026-12-11` (a cena,
+  os .pia e os .pma) e o plugin no commit a773dd5.
+
 ## Tatuado: agachar natural (11/12, padrão v1.1: `compilar_instalar_agachar.bat`, **reinicie o jogo**)
 
 Só o **Tatuado**. Antes: `personagem_scs\backup-agachar-v2`.

@@ -43,6 +43,11 @@ def use(action):
 
 
 def basis_at(action, frame):
+    # The bones the action has no keys for (the hands, the end bones, in the walk, the run and standing) at rest, as
+    # the game shows them (their .pia has no channel for them), not left as the last action evaluated had them: that
+    # left the right hand turned 21° in every way into standing and in the crouch (medir_parar.py, 2026-12-11).
+    for pb in PB:
+        pb.matrix_basis = Matrix.Identity(4)
     use(action)
     f = math.floor(frame)
     sc.frame_set(f, subframe=frame - f)
@@ -393,7 +398,10 @@ for piece in range(PIECES):
     pin0 = world_pos(sp, P + planted + 'Foot'); sw0 = world_pos(sp, P + swing + 'Foot')
     ball0 = world_pos(sp, P + planted + 'ToeBase')
     prot0 = foot_rot_w(sp, planted); srot0 = foot_rot_w(sp, swing)
-    far = (Vector((pin0.x, pin0.y)) - Vector((Bfoot[planted].x, Bfoot[planted].y))).length > 0.02
+    # Far from its place in the crouch where it ends up turned about its ball (heel up), not where it is now: by
+    # where it is now, 13 cm off looked near, and the foot slid there on its toes (medir_parar.py, 2026-12-11).
+    end_at = ball0 - (Bfootrot[planted] @ (prot0.inverted() @ (ball0 - pin0)))
+    far = (Vector((end_at.x, end_at.y)) - Vector((Bfoot[planted].x, Bfoot[planted].y))).length > 0.02
     for i in range(N_SETTLE):
         t = i / (N_SETTLE - 1); f = 1 + piece * CS_BLOCK + MARGEM_ANTES + i
         if i == N_SETTLE - 1:
@@ -423,19 +431,23 @@ for piece in range(PIECES):
         ball_off = prot0.inverted() @ (ball0 - pin0)
         pivoted = ball0 - (rp @ ball_off)
         lift = s2 if far else smooth((t - 0.5) / 0.4)
-        tp = pivoted.lerp(Vector((xy.x, xy.y, z)), lift) if lift < 1 else Vector((xy.x, xy.y, z))
-        if far and 0 < s2 < 1:
-            tp = Vector((xy.x, xy.y, max(z, pivoted.z) + 0.035 * math.sin(math.pi * s2)))
+        if far:
+            # the small step of the planted foot from where it is (heel up about its ball), not from where it was
+            # flat: from there the ankle jumped 16 cm in a frame, twice (medir_parar.py, 2026-12-11)
+            m = smooth((s2 - 0.15) / 0.7)
+            tp = pivoted.lerp(Bfoot[planted], m) + Vector((0, 0, 0.07 * math.sin(math.pi * s2) if 0 < s2 < 1 else 0.0))   # the toes clear
+        else:
+            tp = pivoted.lerp(Vector((xy.x, xy.y, z)), lift) if lift < 1 else Vector((xy.x, xy.y, z))
         # the stepping foot
         s1 = smooth(t / 0.5)
         dist = (Vector((sw0.x, sw0.y)) - Vector((Bfoot[swing].x, Bfoot[swing].y))).length
         xy = sw0.lerp(Bfoot[swing], smooth((s1 - 0.15) / 0.7))
-        z = sw0.z + (Bfoot[swing].z - sw0.z) * s1 + (max(0.05, min(0.12, 0.03 + 0.18 * dist)) * math.sin(math.pi * s1) if 0 < s1 < 1 else 0)
+        z = sw0.z + (Bfoot[swing].z - sw0.z) * s1 + (max(0.08, min(0.14, 0.05 + 0.18 * dist)) * math.sin(math.pi * s1) if 0 < s1 < 1 else 0)
         ts = Vector((xy.x, xy.y, z)); rs = srot0.slerp(Bfootrot[swing], smooth(s1 / 0.6))
         knees = 0.4 + 0.7 * smooth(t)
         for s, tg, rg in ((planted, tp, rp), (swing, ts, rs)):
             pose = ik_chain(pose, *LEG(s), tg, rg, FWD + Vector((OUT[s] * knees, 0, 0)))
-        w = min(smooth(i / 3.0), 1.0 - smooth((t - 0.86) / 0.14))
+        w = min(1.0 if i > 0 else 0.0, 1.0 - smooth((t - 0.86) / 0.14))   # pinned from the 2nd frame (as parar)
         for s in SIDES:
             for n in LEG(s):
                 pose[n] = mix(fkpose[n], pose[n], w)
