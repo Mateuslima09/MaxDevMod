@@ -178,7 +178,6 @@ pub(super) struct Person {
 // SAFETY: used only on the game's main thread.
 unsafe impl Send for Person {}
 
-
 // Animation timing descriptors and character profiles live in character::animation (MAXDEV LIFE).
 pub(super) use super::animation::*;
 
@@ -893,6 +892,15 @@ pub(super) unsafe fn place(
                 _ => settle.nearest(walk.clock, body.gaits.0.cycle),
             };
             body.settle = Some(Settling { piece, at: settle.start(piece), started: false });
+            // Which piece, from where (with its switch: the Launcher's admin screen, off by default).
+            if crate::probes::on(crate::probes::Probe::Animation) {
+                log!(
+                    "character: settling piece {piece}{} at {:.3} s, its person's clock {:.3} s",
+                    if from_run { " (from running)" } else { "" },
+                    settle.start(piece),
+                    settler.clock
+                );
+            }
         }
         match body.settle {
             Some(_) if moving || held => body.settle = None,
@@ -985,7 +993,9 @@ pub(super) unsafe fn place(
         // the other is kept at the same point of the stride, the same foot (`run_phase`), so switching between them
         // the legs go on as they were, not from wherever the other's own clock was.
         let (mut walk_by, mut run_by) = (still, seconds);
-        if let (Some(walker), Some(runner), Some(run_gait)) = (body.walking.as_ref(), body.running.as_ref(), body.gaits.1) {
+        if let (Some(walker), Some(runner), Some(run_gait)) =
+            (body.walking.as_ref(), body.running.as_ref(), body.gaits.1)
+        {
             let walk_cycle = body.gaits.0.cycle;
             if role == 2 {
                 let at = (runner.clock + seconds).rem_euclid(run_gait.cycle) / run_gait.cycle;
@@ -1409,14 +1419,20 @@ mod tests {
         }
         // The pieces in the animation as Blender made them, back to back: 10 frames each, 80 frames (the first
         // `transicao_parar.py`), or the tattooed man's 26 frames each, 8 walking and 8 running, 416 frames
-        // (`transicao_parar_v2.py`, padrão v1.1).
+        // (`transicao_parar_v2.py`, padrão v1.1), each held 6 frames before and 12 after (44 frames a piece, 1408).
         for person in &PEOPLE {
             let settle = person.settle.unwrap();
             let frames = (settle.piece * 30.0).round() + 1.0;
+            let (before, after) = ((settle.lead * 30.0).round(), (settle.tail * 30.0).round());
             assert!(frames == 10.0 || (person.prefix == "wt" && frames == 26.0), "{}", person.prefix);
             assert!(settle.pieces == PIECES || (person.prefix == "wt" && settle.pieces == 32 && settle.per_gait == 16));
-            assert!((settle.start(1) - frames / 30.0).abs() < 1e-6);
-            assert!((settle.length() - (settle.pieces as f32 * frames - 1.0) / 30.0).abs() < 1e-5);
+            assert!((before, after) == (0.0, 0.0) || (person.prefix == "wt" && (before, after) == (6.0, 12.0)));
+            let block = before + frames + after;
+            assert!((settle.start(0) - before / 30.0).abs() < 1e-6);
+            assert!((settle.start(1) - (block + before) / 30.0).abs() < 1e-6);
+            assert!((settle.length() - (settle.pieces as f32 * block - 1.0) / 30.0).abs() < 1e-4);
+            // A piece ends (standing shown) a margin before the next one starts.
+            assert!(settle.start(0) + settle.piece + settle.tail + 1.0 / 30.0 + settle.lead <= settle.start(1) + 1e-5);
             assert!(settle.start(settle.pieces - 1) + settle.piece <= settle.length() + 1e-5);
             assert!(settle.length() < settle.idle || person.prefix == "wt");
             assert!(settle.nearest(0.999, 1.0) == 0 && settle.nearest(0.5, 1.0) == settle.per_gait / 2);

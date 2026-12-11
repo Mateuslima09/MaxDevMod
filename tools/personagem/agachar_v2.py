@@ -379,6 +379,10 @@ write('agachado_andar', frames)
 # ---- agachado_parar: walking crouched into the crouch, 8 pieces of N_SETTLE frames (one per eighth of the walk's
 # cycle, as the plugin picks), the planted foot held, the other stepping to its place, the body braking and settling
 N_SETTLE = 16
+# Margens de cada pedaço (2026-12-11), como em transicao_parar_v2.py: o 1º quadro antes, o agachado depois; o plugin
+# pula as duas (WT_CROUCH_WALKING: lead 6/30, tail 12/30).
+MARGEM_ANTES, MARGEM_DEPOIS = 6, 12
+CS_BLOCK = MARGEM_ANTES + N_SETTLE + MARGEM_DEPOIS
 cyc = c1 - c0
 frames = []
 for piece in range(PIECES):
@@ -391,9 +395,12 @@ for piece in range(PIECES):
     prot0 = foot_rot_w(sp, planted); srot0 = foot_rot_w(sp, swing)
     far = (Vector((pin0.x, pin0.y)) - Vector((Bfoot[planted].x, Bfoot[planted].y))).length > 0.02
     for i in range(N_SETTLE):
-        t = i / (N_SETTLE - 1); f = 1 + piece * N_SETTLE + i
+        t = i / (N_SETTLE - 1); f = 1 + piece * CS_BLOCK + MARGEM_ANTES + i
         if i == N_SETTLE - 1:
-            frames.append((f, dict(B))); continue
+            frames.append((f, dict(B)))
+            for h in range(MARGEM_DEPOIS):                     # the margin after: the crouch itself
+                frames.append((f + 1 + h, dict(B)))
+            continue
         u = min(t / 0.35, 1.0)
         ph = c0 + (ph0 - c0 + 3.0 * (1 - (1 - u) ** 2)) % cyc
         wb = basis_at(cwalk, ph)
@@ -432,10 +439,14 @@ for piece in range(PIECES):
         for s in SIDES:
             for n in LEG(s):
                 pose[n] = mix(fkpose[n], pose[n], w)
-        frames.append((f, rebasis(pose, [n for s in SIDES for n in LEG(s)], basis)))
+        out = rebasis(pose, [n for s in SIDES for n in LEG(s)], basis)
+        if i == 0:                                             # the margin before: the piece's first frame
+            for h in range(MARGEM_ANTES):
+                frames.append((f - MARGEM_ANTES + h, out))
+        frames.append((f, out))
     print("PEDACO %d (agachado): pe apoiado %s, outro %s" % (piece, planted, swing))
 write('agachado_parar', frames)
-print("NO PLUGIN: CrouchWalk { cycle: %d/30, start: frame(%d), settle: Settle { piece: frame(%d), pieces: 8 } }" % (cyc, N_START, N_SETTLE))
+print("NO PLUGIN: CrouchWalk { cycle: %d/30, start: frame(%d), settle: Settle { piece: frame(%d), pieces: 8, lead: %d/30, tail: %d/30 } }" % (cyc, N_START, N_SETTLE, MARGEM_ANTES, MARGEM_DEPOIS))
 use(bpy.data.actions['parado']); sc.frame_set(1)
 if '--nao-salvar' not in sys.argv:
     bpy.ops.wm.save_mainfile()

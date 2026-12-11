@@ -100,6 +100,12 @@ pub(super) struct Settle {
     /// Pieces for each gait's cycle ([`PIECES`], or 16 for the tattooed man: the way in starts at most 1/32 of a
     /// cycle, about a frame, from where the walk or the run was, so the switch shows no jump; owner 2026-12-11).
     pub per_gait: usize,
+    /// Seconds held before and after each piece in the animation (each piece's first frame before, standing's first
+    /// after), never played if the game draws it where the plugin counts: a margin, so the game drawing it a little
+    /// ahead (or behind) shows standing (or the walk's pose) held, not the next piece's walking pose ("at the end of
+    /// stopping it starts the animation again", owner 2026-12-11; `TRANSICOES.md` §11). 0 for the first pieces.
+    pub lead: f32,
+    pub tail: f32,
 }
 
 /// How many pieces of the walk's cycle have a way into standing ([`Settle`]).
@@ -120,9 +126,15 @@ pub(super) fn nearest_piece(clock: f32, cycle: f32) -> usize {
 }
 
 impl Settle {
-    /// Where in the animation `piece`'s way starts (seconds: each piece has its frames, and a frame more between).
+    /// Where in the animation `piece`'s way starts (seconds: each piece has its frames, and a frame more between,
+    /// with its margins before and after: `lead`, `tail`).
     pub(super) fn start(&self, piece: usize) -> f32 {
-        piece as f32 * (self.piece + 1.0 / 30.0)
+        piece as f32 * self.span() + self.lead
+    }
+
+    /// One piece with its margins, to the next one's first frame (seconds).
+    fn span(&self) -> f32 {
+        self.lead + self.piece + 1.0 / 30.0 + self.tail
     }
 
     /// Whether it has running into standing too (pieces from [`PIECES`] on).
@@ -138,7 +150,7 @@ impl Settle {
 
     /// The whole animation's length (seconds), as the game loops it.
     pub(super) fn length(&self) -> f32 {
-        self.start(self.pieces) - 1.0 / 30.0
+        self.pieces as f32 * self.span() - 1.0 / 30.0
     }
 }
 
@@ -239,14 +251,27 @@ const SQUATTING: Crouch = Crouch { length: frame(40.0), bottom: frame(20.0), up:
 /// Walking crouched: Mixamo's "Crouched Walking" (32 frames, its feet at 1.24 m/s), from the knee into it in 10
 /// frames (`cstart`, the legs already stepping, the walk going on from its 11th), into the knee from the nearest
 /// eighth of its cycle in 10 (`csettle`, as walking into standing: `Settle`).
-const CROUCH_WALKING: CrouchWalk =
-    CrouchWalk { cycle: 31.0 / 30.0, start: frame(10.0), settle: Settle { piece: frame(10.0), idle: 0.0, pieces: PIECES, per_gait: PIECES } };
+const CROUCH_WALKING: CrouchWalk = CrouchWalk {
+    cycle: 31.0 / 30.0,
+    start: frame(10.0),
+    settle: Settle { piece: frame(10.0), idle: 0.0, pieces: PIECES, per_gait: PIECES, lead: 0.0, tail: 0.0 },
+};
 /// The tattooed man's, padrão v1.1 (owner 2026-12-11, the crouch "horrible, all buggy";
 /// `tools/personagem/agachar_v2.py`): the same walk lower and in the crouch's posture, its way into the crouch in
 /// pieces of 16 frames (0.5 s: the planted foot held, the other stepping), the crouch itself with the feet where
 /// standing has them.
-const WT_CROUCH_WALKING: CrouchWalk =
-    CrouchWalk { cycle: 31.0 / 30.0, start: frame(10.0), settle: Settle { piece: frame(16.0), idle: 0.0, pieces: PIECES, per_gait: PIECES } };
+const WT_CROUCH_WALKING: CrouchWalk = CrouchWalk {
+    cycle: 31.0 / 30.0,
+    start: frame(10.0),
+    settle: Settle {
+        piece: frame(16.0),
+        idle: 0.0,
+        pieces: PIECES,
+        per_gait: PIECES,
+        lead: MARGIN_BEFORE,
+        tail: MARGIN_AFTER,
+    },
+};
 /// "Female Stop Walking" (47 frames, held in place in Blender): only its end, from frame 31, the last foot just
 /// down (its three steps before, 1.1 s, would walk on the spot: "slides on the spot", 2026-11-05).
 const STOPPING: Stop = Stop { from: frame(31.0), length: frame(47.0) };
@@ -266,13 +291,27 @@ pub(super) const WORK_RATE: f32 = 0.5;
 
 /// Walking into standing: pieces of 10 frames (from the first to the last: 0.3 s), into the first man's standing
 /// ("Standing W_Briefcase Idle", 419 frames) or the woman's ("Idle", 500).
-const MAN_SETTLE: Settle = Settle { piece: frame(10.0), idle: frame(419.0), pieces: PIECES, per_gait: PIECES };
-const WOMAN_SETTLE: Settle = Settle { piece: frame(10.0), idle: frame(500.0), pieces: PIECES, per_gait: PIECES };
+const MAN_SETTLE: Settle =
+    Settle { piece: frame(10.0), idle: frame(419.0), pieces: PIECES, per_gait: PIECES, lead: 0.0, tail: 0.0 };
+const WOMAN_SETTLE: Settle =
+    Settle { piece: frame(10.0), idle: frame(500.0), pieces: PIECES, per_gait: PIECES, lead: 0.0, tail: 0.0 };
 /// The tattooed man's, padrão de animação v1.1 (owner 2026-12-11: stopping "I can see the switch … no natural
 /// braking", walking and running): `transicao_parar_v2.py`, 26 frames a piece (0.83 s), the body carrying on and
 /// braking, the planted foot held on the ground, the other one stepping to its place in standing; 16 pieces walking,
 /// then 16 running.
-const WT_SETTLE: Settle = Settle { piece: frame(26.0), idle: frame(419.0), pieces: 32, per_gait: 16 };
+/// Each piece held 6 frames before and 12 after ([`Settle::lead`], `tail`): the game may draw it up to 0.4 s ahead and
+/// still show standing (`MARGEM_ANTES`, `MARGEM_DEPOIS` in the Blender scripts).
+const WT_SETTLE: Settle = Settle {
+    piece: frame(26.0),
+    idle: frame(419.0),
+    pieces: 32,
+    per_gait: 16,
+    lead: MARGIN_BEFORE,
+    tail: MARGIN_AFTER,
+};
+/// The margins of the tattooed man's ways into standing and into the crouch (seconds: 6 and 12 frames).
+const MARGIN_BEFORE: f32 = 6.0 / 30.0;
+const MARGIN_AFTER: f32 = 12.0 / 30.0;
 
 /// WestPlay's own people, in the order the player chooses among them (`westplay_shared::CHARACTER_PEOPLE`).
 pub(super) const PEOPLE: [Profile; 7] = [
@@ -401,4 +440,3 @@ pub(super) const PEOPLE: [Profile; 7] = [
 pub(super) fn profile(walking: &str) -> Option<&'static Profile> {
     PEOPLE.iter().find(|person| walking.strip_suffix("_walk") == Some(person.prefix))
 }
-

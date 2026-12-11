@@ -25,6 +25,12 @@ N_WALK = int(A[1]) if len(A) > 1 else 26
 N_RUN = int(A[1]) if len(A) > 1 else 26
 PIECES = int(A[2]) if len(A) > 2 else 16   # per gait: 16 (one each 1/16 of the cycle: the switch at most ~1 frame off)
 LOOK = dict(walk=4.0, run=3.0)   # frames ahead to see which foot is on the ground
+# Margens (2026-12-11, o dono: "no finalzinho ele começa a animação de novo"): cada pedaço fica entre MARGEM_ANTES
+# quadros com o seu 1º quadro parado e MARGEM_DEPOIS quadros com o quadro 1 do parado. O plugin pula as duas
+# (Settle { lead, tail }); se o jogo desenhar um pouco adiantado ou atrasado, aparece o parado (ou o passo) imóvel,
+# nunca o começo do pedaço seguinte. Devem bater com MARGIN_BEFORE e MARGIN_AFTER em animation.rs.
+MARGEM_ANTES = int(A[3]) if len(A) > 3 else 6
+MARGEM_DEPOIS = int(A[4]) if len(A) > 4 else 12
 
 arm = [o for o in bpy.data.objects if o.type == 'ARMATURE'][0]
 sc = bpy.context.scene
@@ -189,6 +195,7 @@ def make(src_name, idle_name, N, kind, first):
             kp = (Ks - Hs) - dv * (Ks - Hs).dot(dv)
             poles[side] = kp.normalized() * 0.08 + Vector((0, -1, 0)) * 0.02 if kp.length > 1e-4 else Vector((0, -1, 0))
         far = (Vector((pin0.x, pin0.y)) - Vector((goal[planted].x, goal[planted].y))).length > 0.02
+        base = first + piece * (MARGEM_ANTES + N + MARGEM_DEPOIS)
         for i in range(N):
             t = i / (N - 1)
             # momentum: the cycle goes on and brakes (ease-out), upper body keeps its swing a little
@@ -251,7 +258,12 @@ def make(src_name, idle_name, N, kind, first):
                 # children of the feet keep their basis: they follow the new foot
             else:
                 out = basis
-            frames.append((first + piece * N + i, out))
+            if i == 0:
+                for h in range(MARGEM_ANTES):                       # the margin before: the piece's first frame
+                    frames.append((base + h, out))
+            frames.append((base + MARGEM_ANTES + i, out))
+        for h in range(MARGEM_DEPOIS):                               # the margin after: standing's first frame
+            frames.append((base + MARGEM_ANTES + N + h, {n: m.copy() for n, m in idle_basis.items()}))
         print("PEDACO %d (%s): pe apoiado %s, outro %s, ajuste do apoiado: %s" % (piece, kind, planted, swing, 'sim' if far else 'nao'))
     return frames
 
@@ -261,7 +273,7 @@ def make(src_name, idle_name, N, kind, first):
 N = N_WALK if WHICH == 'andar' else max(N_WALK, N_RUN)
 frames = make('andar', 'parado', N, 'walk', 1)
 if WHICH == 'ambos':
-    frames += make('correr', 'parado', N, 'run', 1 + PIECES * N)
+    frames += make('correr', 'parado', N, 'run', 1 + PIECES * (MARGEM_ANTES + N + MARGEM_DEPOIS))
 OUT = 'andar_parar'
 old = bpy.data.actions.get(OUT)
 if old and not bpy.data.actions.get(OUT + '_v1'):
@@ -276,9 +288,9 @@ for f, basis in frames:
         pb.location = loc; pb.rotation_quaternion = rot
         pb.keyframe_insert('location', frame=f, group=b.name)
         pb.keyframe_insert('rotation_quaternion', frame=f, group=b.name)
-total = len(frames)
-print("FEITO %s: %d pedacos de %d quadros (%.2f s cada), %d quadros no total" % (OUT, total // N, N, (N - 1) / 30, total))
-print("NO PLUGIN: Settle { piece: frame(%d.0), pieces: %d }" % (N, total // N))
+total = len(frames); BLOCK = MARGEM_ANTES + N + MARGEM_DEPOIS
+print("FEITO %s: %d pedacos de %d quadros (%.2f s cada) com margens %d+%d, %d quadros no total" % (OUT, total // BLOCK, N, (N - 1) / 30, MARGEM_ANTES, MARGEM_DEPOIS, total))
+print("NO PLUGIN: Settle { piece: frame(%d.0), pieces: %d, lead: %d/30, tail: %d/30 }" % (N, total // BLOCK, MARGEM_ANTES, MARGEM_DEPOIS))
 use(bpy.data.actions['andar']); sc.frame_set(1)
 if '--nao-salvar' not in sys.argv:
     bpy.ops.wm.save_mainfile()
