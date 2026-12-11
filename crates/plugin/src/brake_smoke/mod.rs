@@ -689,10 +689,16 @@ mod tests {
         assert!(extract_view_and_proj(&buf).is_none(), "cab-interior projection should be rejected");
     }
 
+    /// The camera votes are process-wide statics: the tests that fill them and pick a camera take turns, or one
+    /// clears or adds votes while the other picks (the pick failed now and then on CI).
+    static CAMERA_VOTES_TEST: Mutex<()> = Mutex::new(());
+
     #[test]
     fn truck_submeshes_cannot_hijack_world_view_rotation() {
+        let _turn = CAMERA_VOTES_TEST.lock().unwrap_or_else(|e| e.into_inner());
         WORLD_VOTES.lock().unwrap_or_else(|e| e.into_inner()).clear();
         VEHICLE_VOTES.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        clear_unit_mvs();
         *LAST_CAMERA.lock().unwrap_or_else(|e| e.into_inner()) = None;
 
         let a = 30.0f32.to_radians();
@@ -1039,6 +1045,7 @@ mod tests {
         // Rotated city gas station prefab (90° yaw).
         let prefab_rot = [[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]];
 
+        let _turn = CAMERA_VOTES_TEST.lock().unwrap_or_else(|e| e.into_inner());
         WORLD_VOTES.lock().unwrap().clear();
         VEHICLE_VOTES.lock().unwrap().clear();
         clear_unit_mvs();
