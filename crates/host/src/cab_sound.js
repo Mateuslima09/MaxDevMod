@@ -18,6 +18,11 @@ window.westplayCabSound = (media, say) => {
   const fall = (at, from) => NEAR / Math.max(NEAR, Math.hypot(at[0] - from.x, at[1] - from.y, at[2] - from.z))
   let speakers = null
   let head = null
+  // The head in the seat as last told (the speakers' loudness is made up from there), kept while the ears are
+  // outside the cab (`head.outside`: the camera's, the music coming from the cab's side as it turns).
+  let seated = null
+  // Outside, each speaker's own distance doesn't count (the walls' muffling has it all): as if this far.
+  const OUTSIDE_NEAR = 100
   // The camera outside the cab: with windows closed (`windowOpen = 0`), only muffled bass escapes through the cab's
   // walls, quieter and duller the further away, silent at 20 m. As the player rolls the truck window(s) down
   // (`windowOpen = 0..1`), mids/highs and volume open up smoothly just like real life, carrying naturally up to 32 m.
@@ -243,12 +248,19 @@ window.westplayCabSound = (media, say) => {
     // Made up for the distance as the speakers' power adds up at the seat (each plays its own part of the
     // sound): their loudnesses there, squared, summed. (Their average made it up far too much: a loud song
     // went past full, and the limiter squashed it all the time.)
+    const from = seated ?? head
     const seat = Math.sqrt(
-      speakers.reduce((sum, speaker) => sum + (fall(speaker.at, head) * 10 ** ((speaker.level ?? 0) / 20)) ** 2, 0),
+      speakers.reduce((sum, speaker) => sum + (fall(speaker.at, from) * 10 ** ((speaker.level ?? 0) / 20)) ** 2, 0),
     )
     // With 2 dB to spare (a loud song's peaks from the seat stay under the limiter).
     const HEADROOM = 10 ** (-2 / 20)
-    const out = keep(new GainNode(context, { gain: Math.min(6, Math.max(1, HEADROOM / seat)) }))
+    const inside = Math.min(6, Math.max(1, HEADROOM / seat))
+    // Outside, nothing falls with its distance: the whole made as loud as from the seat.
+    const whole = Math.sqrt(speakers.reduce((sum, speaker) => sum + 10 ** ((speaker.level ?? 0) / 10), 0))
+    audio.gains = { inside, outside: (inside * seat) / Math.max(whole, 1e-6) }
+    const out = keep(new GainNode(context, { gain: head?.outside ? audio.gains.outside : inside }))
+    audio.out = out
+    audio.panners = []
     // Never past full: a head right by a speaker is loud, and a limiter keeps it clean (only then).
     const limiter = keep(new DynamicsCompressorNode(context, { threshold: -3, knee: 0, ratio: 20, attack: 0.003, release: 0.1 }))
     audio.limiter = limiter
@@ -288,7 +300,7 @@ window.westplayCabSound = (media, say) => {
         new PannerNode(context, {
           panningModel: 'HRTF',
           distanceModel: 'inverse',
-          refDistance: NEAR,
+          refDistance: head?.outside ? OUTSIDE_NEAR : NEAR,
           rolloffFactor: 1,
           positionX: x,
           positionY: y,
@@ -297,6 +309,7 @@ window.westplayCabSound = (media, say) => {
       )
       node.connect(panner)
       panner.connect(out)
+      audio.panners.push(panner)
     }
     // A way made anew (its context's listener perhaps new too): the head placed whatever it last was.
     placed = null
@@ -321,7 +334,15 @@ window.westplayCabSound = (media, say) => {
       } catch {}
     },
     head(told) {
+      const way = Boolean(head?.outside) !== Boolean(told?.outside)
       head = told
+      if (!told?.outside) seated = told
+      // In or out: each speaker's distance counted or not, the whole as loud.
+      if (way && audio?.panners) {
+        for (const panner of audio.panners) panner.refDistance = told?.outside ? OUTSIDE_NEAR : NEAR
+        const gain = told?.outside ? audio.gains.outside : audio.gains.inside
+        audio.out?.gain.setTargetAtTime(gain, audio.context.currentTime, 0.03)
+      }
       placeHead()
       try {
         wire()

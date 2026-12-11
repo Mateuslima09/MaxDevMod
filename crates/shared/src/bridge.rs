@@ -1,4 +1,4 @@
-//! Shared-memory [`Bridge`] layout (`WPB7` v64) and Windows file-mapping lifecycle ([`BridgeMapping`]).
+//! Shared-memory [`Bridge`] layout (`WPB7` v65) and Windows file-mapping lifecycle ([`BridgeMapping`]).
 
 use std::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
 
@@ -21,7 +21,7 @@ pub fn bridge_name() -> String {
     format!("Local\\MaxDevMod.Bridge.v{BRIDGE_VERSION}")
 }
 pub const BRIDGE_MAGIC: u32 = u32::from_le_bytes(*b"WPB7");
-pub const BRIDGE_VERSION: u32 = 64;
+pub const BRIDGE_VERSION: u32 = 65;
 
 #[repr(C)]
 pub struct Bridge {
@@ -103,6 +103,11 @@ pub struct PluginBlock {
     /// (`character::seats`), for the cab's sound to be heard from there and the speakers' dots seen from there
     /// (owner 2026-12-11: "if I change seats they go along, it makes no sense, they have to stay put").
     pub seat_offset: [AtomicU32; 3],
+    /// On foot, where the player looks (`f32` bits: the world heading in radians, the truck's way: 0 north, to the
+    /// left as it grows), for the cab's music to come from the truck's side as the camera turns (owner 2026-12-11:
+    /// "when I get out of the truck the sound doesn't follow the side the music comes from relative to the
+    /// camera"). Only read with `on_foot` 1.
+    pub look_heading: AtomicU32,
 }
 
 impl PluginBlock {

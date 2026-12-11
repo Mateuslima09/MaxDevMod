@@ -33,7 +33,9 @@ Precisa de: **plugin novo** (DLL) e **Launcher novo** juntos (a ponte mudou de v
 ## Dentro da cabine
 
 - [ ] C1. Na tela da cabine: **Ajustes › Som › Posicionar alto-falantes na cabine**. As bolinhas aparecem no lugar delas na
-      cabine, com um painel de ajuda em cima e um ponto branco no meio da tela (para onde você olha).
+      cabine, com um painel de vidro escuro em cima (título, quantos graves/médios/agudos, teclas desenhadas: PÔR,
+      MEXER, AJUSTAR, Enter vermelho) e um ponto branco no meio da tela (para onde você olha). A etiqueta da bolinha
+      mirada mostra o tipo, o lado, o volume e o que o clique faz.
 - [ ] C2. Olhar em volta com o mouse funciona normal; as bolinhas ficam paradas no lugar da cabine.
 - [ ] C3. **1**, **2** e **3** põem grave, médio e agudo onde você olha (a bolinha vai junto com o olhar); **clique**
       solta ali. Sem nenhuma bolinha na mira, embaixo do ponto branco aparece "Aperte 1, 2 ou 3 para pôr uma caixa aqui".
@@ -51,6 +53,9 @@ Precisa de: **plugin novo** (DLL) e **Launcher novo** juntos (a ponte mudou de v
 - [ ] C8. Sair da cabine (Modo Personagem, outra câmera) esconde as bolinhas; voltar mostra de novo.
 - [ ] C8b. **Trocar de assento** (passageiro, cama) com o modo ligado: as bolinhas ficam paradas no lugar da cabine
       (não vão junto), e a música passa a soar de onde você sentou.
+- [ ] C8c. **A pé fora do caminhão** com a música tocando: de costas para o caminhão, a música vem de trás; com o
+      caminhão à direita, vem da direita; girando a câmera, o lado acompanha. Numa câmera de fora (2, 3...), a música
+      vem da frente (do caminhão). Dentro da cabine continua como antes.
 - [ ] C9. Trocar de caminhão no meio: o modo termina sozinho e guarda o que foi feito.
 
 ## Limites conhecidos

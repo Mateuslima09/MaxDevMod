@@ -3057,7 +3057,18 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
             let turn = game_settings.camera().steering_turn(telemetry.steering);
             // Heard from the seat sat on (another seat moves the eyes and ears: owner 2026-12-11).
             let seat = plugin.seat_offset.each_ref().map(|v| f32::from_bits(v.load(Ordering::Acquire)));
-            let head = speakers::Head::of(telemetry).turned(turn).moved(seat);
+            let in_seat = speakers::Head::of(telemetry).turned(turn).moved(seat);
+            // Outside, heard from the camera, facing where the player looks on foot (the plugin's, a world heading
+            // in radians), or else the truck: the music from the cab's side as the camera turns.
+            let look = on_foot.then(|| {
+                let world = f32::from_bits(plugin.look_heading.load(Ordering::Acquire));
+                world / std::f32::consts::TAU - telemetry.heading
+            });
+            let head = outside
+                .then(|| camera::Camera::in_cab(telemetry))
+                .flatten()
+                .and_then(|at| speakers::Head::outside(at.map(|v| v as f32), look))
+                .unwrap_or(in_seat);
             // The truck's speakers: its parts' for a truck whose speakers come with them (none until they're
             // found), else its own.
             let own_speakers = match &part_speakers {

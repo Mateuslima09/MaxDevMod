@@ -484,6 +484,10 @@ pub fn on_frame_end() {
     seats::frame(state, shown, paused);
     publish_hints(state);
     if let Some(bridge) = crate::bridge::get() {
+        // Where the player looks, for the cab's music to come from the truck's side (`PluginBlock::look_heading`).
+        if let Some(walking) = &state.walking {
+            bridge.plugin.look_heading.store(walking.look_yaw.to_bits(), Ordering::Release);
+        }
         bridge.plugin.on_foot.store(u32::from(state.walking.is_some()), Ordering::Release);
     }
     if state.walking.is_none() {
