@@ -80,10 +80,17 @@ const SOM_VISTAS = [
   { id: "frente", nome: "De frente", dica: "como o motorista vê", h: (p) => p[0] * 100, v: (p) => -p[1] * 100, eixos: [0, 1] },
 ];
 
-/// O contorno aproximado da cabine em volta da cabeça do motorista (metros): só para se localizar.
+/// A cabine aproximada em volta da cabeça do motorista (metros): só para se localizar, não é a do modelo.
 function somCabine(head) {
   const [, y, z] = head;
-  return { x: [-1.2, 1.2], y: [y - 1.55, y + 0.95], z: [z - 1.25, z + 1.05] };
+  return { x: [-1.2, 1.2], y: [y - 1.45, y + 1.0], z: [z - 1.3, z + 1.05] };
+}
+
+/// A cabine e as caixas que estão fora dela (uma no teto alto, por exemplo): a vista mostra tudo.
+function somCabineCom(head, lista) {
+  const c = somCabine(head);
+  const junta = (f, e) => [Math.min(f[0], ...lista.map((s) => s.at[e] - 0.12)), Math.max(f[1], ...lista.map((s) => s.at[e] + 0.12))];
+  return { x: junta(c.x, 0), y: junta(c.y, 1), z: junta(c.z, 2) };
 }
 
 function somCaixaVista(vista, c) {
@@ -94,10 +101,77 @@ function somCaixaVista(vista, c) {
   return { x0: Math.min(...fa), x1: Math.max(...fa), y0: fb[0], y1: fb[1] };
 }
 
+/// O desenho da cabine numa vista (dono 2026-12-11: "adicione um desenho de uma cabine para facilitar o
+/// entendimento"): carroceria, para-brisa, painel, portas, bancos, cama e volante, em volta da cabeça do motorista.
+/// Peças como caixas 3D (cantos em metros), cada vista mostra a sombra delas; as de trás primeiro.
+function somDesenho(vista, head) {
+  const [hx, hy, hz] = head;
+  const c = somCabine(head);
+  const [x0, x1] = c.x, [chao, teto] = c.y, [frente, fundo] = c.z;
+  const pt = (x, y, z) => `${vista.h([x, y, z])},${vista.v([x, y, z])}`;
+  const caixa = (cls, a, b, rx = 4) => {
+    const h = [vista.h(a), vista.h(b)].sort((m, n) => m - n);
+    const v = [vista.v(a), vista.v(b)].sort((m, n) => m - n);
+    return `<rect class="${cls}" x="${h[0]}" y="${v[0]}" width="${h[1] - h[0]}" height="${v[1] - v[0]}" rx="${rx}" />`;
+  };
+  const poli = (cls, pontos) => `<polygon class="${cls}" points="${pontos.map((p) => pt(...p)).join(" ")}" />`;
+  const nome = (texto, p) => `<text class="som-c-nome" x="${vista.h(p)}" y="${vista.v(p) + 3.5}">${texto}</text>`;
+  const linha = (cls, a, b) => `<line class="${cls}" x1="${vista.h(a)}" y1="${vista.v(a)}" x2="${vista.h(b)}" y2="${vista.v(b)}" />`;
+  // As medidas de uma cabine de cavalo-mecânico, a partir da cabeça do motorista.
+  const painelAlto = hy - 0.42, painelFundo = hz - 0.92;
+  const vidroBaixo = [frente + 0.06, painelAlto], vidroAlto = [frente + 0.24, teto - 0.12];
+  const banco = (x) => [
+    caixa("som-c-banco", [x - 0.27, chao + 0.42, hz - 0.12], [x + 0.27, hy - 0.78, hz + 0.38], 6), // assento
+    caixa("som-c-banco", [x - 0.25, hy - 0.8, hz + 0.3], [x + 0.25, hy + 0.12, hz + 0.44], 8), // encosto
+  ];
+  const bancos = [...banco(hx), ...banco(-hx)];
+  const cama = caixa("som-c-cama", [x0 + 0.06, chao + 0.4, hz + 0.56], [x1 - 0.06, chao + 0.62, fundo - 0.04], 6);
+  const painel = poli("som-c-painel", [[x0 + 0.04, chao + 0.35, frente + 0.04], [x0 + 0.04, painelAlto, frente + 0.04], [x0 + 0.04, painelAlto, painelFundo], [x0 + 0.04, chao + 0.35, painelFundo + 0.1]]);
+  if (vista.id === "cima") {
+    return `
+      ${caixa("som-c-corpo", [x0, 0, frente], [x1, 0, fundo], 16)}
+      ${caixa("som-c-painel", [x0 + 0.05, 0, frente + 0.05], [x1 - 0.05, 0, painelFundo], 8)}
+      ${linha("som-c-vidro-borda", [x0 + 0.1, 0, frente + 0.03], [x1 - 0.1, 0, frente + 0.03])}
+      ${cama}
+      ${bancos.join("")}
+      ${linha("som-c-porta", [x0, 0, frente + 0.25], [x0, 0, hz + 0.35])}
+      ${linha("som-c-porta", [x1, 0, frente + 0.25], [x1, 0, hz + 0.35])}
+      ${nome("PAINEL", [0, 0, (frente + painelFundo) / 2])}
+      ${nome("CAMA", [0, 0, (hz + 0.56 + fundo) / 2])}
+      ${nome("PORTA", [x0 + 0.16, 0, hz - 0.45])}
+      ${nome("PORTA", [x1 - 0.16, 0, hz - 0.45])}`;
+  }
+  if (vista.id === "lado") {
+    // De lado, olhando pela porta do lado esquerdo: o perfil da cabine, com a porta e a janela dela.
+    const perfil = [[0, chao, frente], [0, painelAlto, frente], [0, vidroAlto[1], vidroAlto[0]], [0, teto, frente + 0.5], [0, teto, fundo - 0.15], [0, teto - 0.12, fundo], [0, chao, fundo]];
+    return `
+      ${poli("som-c-corpo", perfil)}
+      ${poli("som-c-vidro", [[0, vidroBaixo[1], vidroBaixo[0]], [0, vidroAlto[1], vidroAlto[0]], [0, vidroAlto[1], vidroAlto[0] + 0.08], [0, vidroBaixo[1], vidroBaixo[0] + 0.08]])}
+      ${caixa("som-c-porta", [0, chao + 0.05, frente + 0.3], [0, hy + 0.32, hz + 0.38], 6)}
+      ${caixa("som-c-janela", [0, hy - 0.42, frente + 0.4], [0, hy + 0.26, hz + 0.3], 6)}
+      ${cama}
+      ${painel}
+      ${bancos.join("")}
+      ${nome("CAMA", [0, chao + 0.51, (hz + 0.56 + fundo) / 2])}
+      ${nome("PAINEL", [0, (chao + painelAlto) / 2, (frente + painelFundo) / 2])}
+      ${nome("PORTA", [0, chao + 0.22, frente + 0.62])}`;
+  }
+  // De frente, como o motorista vê: o para-brisa, o painel, as janelas das portas; os bancos estão atrás dele.
+  return `
+    ${caixa("som-c-corpo", [x0, chao, 0], [x1, teto, 0], 16)}
+    ${caixa("som-c-vidro", [x0 + 0.12, vidroBaixo[1], 0], [x1 - 0.12, vidroAlto[1], 0], 10)}
+    ${caixa("som-c-janela", [x0 + 0.02, hy - 0.42, 0], [x0 + 0.1, hy + 0.26, 0], 3)}
+    ${caixa("som-c-janela", [x1 - 0.1, hy - 0.42, 0], [x1 - 0.02, hy + 0.26, 0], 3)}
+    ${caixa("som-c-painel", [x0 + 0.05, chao + 0.35, 0], [x1 - 0.05, painelAlto, 0], 8)}
+    ${caixa("som-c-banco-tras", [-hx - 0.25, hy - 0.8, 0], [-hx + 0.25, hy + 0.12, 0], 8)}
+    ${nome("PARA-BRISA", [0, teto - 0.24, 0])}
+    ${nome("PAINEL", [0, chao + 0.55, 0])}
+    ${nome("BANCO", [-hx, hy - 0.62, 0])}`;
+}
+
 function somVista(vista, cab, lista, sel) {
   const head = cab.head;
-  const c = somCabine(head);
-  const k = somCaixaVista(vista, c);
+  const k = somCaixaVista(vista, somCabineCom(head, lista));
   const folga = 22;
   const vb = `${k.x0 - folga} ${k.y0 - folga} ${k.x1 - k.x0 + folga * 2} ${k.y1 - k.y0 + folga * 2}`;
   const ponto = (p) => [vista.h(p), vista.v(p)];
@@ -114,7 +188,7 @@ function somVista(vista, cab, lista, sel) {
     : vista.id === "lado" ? `<path class="som-cabeca" d="M${hx - 9} ${hy - 5} L${hx - 16} ${hy} L${hx - 9} ${hy + 5}" />` : "";
   const frente = vista.id === "cima" ? `<text class="som-rotulo" x="${(k.x0 + k.x1) / 2}" y="${k.y0 - 7}">FRENTE</text>`
     : vista.id === "lado" ? `<text class="som-rotulo" x="${k.x0 - 9}" y="${(k.y0 + k.y1) / 2}" transform="rotate(-90 ${k.x0 - 9} ${(k.y0 + k.y1) / 2})">FRENTE</text>`
-      : `<text class="som-rotulo" x="${k.x0 + 8}" y="${k.y1 - 8}" text-anchor="start">ESQUERDA</text><text class="som-rotulo" x="${k.x1 - 8}" y="${k.y1 - 8}" text-anchor="end">DIREITA</text>`;
+      : `<text class="som-rotulo" x="${k.x0 + 8}" y="${k.y1 + 15}" text-anchor="start">ESQUERDA</text><text class="som-rotulo" x="${k.x1 - 8}" y="${k.y1 + 15}" text-anchor="end">DIREITA</text>`;
   // As bolinhas mais longe do olho primeiro, para a de perto ficar por cima.
   const fundo = vista.id === "cima" ? (p) => p[1] : vista.id === "lado" ? (p) => -p[0] : (p) => p[2];
   const ordem = lista.map((s, i) => i).sort((a, b) => fundo(lista[a].at) - fundo(lista[b].at));
@@ -126,7 +200,7 @@ function somVista(vista, cab, lista, sel) {
   return `<figure class="som-vista">
     <figcaption><b>${vista.nome}</b><span>${vista.dica}</span></figcaption>
     <svg viewBox="${vb}" data-vista="${vista.id}" role="img" aria-label="${vista.nome}">
-      <rect class="som-cabine" x="${k.x0}" y="${k.y0}" width="${k.x1 - k.x0}" height="${k.y1 - k.y0}" rx="18" />
+      ${somDesenho(vista, head)}
       ${frente}
       ${volante}
       <circle class="som-cabeca" cx="${hx}" cy="${hy}" r="10" />${nariz}
