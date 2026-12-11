@@ -529,6 +529,13 @@ fn publish(s: &Seats, truck: &Truck) {
     for (slot, value) in DELTA.iter().zip(delta) {
         slot.store((value as f32).to_bits(), Ordering::Release);
     }
+    // The seat sat on, for the cab's sound and the speakers' dots (`PluginBlock::seat_offset`).
+    if let Some(bridge) = crate::bridge::get() {
+        let offset = if s.hook == Hook::On { s.offset } else { [0.0; 3] };
+        for (slot, value) in bridge.plugin.seat_offset.iter().zip(offset) {
+            slot.store((value as f32).to_bits(), Ordering::Release);
+        }
+    }
     let at = world_of(truck, truck.head.map(f64::from));
     let when = Instant::now();
     let mut head = HEAD.lock().unwrap_or_else(|e| e.into_inner());

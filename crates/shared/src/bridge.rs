@@ -1,4 +1,4 @@
-//! Shared-memory [`Bridge`] layout (`WPB7` v70) and Windows file-mapping lifecycle ([`BridgeMapping`]).
+//! Shared-memory [`Bridge`] layout (`WPB7` v71) and Windows file-mapping lifecycle ([`BridgeMapping`]).
 
 use std::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
 
@@ -21,7 +21,7 @@ pub fn bridge_name() -> String {
     format!("Local\\MaxDevMod.Bridge.v{BRIDGE_VERSION}")
 }
 pub const BRIDGE_MAGIC: u32 = u32::from_le_bytes(*b"WPB7");
-pub const BRIDGE_VERSION: u32 = 70;
+pub const BRIDGE_VERSION: u32 = 71;
 
 #[repr(C)]
 pub struct Bridge {
@@ -104,6 +104,10 @@ pub struct PluginBlock {
     /// The player's speakers as placed in the cab (owner 2026-12-10), while the app's `speaker_dots` session is on:
     /// [`SpeakerDots`], the app's session, one more `seq` each change, `done` once the player has finished.
     pub speaker_edit: SeqLock<SpeakerDots>,
+    /// Where the eyes are from the driver's seat (`f32` bits, metres, cab space; 0 at the wheel): another seat sat on
+    /// (`character::seats`), for the cab's sound to be heard from there and the speakers' dots seen from there
+    /// (owner 2026-12-11: "if I change seats they go along, it makes no sense, they have to stay put").
+    pub seat_offset: [AtomicU32; 3],
 }
 
 impl PluginBlock {

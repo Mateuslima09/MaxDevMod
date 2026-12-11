@@ -49,11 +49,12 @@ Precisa de: **plugin novo** (DLL) e **Launcher novo** juntos (a ponte mudou de v
 - [ ] C7. **Enter** termina: o painel some e o Launcher (Som da cabine) mostra as caixas novas. A música soa do novo
       lugar.
 - [ ] C8. Sair da cabine (Modo Personagem, outra câmera) esconde as bolinhas; voltar mostra de novo.
+- [ ] C8b. **Trocar de assento** (passageiro, cama) com o modo ligado: as bolinhas ficam paradas no lugar da cabine
+      (não vão junto), e a música passa a soar de onde você sentou.
 - [ ] C9. Trocar de caminhão no meio: o modo termina sozinho e guarda o que foi feito.
 
 ## Limites conhecidos
 
 - A posição das bolinhas na tela não acompanha a câmera girando junto com o volante nem o balanço da cabine: numa
   curva ou buraco podem sair um pouco do lugar. Posicione parado.
-- O olho é o do banco do motorista (a troca de banco ainda não entra na conta).
 - Grave muda pouco de lugar ao ouvido (é assim no carro também): o que mais se nota é médio e agudo.

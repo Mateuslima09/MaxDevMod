@@ -467,7 +467,10 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
 
     let truck = crate::telemetry::truck();
     let (cabin, _, _) = crate::telemetry::cabin_suspension();
-    let eye = [0, 1, 2].map(|i| f64::from(truck.head[i] - cabin[i]));
+    // The eyes where they are: the driver's head, moved to the seat sat on (another seat, the dots stay where they
+    // are in the cab: owner 2026-12-11).
+    let seat = bridge.plugin.seat_offset.each_ref().map(|v| f64::from(f32::from_bits(v.load(Ordering::Acquire))));
+    let eye = [0, 1, 2].map(|i| f64::from(truck.head[i] - cabin[i]) + if seat[i].is_finite() { seat[i] } else { 0.0 });
     let (heading, pitch) = crate::telemetry::head_look();
     let dir = look_dir(heading, pitch);
     if shown {
