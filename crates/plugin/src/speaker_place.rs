@@ -94,6 +94,9 @@ struct Place {
     /// Changed since the app was last told, and when it was.
     unsaid: bool,
     said: Option<Instant>,
+    /// How many dots the app was last told of: a dot added or taken away is told at once, only a held dot's moves
+    /// wait for [`SAY_EVERY`].
+    said_count: usize,
     /// The keys and buttons down last frame (each one's bit).
     keys: u32,
     buttons: u32,
@@ -273,12 +276,15 @@ impl Place {
 
     /// The dots for the app, if it's time to tell it: something changed and (a dot being dragged) not too soon.
     fn to_say(&mut self, now: Instant) -> Option<SpeakerDots> {
-        let soon = self.held.is_some() && self.said.is_some_and(|at| now.saturating_duration_since(at) < SAY_EVERY);
+        let soon = self.held.is_some()
+            && self.dots.len() == self.said_count
+            && self.said.is_some_and(|at| now.saturating_duration_since(at) < SAY_EVERY);
         if !self.unsaid || (soon && !self.done) {
             return None;
         }
         self.unsaid = false;
         self.said = Some(now);
+        self.said_count = self.dots.len();
         self.seq = self.seq.wrapping_add(1).max(1);
         let mut dots =
             SpeakerDots { session: self.session, seq: self.seq, done: u32::from(self.done), ..Default::default() };
