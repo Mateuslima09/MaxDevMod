@@ -296,7 +296,7 @@ function telaSom() {
     <article class="cartao">
       <div class="cartao-topo"><h3>Dentro da cabine</h3></div>
       <p class="suave">Também dá para pôr as caixas olhando dentro do caminhão, com o mouse: no jogo, abra a tela da cabine e vá em <b>Ajustes › Som › Posicionar alto-falantes na cabine</b>.</p>
-      <p class="miudo">Lá: 1, 2 e 3 põem grave, médio e agudo; clique pega e solta; a rodinha aproxima ou afasta (ou muda o volume da que você olha); botão direito troca o tipo; Delete tira; Enter termina.</p>
+      <p class="miudo">Lá: 1, 2 e 3 põem grave, médio e agudo onde você olha; clique pega e solta; Tab escolhe uma bolinha que a câmera não alcança e as setas (e PgUp/PgDn) empurram; a rodinha aproxima ou afasta (ou muda o volume); botão direito troca o tipo; Delete tira; Enter termina.</p>
     </article>
     ${somSalvos(cab)}
   </section>`;
