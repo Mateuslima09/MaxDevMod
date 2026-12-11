@@ -57,6 +57,9 @@ pub(super) struct Probe {
     /// Each update's bytes, block after block, and the time it was sent.
     samples: Vec<Vec<u8>>,
     seconds: Vec<f32>,
+    /// The plugin's clock of the person (`Person::clock`) after each update sampled: the game's own time, found,
+    /// against it (2026-12-11: what the game draws of the way into standing seemed ahead of the plugin's count).
+    clocks: Vec<f32>,
     /// Found going on with time: where in the bytes, 8 bytes or 4, its rate (per second), its name.
     found: Vec<(usize, bool, f64, String)>,
 }
@@ -150,6 +153,7 @@ impl Probe {
             blocks,
             samples: Vec::new(),
             seconds: Vec::new(),
+            clocks: Vec::new(),
             found: Vec::new(),
         })
     }
@@ -173,8 +177,13 @@ impl Probe {
         "?".into()
     }
 
-    /// After an update that sent `seconds`: the numbers now, and what to do next.
-    pub(super) fn sample(&mut self, seconds: f32) -> Next {
+    /// After an update that sent `seconds`, the plugin's clock of the person now `clock`: the numbers now, and what to
+    /// do next. Updates by nothing (the person not playing: the way into standing waits so until a stop) aren't counted.
+    pub(super) fn sample(&mut self, seconds: f32, clock: f32) -> Next {
+        if seconds <= 0.0 {
+            return Next::More;
+        }
+        self.clocks.push(clock);
         let all = self.read_all();
         self.samples.push(all);
         self.seconds.push(seconds);
@@ -223,7 +232,13 @@ impl Probe {
             .iter()
             .map(|(at, wide, rate, name)| {
                 let start = number(&self.samples[0], *at, *wide) - rate * f64::from(self.seconds[0]);
-                format!("{name} at {rate:.4} a second, from {start:.4}")
+                let first = number(&self.samples[0], *at, *wide);
+                let last = number(self.samples.last().map_or(&self.samples[0], |s| s), *at, *wide);
+                let clocks = (self.clocks[0], self.clocks.last().copied().unwrap_or(0.0));
+                format!(
+                    "{name} at {rate:.4} a second, from {start:.4} (after the first update {first:.4}, the plugin's clock                      {:.4}; after the last {last:.4}, the clock {:.4})",
+                    clocks.0, clocks.1
+                )
             })
             .collect();
         log!(
@@ -300,6 +315,7 @@ impl Twins {
             blocks,
             samples: Vec::new(),
             seconds: Vec::new(),
+            clocks: Vec::new(),
             found: Vec::new(),
         };
         let unreached = b.blocks.iter().flat_map(|block| std::iter::repeat_n(block.at == 0, block.len / 4)).collect();

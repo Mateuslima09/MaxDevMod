@@ -656,8 +656,10 @@ unsafe fn show_one(game: &Game, placement: &Placement, models: &[Vec<u8>]) -> Re
             return Err("the game made no person (its log says why)");
         }
         log!("character: a person of the game's shown ({name})");
-        // Standing and running go on every update: where the game keeps their animation time (the log only).
-        if (name.ends_with("_idle") || name.ends_with("_run")) && crate::probes::on(crate::probes::Probe::Animation) {
+        // Standing, walking, running and the way into standing: where the game keeps their animation time, against
+        // the plugin's clock (the log only).
+        let watched = ["_idle", "_walk", "_run", "_settle"].iter().any(|end| name.ends_with(end));
+        if watched && crate::probes::on(crate::probes::Probe::Animation) {
             person.probe = read::<usize>(owner as usize + game.instance)
                 .and_then(|instance| super::probe::Probe::new(&name, instance, name.ends_with("_run")))
                 .map(Box::new);
@@ -1160,7 +1162,7 @@ unsafe fn place_in_steps(game: &Game, person: &mut Person, placement: &Placement
             person.clock += seconds;
             // Where the game keeps its time, and whether it takes a long update whole (the log only: `probe`).
             if let Some(probe) = person.probe.as_mut() {
-                match probe.sample(seconds) {
+                match probe.sample(seconds, person.clock) {
                     super::probe::Next::More => {}
                     super::probe::Next::Big => {
                         (game.update)(instance as *mut u8, super::probe::BIG);
