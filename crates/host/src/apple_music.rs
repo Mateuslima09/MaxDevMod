@@ -1000,7 +1000,7 @@ mod tests {
         assert!(ready, "the web player said nothing");
         music.command(&Command::Volume { percent: 2.0 }).unwrap();
         // Through a Scania S's speakers, heard from the driver's seat (the way the cab plays it).
-        let head = Head { x: -0.47, y: 1.33, z: 0.32, heading: 0.0, pitch: 0.0 };
+        let head = Head { x: -0.47, y: 1.33, z: 0.32, heading: 0.0, pitch: 0.0, outside: false };
         music.cab(speakers::in_truck("scania.s_2016"), head, false, 0.0, 0.0, Equalizer::default(), false).unwrap();
         music
             .command(&Command::Play {
@@ -1034,7 +1034,7 @@ mod tests {
     /// The page is told the cab as YouTube's is: the speakers by the host's own table, the head flat.
     #[test]
     fn tells_the_page_the_cab() {
-        let head = Head { x: 0.0, y: 0.3, z: 0.1, heading: 0.0, pitch: 0.0 };
+        let head = Head { x: 0.0, y: 0.3, z: 0.1, heading: 0.0, pitch: 0.0, outside: false };
         assert_eq!(
             serde_json::to_string(&Cab::Head { head }).unwrap(),
             r#"{"action":"head","x":0.0,"y":0.3,"z":0.1,"heading":0.0,"pitch":0.0}"#

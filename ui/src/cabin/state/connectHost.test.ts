@@ -106,6 +106,23 @@ describe('connectHost', () => {
     disconnect()
   })
 
+  it('asks the host to place the speakers in the cab and shows what it says', async () => {
+    const webview = fakeWebView()
+    vi.stubGlobal('window', { chrome: { webview: webview.bridge } })
+    const { connectHost, useCabin, useLive } = await import('./store')
+    const disconnect = connectHost(() => 0)
+    useCabin.getState().placeSpeakers(true)
+    expect(webview.posted.at(-1)).toEqual({ type: 'placeSpeakers', on: true })
+    expect(useLive.getState().placingSpeakers).toBe(false)
+    webview.send({ type: 'placingSpeakers', on: true })
+    expect(useLive.getState().placingSpeakers).toBe(true)
+    useCabin.getState().placeSpeakers(false)
+    expect(webview.posted.at(-1)).toEqual({ type: 'placeSpeakers', on: false })
+    webview.send({ type: 'placingSpeakers', on: false })
+    expect(useLive.getState().placingSpeakers).toBe(false)
+    disconnect()
+  })
+
   it('powers off and forgets the telemetry as the game closes, and powers on again with the next game', async () => {
     const webview = fakeWebView()
     vi.stubGlobal('window', { chrome: { webview: webview.bridge } })

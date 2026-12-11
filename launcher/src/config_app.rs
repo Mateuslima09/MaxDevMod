@@ -29,12 +29,20 @@ pub const PERMITIDAS: &[&str] = &[
     "/character/enabled",
     "/character/key",
     "/character/hints",
+    "/character/seats",
+    "/character/seatBubble",
+    "/character/seatKey",
+    "/character/bed",
+    "/character/bedBack",
+    "/character/passengerDoor",
+    "/character/seatsWhileMoving",
     "/cursorSize",
     "/brakeFade",
     "/brakeSmoke",
     "/brakeHud",
     "/gearHud/enabled",
     "/suspensionAuto",
+    "/cabSpeakers",
 ];
 
 /// As configurações como JSON (o mesmo que o app grava), para a tela.
@@ -154,6 +162,16 @@ mod testes {
         let salvo = salvar(tmp.path(), &json!({ "interaction": { "mode": "qualquer" }, "cursorSize": 42 })).unwrap();
         assert_eq!(salvo["interaction"]["mode"], config_padrao()["interaction"]["mode"]);
         assert_eq!(salvo["cursorSize"], config_padrao()["cursorSize"]);
+    }
+
+    #[test]
+    fn as_caixas_de_som_da_cabine_sao_salvas_por_caminhao() {
+        let tmp = tempfile::tempdir().unwrap();
+        let caixas =
+            json!({ "layouts": { "scania.s_2016": [{ "kind": "tweeter", "at": [-1.0, 1.25, -0.5], "level": -3.0 }] } });
+        let salvo = salvar(tmp.path(), &json!({ "cabSpeakers": caixas })).unwrap();
+        assert_eq!(salvo["cabSpeakers"], caixas);
+        assert_eq!(ler(tmp.path())["cabSpeakers"], caixas);
     }
 
     #[test]

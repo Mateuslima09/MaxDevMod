@@ -148,6 +148,9 @@ interface CabinState {
   chooseEqualizer(custom: boolean): void
   /** The curve flat again. */
   resetEqualizer(): void
+  /** Placing the truck's speakers in the cab itself, started or finished (Settings › Sound): the host says when it
+   * has (`placingSpeakers`). */
+  placeSpeakers(on: boolean): void
   setOemMode(mode: OemMode): void
   /** The player's choice, in Settings: applied, and kept with WestPlay's settings. */
   chooseOemMode(mode: OemMode): void
@@ -223,6 +226,9 @@ export const useCabin = create<CabinState>()(
       resetEqualizer: () => {
         set({ equalizer: FLAT })
         if (isInHost()) postToHost({ type: 'equalizer', custom: useCabin.getState().equalizerCustom, ...FLAT })
+      },
+      placeSpeakers: (on) => {
+        if (isInHost()) postToHost({ type: 'placeSpeakers', on })
       },
       setOemMode: (oemMode) => set({ oemMode }),
       chooseOemMode: (oemMode) => {
@@ -432,6 +438,8 @@ export interface LiveState {
   screenSeen: boolean
   /** The game's menu gone while it's still paused (the music comes back then, not 1.5 s later). */
   menuGone: boolean
+  /** The truck's speakers being placed in the cab itself, as the host last said. */
+  placingSpeakers: boolean
   /** The keybind last pressed in the game, and how many so far (each press a new one). */
   keybind: { action: KeybindAction; count: number } | null
   /** Whether the game runs under TruckersMP. */
@@ -628,6 +636,7 @@ export const useLive = create<LiveState>()(() => ({
   gameShown: true,
   screenSeen: true,
   menuGone: false,
+  placingSpeakers: false,
   keybind: null,
   truckersmp: false,
   nearby: null,
@@ -1007,6 +1016,9 @@ function receiveHostMessage(now: () => number): (message: HostMessage) => void {
         break
       case 'menuGone':
         useLive.setState({ menuGone: message.gone })
+        break
+      case 'placingSpeakers':
+        useLive.setState({ placingSpeakers: message.on })
         break
       case 'screenSeen':
         // The cab's screen only: the message comes to the phones too (the host mirrors the cab page's), and the

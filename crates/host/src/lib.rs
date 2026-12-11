@@ -46,6 +46,8 @@ mod truck_commands;
 mod auto_lights;
 mod auto_suspension;
 mod brake_fade;
+pub mod cab_layout;
+mod cab_placing;
 mod typing;
 mod wallet;
 mod weather;
@@ -170,6 +172,8 @@ pub struct Status {
     pub map_built: Option<u64>,
     /// Every profile's map: ready, being built, to build, failed...
     pub profile_maps: Vec<maps::ProfileMap>,
+    /// The truck played's speakers, its own and the player's, for the Launcher's "Som da cabine" (`None`: no truck).
+    pub cab: Option<cab_layout::CabStatus>,
     pub error: Option<String>,
 }
 
@@ -465,6 +469,15 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
     let player_watch = PlayerWatch::start();
     // The speakers of the parts of the truck the player is in, for the trucks whose speakers come with them.
     let mut part_speakers: Option<PartSpeakers> = None;
+    // The player's own speakers for the truck played (`cab_layout`), as the sound plays them: worked out again when
+    // the settings or the truck change (the settings' generation, the truck's id).
+    let mut placed_speakers: Option<(u64, String, Option<Vec<speakers::Speaker>>)> = None;
+    // Placing the speakers in the cab itself (`cab_placing`), the page's ask to start or stop it, the last session,
+    // and when the Launcher was last told the cab's speakers (`Status::cab`).
+    let mut placing: Option<cab_placing::Placing> = None;
+    let mut placing_wanted: Option<bool> = None;
+    let mut placing_session = 0u32;
+    let mut cab_told = Instant::now() - Duration::from_secs(10);
     let mut player_messages: Vec<String> = Vec::new();
     // The game's GPS route, and the truck's progress along it, kept to send again when the page reloads.
     let route_watch = RouteWatch::start(bridge.clone(), map_watch.played.clone());
@@ -954,6 +967,7 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
             host.manual_coupling.store(switch(character.coupling), Ordering::Release);
             host.manual_refuel.store(switch(character.refuel), Ordering::Release);
             host.pay_attendant.store(switch(character.pay_attendant), Ordering::Release);
+            host.cab_seats.store(character.cab_seats().pack(), Ordering::Release);
             host.virtual_mirrors.store(config.settings.get().virtual_mirrors.bridge_value(), Ordering::Release);
             cursor::set_size(config.settings.get().cursor_size.factor());
             let screen = config.settings.get().screen;
@@ -1923,6 +1937,7 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                         log!("[handset] the person who walks chosen in the phone: {}", person.get());
                     }
                 }
+                Some(PageMessage::PlaceSpeakers { on }) => placing_wanted = Some(on),
                 Some(PageMessage::Spectrum { on }) => spectrum = on,
                 Some(PageMessage::CameraNudge { action }) => {
                     let press = match action.as_str() {
@@ -3040,14 +3055,94 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                 0.0
             };
             let turn = game_settings.camera().steering_turn(telemetry.steering);
-            let head = speakers::Head::of(telemetry).turned(turn);
+            // Heard from the seat sat on (another seat moves the eyes and ears: owner 2026-12-11).
+            let seat = plugin.seat_offset.each_ref().map(|v| f32::from_bits(v.load(Ordering::Acquire)));
+            let in_seat = speakers::Head::of(telemetry).turned(turn).moved(seat);
+            // Outside, heard from the camera, facing where the player looks on foot (the plugin's, a world heading
+            // in radians), or else the truck: the music from the cab's side as the camera turns.
+            let look = on_foot.then(|| {
+                let world = f32::from_bits(plugin.look_heading.load(Ordering::Acquire));
+                world / std::f32::consts::TAU - telemetry.heading
+            });
+            let head = outside
+                .then(|| camera::Camera::in_cab(telemetry))
+                .flatten()
+                .and_then(|at| speakers::Head::outside(at.map(|v| v as f32), look))
+                .unwrap_or(in_seat);
             // The truck's speakers: its parts' for a truck whose speakers come with them (none until they're
             // found), else its own.
-            let truck_speakers = match &part_speakers {
+            let own_speakers = match &part_speakers {
                 Some(found) if found.truck == *truck => found.speakers.as_deref(),
                 _ if speakers::by_parts(truck.id.as_str()) => None,
                 _ => speakers::in_truck(truck.id.as_str()),
             };
+            // Placing the speakers in the cab itself (the cab's Settings › Sound): started with the player's own, or
+            // else the truck's (or, none known, a pair and a sub around the head); each change played at once, kept
+            // a moment after; kept and ended as the player finishes, the page asks or the truck changes.
+            let truck_id = truck.id.as_str();
+            let now = Instant::now();
+            let mut keep = |list: &[cab_layout::CabSpeaker], truck_id: &str| {
+                let mut settings = config.settings.get();
+                settings.cab_speakers.set(truck_id, Some(list));
+                config.settings.set(settings.clone());
+                (config.on_settings)(&settings);
+            };
+            if let Some(p) = placing.as_mut() {
+                let said = p.take(&bridge.bridge().plugin, now);
+                let finish = said == cab_placing::Said::Done || p.truck != truck_id || placing_wanted == Some(false);
+                if finish || p.due(now) {
+                    keep(&p.list, &p.truck);
+                }
+                if finish && let Some(p) = placing.take() {
+                    log!("speakers: placed in the cab ({} of them, {})", p.list.len(), p.truck);
+                    p.stop(&bridge.bridge().host);
+                    let _ = webview.post_json(r#"{"type":"placingSpeakers","on":false}"#);
+                    cab_told = now - Duration::from_secs(10);
+                }
+            }
+            if placing_wanted.take() == Some(true) && placing.is_none() {
+                let list = config.settings.get().cab_speakers.of(truck_id).unwrap_or_else(|| match own_speakers {
+                    Some(own) => cab_layout::from_speakers(own),
+                    None => cab_layout::starter(truck.head),
+                });
+                placing_session = cab_placing::next_session(placing_session);
+                log!("speakers: placing in the cab ({} of them, {truck_id})", list.len());
+                placing = Some(cab_placing::Placing::start(&bridge.bridge().host, placing_session, truck_id, list));
+                let _ = webview.post_json(r#"{"type":"placingSpeakers","on":true}"#);
+                cab_told = now - Duration::from_secs(10);
+            }
+            // The player's own, as placed: in place of the truck's.
+            let generation = config.settings.generation();
+            if placed_speakers.as_ref().is_none_or(|(g, id, _)| *g != generation || id != truck_id) {
+                let placed = config.settings.get().cab_speakers.of(truck_id).map(|list| cab_layout::to_speakers(&list));
+                placed_speakers = Some((generation, truck_id.to_owned(), placed));
+            }
+            let placing_now = placing.as_ref().map(|p| cab_layout::to_speakers(&p.list));
+            let truck_speakers = match (&placing_now, &placed_speakers) {
+                (Some(now), _) => Some(now.as_slice()),
+                (None, Some((_, _, Some(placed)))) => Some(placed.as_slice()),
+                _ => own_speakers,
+            };
+            // What the Launcher's "Som da cabine" shows, twice a second at most.
+            if now.saturating_duration_since(cab_told) >= Duration::from_millis(500) {
+                cab_told = now;
+                let cab = Some(cab_layout::CabStatus {
+                    truck_id: cab_layout::key(truck_id).to_owned(),
+                    truck_name: format!("{} {}", truck.brand.as_str(), truck.name.as_str()).trim().to_owned(),
+                    head: truck.head,
+                    own: own_speakers.map_or_else(|| cab_layout::starter(truck.head), cab_layout::from_speakers),
+                    known: own_speakers.is_some(),
+                    placed: placing
+                        .as_ref()
+                        .map(|p| p.list.clone())
+                        .or_else(|| config.settings.get().cab_speakers.of(truck_id)),
+                    placing: placing.is_some(),
+                });
+                if status.cab != cab {
+                    status.cab = cab;
+                    (config.on_status)(&status);
+                }
+            }
             // When audio output is routed to the phone/iPad (`Device`), play clean stereo directly without truck
             // speaker spatialization or outside-cab muffling (so YouTube & music work cleanly in Modo Personagem).
             let (eff_speakers, eff_outside, eff_distance, eff_window_open) =
@@ -3425,6 +3520,10 @@ mod tests {
         assert_eq!(parse_page_message(r#"{"type":"equalizer","bass":400}"#), None);
         assert_eq!(parse_page_message(r#"{"type":"spectrum","on":true}"#), Some(PageMessage::Spectrum { on: true }));
         assert_eq!(
+            parse_page_message(r#"{"type":"placeSpeakers","on":true}"#),
+            Some(PageMessage::PlaceSpeakers { on: true })
+        );
+        assert_eq!(
             parse_page_message(r#"{"type":"cursorLight","light":true}"#),
             Some(PageMessage::CursorLight { light: true })
         );
@@ -3570,6 +3669,7 @@ mod tests {
             serde_json::json!({ "offsetX": 0, "offsetY": 0, "scalePct": 100, "opacityPct": 100 })
         );
         let headlights = fields.remove("headlights").unwrap();
+        assert_eq!(fields.remove("intro"), Some(serde_json::json!("ignicao")));
         assert_eq!(
             message,
             serde_json::json!({

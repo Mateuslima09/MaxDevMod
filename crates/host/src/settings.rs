@@ -37,6 +37,10 @@ pub struct Settings {
     pub graphics: GraphicsSettings,
     #[serde(deserialize_with = "lenient")]
     pub sound: SoundSettings,
+    /// The player's own speakers in each truck's cab, placed in the Launcher or in the cab itself (owner 2026-12-10,
+    /// `cab_layout`); a truck not in it plays from its own.
+    #[serde(deserialize_with = "lenient")]
+    pub cab_speakers: crate::cab_layout::CabSpeakers,
     #[serde(deserialize_with = "lenient")]
     pub character: CharacterSettings,
     /// Which of the game's virtual mirrors show (the phone's Settings, owner 2026-11-18).
@@ -538,6 +542,112 @@ pub struct CharacterSettings {
     pub refuel: Shown,
     #[serde(deserialize_with = "lenient")]
     pub pay_attendant: Shown,
+    /// Changing seats in the cab (owner 2026-12-10): the driver's, the passenger's and the bed, by looking at one
+    /// and pressing the key; the balloon saying so over the seat looked at; the bed among them (and how far
+    /// behind the driver it is); getting in by the passenger's door too. All on at first, the key E.
+    #[serde(deserialize_with = "lenient")]
+    pub seats: Shown,
+    #[serde(deserialize_with = "lenient")]
+    pub seat_bubble: Shown,
+    #[serde(deserialize_with = "lenient")]
+    pub seat_key: SeatKey,
+    #[serde(deserialize_with = "lenient")]
+    pub bed: Shown,
+    /// How far behind the driver's head the eyes go on the bed (`bedBack`: `bedDistance` before, whose 100 at first
+    /// was at the cab's back wall, is left behind).
+    #[serde(deserialize_with = "lenient")]
+    pub bed_back: BedDistance,
+    #[serde(deserialize_with = "lenient")]
+    pub passenger_door: Shown,
+    /// Staying on any seat with the truck moving (driving from the passenger's seat or the bed); off at first.
+    #[serde(deserialize_with = "lenient")]
+    pub seats_while_moving: bool,
+}
+
+impl CharacterSettings {
+    /// The seats' choices as the bridge carries them ([`westplay_shared::CabSeats`]).
+    pub fn cab_seats(&self) -> westplay_shared::CabSeats {
+        westplay_shared::CabSeats {
+            enabled: self.seats.0,
+            bubble: self.seat_bubble.0,
+            bed: self.bed.0,
+            passenger_door: self.passenger_door.0,
+            while_moving: self.seats_while_moving,
+            key: self.seat_key.get(),
+            bed_distance: self.bed_back.get(),
+        }
+    }
+}
+
+/// The key changing seats in the cab: a Windows virtual-key code (1 to 254), E if none or another.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "f64", into = "u32")]
+pub struct SeatKey(u32);
+
+impl SeatKey {
+    pub fn new(code: f64) -> Self {
+        if code.is_finite() && (1.0..=254.0).contains(&code) { Self(code as u32) } else { Self::default() }
+    }
+
+    pub fn get(self) -> u32 {
+        self.0
+    }
+}
+
+impl Default for SeatKey {
+    fn default() -> Self {
+        Self(westplay_shared::SEAT_KEY)
+    }
+}
+
+impl From<f64> for SeatKey {
+    fn from(value: f64) -> Self {
+        Self::new(value)
+    }
+}
+
+impl From<SeatKey> for u32 {
+    fn from(key: SeatKey) -> Self {
+        key.0
+    }
+}
+
+/// How far behind the driver's head the bed is (centimetres), within what the bridge takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "f64", into = "u32")]
+pub struct BedDistance(u32);
+
+impl BedDistance {
+    pub fn new(cm: f64) -> Self {
+        if cm.is_finite() {
+            let (least, most) = (f64::from(westplay_shared::BED_DISTANCE_LEAST), f64::from(westplay_shared::BED_DISTANCE_MOST));
+            Self(cm.clamp(least, most).round() as u32)
+        } else {
+            Self::default()
+        }
+    }
+
+    pub fn get(self) -> u32 {
+        self.0
+    }
+}
+
+impl Default for BedDistance {
+    fn default() -> Self {
+        Self(westplay_shared::BED_DISTANCE)
+    }
+}
+
+impl From<f64> for BedDistance {
+    fn from(value: f64) -> Self {
+        Self::new(value)
+    }
+}
+
+impl From<BedDistance> for u32 {
+    fn from(cm: BedDistance) -> Self {
+        cm.0
+    }
 }
 
 impl Default for CharacterSettings {
@@ -553,6 +663,13 @@ impl Default for CharacterSettings {
             coupling: Shown::default(),
             refuel: Shown::default(),
             pay_attendant: Shown::default(),
+            seats: Shown::default(),
+            seat_bubble: Shown::default(),
+            seat_key: SeatKey::default(),
+            bed: Shown::default(),
+            bed_back: BedDistance::default(),
+            passenger_door: Shown::default(),
+            seats_while_moving: false,
         }
     }
 }
@@ -1267,6 +1384,13 @@ mod tests {
                 coupling: Shown(false),
                 refuel: Shown(true),
                 pay_attendant: Shown(false),
+                seats: Shown(true),
+                seat_bubble: Shown(false),
+                seat_key: SeatKey::new(0x47 as f64),
+                bed: Shown(false),
+                bed_back: BedDistance::new(80.0),
+                passenger_door: Shown(true),
+                seats_while_moving: true,
             },
             ..Settings::default()
         };

@@ -1,4 +1,4 @@
-//! Shared-memory [`Bridge`] layout (`WPB7` v62) and Windows file-mapping lifecycle ([`BridgeMapping`]).
+//! Shared-memory [`Bridge`] layout (`WPB7` v65) and Windows file-mapping lifecycle ([`BridgeMapping`]).
 
 use std::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
 
@@ -8,6 +8,7 @@ use windows::Win32::System::Memory::{
 };
 use windows::core::HSTRING;
 
+use crate::cab_speakers::SpeakerDots;
 use crate::economy::{BankBlock, FleetBlock, FuelBill, JobMarketBlock, MoneyEvents, RouteBlock};
 use crate::input::{KEYBIND_COUNT, Keybind, PointerBlock, TypingBlock};
 use crate::seqlock::SeqLock;
@@ -20,7 +21,7 @@ pub fn bridge_name() -> String {
     format!("Local\\MaxDevMod.Bridge.v{BRIDGE_VERSION}")
 }
 pub const BRIDGE_MAGIC: u32 = u32::from_le_bytes(*b"WPB7");
-pub const BRIDGE_VERSION: u32 = 62;
+pub const BRIDGE_VERSION: u32 = 65;
 
 #[repr(C)]
 pub struct Bridge {
@@ -95,6 +96,18 @@ pub struct PluginBlock {
     /// packed by [`crate::pack_gearbox_state`] (shifter type, forward/reverse gear counts, range/caixa,
     /// splitter reduzida/normal, H-shifter slot, RPM limit).
     pub gearbox_state: AtomicU32,
+    /// The player's speakers as placed in the cab (owner 2026-12-10), while the app's `speaker_dots` session is on:
+    /// [`SpeakerDots`], the app's session, one more `seq` each change, `done` once the player has finished.
+    pub speaker_edit: SeqLock<SpeakerDots>,
+    /// Where the eyes are from the driver's seat (`f32` bits, metres, cab space; 0 at the wheel): another seat sat on
+    /// (`character::seats`), for the cab's sound to be heard from there and the speakers' dots seen from there
+    /// (owner 2026-12-11: "if I change seats they go along, it makes no sense, they have to stay put").
+    pub seat_offset: [AtomicU32; 3],
+    /// On foot, where the player looks (`f32` bits: the world heading in radians, the truck's way: 0 north, to the
+    /// left as it grows), for the cab's music to come from the truck's side as the camera turns (owner 2026-12-11:
+    /// "when I get out of the truck the sound doesn't follow the side the music comes from relative to the
+    /// camera"). Only read with `on_foot` 1.
+    pub look_heading: AtomicU32,
 }
 
 impl PluginBlock {
@@ -262,6 +275,12 @@ pub struct HostBlock {
     /// `pad_devices`, [`crate::pad::PadButton::device`]. Pressed alone, never with the interaction key.
     pub pad_buttons: [AtomicU32; KEYBIND_COUNT],
     pub pad_devices: [AtomicU32; KEYBIND_COUNT],
+    /// Changing seats in the cab and getting in by the passenger's door (owner 2026-12-10): [`crate::CabSeats::pack`];
+    /// 0 until the app has said (the defaults then).
+    pub cab_seats: AtomicU32,
+    /// Placing the truck's speakers in the cab itself (owner 2026-12-10: "coloured dots I put where I want"):
+    /// [`SpeakerDots`], its `session` 0 while not placing, a new number each time it starts, with the speakers then.
+    pub speaker_dots: SeqLock<SpeakerDots>,
 }
 
 impl HostBlock {

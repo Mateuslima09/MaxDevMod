@@ -140,6 +140,22 @@ impl Camera {
         let local = truck.to_truck(camera);
         local[0].is_finite().then_some(local[0])
     }
+
+    /// The camera in the cab's space (metres, from the cab's pivot, as the driver's head is told), if it's known:
+    /// where the cab's music is heard from outside it.
+    pub fn in_cab(telemetry: &westplay_shared::Telemetry) -> Option<[f64; 3]> {
+        if !telemetry.camera_known {
+            return None;
+        }
+        let camera = [telemetry.camera_x as f64, telemetry.camera_y as f64, telemetry.camera_z as f64];
+        let local = Pose::of(telemetry).to_truck(camera);
+        let at = [
+            local[0] - telemetry.cabin_x as f64,
+            local[1] - telemetry.cabin_y as f64,
+            local[2] - telemetry.cabin_z as f64,
+        ];
+        at.iter().all(|v| v.is_finite()).then_some(at)
+    }
 }
 
 /// Computes the effective exterior acoustic window openness (`0.0` = closed .. `1.0` = fully open) from the truck's
@@ -308,6 +324,27 @@ mod tests {
         let pose = Pose { at: [25825.7, 19.5, 57950.0], heading: 2.1, pitch: -0.05, roll: 0.02 };
         let point = [-0.7, 2.6, -1.9];
         assert!(close(pose.to_truck(pose.to_world(point)), point));
+    }
+
+    #[test]
+    fn finds_the_camera_in_the_cabs_space_whichever_way_the_truck_faces() {
+        // The cab's pivot 1.02 m up and 2.59 m ahead; the player 3 m to the truck's left, 1.5 m behind the pivot.
+        let mut telemetry = westplay_shared::Telemetry {
+            x: 1000.0,
+            z: 2000.0,
+            heading: 0.687,
+            camera_known: true,
+            cabin_y: 1.02,
+            cabin_z: -2.59,
+            ..Default::default()
+        };
+        let world = Pose::of(&telemetry).to_world([-3.0, 1.72, -1.09]).map(|v| v as f32);
+        [telemetry.camera_x, telemetry.camera_y, telemetry.camera_z] = world;
+        let at = Camera::in_cab(&telemetry).unwrap();
+        // The world in f32 (a tenth of a millimetre off, this far out).
+        assert!(at.iter().zip([-3.0, 0.7, 1.5]).all(|(a, b)| (a - b).abs() < 1e-3), "{at:?}");
+        telemetry.camera_known = false;
+        assert_eq!(Camera::in_cab(&telemetry), None);
     }
 
     #[test]

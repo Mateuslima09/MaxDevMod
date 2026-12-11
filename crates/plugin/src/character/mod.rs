@@ -53,6 +53,7 @@ mod notice;
 pub(crate) mod person;
 mod probe;
 pub(crate) mod refuel;
+pub(crate) mod seats;
 pub(crate) mod steps;
 
 pub(crate) use refuel::at_wash_notice;
@@ -379,8 +380,8 @@ fn enabled() -> bool {
 /// Whether the game is kept from `key` (a virtual key; the generic Shift and Ctrl stand for both sides): the
 /// walking keys, while walking.
 pub fn takes(key: u32) -> bool {
-    // The cargo's papers' keys, in the cab too (`freight`).
-    if freight::takes(key) || refuel::takes(key) {
+    // The cargo's papers' keys, in the cab too (`freight`); the seat key looking at a seat (`seats`).
+    if freight::takes(key) || refuel::takes(key) || seats::takes(key) {
         return true;
     }
     if !WALKING.load(Ordering::Acquire) {
@@ -421,6 +422,7 @@ pub fn takes_scancode(scancode: u32) -> bool {
     let wash_active = crate::wash_mode::is_active() || crate::dirt::can_use_wap();
     freight::takes_scancode(scancode)
         || refuel::takes_scancode(scancode)
+        || seats::takes_scancode(scancode)
         || WALKING.load(Ordering::Acquire)
             && (CAMERA_SCANCODES.contains(&scancode)
                 || (wash_active && scancode == WASH_KEY.1)
@@ -478,8 +480,14 @@ pub fn on_frame_end() {
     // Refuelling by hand: the pump's key in the cab, the tank on foot.
     // SAFETY: on the game's main thread, at the end of a frame.
     unsafe { refuel::frame(state) };
+    // Changing seats in the cab (the cab camera's place, the seat looked at, its key and balloon).
+    seats::frame(state, shown, paused);
     publish_hints(state);
     if let Some(bridge) = crate::bridge::get() {
+        // Where the player looks, for the cab's music to come from the truck's side (`PluginBlock::look_heading`).
+        if let Some(walking) = &state.walking {
+            bridge.plugin.look_heading.store(walking.look_yaw.to_bits(), Ordering::Release);
+        }
         bridge.plugin.on_foot.store(u32::from(state.walking.is_some()), Ordering::Release);
     }
     if state.walking.is_none() {
@@ -544,13 +552,16 @@ pub fn on_frame_end() {
             }
         };
         if let Some(why) = done {
+            // Sat on the seat of the door come in by (`seats`: the cab's camera there from its first frame).
+            let by = state.walking.as_ref().and_then(|w| w.climb.as_ref()).map_or(climb::Door::Driver, |c| c.door);
+            seats::sit(by);
             stop(state, why, true);
             if why == "climbed in" {
                 // Play the head-movement & door-shut shudder in Camera 1 once the full interior & dashboard load!
                 CAB_SETTLE_CANCEL.store(false, Ordering::Release);
                 CAB_LOOK_DX.store(0, Ordering::Release);
                 CAB_LOOK_DY.store(0, Ordering::Release);
-                state.cab_settle = Some(climb::CabSettle::new(&crate::telemetry::truck()));
+                state.cab_settle = Some(climb::CabSettle::new(&crate::telemetry::truck(), by));
             } else {
                 steps::door(steps::Door::Shut, 0.0);
             }
@@ -880,6 +891,8 @@ fn try_start_with_mirrors(state: &mut State, wait_mirrors: bool) -> Result<(), &
     // SAFETY: as above: on the game's main thread, with what `locate` found.
     let walking = unsafe { start(game, &truck) }?;
     state.walking = Some(walking);
+    // Out of the cab: its camera back at the driver's head, for when it's drawn again.
+    seats::left_cab();
     WALKING.store(true, Ordering::Release);
     log!("character: mouse at {}% while walking (- and = change it)", sensitivity());
     Ok(())
@@ -887,10 +900,16 @@ fn try_start_with_mirrors(state: &mut State, wait_mirrors: bool) -> Result<(), &
 
 /// Outside the driver's door, at a person's eye height over the truck's ground (world metres): the head's side of
 /// the cab (left in most trucks, right in right-hand-drive ones), a little ahead of the head (where the step is).
-fn door(truck: &crate::telemetry::Truck) -> [f64; 3] {
-    let [hx, _, hz] = truck.head;
-    let side = if hx > 0.0 { 1.0 } else { -1.0 };
-    in_truck(truck, [f64::from(hx + side * DOOR_OUT), EYE_HEIGHT, f64::from(hz - DOOR_AHEAD)])
+/// The passenger's is across the cab from the driver's (`which`).
+fn door_of(truck: &crate::telemetry::Truck, which: climb::Door) -> [f64; 3] {
+    let [hx, _, hz] = which.head(truck);
+    let side = which.side(truck);
+    in_truck(truck, [hx + side * f64::from(DOOR_OUT), EYE_HEIGHT, hz - f64::from(DOOR_AHEAD)])
+}
+
+/// The doors the player can get in by: the driver's, and the passenger's unless the app's seats say not.
+fn doors() -> &'static [climb::Door] {
+    if seats::passenger_door() { &[climb::Door::Driver, climb::Door::Passenger] } else { &[climb::Door::Driver] }
 }
 
 /// Where camera 0 is left once back in the cab: out of the driver's side, `PARKED_OUT` from the head, at a
@@ -909,12 +928,23 @@ fn in_truck(truck: &crate::telemetry::Truck, [lx, ly, lz]: [f64; 3]) -> [f64; 3]
     [x + lx * turn.cos() + lz * turn.sin(), y + ly, z - lx * turn.sin() + lz * turn.cos()]
 }
 
-/// How far the player stands from the driver's door, along the ground (metres), if the walking camera is readable.
+/// How far the player stands from the nearest door they can get in by, along the ground (metres), if the walking
+/// camera is readable.
 fn from_door(walking: &Walking, truck: &crate::telemetry::Truck) -> Option<f64> {
+    nearest_door(walking, truck).map(|(_, far)| far)
+}
+
+/// The nearest door the player can get in by ([`doors`]), and how far it is along the ground (metres).
+fn nearest_door(walking: &Walking, truck: &crate::telemetry::Truck) -> Option<(climb::Door, f64)> {
     // SAFETY: the walking camera is held (one reference); read guarded.
     let at = unsafe { read::<Placement>(walking.camera as usize + PLACEMENT) }?.world();
-    let door = door(truck);
-    Some((at[0] - door[0]).hypot(at[2] - door[2]))
+    doors()
+        .iter()
+        .map(|&which| {
+            let door = door_of(truck, which);
+            (which, (at[0] - door[0]).hypot(at[2] - door[2]))
+        })
+        .min_by(|a, b| a.1.total_cmp(&b.1))
 }
 
 /// Makes the walking camera at the driver's door and gives it the input.
@@ -968,7 +998,9 @@ unsafe fn start(game: &Game, truck: &crate::telemetry::Truck) -> Result<Walking,
         (game.assign)(&mut held, camera);
         (camera.add(WALKING_MODE) as *mut u32).write(0);
 
-        let door = door(truck);
+        // Out by the door of the seat sat on (`seats`: the passenger's by theirs, the bed by the driver's), from it.
+        let (out_by, out_from) = seats::way_out(truck);
+        let door = door_of(truck, out_by);
         let placement = Placement::at(door, truck.heading);
         log!("character: walking camera {camera:p} at {door:.2?} (head {:?}), world {world:#x}", truck.head);
         (game.start)(camera, &placement, world as *mut u8);
@@ -1034,7 +1066,7 @@ unsafe fn start(game: &Game, truck: &crate::telemetry::Truck) -> Result<Walking,
             jump_was_down: true,
             meter: meter::Meter::default(),
             climb: None,
-            descend: Some(climb::Climb::out(truck)),
+            descend: Some(climb::Climb::out(truck, out_by, out_from)),
             flashlight: None,
             nozzle: None,
             nozzle_at: None,
@@ -2136,6 +2168,8 @@ unsafe fn set_third_person(game: &Game, walking: &mut Walking, third: bool, body
 /// On the game's main thread, `state.walking` as `start` made it.
 unsafe fn begin_climb(state: &mut State, truck: &crate::telemetry::Truck) -> bool {
     let (Some(Some(game)), Some(walking)) = (&state.game, &mut state.walking) else { return false };
+    // By the nearest door (the passenger's lands on the passenger's seat: owner 2026-12-10).
+    let by = nearest_door(walking, truck).map_or(climb::Door::Driver, |(door, _)| door);
     // SAFETY: as the caller says; camera 0 read guarded.
     unsafe {
         let Some(from) = read::<Placement>(walking.debug as usize + PLACEMENT) else { return false };
@@ -2160,13 +2194,15 @@ unsafe fn begin_climb(state: &mut State, truck: &crate::telemetry::Truck) -> boo
         crate::flashlight_mode::set_active(false);
         crate::fuel_bubble::set(None);
         walking.climb = Some(match eyes {
-            Some(eyes) => climb::Climb::from_behind(from.world(), eyes.world(), walking.look_yaw, walking.look_pitch, truck),
-            None => climb::Climb::new(from.world(), walking.look_yaw, walking.look_pitch, truck),
+            Some(eyes) => {
+                climb::Climb::from_behind(from.world(), eyes.world(), walking.look_yaw, walking.look_pitch, truck, by)
+            }
+            None => climb::Climb::new(from.world(), walking.look_yaw, walking.look_pitch, truck, by),
         });
         crate::bridge::put_phone_away("climbing into the truck");
     }
     walking.last = Instant::now();
-    log!("character: climbing in (first person)");
+    log!("character: climbing in (first person, by the {by:?} door)");
     true
 }
 
@@ -2310,11 +2346,11 @@ mod tests {
             head: [head_x, 2.5, -1.8],
         };
         // Facing north (-z): left-hand drive, the door to the west; right-hand drive, to the east.
-        let left = door(&truck(-0.6, 0.0));
+        let left = door_of(&truck(-0.6, 0.0), climb::Door::Driver);
         assert!((left[0] - 98.4).abs() < 1e-6 && (left[2] - 197.95).abs() < 1e-6 && (left[1] - 11.8).abs() < 1e-6);
-        assert!((door(&truck(0.6, 0.0))[0] - 101.6).abs() < 1e-6);
+        assert!((door_of(&truck(0.6, 0.0), climb::Door::Driver)[0] - 101.6).abs() < 1e-6);
         // Turned a quarter (facing west): the left-hand door to the south.
-        let turned = door(&truck(-0.6, 0.25));
+        let turned = door_of(&truck(-0.6, 0.25), climb::Door::Driver);
         assert!((turned[2] - 201.6).abs() < 1e-6 && (turned[0] - 97.95).abs() < 1e-6);
     }
 

@@ -1049,6 +1049,10 @@ pub struct Head {
     pub z: f32,
     pub heading: f32,
     pub pitch: f32,
+    /// Heard from outside the cab (the camera's ears, not the driver's): the page then lets the speakers' sound
+    /// fall with the cab's walls only, not with each one's distance too.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub outside: bool,
 }
 
 impl Head {
@@ -1059,12 +1063,43 @@ impl Head {
             z: telemetry.head_z,
             heading: telemetry.head_heading,
             pitch: telemetry.head_pitch,
+            outside: false,
         }
     }
+
+    /// The ears outside the cab, at `at` (cab space, metres), facing `heading` (turns, as the head's), or not
+    /// known, facing the cab (a camera outside looks at the truck): the cab's music from the truck's side as the
+    /// camera turns (owner 2026-12-11: on foot, "the sound doesn't follow the side the music comes from relative
+    /// to the camera"). Further than [`Head::OUTSIDE_AT_MOST`] it's brought in, its way kept: only the way the
+    /// sound comes from is wanted, how far is the walls' muffling.
+    pub fn outside(at: [f32; 3], heading: Option<f32>) -> Option<Self> {
+        let far = at.iter().map(|v| v * v).sum::<f32>().sqrt();
+        if !far.is_finite() {
+            return None;
+        }
+        let scale = if far > Self::OUTSIDE_AT_MOST { Self::OUTSIDE_AT_MOST / far } else { 1.0 };
+        let [x, y, z] = at.map(|v| v * scale);
+        // Facing the cab's pivot: forward is (-sin, -cos) of the heading, in x and z.
+        let toward = (x.abs() > 1e-3 || z.abs() > 1e-3).then(|| x.atan2(z) / std::f32::consts::TAU);
+        let heading = heading.filter(|h| h.is_finite()).or(toward).unwrap_or(0.0).rem_euclid(1.0);
+        let head = Self { x, y, z, heading, pitch: 0.0, outside: true };
+        head.is_sound().then_some(head)
+    }
+
+    /// How far from the cab the ears outside are put at most (metres).
+    pub const OUTSIDE_AT_MOST: f32 = 8.0;
 
     /// The head turned `by` (turns, counterclockwise) more: the game's camera turned with the steering.
     pub fn turned(self, by: f32) -> Self {
         Self { heading: (self.heading + by).rem_euclid(1.0), ..self }
+    }
+
+    /// The head moved `by` (metres, cab space): sat on another seat. Nothing that isn't a cab's size moves it.
+    pub fn moved(self, by: [f32; 3]) -> Self {
+        if by.iter().any(|v| !v.is_finite() || v.abs() > 3.0) {
+            return self;
+        }
+        Self { x: self.x + by[0], y: self.y + by[1], z: self.z + by[2], ..self }
     }
 
     /// Whether it's a place in a cab and a way to face (numbers, of a cab's size).
@@ -1246,10 +1281,42 @@ mod tests {
     }
 
     #[test]
+    fn hears_the_cab_from_outside_from_the_trucks_side_as_the_camera_turns() {
+        // On foot 3 m to the cab's left, looking the truck's way: heard from there, the cab to the right.
+        let ears = Head::outside([-3.0, 0.5, 0.0], Some(0.0)).unwrap();
+        assert!(ears.outside && ears.heading == 0.0 && (ears.x + 3.0).abs() < 1e-6);
+        // Turned a quarter to the left (facing the truck's left): as given, kept within a turn.
+        assert!((Head::outside([-3.0, 0.5, 0.0], Some(-0.75)).unwrap().heading - 0.25).abs() < 1e-6);
+        // No look known (an outside camera): facing the cab. From its left, a quarter to the right (0.75).
+        let looking = Head::outside([-3.0, 0.0, 0.0], None).unwrap();
+        assert!((looking.heading - 0.75).abs() < 1e-4, "{}", looking.heading);
+        // Behind the truck: facing forward.
+        assert!(Head::outside([0.0, 0.0, 6.0], None).unwrap().heading.abs() < 1e-4);
+        // Far off: brought in, its way kept.
+        let far = Head::outside([-30.0, 0.0, 40.0], None).unwrap();
+        assert!(((far.x * far.x + far.z * far.z).sqrt() - Head::OUTSIDE_AT_MOST).abs() < 1e-3);
+        assert!((far.x / far.z + 0.75).abs() < 1e-4);
+        assert_eq!(Head::outside([f32::NAN, 0.0, 0.0], None), None);
+        // Told the page only outside.
+        let json = serde_json::to_value(ears).unwrap();
+        assert_eq!(json["outside"], serde_json::json!(true));
+        assert!(
+            serde_json::to_value(Head::outside([-3.0, 0.5, 0.0], None).map(|h| Head { outside: false, ..h }))
+                .unwrap()
+                .get("outside")
+                .is_none()
+        );
+    }
+
+    #[test]
     fn takes_only_a_head_in_a_cab() {
-        let head = Head { x: 0.0, y: 0.3, z: 0.1, heading: 0.05, pitch: -0.02 };
+        let head = Head { x: 0.0, y: 0.3, z: 0.1, heading: 0.05, pitch: -0.02, outside: false };
         assert!(head.is_sound());
         assert!(!Head { x: f32::NAN, ..head }.is_sound() && !Head { y: 1e9, ..head }.is_sound());
+        // On the passenger's seat: heard from there; a nonsense move is no move.
+        let moved = head.moved([1.0, 0.0, 0.1]);
+        assert!((moved.x - 1.0).abs() < 1e-6 && (moved.z - 0.2).abs() < 1e-6 && moved.heading == head.heading);
+        assert_eq!(head.moved([f32::NAN, 0.0, 0.0]), head);
         let bass = speaker([OPEN, 100.0], 0.0, Channel::Both, [0.0, 1.0, 0.0]);
         assert!(are_sound(&[bass]));
         assert!(!are_sound(&[Speaker { at: [f32::INFINITY, 0.0, 0.0], ..bass }]));

@@ -292,6 +292,9 @@ pub(crate) enum PageMessage {
     /// The music's spectrum wanted (the cab's Equalizer open) or not: the players measure it, and it's passed
     /// on to the page as they say it.
     Spectrum { on: bool },
+    /// Placing the truck's speakers in the cab itself (the cab's Settings › Sound, owner 2026-12-10), to start or to
+    /// finish (`cab_placing`).
+    PlaceSpeakers { on: bool },
     /// Whether what's under the cursor is light (it's drawn dark there: `cursor`).
     CursorLight { light: bool },
     /// One of the truck's commands pressed or let go in the phone (truck_commands.rs).

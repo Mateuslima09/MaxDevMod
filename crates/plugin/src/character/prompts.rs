@@ -91,6 +91,10 @@ pub(super) fn publish_hints(state: &State) {
             if host.screen_enabled.load(Ordering::Acquire) == 1 {
                 hints.push(Hint::single(key_name(screen_key), screen_key, Action::Screen));
             }
+            // Looking at another seat, its balloon hidden in the app: the key in the bar instead (`seats`).
+            if let Some(seat_key) = super::seats::hint() {
+                hints.push(Hint::single(key_name(seat_key), seat_key, Action::ChangeSeat));
+            }
         }
     }
     // The keybinds' own (the app's Controls): the phone, its Personagem app with the mode on, hiding this HUD.

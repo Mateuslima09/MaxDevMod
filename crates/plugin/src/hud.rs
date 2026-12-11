@@ -50,11 +50,11 @@ const SLIDE_OFFSET_OF_SCREEN: f32 = 0.008;
 const MAX_WIDTH_OF_SCREEN: f32 = 0.78;
 
 /// Brand palette (RGB).
-const RED: [f32; 3] = [215.0, 25.0, 32.0]; // #D71920
-const OBSIDIAN: [f32; 3] = [16.0, 16.0, 16.0]; // #101010
-const GRAPHITE: [f32; 3] = [37.0, 40.0, 44.0]; // #25282C
-const SILVER: [f32; 3] = [174.0, 180.0, 186.0]; // #AEB4BA
-const WHITE: [f32; 3] = [255.0, 255.0, 255.0]; // #FFFFFF
+pub(crate) const RED: [f32; 3] = [215.0, 25.0, 32.0]; // #D71920
+pub(crate) const OBSIDIAN: [f32; 3] = [16.0, 16.0, 16.0]; // #101010
+pub(crate) const GRAPHITE: [f32; 3] = [37.0, 40.0, 44.0]; // #25282C
+pub(crate) const SILVER: [f32; 3] = [174.0, 180.0, 186.0]; // #AEB4BA
+pub(crate) const WHITE: [f32; 3] = [255.0, 255.0, 255.0]; // #FFFFFF
 
 /// Painted HUD surface and the UV rectangle `[u0, v0, u1, v1]` of each hint's key capsule.
 pub(crate) struct PaintedHud {
@@ -724,7 +724,7 @@ pub(crate) fn paint_at_size(hints: &[Hint], letters: i32, language: &str) -> Opt
 
 /// Signed distance to a rounded rectangle `[x0, y0, x1, y1]` with corner `radius`. Negative inside, positive outside.
 #[inline]
-fn sd_round_rect(px: f32, py: f32, [x0, y0, x1, y1]: [f32; 4], radius: f32) -> f32 {
+pub(crate) fn sd_round_rect(px: f32, py: f32, [x0, y0, x1, y1]: [f32; 4], radius: f32) -> f32 {
     let cx = 0.5 * (x0 + x1);
     let cy = 0.5 * (y0 + y1);
     let hx = 0.5 * (x1 - x0) - radius;
@@ -738,7 +738,7 @@ fn sd_round_rect(px: f32, py: f32, [x0, y0, x1, y1]: [f32; 4], radius: f32) -> f
 
 /// Alpha-over blend (`src` non-premultiplied RGB `0..255` + `alpha 0..1`) onto premultiplied BGRA `dst`.
 #[inline]
-fn blend_over(dst: &mut [u8], rgb: [f32; 3], alpha: f32) {
+pub(crate) fn blend_over(dst: &mut [u8], rgb: [f32; 3], alpha: f32) {
     let a = alpha.clamp(0.0, 1.0);
     if a <= 0.001 {
         return;
@@ -842,7 +842,7 @@ fn compose_pill_glass(
 }
 
 /// Draws a recessed/elevated Liquid Glass keycap capsule (`#25282C` -> `#121417` with `#AEB4BA` specular rim).
-fn compose_key_capsule(pixels: &mut [u8], width: u32, height: u32, rect: [f32; 4], radius: f32) {
+pub(crate) fn compose_key_capsule(pixels: &mut [u8], width: u32, height: u32, rect: [f32; 4], radius: f32) {
     let [x0, y0, x1, y1] = rect;
     let cap_h = (y1 - y0).max(1.0);
     let min_x = (x0.floor() as i32 - 2).max(0) as u32;
@@ -893,7 +893,7 @@ fn draw_divider(pixels: &mut [u8], width: u32, height: u32, x: i32, top: i32, bo
 }
 
 /// Composites GDI antialiased text glyphs (with a 1px soft shadow below) onto `pixels`.
-fn composite_text(pixels: &mut [u8], text_dib: &[u8], width: u32, height: u32) {
+pub(crate) fn composite_text(pixels: &mut [u8], text_dib: &[u8], width: u32, height: u32) {
     // Pass 1: subtle 1px drop shadow for crisp readability over sunlit dashboards/roads.
     for y in 1..height {
         for x in 0..width {
@@ -1075,6 +1075,14 @@ fn icon_sdf(u: f32, v: f32, w: f32, action: Action) -> f32 {
         Action::SpraySoap | Action::SwitchToSoap => {
             // Cluster of 3 soap foam bubbles!
             ring(0.36, 0.62, 0.21).min(ring(0.64, 0.42, 0.17)).min(ring(0.42, 0.26, 0.11))
+        }
+        Action::ChangeSeat => {
+            // A seat seen from the side (backrest, cushion, its foot) and an arrow over it, to the next one.
+            let seat = line(0.26, 0.30, 0.34, 0.66)
+                .min(line(0.34, 0.66, 0.66, 0.66))
+                .min(line(0.50, 0.66, 0.50, 0.86));
+            let arrow = line(0.48, 0.24, 0.84, 0.24).min(line(0.72, 0.13, 0.84, 0.24)).min(line(0.72, 0.35, 0.84, 0.24));
+            seat.min(arrow)
         }
     }
 }

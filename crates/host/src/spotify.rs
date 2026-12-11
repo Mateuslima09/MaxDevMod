@@ -980,7 +980,7 @@ mod tests {
             }
         };
         pump(8.0, &mut playing);
-        let head = Head { x: -0.47, y: 1.33, z: 0.32, heading: 0.0, pitch: 0.0 };
+        let head = Head { x: -0.47, y: 1.33, z: 0.32, heading: 0.0, pitch: 0.0, outside: false };
         spotify.cab(speakers::in_truck("scania.s_2016"), head, false, 0.0, 0.0, Equalizer::default(), false).unwrap();
         // An album, from a search's first song.
         let query = std::env::var("WESTPLAY_SPOTIFY_QUERY").unwrap_or_else(|_| "tarkan".into());
@@ -1089,7 +1089,7 @@ mod tests {
             most
         };
         pump_until(8.0, &|| false);
-        let head = Head { x: -0.47, y: 1.33, z: 0.32, heading: 0.0, pitch: 0.0 };
+        let head = Head { x: -0.47, y: 1.33, z: 0.32, heading: 0.0, pitch: 0.0, outside: false };
         spotify.cab(speakers::in_truck("scania.s_2016"), head, false, 0.0, 0.0, Equalizer::default(), false).unwrap();
         let query = std::env::var("WESTPLAY_SPOTIFY_QUERY").unwrap_or_else(|_| "tarkan".into());
         spotify.command(&Command::Ask { id: 1, question: Question::Search { query } }).unwrap();

@@ -1293,7 +1293,7 @@ mod tests {
 
     #[test]
     fn tells_the_page_the_trucks_speakers_once_and_the_head_as_it_moves() {
-        let head = Head { x: 0.0, y: 0.3, z: 0.1, heading: 0.0, pitch: 0.0 };
+        let head = Head { x: 0.0, y: 0.3, z: 0.1, heading: 0.0, pitch: 0.0, outside: false };
         let speakers = Command::Speakers { speakers: speakers::in_truck("scania.s_2016").map(<[_]>::to_vec) };
         let message = serde_json::to_string(&speakers).unwrap();
         assert!(
@@ -1688,7 +1688,7 @@ mod tests {
         let youtube = YouTube::start(&stage, 1280, 720, &user_data).unwrap();
         youtube.view.set_muted(true).unwrap();
         // The S's driver, as the game has it.
-        let head = Head { x: -0.683, y: 1.41, z: 0.384, heading: 0.0, pitch: 0.0 };
+        let head = Head { x: -0.683, y: 1.41, z: 0.384, heading: 0.0, pitch: 0.0, outside: false };
         youtube
             .cab(speakers::in_truck("vehicle.scania.s_2016"), head, false, 0.0, 0.0, Equalizer::default(), false)
             .unwrap();
