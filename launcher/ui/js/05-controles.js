@@ -30,6 +30,15 @@ const RECURSOS = [
   ["/suspensionAuto", "Suspensão automática", "Baixa na estrada, sobe na cidade e no ruim"],
   ["/policeInspection", "Fiscalização da PRF", "Na balança, o policial confere CNH, documentos e peso"],
 ];
+// Quanto tempo as gotas da lataria levam para secar depois da chuva, com o caminhão parado (dono, 2026-12-10); andando,
+// o vento seca em um terço. Em segundos, os mesmos do celular (ui/src/shared/dirtRates.ts); 0 no arquivo é o padrão, 45.
+const SECAGEM_GOTAS = [[15, "15 s"], [30, "30 s"], [45, "45 s (padrão)"], [90, "1 min 30 s"], [120, "2 min"], [300, "5 min"], [600, "10 min"], [1200, "20 min"]];
+function secagemGotas(c, bloq) {
+  const atual = Number(c.rainDropsDryS) || 45;
+  const perto = SECAGEM_GOTAS.reduce((a, b) => (Math.abs(b[0] - atual) < Math.abs(a[0] - atual) ? b : a))[0];
+  return `<div class="ajuste"><div><b>Gotas secam em</b><small>Depois que a chuva para, com o caminhão parado. Andando, o vento seca em um terço disso.</small></div>
+    <select data-cfg="/rainDropsDryS" data-numero="1" ${bloq}>${SECAGEM_GOTAS.map(([v, n]) => `<option value="${v}" ${perto === v ? "selected" : ""}>${n}</option>`).join("")}</select></div>`;
+}
 const ITENS_HUD = [
   ["/hintsItems/getOut", "Sair do caminhão", "Mostra o atalho F8 quando o caminhão está parado"],
   ["/hintsItems/screen", "Usar a tela", "Mostra o atalho da multimídia na cabine"],
@@ -216,7 +225,7 @@ function telaControles() {
     </article>
     <article class="cartao">
       <div class="cartao-topo"><h3>Recursos</h3></div>
-      <div class="ajustes">${recursos}</div>
+      <div class="ajustes">${recursos}${secagemGotas(c, bloq)}</div>
     </article>
     <div class="barra-salvar">
       <button type="button" class="botao principal" data-acao="salvarConfig" ${!mudou() || estado.cfgAppAberto ? "disabled" : ""}>Salvar</button>

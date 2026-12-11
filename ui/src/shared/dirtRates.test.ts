@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { LEVEL_CUSTOM, PRESETS, REALISTIC, factor, mudAfterText, paceText, ratesAt, withStep } from './dirtRates'
+import {
+  LEVEL_CUSTOM,
+  PRESETS,
+  RAIN_DRY_CHOICES,
+  REALISTIC,
+  factor,
+  mudAfterText,
+  paceText,
+  rainDryIndex,
+  rainDryText,
+  ratesAt,
+  withStep,
+} from './dirtRates'
 
 describe('dirt rates', () => {
   it('shows the preset chosen, or Personalizado\'s own', () => {
@@ -30,5 +42,16 @@ describe('dirt rates', () => {
     expect(mudAfterText(0, true)).toBe('Seca quando a chuva para')
     expect(mudAfterText(90, true)).toBe('1 h 30 min no relógio do jogo')
     expect(mudAfterText(45, true)).toBe('45 min no relógio do jogo')
+  })
+})
+
+describe('drops drying time', () => {
+  it('shows seconds and minutes, and finds the nearest choice', () => {
+    expect(rainDryText(45, true)).toBe('45 s (padrão)')
+    expect(rainDryText(90, true)).toBe('1 min 30 s')
+    expect(rainDryText(300, false)).toBe('5 min')
+    expect(RAIN_DRY_CHOICES[rainDryIndex(45)]).toBe(45)
+    expect(RAIN_DRY_CHOICES[rainDryIndex(280)]).toBe(300)
+    expect(RAIN_DRY_CHOICES[rainDryIndex(99999)]).toBe(1200)
   })
 })

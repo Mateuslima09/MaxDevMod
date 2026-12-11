@@ -82,6 +82,8 @@ export type HostMessage =
       simulateStation: boolean
       rainIntensity?: number
       rainTest?: boolean
+      /** Seconds the bodywork drops take to dry after the rain, parked (45 unless chosen). */
+      rainDryS?: number
       wetPct?: number
       showPieces?: boolean
       /** The pace per situation in force (the preset's or Personalizado's), and Personalizado's own. */
@@ -387,6 +389,8 @@ export type PageMessage =
       wash?: boolean
       rainIntensity?: number
       rainTest?: boolean
+      /** Seconds the bodywork drops take to dry after the rain, parked (kept with the settings). */
+      rainDryS?: number
       showPieces?: boolean
       /** Personalizado's pace per situation (a slider moved; `intensity` 5 with it). */
       custom?: DirtRates

@@ -20,7 +20,7 @@ import { PhoneVolume } from '../phone/PhoneVolume'
 import { useNowPlaying } from '../cabin/dashboard/useNowPlaying'
 import { CharacterApp, CHARACTER_WORDS } from './CharacterApp'
 import { CommandsApp } from './CommandsApp'
-import { DirtLevel, DirtSliders } from './DirtRates'
+import { DirtLevel, DirtSliders, RainDrySlider } from './DirtRates'
 import { CouplingStep } from './FifthWheel'
 import { COMMAND_WORDS } from './commandWords'
 import { goFullScreen } from './fullScreen'
@@ -767,6 +767,7 @@ function TruckApp({ words, units, language }: { words: Words; units: Prefs['unit
             />
           }
         />
+        {dirt.rainIntensity > 0 && <Row label={<RainDrySlider pt={pt} />} />}
         <Row
           label={
             <span className="ios-alert-row">

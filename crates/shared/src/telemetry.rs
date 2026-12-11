@@ -195,23 +195,54 @@ pub fn unpack_gear_hud(bits: u64) -> Option<GearHudConfig> {
     })
 }
 
-/// Bit-packs live bodywork rain-droplet settings for [`crate::HostBlock::rain_drops_config`].
-pub fn pack_rain_drops_config(intensity: u8, test_mode: bool, active_rain_pct: u8) -> u32 {
+/// The seconds the bodywork drops take to dry after the rain, parked, from soaked, when the player hasn't chosen
+/// (owner 2026-12-10: "quanto tempo as gotas secam depois da chuva"); on the road the wind dries them three times faster.
+pub const RAIN_DROPS_DRY_DEFAULT_S: u16 = 45;
+/// The longest drying time a player can choose (20 minutes).
+pub const RAIN_DROPS_DRY_MAX_S: u16 = 1200;
+/// The shortest (a quick shower's).
+pub const RAIN_DROPS_DRY_MIN_S: u16 = 5;
+
+/// The drying time the drops get for `chosen` seconds: 0 is the default ([`RAIN_DROPS_DRY_DEFAULT_S`]), the rest
+/// within [`RAIN_DROPS_DRY_MIN_S`]..=[`RAIN_DROPS_DRY_MAX_S`].
+pub fn rain_drops_dry_s(chosen: u16) -> u16 {
+    if chosen == 0 { RAIN_DROPS_DRY_DEFAULT_S } else { chosen.clamp(RAIN_DROPS_DRY_MIN_S, RAIN_DROPS_DRY_MAX_S) }
+}
+
+/// The bodywork rain-droplet settings as [`crate::HostBlock::rain_drops_config`] carries them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RainDropsConfig {
+    /// `0` off, `1` light, `2` realistic, `3` heavy.
+    pub intensity: u8,
+    /// The phone's "Simular chuva (teste)".
+    pub test_mode: bool,
+    /// How hard it rains in the game now, `0..=100`.
+    pub active_rain_pct: u8,
+    /// Seconds the drops take to dry after the rain, parked, from soaked ([`rain_drops_dry_s`]).
+    pub dry_s: u16,
+}
+
+/// Bit-packs live bodywork rain-droplet settings for [`crate::HostBlock::rain_drops_config`]: bits 0..3 intensity,
+/// bit 4 test mode, bits 8..16 rain %, bits 16..27 drying seconds (0 from an older engine: the default), bit 31 set.
+pub fn pack_rain_drops_config(intensity: u8, test_mode: bool, active_rain_pct: u8, dry_s: u16) -> u32 {
     (1u32 << 31)
         | u32::from(intensity.min(3))
         | (u32::from(test_mode) << 4)
         | (u32::from(active_rain_pct.min(100)) << 8)
+        | (u32::from(rain_drops_dry_s(dry_s)) << 16)
 }
 
-/// Unpacks [`crate::HostBlock::rain_drops_config`] into `(intensity 0..=3, test_mode, active_rain_pct 0..=100)`.
-pub fn unpack_rain_drops_config(bits: u32) -> Option<(u8, bool, u8)> {
+/// Unpacks [`crate::HostBlock::rain_drops_config`] ([`pack_rain_drops_config`]).
+pub fn unpack_rain_drops_config(bits: u32) -> Option<RainDropsConfig> {
     if (bits & (1u32 << 31)) == 0 {
         return None;
     }
-    let intensity = ((bits & 0x7) as u8).min(3);
-    let test_mode = (bits & (1 << 4)) != 0;
-    let rain_pct = (((bits >> 8) & 0xFF) as u8).min(100);
-    Some((intensity, test_mode, rain_pct))
+    Some(RainDropsConfig {
+        intensity: ((bits & 0x7) as u8).min(3),
+        test_mode: (bits & (1 << 4)) != 0,
+        active_rain_pct: (((bits >> 8) & 0xFF) as u8).min(100),
+        dry_s: rain_drops_dry_s(((bits >> 16) & 0x7FF) as u16),
+    })
 }
 
 /// Bit-packs live single-beam headlight parameters for [`crate::HostBlock::headlight_beam`] / [`crate::HostBlock::headlight_high_beam`].
@@ -628,5 +659,24 @@ mod brake_hud_layout_tests {
         let wild = BrakeHudLayout { offset_x: 120, offset_y: -120, scale_pct: 255, opacity_pct: 0 };
         let back = unpack_brake_hud_layout(pack_brake_hud_layout(wild));
         assert_eq!(back, BrakeHudLayout { offset_x: 50, offset_y: -50, scale_pct: 175, opacity_pct: 35 });
+    }
+}
+
+#[cfg(test)]
+mod rain_drops_tests {
+    use super::*;
+
+    #[test]
+    fn the_drying_time_goes_along_and_an_older_engine_gets_the_default() {
+        let c = unpack_rain_drops_config(pack_rain_drops_config(2, true, 80, 300)).unwrap();
+        assert_eq!(c, RainDropsConfig { intensity: 2, test_mode: true, active_rain_pct: 80, dry_s: 300 });
+        // An engine from before the option packs no seconds: the old 45.
+        let old = (1u32 << 31) | 2 | (80 << 8);
+        assert_eq!(unpack_rain_drops_config(old).unwrap().dry_s, RAIN_DROPS_DRY_DEFAULT_S);
+        assert_eq!(
+            unpack_rain_drops_config(pack_rain_drops_config(1, false, 0, 9999)).unwrap().dry_s,
+            RAIN_DROPS_DRY_MAX_S
+        );
+        assert_eq!(unpack_rain_drops_config(0), None);
     }
 }
