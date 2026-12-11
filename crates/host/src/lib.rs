@@ -4015,7 +4015,6 @@ mod tests {
                 "wallpaper": null,
                 "iconSet": null,
                 "iconStyle": "auto",
-                "intro": "ignicao",
                 "equalizer": { "bass": 0, "mid": 0, "treble": 0 },
                 "equalizerCustom": false,
                 "characterPerson": 0,
