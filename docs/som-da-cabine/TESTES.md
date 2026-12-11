@@ -35,12 +35,16 @@ Precisa de: **plugin novo** (DLL) e **Launcher novo** juntos (a ponte mudou de v
 - [ ] C1. Na tela da cabine: **Ajustes › Som › Posicionar alto-falantes na cabine**. As bolinhas aparecem no lugar delas na
       cabine, com um painel de ajuda em cima e um ponto branco no meio da tela (para onde você olha).
 - [ ] C2. Olhar em volta com o mouse funciona normal; as bolinhas ficam paradas no lugar da cabine.
-- [ ] C3. **1**, **2** e **3** põem grave, médio e agudo na frente do olhar; **clique** solta a bolinha ali.
-- [ ] C4. Olhando uma bolinha: **clique** pega, olhar em volta leva ela junto, **rodinha** aproxima ou afasta,
-      clique de novo solta.
-- [ ] C5. Olhando uma bolinha sem pegar: **rodinha** muda o volume (aparece em dB embaixo); **botão direito** troca o
-      tipo (cor); **Delete** tira.
-- [ ] C6. Enquanto posiciona, 1/2/3, clique, rodinha, Delete e Enter **não** vão para o jogo (não troca câmera, não
+- [ ] C3. **1**, **2** e **3** põem grave, médio e agudo onde você olha (a bolinha vai junto com o olhar); **clique**
+      solta ali. Sem nenhuma bolinha na mira, embaixo do ponto branco aparece "Aperte 1, 2 ou 3 para pôr uma caixa aqui".
+- [ ] C4. Mirando perto de uma bolinha (não precisa ser em cima): ela ganha um anel; **clique** pega, ela continua
+      onde estava e anda junto com o olhar; **rodinha** aproxima ou afasta; clique de novo solta.
+- [ ] C4b. Bolinha que a câmera não alcança (grave no teto): **Tab** escolhe uma por vez (fica com o anel; fora da
+      vista, o nome aparece no meio da tela). As **setas** sobem, descem e vão para os lados, **PgUp/PgDn** para frente
+      e para trás, pegando ou não.
+- [ ] C5. Com o anel numa bolinha, sem pegar: **rodinha** muda o volume (aparece em dB embaixo); **botão direito**
+      troca o tipo (cor); **Delete** tira.
+- [ ] C6. Enquanto posiciona, 1/2/3, Tab, setas, PgUp/PgDn, clique, rodinha, Delete e Enter **não** vão para o jogo (não troca câmera, não
       buzina, não muda marcha).
 - [ ] C7. **Enter** termina: o painel some e o Launcher (Som da cabine) mostra as caixas novas. A música soa do novo
       lugar.

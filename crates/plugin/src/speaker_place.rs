@@ -9,7 +9,13 @@
 //! - the wheel: the one held nearer or further, or the one looked at louder or quieter;
 //! - the right button: the dot looked at plays the next kind (bass, mids, highs);
 //! - `Delete` (or `Backspace`): takes the one looked at (or held) away;
-//! - `Enter`: done (the app keeps them and ends the session).
+//! - `Enter`: done (the app keeps them and ends the session);
+//! - `Tab`: picks the dots one after another, ringed, for those the look can't reach (owner 2026-12-11: "the bass
+//!   ones I couldn't take, the camera doesn't get to them"; the game's cab camera stops short of the roof);
+//! - the arrows (up, down, left, right) and `Page Up`/`Page Down` (ahead, back): push the one held or picked.
+//!
+//! A dot taken keeps where it was against the look (it isn't pulled to the screen's middle), and a dot is "looked
+//! at" well around the look ([`AIM_WIDE`]), so one past where the camera turns can still be taken.
 //!
 //! What it changes goes back to the app at once (`PluginBlock::speaker_edit`), which plays the cab's music from them
 //! as they are. The look is the game's own (its mouse view): only those keys, the buttons and the wheel are kept from
@@ -56,6 +62,12 @@ const NOTCH_LEVEL: f32 = 1.0;
 /// the least: further away it's still this much).
 const DOT_RADIUS: f64 = 0.035;
 const AIM_LEAST: f64 = 0.06;
+/// The nearest dot within this of the look (radians, about 17°) is the one looked at, if none is within its size.
+const AIM_WIDE: f64 = 0.30;
+/// A dot picked with `Tab` stays picked until the look turns this far from where it was then (radians).
+const PICK_LOOK: f64 = 0.6;
+/// How fast the arrows push a dot (metres a second).
+const PUSH_SPEED: f64 = 0.35;
 /// The app's told the dots this often at most while one is dragged (each other change at once).
 const SAY_EVERY: Duration = Duration::from_millis(40);
 
@@ -65,7 +77,13 @@ const KEY_MID: [u32; 2] = [0x32, 0x62];
 const KEY_TWEETER: [u32; 2] = [0x33, 0x63];
 const KEY_DELETE: [u32; 2] = [0x2e, 0x08];
 const KEY_DONE: [u32; 1] = [0x0d];
-const SCANCODES: [u32; 10] = [0x02, 0x03, 0x04, 0x4f, 0x50, 0x51, 0xd3, 0x0e, 0x1c, 0x9c];
+const KEY_PICK: [u32; 1] = [0x09];
+/// Pushing: up, down, left, right, ahead (`Page Up`), back (`Page Down`).
+const KEY_PUSH: [u32; 6] = [0x26, 0x28, 0x25, 0x27, 0x21, 0x22];
+const PUSH_WAY: [[f64; 3]; 6] =
+    [[0.0, 1.0, 0.0], [0.0, -1.0, 0.0], [-1.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 0.0, 1.0]];
+const SCANCODES: [u32; 17] =
+    [0x02, 0x03, 0x04, 0x4f, 0x50, 0x51, 0xd3, 0x0e, 0x1c, 0x9c, 0x0f, 0xc8, 0xd0, 0xcb, 0xcd, 0xc9, 0xd1];
 
 /// What the player did this frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -77,6 +95,10 @@ struct Input {
     next_kind: bool,
     delete: bool,
     done: bool,
+    /// `Tab`: the next dot picked.
+    pick: bool,
+    /// Where the arrows push the dot held or picked this frame (metres, cab space).
+    push: [f64; 3],
     /// The wheel turned (DirectInput's units: [`NOTCH`] a notch; up, further and louder).
     wheel: i32,
 }
@@ -89,7 +111,11 @@ struct Place {
     dots: Vec<SpeakerDot>,
     /// The dot held, and how far from the eyes.
     held: Option<(usize, f64)>,
+    /// Where the held dot is against the look (its heading and pitch less the look's, radians).
+    held_off: (f64, f64),
     aimed: Option<usize>,
+    /// The dot picked with `Tab`, and the look then.
+    picked: Option<(usize, [f64; 3])>,
     done: bool,
     /// Changed since the app was last told, and when it was.
     unsaid: bool,
@@ -101,6 +127,7 @@ struct Place {
     keys: u32,
     buttons: u32,
     shown: bool,
+    last_frame: Option<Instant>,
 }
 
 static PLACE: Mutex<Option<Place>> = Mutex::new(None);
@@ -118,7 +145,9 @@ pub fn takes(key: u32) -> bool {
             || KEY_MID.contains(&key)
             || KEY_TWEETER.contains(&key)
             || KEY_DELETE.contains(&key)
-            || KEY_DONE.contains(&key))
+            || KEY_DONE.contains(&key)
+            || KEY_PICK.contains(&key)
+            || KEY_PUSH.contains(&key))
 }
 
 /// Whether the game is kept from a key it reads through DirectInput (its scan code) now.
@@ -147,11 +176,18 @@ pub fn wheel(delta: i32) {
     WHEEL.fetch_add(delta, Ordering::AcqRel);
 }
 
+/// Whether `key` is down, as it really is (not as the game is told while placing keeps it).
+///
+/// Our `GetAsyncKeyState` hook gives the real state to calls from inside `guarded`. `on_present` already runs inside
+/// it (`Present`'s hook), where a second `guarded` is skipped as re-entrant: so the query is made straight away
+/// there, and wrapped only when called from outside. (Wrapped always, it never ran in the game: owner 2026-12-11,
+/// "I pressed 1, 2 and 3 and it didn't put any".)
 fn really_down(key: u32) -> bool {
-    let mut down = false;
-    // SAFETY: a plain query, no pointers; `guarded` so our own hook gives the real state.
-    crate::hooks::guarded(|| down = unsafe { GetAsyncKeyState(key as i32) } as u16 & 0x8000 != 0);
-    down
+    // SAFETY: a plain query, no pointers.
+    let query = || unsafe { GetAsyncKeyState(key as i32) } as u16 & 0x8000 != 0;
+    let mut down = None;
+    crate::hooks::guarded(|| down = Some(query()));
+    down.unwrap_or_else(query)
 }
 
 /// Where a look goes (a unit vector, cab space), from its heading and pitch (turns: heading to the left, pitch up,
@@ -159,6 +195,18 @@ fn really_down(key: u32) -> bool {
 fn look_dir(heading: f32, pitch: f32) -> [f64; 3] {
     let (h, p) = (f64::from(heading) * std::f64::consts::TAU, f64::from(pitch) * std::f64::consts::TAU);
     [-h.sin() * p.cos(), p.sin(), -h.cos() * p.cos()]
+}
+
+/// A direction's heading and pitch (radians; [`look_dir`]'s, so heading to the left, pitch up).
+fn angles_of(dir: [f64; 3]) -> (f64, f64) {
+    let len = length(dir).max(1e-9);
+    ((-dir[0]).atan2(-dir[2]), (dir[1] / len).clamp(-1.0, 1.0).asin())
+}
+
+/// A direction from its heading and pitch (radians).
+fn dir_of(heading: f64, pitch: f64) -> [f64; 3] {
+    let p = pitch.clamp(-1.55, 1.55);
+    [-heading.sin() * p.cos(), p.sin(), -heading.cos() * p.cos()]
 }
 
 fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
@@ -189,7 +237,8 @@ fn aimed(dots: &[SpeakerDot], eye: [f64; 3], dir: [f64; 3]) -> Option<usize> {
             }
             let angle = (dot3(to, dir) / far).clamp(-1.0, 1.0).acos();
             let size = (DOT_RADIUS * 1.6 / far).atan().max(AIM_LEAST);
-            (angle <= size).then_some((i, angle))
+            // Within its size it's as good as on it; further, the nearest within the wide cone.
+            (angle <= AIM_WIDE.max(size)).then_some((i, (angle - size).max(0.0)))
         })
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(i, _)| i)
@@ -212,34 +261,82 @@ impl Place {
 
     /// What the player did this frame, from `eye` looking along `dir` (cab space).
     fn step(&mut self, input: Input, eye: [f64; 3], dir: [f64; 3]) {
-        let place = |far: f64| [eye[0] + dir[0] * far, eye[1] + dir[1] * far, eye[2] + dir[2] * far].map(|v| v as f32);
+        let (look_h, look_p) = angles_of(dir);
+        // Where the held dot goes: its place against the look, `far` from the eyes.
+        let place = |far: f64, off: (f64, f64)| {
+            let d = dir_of(look_h + off.0, look_p + off.1);
+            [eye[0] + d[0] * far, eye[1] + d[1] * far, eye[2] + d[2] * far].map(|v| v as f32)
+        };
+        // Taking a dot where it is: how far, and where against the look.
+        let hold_at = |at: [f64; 3]| {
+            let to = sub(at, eye);
+            let (h, p) = angles_of(to);
+            let mut dh = h - look_h;
+            if dh > std::f64::consts::PI {
+                dh -= std::f64::consts::TAU;
+            } else if dh < -std::f64::consts::PI {
+                dh += std::f64::consts::TAU;
+            }
+            (length(to).clamp(NEAREST, FURTHEST), (dh, p - look_p))
+        };
         if let Some(kind) = input.add
             && self.dots.len() < MOST_SPEAKERS
         {
-            self.dots.push(SpeakerDot { at: place(NEW_AT), level: 0.0, kind });
+            self.dots.push(SpeakerDot { at: place(NEW_AT, (0.0, 0.0)), level: 0.0, kind });
             self.held = Some((self.dots.len() - 1, NEW_AT));
+            self.held_off = (0.0, 0.0);
+            self.picked = None;
             self.unsaid = true;
         }
+        // Picked with `Tab`: the next one (after the last, none); dropped when the look turns well away.
+        if input.pick && self.held.is_none() {
+            let next = match self.picked.map(|(i, _)| i).or(self.aimed) {
+                Some(i) if self.picked.is_some() => (i + 1 < self.dots.len()).then_some(i + 1),
+                Some(i) => Some((i + 1) % self.dots.len().max(1)),
+                None => (!self.dots.is_empty()).then_some(0),
+            };
+            self.picked = next.filter(|&i| i < self.dots.len()).map(|i| (i, dir));
+        }
+        if let Some((_, then)) = self.picked
+            && dot3(then, dir).clamp(-1.0, 1.0).acos() > PICK_LOOK
+        {
+            self.picked = None;
+        }
         if self.held.is_none() {
-            self.aimed = aimed(&self.dots, eye, dir);
+            self.aimed = self.picked.map(|(i, _)| i).or_else(|| aimed(&self.dots, eye, dir));
         }
         if input.take {
             match (self.held, self.aimed) {
                 (Some(_), _) => self.held = None,
                 (None, Some(i)) => {
-                    let far = length(sub(at_of(&self.dots[i]), eye)).clamp(NEAREST, FURTHEST);
+                    let (far, off) = hold_at(at_of(&self.dots[i]));
                     self.held = Some((i, far));
+                    self.held_off = off;
                 }
                 _ => {}
             }
             self.unsaid = true;
         }
+        let pushed = input.push != [0.0; 3];
+        if pushed
+            && self.held.is_none()
+            && let Some(i) = self.aimed
+        {
+            let at = at_of(&self.dots[i]);
+            self.dots[i].at = [0, 1, 2].map(|k| (at[k] + input.push[k]).clamp(-9.0, 9.0) as f32);
+            self.unsaid = true;
+        }
         let notches = input.wheel as f64 / f64::from(NOTCH);
         if let Some((i, far)) = self.held.as_mut() {
+            if pushed {
+                let at = at_of(&self.dots[*i]);
+                let (f, off) = hold_at([0, 1, 2].map(|k| at[k] + input.push[k]));
+                (*far, self.held_off) = (f, off);
+            }
             if input.wheel != 0 {
                 *far = (*far * NOTCH_DISTANCE.powf(notches)).clamp(NEAREST, FURTHEST);
             }
-            let at = place(*far);
+            let at = place(*far, self.held_off);
             if self.dots[*i].at != at {
                 self.dots[*i].at = at;
                 self.unsaid = true;
@@ -264,11 +361,13 @@ impl Place {
                 self.dots.remove(i);
                 self.held = None;
                 self.aimed = None;
+                self.picked = None;
                 self.unsaid = true;
             }
         }
         if input.done {
             self.held = None;
+            self.picked = None;
             self.done = true;
             self.unsaid = true;
         }
@@ -338,7 +437,7 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
     ACTIVE.store(shown, Ordering::Release);
 
     // The keys and buttons pressed since last frame (each one's bit), only while shown.
-    let keys = [&KEY_BASS[..], &KEY_MID, &KEY_TWEETER, &KEY_DELETE, &KEY_DONE]
+    let keys = [&KEY_BASS[..], &KEY_MID, &KEY_TWEETER, &KEY_DELETE, &KEY_DONE, &KEY_PICK]
         .iter()
         .enumerate()
         .fold(0u32, |bits, (i, list)| bits | (u32::from(shown && list.iter().any(|&k| really_down(k))) << i));
@@ -350,6 +449,18 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
         0
     };
     let wheel_turned = WHEEL.swap(0, Ordering::AcqRel);
+    // The arrows push while held down: as far as this frame's time (a long frame no more than a twentieth).
+    let now = Instant::now();
+    let frame_time = place.last_frame.map_or(0.0, |t| now.saturating_duration_since(t).as_secs_f64().min(0.05));
+    place.last_frame = Some(now);
+    let mut push = [0.0f64; 3];
+    if shown {
+        for (key, way) in KEY_PUSH.iter().zip(PUSH_WAY) {
+            if really_down(*key) {
+                (0..3).for_each(|k| push[k] += way[k] * PUSH_SPEED * frame_time);
+            }
+        }
+    }
     let pressed = keys & !place.keys;
     let clicked = buttons & !place.buttons;
     (place.keys, place.buttons) = (keys, buttons);
@@ -367,6 +478,8 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
             next_kind: clicked & 2 != 0,
             delete: pressed & (1 << 3) != 0,
             done: pressed & (1 << 4) != 0,
+            pick: pressed & (1 << 5) != 0,
+            push,
             wheel: wheel_turned,
         };
         place.step(input, eye, dir);
@@ -594,38 +707,56 @@ fn paint_panel(lines: &[(&str, u32, bool)], em: i32) -> Option<(u32, u32, Vec<u8
 /// The words, in the game's language (Portuguese, Spanish, else English).
 struct Words {
     title: &'static str,
-    keys: &'static str,
-    mouse: &'static str,
+    /// The help, a step a line (owner 2026-12-11: "I don't know how to add a bass, a mid…").
+    steps: [&'static str; 3],
     kinds: [&'static str; 3],
     sides: [&'static str; 3],
     held: &'static str,
+    take: &'static str,
+    /// Under the look's mark when no dot is looked at.
+    nothing: &'static str,
 }
 
 fn words(language: &str) -> Words {
     match language {
         "pt" => Words {
             title: "Alto-falantes da cabine",
-            keys: "1 Grave (azul)   2 Médio (verde)   3 Agudo (vermelho)   Del Apagar   Enter Terminar",
-            mouse: "Clique: pegar e soltar   Rodinha: distância ou volume   Botão direito: trocar o tipo",
+            steps: [
+                "PÔR: aperte 1 = Grave (azul), 2 = Médio (verde), 3 = Agudo (vermelho). Ela vai com o seu olhar; clique para soltar.",
+                "MEXER: mire numa bolinha (ou aperte Tab até ela ficar com o anel) e clique para pegar. Setas e PgUp/PgDn empurram.",
+                "Rodinha: longe/perto ou volume   Botão direito: troca o tipo   Del: apaga   Enter: terminar",
+            ],
             kinds: ["Grave", "Médio", "Agudo"],
             sides: ["os dois lados", "lado esquerdo", "lado direito"],
             held: "clique para soltar",
+            take: "clique para pegar",
+            nothing: "Aperte 1, 2 ou 3 para pôr uma caixa aqui   ·   Tab escolhe uma",
         },
         "es" => Words {
             title: "Altavoces de la cabina",
-            keys: "1 Graves (azul)   2 Medios (verde)   3 Agudos (rojo)   Supr Borrar   Enter Terminar",
-            mouse: "Clic: coger y soltar   Rueda: distancia o volumen   Botón derecho: cambiar el tipo",
+            steps: [
+                "PONER: pulsa 1 = Graves (azul), 2 = Medios (verde), 3 = Agudos (rojo). Sigue tu mirada; clic para soltarlo.",
+                "MOVER: mira un punto (o pulsa Tab hasta que tenga el anillo) y haz clic para cogerlo. Flechas y RePág/AvPág lo empujan.",
+                "Rueda: lejos/cerca o volumen   Botón derecho: cambia el tipo   Supr: borra   Enter: terminar",
+            ],
             kinds: ["Graves", "Medios", "Agudos"],
             sides: ["ambos lados", "lado izquierdo", "lado derecho"],
             held: "clic para soltar",
+            take: "clic para coger",
+            nothing: "Pulsa 1, 2 o 3 para poner un altavoz aquí   ·   Tab elige uno",
         },
         _ => Words {
             title: "Cab speakers",
-            keys: "1 Bass (blue)   2 Mids (green)   3 Tweeter (red)   Del Remove   Enter Done",
-            mouse: "Click: pick up and drop   Wheel: distance or volume   Right button: change the kind",
+            steps: [
+                "ADD: press 1 = Bass (blue), 2 = Mids (green), 3 = Tweeter (red). It follows your look; click to drop it.",
+                "MOVE: look at a dot (or press Tab until it's ringed) and click to pick it up. Arrows and PgUp/PgDn push it.",
+                "Wheel: further/nearer or volume   Right button: change the kind   Del: remove   Enter: done",
+            ],
             kinds: ["Bass", "Mids", "Tweeter"],
             sides: ["both sides", "left side", "right side"],
             held: "click to drop",
+            take: "click to pick up",
+            nothing: "Press 1, 2 or 3 to put a speaker here   ·   Tab picks one",
         },
     }
 }
@@ -647,7 +778,7 @@ fn label(dot: &SpeakerDot, held: Option<f64>, language: &str) -> String {
     };
     match held {
         Some(far) => format!("{kind} · {:.0} cm · {}", far * 100.0, w.held),
-        None => format!("{kind} · {} · {:+.0} dB", w.sides[side], dot.level),
+        None => format!("{kind} · {} · {:+.0} dB · {}", w.sides[side], dot.level, w.take),
     }
 }
 
@@ -755,13 +886,21 @@ unsafe fn draw(swapchain: *mut c_void, view: &View, dots: &[SpeakerDot], held: O
         );
 
         // What the dot looked at or held is, under it.
-        let shown = held.or(aimed).and_then(|i| order.iter().find(|o| o.0 == i).map(|o| (i, o.1, o.2)));
-        if let Some((i, x, y)) = shown {
-            let far = held.map(|_| length(sub(at_of(&dots[i]), view.eye)));
-            let text = label(&dots[i], far, language);
+        // (Picked with `Tab` out of sight, it's said under the look's mark.)
+        let shown = held
+            .or(aimed)
+            .filter(|&i| i < dots.len())
+            .map(|i| order.iter().find(|o| o.0 == i).map_or((i, sw / 2.0, sh / 2.0), |o| (i, o.1, o.2)));
+        let text = match shown {
+            Some((i, _, _)) => label(&dots[i], held.map(|_| length(sub(at_of(&dots[i]), view.eye))), language),
+            None => words(language).nothing.to_owned(),
+        };
+        let (x, y) = shown.map_or((sw / 2.0, sh / 2.0), |(_, x, y)| (x, y));
+        let tint = shown.map_or(0xffffff, |(i, _, _)| colour(dots[i].kind));
+        {
             if r.label.as_ref().is_none_or(|(t, _)| *t != text) {
                 let em = (sh * 0.017) as i32;
-                r.label = paint_panel(&[(&text, colour(dots[i].kind), true)], em.max(12)).and_then(|(w, h, px)| {
+                r.label = paint_panel(&[(&text, tint, true)], em.max(12)).and_then(|(w, h, px)| {
                     crate::hints::upload(&device, w, h, &px, format)
                         .ok()
                         .map(|view| (text, Texture { size: (w, h), view }))
@@ -782,7 +921,12 @@ unsafe fn draw(swapchain: *mut c_void, view: &View, dots: &[SpeakerDot], held: O
         if r.help.as_ref().is_none_or(|(k, _)| *k != key) {
             let em = (sh * 0.016) as i32;
             r.help = paint_panel(
-                &[(&count, 0xffffff, true), (w.keys, 0xe5e7eb, false), (w.mouse, 0xe5e7eb, false)],
+                &[
+                    (&count, 0xffffff, true),
+                    (w.steps[0], 0xe5e7eb, false),
+                    (w.steps[1], 0xe5e7eb, false),
+                    (w.steps[2], 0xaab1bc, false),
+                ],
                 em.max(12),
             )
             .and_then(|(pw, ph, px)| {
@@ -864,6 +1008,41 @@ mod tests {
     }
 
     #[test]
+    fn a_dot_the_look_cant_reach_is_picked_with_tab_taken_where_it_is_and_pushed() {
+        let eye = [0.0, 1.0, 0.0];
+        // Two bass dots high in the roof, well above any look: none looked at.
+        let mut p = place(&[dot(KIND_BASS, [0.0, 2.2, -0.3]), dot(KIND_BASS, [0.6, 2.2, 0.3])]);
+        p.step(Input::default(), eye, AHEAD);
+        assert_eq!(p.aimed, None);
+        // Tab: the first, then the second, then none.
+        p.step(Input { pick: true, ..Default::default() }, eye, AHEAD);
+        assert_eq!(p.aimed, Some(0));
+        p.step(Input { pick: true, ..Default::default() }, eye, AHEAD);
+        assert_eq!(p.aimed, Some(1));
+        p.step(Input { pick: true, ..Default::default() }, eye, AHEAD);
+        assert_eq!(p.aimed, None);
+        p.step(Input { pick: true, ..Default::default() }, eye, AHEAD);
+        assert_eq!(p.aimed, Some(0));
+        // Taken, it stays where it was (not pulled to the look) and moves with the look.
+        p.step(Input { take: true, ..Default::default() }, eye, AHEAD);
+        assert!(p.held.is_some());
+        assert!((p.dots[0].at[1] - 2.2).abs() < 1e-4 && (p.dots[0].at[2] + 0.3).abs() < 1e-4);
+        p.step(Input::default(), eye, look_dir(0.0, -0.05));
+        assert!(p.dots[0].at[1] < 2.2, "looking down, it comes down");
+        // The arrows push it: up.
+        let before = p.dots[0].at[1];
+        p.step(Input { push: [0.0, 0.1, 0.0], ..Default::default() }, eye, look_dir(0.0, -0.05));
+        assert!((p.dots[0].at[1] - (before + 0.1)).abs() < 1e-3);
+        p.step(Input { take: true, ..Default::default() }, eye, look_dir(0.0, -0.05));
+        // Not held, the one looked at near is pushed too; a dot within the wide cone is looked at.
+        let mut q = place(&[dot(KIND_MID, [0.0, 1.2, -1.0])]);
+        q.step(Input::default(), eye, AHEAD);
+        assert_eq!(q.aimed, Some(0), "about 11° off the look still counts");
+        q.step(Input { push: [-0.05, 0.0, 0.0], ..Default::default() }, eye, AHEAD);
+        assert!((q.dots[0].at[0] + 0.05).abs() < 1e-5);
+    }
+
+    #[test]
     fn no_more_than_a_cab_takes() {
         let mut p = place(&[dot(KIND_MID, [0.0, 1.0, -1.0]); MOST_SPEAKERS]);
         p.step(Input { add: Some(KIND_BASS), ..Default::default() }, [0.0; 3], AHEAD);
@@ -911,10 +1090,13 @@ mod tests {
 
     #[test]
     fn the_label_says_the_kind_the_side_and_the_level() {
-        assert_eq!(label(&dot(KIND_MID, [-1.0, 1.0, 0.0]), None, "pt"), "Médio · lado esquerdo · +0 dB");
+        assert_eq!(
+            label(&dot(KIND_MID, [-1.0, 1.0, 0.0]), None, "pt"),
+            "Médio · lado esquerdo · +0 dB · clique para pegar"
+        );
         assert_eq!(
             label(&SpeakerDot { level: -3.0, ..dot(KIND_BASS, [1.0, 1.0, 0.0]) }, None, "pt"),
-            "Grave · os dois lados · -3 dB"
+            "Grave · os dois lados · -3 dB · clique para pegar"
         );
         assert_eq!(label(&dot(KIND_TWEETER, [1.0, 1.0, 0.0]), Some(0.8), "en"), "Tweeter · 80 cm · click to drop");
     }
