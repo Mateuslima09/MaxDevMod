@@ -63,6 +63,7 @@ mod ray;
 mod reversing;
 mod screens;
 mod shaders;
+mod speaker_place;
 mod scs;
 mod telemetry;
 mod truckersmp;

@@ -12,6 +12,7 @@
 //! while re-exporting all public items at the crate root for full backwards compatibility.
 
 pub mod bridge;
+pub mod cab_speakers;
 pub mod cityhash;
 pub mod dirt_rates;
 pub mod economy;
@@ -26,6 +27,7 @@ pub mod seqlock;
 pub mod telemetry;
 
 pub use bridge::*;
+pub use cab_speakers::*;
 pub use economy::*;
 pub use input::*;
 pub use screens::*;

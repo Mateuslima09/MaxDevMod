@@ -113,7 +113,7 @@ Documentos na raiz: `README.md` (página do GitHub, para jogadores), `CHANGELOG.
  │maxdevmod.dll (crates/plugin) │                 │ janela + bandeja (launcher/src, ui/)      │
  │  - telemetria SCS            │  memória        │ maxdev-motor (crates/motor)               │
  │  - hooks de Present (D3D11)  │◄─compartilhada─►│  └─ westplay-host (crates/host)           │
- │  - Modo Personagem, HUDs     │  Bridge v69     │      - WebView2 offscreen (ui/dist)       │
+ │  - Modo Personagem, HUDs     │  Bridge v70     │      - WebView2 offscreen (ui/dist)       │
  │  - desenha as texturas       │◄─texturas GPU──►│      - YouTube, Spotify, Apple, TikTok    │
  └──────────────────────────────┘  compartilhadas │      - servidor do celular/volante (QR)   │
                                                   └───────────────────────────────────────────┘
@@ -123,7 +123,7 @@ Documentos na raiz: `README.md` (página do GitHub, para jogadores), `CHANGELOG.
   (`d3d::on_present`), desenha na cena as texturas que o motor produziu (tela da cabine, celular, HUDs).
 - O **motor** (`crates/host`, ligado por `crates/motor`) roda **fora** do jogo: desenha as páginas React num WebView2
   invisível, copia o resultado para texturas DirectX compartilhadas e responde aos comandos vindos da ponte.
-- A ponte é a memória compartilhada `Local\MaxDevMod.Bridge.v69` (lock-free, `SeqLock`; até a Etapa 7 era
+- A ponte é a memória compartilhada `Local\MaxDevMod.Bridge.v70` (lock-free, `SeqLock`; até a Etapa 7 era
   `Local\WestPlay.Bridge.v61`), mais texturas DX11 compartilhadas por nome com `KeyedMutex`, mais alguns arquivos em
   `Documents\MaxDevMod`. Os nomes ficam em `crates/shared/src/names.rs`.
 - O mutex `Local\MaxDevMod.Instance` garante **um motor por vez**; o plugin confere esse mutex.
@@ -176,6 +176,7 @@ compatibilidade com instalações existentes se feito sem cuidado.
 | Fiscalização da PRF na balança, mochila, CNH Digital (trabalho do Antigravity) | PRF: `crates/plugin/src/character/inspection.rs` (quando começa, o policial) e `ui/src/handset/Inspection.tsx`; ligar e desligar: a opção `policeInspection` das configurações (`crates/host/src/settings.rs`), a mesma no app CNH › Serviços e no Launcher › Controles; mochila: `ui/src/handset/backpack/` (tecla I, `Keybind::Backpack`); CNH e CRV: `ui/src/handset/cnh/`; revisão em `docs/REVISAO-ANTIGRAVITY.md` |
 | Trocar de assento na cabine (motorista, passageiro, cama) e entrar pela porta do passageiro | `crates/plugin/src/character/seats.rs` (move a câmera da cabine por um gancho na atualização dela; explicação no topo), balão em `crates/plugin/src/seat_bubble.rs`, portas em `character/climb.rs` (`Door`); opções em `CharacterSettings` (`seats`, `seatBubble`, `seatKey`, `bed`, `bedBack`, `passengerDoor`) → `HostBlock::cab_seats` (`crates/shared/src/seats.rs`); Launcher: Personagem e Controles; testes em `docs/personagem/TESTES.md` (Assentos na cabine) |
 | As gotas de chuva na lataria (quanto chove nelas, quanto tempo levam para secar) | Molhar e secar em `crates/plugin/src/dirt.rs` (`step_rain_drops`), desenho em `dirt_render.rs`; a configuração viaja em `HostBlock::rain_drops_config` (`pack_rain_drops_config` em `crates/shared/src/telemetry.rs`, sem subir a Bridge); o tempo de secar é a opção `rainDropsDryS` (segundos, 0 = 45), a mesma no celular (app Caminhão › Gotas de Água na Lataria, `RainDrySlider` em `ui/src/handset/DirtRates.tsx`) e no Launcher › Controles › Recursos |
+| As caixas de som da cabine (som 3D) | Caixas de fábrica em `crates/host/src/speakers.rs`, as do jogador em `crates/host/src/cab_layout.rs` (cortes de frequência) e `cab_placing.rs`; o som em `crates/host/src/cab_sound.js`; a tela do Launcher em `launcher/ui/js/13-som-da-cabine.js`; o modo dentro da cabine em `crates/plugin/src/speaker_place.rs`; testes em `docs/som-da-cabine/TESTES.md` |
 | O site | `site/` (ver seção 6.6) |
 
 Para achar código: `graphify query "<pergunta>"` primeiro (regra do `CLAUDE.md`), depois leitura direta.

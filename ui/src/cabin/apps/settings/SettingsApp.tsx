@@ -748,11 +748,13 @@ function NowPlayingPage() {
   )
 }
 
-/** Sound: the Equalizer (more of the sound's settings may come here). */
+/** Sound: the Equalizer, and placing the truck's speakers in the cab itself (owner 2026-12-10). */
 function SoundPage() {
   const text = useText()
   const open = useSettings((state) => state.open)
   const custom = useCabin((state) => state.equalizerCustom)
+  const placing = useLive((state) => state.placingSpeakers)
+  const place = useCabin((state) => state.placeSpeakers)
   return (
     <Page title={text.settings.sound}>
       <Group>
@@ -761,6 +763,11 @@ function SoundPage() {
           value={custom ? text.settings.custom : text.settings.recommended}
           onOpen={() => open('equalizer')}
         />
+      </Group>
+      <Group footer={text.settings.placeSpeakersFooter}>
+        <button type="button" className="settings-row settings-action" onClick={() => place(!placing)}>
+          {placing ? text.settings.finishPlacing : text.settings.placeSpeakers}
+        </button>
       </Group>
     </Page>
   )

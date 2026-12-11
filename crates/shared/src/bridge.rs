@@ -1,4 +1,4 @@
-//! Shared-memory [`Bridge`] layout (`WPB7` v69) and Windows file-mapping lifecycle ([`BridgeMapping`]).
+//! Shared-memory [`Bridge`] layout (`WPB7` v70) and Windows file-mapping lifecycle ([`BridgeMapping`]).
 
 use std::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
 
@@ -8,6 +8,7 @@ use windows::Win32::System::Memory::{
 };
 use windows::core::HSTRING;
 
+use crate::cab_speakers::SpeakerDots;
 use crate::economy::{BankBlock, FleetBlock, FuelBill, JobMarketBlock, MoneyEvents, RouteBlock};
 use crate::input::{KEYBIND_COUNT, Keybind, PointerBlock, TypingBlock};
 use crate::seqlock::SeqLock;
@@ -20,7 +21,7 @@ pub fn bridge_name() -> String {
     format!("Local\\MaxDevMod.Bridge.v{BRIDGE_VERSION}")
 }
 pub const BRIDGE_MAGIC: u32 = u32::from_le_bytes(*b"WPB7");
-pub const BRIDGE_VERSION: u32 = 69;
+pub const BRIDGE_VERSION: u32 = 70;
 
 #[repr(C)]
 pub struct Bridge {
@@ -100,6 +101,9 @@ pub struct PluginBlock {
     pub photo_state: AtomicU32,
     /// Presses of `Keybind::Backpack` (owner 2026-12-08).
     pub backpack_presses: AtomicU32,
+    /// The player's speakers as placed in the cab (owner 2026-12-10), while the app's `speaker_dots` session is on:
+    /// [`SpeakerDots`], the app's session, one more `seq` each change, `done` once the player has finished.
+    pub speaker_edit: SeqLock<SpeakerDots>,
 }
 
 impl PluginBlock {
@@ -292,6 +296,9 @@ pub struct HostBlock {
     /// Changing seats in the cab and getting in by the passenger's door (owner 2026-12-10): [`crate::CabSeats::pack`];
     /// 0 until the app has said (the defaults then).
     pub cab_seats: AtomicU32,
+    /// Placing the truck's speakers in the cab itself (owner 2026-12-10: "coloured dots I put where I want"):
+    /// [`SpeakerDots`], its `session` 0 while not placing, a new number each time it starts, with the speakers then.
+    pub speaker_dots: SeqLock<SpeakerDots>,
 }
 
 impl HostBlock {
