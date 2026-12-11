@@ -61,6 +61,13 @@ pub fn truck() -> Truck {
     }
 }
 
+/// Where the driver looks in the cab (the `truck.head.offset` channel's turn: heading and pitch, in turns; heading
+/// to the left and pitch up positive, 0 straight ahead): changing seats (`character::seats`) tells the seat looked at.
+pub fn head_look() -> (f32, f32) {
+    let s = SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner());
+    (s.head_heading, s.head_pitch)
+}
+
 /// Where the driver's head is by default in the truck (its own space: the cab's position plus the head's default,
 /// not where it's looking now): the floating screen's own place is worked out from it (`float_screen`).
 pub fn head_default() -> [f32; 3] {

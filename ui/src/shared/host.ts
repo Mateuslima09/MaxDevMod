@@ -268,6 +268,8 @@ export type HostMessage =
   | { type: 'routeStops'; id: number | null; stops: number[] }
   /** The game's menu gone while it's still paused: its still picture before the truck moves on. */
   | { type: 'menuGone'; gone: boolean }
+  /** The truck's speakers being placed in the cab itself (crates/host cab_placing.rs), or not any more. */
+  | { type: 'placingSpeakers'; on: boolean }
   /** The phone in the game taken out on one of its apps (the keybind for its Personagem: crates/host). */
   | { type: 'openApp'; app: string }
   /** TikTok under the phone in the game's page (crates/host tiktok.rs): whether it's signed in (`null`: not known
@@ -394,6 +396,8 @@ export type PageMessage =
   | ({ type: 'equalizer'; custom: boolean } & Equalizer)
   /** The music's spectrum wanted (Settings › Equalizer open) or not: the host answers `spectrum` as it plays. */
   | { type: 'spectrum'; on: boolean }
+  /** Placing the truck's speakers in the cab itself (Settings › Sound): to start, or to finish. */
+  | { type: 'placeSpeakers'; on: boolean }
   /** Whether what's under the cursor is light: the host draws it dark there. */
   | { type: 'cursorLight'; light: boolean }
   /** A volume the phone page set (0 to 1): the host has the cab show it (crates/host remote.rs). */

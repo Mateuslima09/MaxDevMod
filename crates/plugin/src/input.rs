@@ -554,7 +554,9 @@ unsafe fn on_device_state(device: *mut c_void, size: u32, state: *mut u8) {
         }
         // While walking (`character`), its keys are kept from the game.
         if matches!(kind, DeviceKind::Keyboard) && size == KEYBOARD_STATE_SIZE {
-            for scancode in (0..KEYBOARD_STATE_SIZE).filter(|&code| crate::character::takes_scancode(code)) {
+            for scancode in (0..KEYBOARD_STATE_SIZE)
+                .filter(|&code| crate::character::takes_scancode(code) || crate::speaker_place::takes_scancode(code))
+            {
                 *state.add(scancode as usize) = 0;
             }
         }
@@ -617,6 +619,29 @@ unsafe fn on_device_state(device: *mut c_void, size: u32, state: *mut u8) {
         if let DeviceKind::Mouse(layout) = kind
             && !interaction_active()
         {
+            // Placing the speakers in the cab (`speaker_place`): the left and right buttons and the wheel are its, the
+            // look still the game's.
+            if crate::speaker_place::takes_mouse() {
+                for (index, offset) in layout.buttons.iter().take(2).enumerate() {
+                    if let Some(offset) = *offset
+                        && offset < size
+                    {
+                        crate::speaker_place::button(index, *state.add(offset as usize) & 0x80 != 0);
+                        *state.add(offset as usize) = 0;
+                    }
+                }
+                if let Some(offset) = layout.wheel
+                    && offset + 4 <= size
+                {
+                    let at = state.add(offset as usize) as *mut i32;
+                    let buffered =
+                        BUFFERED_READ.lock().unwrap_or_else(|e| e.into_inner()).get(&(device as usize)).copied();
+                    if immediate_moves(buffered, Instant::now()) {
+                        crate::speaker_place::wheel(at.read_unaligned());
+                    }
+                    at.write_unaligned(0);
+                }
+            }
             // Also block any mouse button bound to `attach` while manual coupling is active.
             for (idx, offset) in layout.buttons.iter().chain(&layout.extra_buttons).enumerate() {
                 if crate::character::freight::takes_mouse_button(idx)
@@ -811,7 +836,9 @@ unsafe fn on_device_data(
             DeviceKind::Keyboard => {
                 let typing = typing::typing();
                 retain_events(events, object_size as usize, |offset, _| {
-                    (!typing || typing::stays_the_games_scancode(offset)) && !crate::character::takes_scancode(offset)
+                    (!typing || typing::stays_the_games_scancode(offset))
+                        && !crate::character::takes_scancode(offset)
+                        && !crate::speaker_place::takes_scancode(offset)
                 })
             }
             DeviceKind::Joy(_) | DeviceKind::Other => return,
@@ -822,6 +849,27 @@ unsafe fn on_device_data(
             && !interacting
         {
             let size = object_size as usize;
+            // Placing the speakers in the cab (`speaker_place`): the left and right buttons and the wheel are its.
+            if crate::speaker_place::takes_mouse() {
+                for at in (0..kept).map(|index| index * size) {
+                    let word = |from: usize| u32::from_le_bytes(events[from..from + 4].try_into().unwrap());
+                    match layout.object(word(at)) {
+                        Some(MouseObject::Button(index @ (0 | 1))) => {
+                            if !peek {
+                                crate::speaker_place::button(index, word(at + 4) & 0x80 != 0);
+                            }
+                            events[at + 4..at + 8].copy_from_slice(&0u32.to_le_bytes());
+                        }
+                        Some(MouseObject::Wheel) => {
+                            if !peek {
+                                crate::speaker_place::wheel(word(at + 4) as i32);
+                            }
+                            events[at + 4..at + 8].copy_from_slice(&0u32.to_le_bytes());
+                        }
+                        _ => {}
+                    }
+                }
+            }
             // Suppress any buffered mouse button press bound to `attach` while manual coupling is active.
             for at in (0..kept).map(|index| index * size) {
                 let word = |from: usize| u32::from_le_bytes(events[from..from + 4].try_into().unwrap());

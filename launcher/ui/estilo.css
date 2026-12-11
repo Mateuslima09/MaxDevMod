@@ -598,3 +598,33 @@ main.sem-transicao *, main.sem-transicao *::before, main.sem-transicao *::after 
 .qrs.grandes { flex-wrap: nowrap; justify-content: space-between; gap: 18px; }
 .qrs.grandes .qr { width: auto; flex: 1 1 0; min-width: 0; }
 .qrs.grandes .qr-imagem { width: 100%; max-width: 190px; height: auto; aspect-ratio: 1; }
+
+/* ---------------- Som da cabine ---------------- */
+.som-vistas { display: grid; grid-template-columns: 1.15fr 1fr 1fr; gap: 12px; }
+.som-vistas.travado { opacity: 0.55; pointer-events: none; }
+.som-vista { margin: 0; display: grid; gap: 6px; background: var(--superficie-2); border: 1px solid var(--linha); border-radius: var(--raio); padding: 10px; }
+.som-vista figcaption { display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px; }
+.som-vista figcaption span { color: var(--texto-3); }
+.som-vista svg { width: 100%; height: 260px; touch-action: none; user-select: none; }
+.som-cabine { fill: rgba(255, 255, 255, 0.025); stroke: var(--linha-forte); stroke-width: 2; stroke-dasharray: 6 5; }
+.som-rotulo { fill: var(--texto-3); font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-anchor: middle; }
+.som-volante { fill: none; stroke: var(--texto-3); stroke-width: 4; stroke-linecap: round; }
+.som-cabeca { fill: none; stroke: var(--texto); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.som-ponto { stroke: rgba(0, 0, 0, 0.55); stroke-width: 2; cursor: grab; }
+.som-ponto:hover { stroke: #fff; }
+.som-ponto.escolhido { stroke: #fff; stroke-width: 3.5; }
+.som-legenda { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12.5px; color: var(--texto-2); }
+.som-legenda > span { display: inline-flex; align-items: center; gap: 6px; }
+.som-bolinha { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+.som-legenda .som-bolinha { margin-right: 0; }
+.som-bass { background: #3b82f6; }
+.som-mid { background: #22c55e; }
+.som-tweeter { background: #ef4444; }
+.som-voce { background: transparent; border: 2px solid var(--texto); }
+.som-botoes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.som-botoes .espaco { flex: 1; }
+.som-escolhido h3 { display: flex; align-items: center; }
+.som-salvos { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.som-salvos li { display: flex; align-items: center; gap: 12px; }
+.som-salvos li .botao { margin-left: auto; }
+@media (max-width: 1050px) { .som-vistas { grid-template-columns: 1fr; } }

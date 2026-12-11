@@ -482,6 +482,7 @@ unsafe fn on_present(swapchain: *mut c_void) {
         crate::fuel_bubble::on_present(swapchain);
         crate::brake_hud::on_present(swapchain);
         crate::gear_hud::on_present(swapchain);
+        crate::speaker_place::on_present(swapchain);
         crate::mirror_probe::on_present(swapchain, frame);
         crate::mirror::on_present(swapchain);
         crate::job_transition::on_present(swapchain);

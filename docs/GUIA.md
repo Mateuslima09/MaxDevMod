@@ -108,7 +108,7 @@ Documentos na raiz: `README.md` (página do GitHub, para jogadores), `CHANGELOG.
  │maxdevmod.dll (crates/plugin) │                 │ janela + bandeja (launcher/src, ui/)      │
  │  - telemetria SCS            │  memória        │ maxdev-motor (crates/motor)               │
  │  - hooks de Present (D3D11)  │◄─compartilhada─►│  └─ westplay-host (crates/host)           │
- │  - Modo Personagem, HUDs     │  Bridge v62     │      - WebView2 offscreen (ui/dist)       │
+ │  - Modo Personagem, HUDs     │  Bridge v63     │      - WebView2 offscreen (ui/dist)       │
  │  - desenha as texturas       │◄─texturas GPU──►│      - YouTube, Spotify, Apple, TikTok    │
  └──────────────────────────────┘  compartilhadas │      - servidor do celular/volante (QR)   │
                                                   └───────────────────────────────────────────┘
@@ -118,7 +118,7 @@ Documentos na raiz: `README.md` (página do GitHub, para jogadores), `CHANGELOG.
   (`d3d::on_present`), desenha na cena as texturas que o motor produziu (tela da cabine, celular, HUDs).
 - O **motor** (`crates/host`, ligado por `crates/motor`) roda **fora** do jogo: desenha as páginas React num WebView2
   invisível, copia o resultado para texturas DirectX compartilhadas e responde aos comandos vindos da ponte.
-- A ponte é a memória compartilhada `Local\MaxDevMod.Bridge.v62` (lock-free, `SeqLock`; até a Etapa 7 era
+- A ponte é a memória compartilhada `Local\MaxDevMod.Bridge.v63` (lock-free, `SeqLock`; até a Etapa 7 era
   `Local\WestPlay.Bridge.v61`), mais texturas DX11 compartilhadas por nome com `KeyedMutex`, mais alguns arquivos em
   `Documents\MaxDevMod`. Os nomes ficam em `crates/shared/src/names.rs`.
 - O mutex `Local\MaxDevMod.Instance` garante **um motor por vez**; o plugin confere esse mutex.
@@ -165,6 +165,7 @@ compatibilidade com instalações existentes se feito sem cuidado.
 | Um personagem novo | Siga `docs/personagem/INCLUIR_PERSONAGEM.md` (padrão de 41 ossos, alturas, um Profile por pessoa) |
 | O mapa (Mapa Vivo) | `crates/mapdata` + `launcher/src/mapas.rs` + `launcher/ui/js/11-mapas.js`; estudo em `docs/gps/` |
 | O aviso de radar | Radares do mapa em `crates/mapdata/src/radars.rs` (vira `radars.json`; nos mapas protegidos, linhas `S` do `mapa_vivo_dump.rs`); aviso, voz e Ajustes › Radar em `ui/src/cabin/radar/`; testes em `docs/radar/TESTES.md` |
+| As caixas de som da cabine (som 3D) | Caixas de fábrica em `crates/host/src/speakers.rs`, as do jogador em `crates/host/src/cab_layout.rs` (cortes de frequência) e `cab_placing.rs`; o som em `crates/host/src/cab_sound.js`; a tela do Launcher em `launcher/ui/js/13-som-da-cabine.js`; o modo dentro da cabine em `crates/plugin/src/speaker_place.rs`; testes em `docs/som-da-cabine/TESTES.md` |
 | O site | `site/` (ver seção 6.6) |
 
 Para achar código: `graphify query "<pergunta>"` primeiro (regra do `CLAUDE.md`), depois leitura direta.

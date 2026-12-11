@@ -37,6 +37,10 @@ pub struct Settings {
     pub graphics: GraphicsSettings,
     #[serde(deserialize_with = "lenient")]
     pub sound: SoundSettings,
+    /// The player's own speakers in each truck's cab, placed in the Launcher or in the cab itself (owner 2026-12-10,
+    /// `cab_layout`); a truck not in it plays from its own.
+    #[serde(deserialize_with = "lenient")]
+    pub cab_speakers: crate::cab_layout::CabSpeakers,
     #[serde(deserialize_with = "lenient")]
     pub character: CharacterSettings,
     /// Which of the game's virtual mirrors show (the phone's Settings, owner 2026-11-18).

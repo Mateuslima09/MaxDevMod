@@ -34,6 +34,8 @@ Jogando (ETS2, Eldorado):
 - [ ] 14. **Suspensão automática** numa estrada ruim; **fadiga de freio** numa descida longa (som e aviso).
 - [ ] 14b. **Aviso de radar**: perto de um radar, bipe + voz "Radar de 60 quilômetros por hora à frente" e o cartão em cima da tela (Ajustes › Radar).
 - [ ] 15. **Volante pelo celular** (código QR do Volante).
+- [ ] 15b. **Caixas de som da cabine**: no Launcher, **Som da cabine**, arrastar uma bolinha e ouvir a música do
+      YouTube mudar de lugar; no jogo, Ajustes › Som › Posicionar alto-falantes na cabine, pôr uma com 1/2/3 e Enter.
 - [ ] 16. Fechar o jogo: o Launcher fecha junto (se a janela estava escondida).
 
 No ATS:
@@ -68,6 +70,7 @@ Se o item 4 falhar (o jogo abrir o app antigo ou nada), volte para o app antigo 
 | Tela flutuante | 77 | [tela-flutuante/TESTES.md](tela-flutuante/TESTES.md) |
 | Suspensão e fadiga de freio | 67 | [suspensao/TESTES.md](suspensao/TESTES.md) (fadiga de freio na seção D) |
 | Aviso de radar | 16 | [radar/TESTES.md](radar/TESTES.md) |
+| Caixas de som da cabine | 16 | [som-da-cabine/TESTES.md](som-da-cabine/TESTES.md) |
 | Volante pelo celular | 49 | [volante/TESTES.md](volante/TESTES.md) |
 | TikTok e LIVE | 37 | [tiktok/TESTES.md](tiktok/TESTES.md) |
 | Notificações no celular do jogo | 24 | [notificacoes/TESTES.md](notificacoes/TESTES.md) |

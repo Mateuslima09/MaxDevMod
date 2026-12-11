@@ -534,6 +534,11 @@ export interface Strings {
     mid: string
     high: string
     resetEqualizer: string
+    /** Placing the truck's speakers in the cab itself (crates/plugin speaker_place.rs): to start, to finish, and
+     * what it does. */
+    placeSpeakers: string
+    finishPlacing: string
+    placeSpeakersFooter: string
     back: string
     /** The list's own layout (MaxDevMod's look): its sections' names, and under each item what it holds. */
     hub: {
@@ -1091,6 +1096,10 @@ export const STRINGS: Record<Language, Strings> = {
       mid: 'Mid',
       high: 'High',
       resetEqualizer: 'Reset',
+      placeSpeakers: 'Position speakers in the cab',
+      finishPlacing: 'Finish positioning',
+      placeSpeakersFooter:
+        'Put the speakers where you want in this truck: blue dots the bass, green the mids, red the tweeters. Look where you want one and press 1, 2 or 3; click to pick one up or drop it, the wheel for its distance or its volume; Enter when you’re done.',
       back: 'Back',
       hub: {
         look: 'Look',
@@ -1656,6 +1665,10 @@ export const STRINGS: Record<Language, Strings> = {
       mid: 'Médios',
       high: 'Agudos',
       resetEqualizer: 'Redefinir',
+      placeSpeakers: 'Posicionar alto-falantes na cabine',
+      finishPlacing: 'Terminar de posicionar',
+      placeSpeakersFooter:
+        'Coloque os alto-falantes onde quiser neste caminhão: bolinha azul é grave, verde é médio, vermelha é agudo. Olhe para onde quer um e aperte 1, 2 ou 3; clique para pegar ou soltar, a rodinha muda a distância ou o volume; Enter quando terminar.',
       back: 'Voltar',
       hub: {
         look: 'Visual',
@@ -2219,6 +2232,10 @@ export const STRINGS: Record<Language, Strings> = {
       mid: 'Orta',
       high: 'Yüksek',
       resetEqualizer: 'Sıfırla',
+      placeSpeakers: 'Hoparlörleri kabine yerleştir',
+      finishPlacing: 'Yerleştirmeyi bitir',
+      placeSpeakersFooter:
+        'Hoparlörleri bu kamyonda istediğin yere koy: mavi bas, yeşil orta, kırmızı tiz. Bakıp 1, 2 veya 3’e bas; almak ya da bırakmak için tıkla, tekerlek mesafeyi ya da sesi değiştirir; bitince Enter.',
       back: 'Geri',
       hub: {
         look: 'Görünüm',

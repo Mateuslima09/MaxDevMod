@@ -198,11 +198,21 @@ let previaMotor = {
     { dir: "C:\\Users\\x\\Documents\\Euro Truck Simulator 2\\profiles\\Minas Gerais", status: { state: "building", done: 0.42, stage: "drawing" } },
     { dir: "C:\\Users\\x\\Documents\\Euro Truck Simulator 2\\profiles\\Multiplayer", status: { state: "notAllowed" }, truckersmp: true },
   ],
+  // O caminhão no jogo, para a tela Som da cabine: um Scania S com as caixas de fábrica.
+  cab: {
+    truckId: "vehicle.scania.s_2016", truckName: "Scania S", head: [-0.52, 1.18, -0.02], known: true, placing: false, placed: null,
+    own: [
+      { kind: "mid", at: [-1.06, 0.46, -0.62], level: 0 }, { kind: "mid", at: [0.99, 0.46, -0.62], level: 0 },
+      { kind: "tweeter", at: [-1.03, 1.23, -0.99], level: 0 }, { kind: "tweeter", at: [0.98, 1.23, -0.99], level: 0 },
+      { kind: "bass", at: [-0.52, 2.18, -0.32], level: 0 },
+    ],
+  },
 };
 let previaCfgMotor = {
   screen: { truckStrip: "off", split: "off", resolution: "gameDefault", keepScreenOn: false }, graphics: { gpu: null },
   character: { enabled: true, sensitivity: 20, key: 119, person: 6, hints: true, hintsKey: 0, papers: true, coupling: true, refuel: true, payAttendant: true },
   launchWithGame: true, look: { wallpaper: null, iconSet: null },
+  cabSpeakers: { layouts: { "volvo.fh16_2012": [{ kind: "mid", at: [-1, 0.5, -0.6], level: 0 }, { kind: "bass", at: [0, 1.8, 0.4], level: 0 }] } },
 };
 let previaContas = [
   { servico: "youtube", nome: "YouTube e YouTube Music", entrou: true, semAnuncios: true },
