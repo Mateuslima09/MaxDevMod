@@ -142,6 +142,10 @@ struct Walking {
     /// Walking (not standing) as the person is shown, and how long the player has gone otherwise (seconds).
     moving: bool,
     flip_for: f32,
+    /// Whether this walk was begun with the move keys (then letting them all go stops it at once).
+    by_keys: bool,
+    /// How much longer running is kept after Shift is let go on the move (seconds: `RUN_HOLD`).
+    run_hold: f32,
     /// Whether the player was running the last frame they went on (`ran`: kept stopping).
     ran: bool,
     /// Space pressed, the jump waiting for its animation's take-off (`person::Body::taking_off`).
@@ -1134,6 +1138,8 @@ unsafe fn start(game: &Game, truck: &crate::telemetry::Truck) -> Result<Walking,
             last_steps: None,
             moving: false,
             flip_for: 0.0,
+            by_keys: false,
+            run_hold: 0.0,
             ran: false,
             jump_pending: false,
             left_at: None,
@@ -1411,7 +1417,9 @@ unsafe fn step(state: &mut State) -> Result<(), &'static str> {
                 } else if running {
                     RUN_SPEED
                 } else {
-                    WALK_SPEED
+                    // A person's own pace if it has one (padrão v1.1: the body at its feet's pace, no sliding).
+                    person::walk_speed(CHARACTER_PEOPLE.get(chosen_person()).copied().unwrap_or_default())
+                        .unwrap_or(WALK_SPEED)
                 },
             );
         }
@@ -1630,12 +1638,26 @@ unsafe fn step(state: &mut State) -> Result<(), &'static str> {
         // Walking or standing, once it's been so a moment (`MOVING_AFTER`, `STILL_AFTER`): frame by frame it
         // flicked between them as the speed crossed `TURNS_ABOVE` stopping (and on frames the physics didn't
         // step), the person shown switching each time (owner 2026-11-05: "he blinks when I stop").
-        if went_on == walking.moving {
+        // The move keys let go (WASD), stopping is at once (padrão v1.1, owner 2026-12-11: "I let go of the key and
+        // the animation goes on"): the capsule stops in a frame (`TRANSICOES.md` §7.8), so the way into standing
+        // starts with it. Only when the walk was begun with the keys (a pad or wheel walks with none down).
+        let keys_now =
+            (0..4).fold(0u8, |keys, i| keys | u8::from(really_down(VIRTUAL_KEY(virtual_key(CONTROL_KEYS[i])))) << i);
+        if keys_now != 0 {
+            walking.by_keys = true;
+        }
+        if walking.moving && keys_now == 0 && walking.by_keys {
+            walking.moving = false;
+            walking.flip_for = 0.0;
+        } else if !walking.moving && keys_now == 0 && walking.by_keys {
+            walking.flip_for = 0.0;
+        } else if went_on == walking.moving {
             walking.flip_for = 0.0;
         } else {
             walking.flip_for += dt;
             if walking.flip_for >= if went_on { MOVING_AFTER } else { STILL_AFTER } {
                 walking.moving = went_on;
+                walking.by_keys = keys_now != 0;
                 walking.flip_for = 0.0;
             }
         }
@@ -1665,10 +1687,15 @@ unsafe fn step(state: &mut State) -> Result<(), &'static str> {
         }
         // Stopping (gone no more, not yet standing), the last gait: Shift let go with the walk key, running went
         // to walking for that moment before standing, two switches (the owner's test, 2026-11-05).
-        if went_on {
+        // Shift let go a moment before the walk key (both let go together, as one stops running), running is kept
+        // for `RUN_HOLD`: the stop is from the run, not a flash of walking first (owner 2026-12-11, the log:
+        // running, walking 0.15 s, settling). Walking on, it's walking after it.
+        walking.run_hold = if running { RUN_HOLD } else { (walking.run_hold - dt).max(0.0) };
+        let running = running || (walking.run_hold > 0.0 && walking.moving);
+        if went_on && walking.moving {
             walking.ran = running;
         }
-        let running = if went_on { running } else { walking.ran };
+        let running = if went_on && walking.moving { running } else { walking.ran };
         if went_on {
             // The body turns only as the player walks (owner 2026-11-05: "the camera turns 360° around the
             // character without moving it; I move it only with WASD"): toward where it went.
@@ -2186,6 +2213,9 @@ const TURNS_ABOVE: f64 = 0.3;
 /// on stepping with the body still; walking, its speed never fell to nothing (owner's measurements, 2026-11-06:
 /// `docs/personagem/TRANSICOES.md` 7.8). If the person blinks stopping again, this is the number to put back.
 const MOVING_AFTER: f32 = 0.08;
+/// After Shift is let go on the move, how long the person still shows running (seconds): one lets go of Shift and
+/// the walk key nearly together to stop; longer, walking on shows the run's legs at the walk's pace.
+const RUN_HOLD: f32 = 0.2;
 const STILL_AFTER: f32 = 0.05;
 /// Turning, the body eases toward where the player goes: its speed of turning is how far it has left to turn times
 /// `TURN_GAIN` (a second), at most `TURN_MOST` walking or running (radians a second), reached over a moment

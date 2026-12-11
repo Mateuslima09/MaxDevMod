@@ -94,6 +94,12 @@ pub(super) struct Phone {
 pub(super) struct Settle {
     pub piece: f32,
     pub idle: f32,
+    /// How many pieces the animation has: [`PIECES`] walking into standing, or twice that when running into standing
+    /// follows them (pieces `PIECES..2 × PIECES`, `tools/personagem/transicao_parar_v2.py`, padrão v1.1, 2026-12-11).
+    pub pieces: usize,
+    /// Pieces for each gait's cycle ([`PIECES`], or 16 for the tattooed man: the way in starts at most 1/32 of a
+    /// cycle, about a frame, from where the walk or the run was, so the switch shows no jump; owner 2026-12-11).
+    pub per_gait: usize,
 }
 
 /// How many pieces of the walk's cycle have a way into standing ([`Settle`]).
@@ -119,9 +125,20 @@ impl Settle {
         piece as f32 * (self.piece + 1.0 / 30.0)
     }
 
+    /// Whether it has running into standing too (pieces from [`PIECES`] on).
+    pub(super) fn runs(&self) -> bool {
+        self.pieces >= 2 * self.per_gait
+    }
+
+    /// Where a gait stops, its clock at `clock` on a cycle of `cycle`: the nearest of its `per_gait` pieces.
+    pub(super) fn nearest(&self, clock: f32, cycle: f32) -> usize {
+        let n = self.per_gait.max(1);
+        ((clock.rem_euclid(cycle) / cycle * n as f32).round() as usize) % n
+    }
+
     /// The whole animation's length (seconds), as the game loops it.
     pub(super) fn length(&self) -> f32 {
-        self.start(PIECES) - 1.0 / 30.0
+        self.start(self.pieces) - 1.0 / 30.0
     }
 }
 
@@ -148,12 +165,24 @@ pub(super) struct Profile {
     /// this), so a switch between them lands on the same foot (owner 2026-12-06, "more natural"; measured in
     /// Blender, each heel's most forward point: `docs/personagem/TRANSICOES.md` §8).
     pub run_phase: f32,
+    /// The capsule's walking limit (m/s) for this person, if not the usual (`WALK_SPEED`): the body then goes at
+    /// its feet's pace (padrão v1.1, owner 2026-12-11; the game adds ~0.55 m/s to the limit: `TRANSICOES.md` §7.8).
+    pub walk_speed: Option<f32>,
 }
 
 /// Running's cycle after walking's, the same foot ([`Profile::run_phase`]): the man's walking (left heel down at
 /// 0.226 of it, right 0.710) and running (0.238, 0.762); the woman's (0.241, 0.690) and (0.286, 0.762).
 const MAN_RUN_PHASE: f32 = 0.03;
 const WOMAN_RUN_PHASE: f32 = 0.06;
+
+/// The tattooed man's walking limit: his walk's feet go 1.45-1.52 m/s (measured 2026-12-11 in Blender), the body
+/// ~0.55 m/s over the limit set: 0.95 for ~1.5 m/s. To confirm in the log (`measure:`).
+const WT_WALK_SPEED: f32 = 0.95;
+
+/// The capsule's walking limit for the person walking as `walking`, if its own ([`Profile::walk_speed`]).
+pub(super) fn walk_speed(walking: &str) -> Option<f32> {
+    profile(walking).and_then(|person| person.walk_speed)
+}
 
 /// Running's phase after walking's ([`Profile::run_phase`]) for the person walking as `walking`; 0 for the game's.
 pub(super) fn run_phase(walking: &str) -> f32 {
@@ -211,7 +240,13 @@ const SQUATTING: Crouch = Crouch { length: frame(40.0), bottom: frame(20.0), up:
 /// frames (`cstart`, the legs already stepping, the walk going on from its 11th), into the knee from the nearest
 /// eighth of its cycle in 10 (`csettle`, as walking into standing: `Settle`).
 const CROUCH_WALKING: CrouchWalk =
-    CrouchWalk { cycle: 31.0 / 30.0, start: frame(10.0), settle: Settle { piece: frame(10.0), idle: 0.0 } };
+    CrouchWalk { cycle: 31.0 / 30.0, start: frame(10.0), settle: Settle { piece: frame(10.0), idle: 0.0, pieces: PIECES, per_gait: PIECES } };
+/// The tattooed man's, padrão v1.1 (owner 2026-12-11, the crouch "horrible, all buggy";
+/// `tools/personagem/agachar_v2.py`): the same walk lower and in the crouch's posture, its way into the crouch in
+/// pieces of 16 frames (0.5 s: the planted foot held, the other stepping), the crouch itself with the feet where
+/// standing has them.
+const WT_CROUCH_WALKING: CrouchWalk =
+    CrouchWalk { cycle: 31.0 / 30.0, start: frame(10.0), settle: Settle { piece: frame(16.0), idle: 0.0, pieces: PIECES, per_gait: PIECES } };
 /// "Female Stop Walking" (47 frames, held in place in Blender): only its end, from frame 31, the last foot just
 /// down (its three steps before, 1.1 s, would walk on the spot: "slides on the spot", 2026-11-05).
 const STOPPING: Stop = Stop { from: frame(31.0), length: frame(47.0) };
@@ -231,8 +266,13 @@ pub(super) const WORK_RATE: f32 = 0.5;
 
 /// Walking into standing: pieces of 10 frames (from the first to the last: 0.3 s), into the first man's standing
 /// ("Standing W_Briefcase Idle", 419 frames) or the woman's ("Idle", 500).
-const MAN_SETTLE: Settle = Settle { piece: frame(10.0), idle: frame(419.0) };
-const WOMAN_SETTLE: Settle = Settle { piece: frame(10.0), idle: frame(500.0) };
+const MAN_SETTLE: Settle = Settle { piece: frame(10.0), idle: frame(419.0), pieces: PIECES, per_gait: PIECES };
+const WOMAN_SETTLE: Settle = Settle { piece: frame(10.0), idle: frame(500.0), pieces: PIECES, per_gait: PIECES };
+/// The tattooed man's, padrão de animação v1.1 (owner 2026-12-11: stopping "I can see the switch … no natural
+/// braking", walking and running): `transicao_parar_v2.py`, 26 frames a piece (0.83 s), the body carrying on and
+/// braking, the planted foot held on the ground, the other one stepping to its place in standing; 16 pieces walking,
+/// then 16 running.
+const WT_SETTLE: Settle = Settle { piece: frame(26.0), idle: frame(419.0), pieces: 32, per_gait: 16 };
 
 /// WestPlay's own people, in the order the player chooses among them (`westplay_shared::CHARACTER_PEOPLE`).
 pub(super) const PEOPLE: [Profile; 7] = [
@@ -248,9 +288,10 @@ pub(super) const PEOPLE: [Profile; 7] = [
         crouch: Some(SQUATTING),
         stop: Some(STOPPING),
         phone: Some(TEXTING),
-        settle: Some(MAN_SETTLE),
-        crouch_walk: Some(CROUCH_WALKING),
+        settle: Some(WT_SETTLE),
+        crouch_walk: Some(WT_CROUCH_WALKING),
         run_phase: MAN_RUN_PHASE,
+        walk_speed: Some(WT_WALK_SPEED),
     },
     // The woman (`wm_`, owner 2026-11-05).
     Profile {
@@ -266,6 +307,7 @@ pub(super) const PEOPLE: [Profile; 7] = [
         settle: Some(WOMAN_SETTLE),
         crouch_walk: Some(CROUCH_WALKING),
         run_phase: WOMAN_RUN_PHASE,
+        walk_speed: None,
     },
     // The cowboy (`wc_`, owner 2026-11-06): his own Mixamo rig ("3 Chain Fingers": the ring fingers turn as the
     // index, `anelar_como_indicador.py`), at the man's height, with all the tattooed man's animations
@@ -283,6 +325,7 @@ pub(super) const PEOPLE: [Profile; 7] = [
         settle: Some(MAN_SETTLE),
         crouch_walk: Some(CROUCH_WALKING),
         run_phase: MAN_RUN_PHASE,
+        walk_speed: None,
     },
     // The man in black with the wide hat (`wh_`, owner 2026-11-14): made as the cowboy (his own "3 Chain Fingers"
     // rig, the tattooed man's animations): his timings.
@@ -299,6 +342,7 @@ pub(super) const PEOPLE: [Profile; 7] = [
         settle: Some(MAN_SETTLE),
         crouch_walk: Some(CROUCH_WALKING),
         run_phase: MAN_RUN_PHASE,
+        walk_speed: None,
     },
     // The stout man (`wg_`, owner 2026-11-14): made as the man in black (his own "3 Chain Fingers" rig, the
     // tattooed man's animations): his timings.
@@ -315,6 +359,7 @@ pub(super) const PEOPLE: [Profile; 7] = [
         settle: Some(MAN_SETTLE),
         crouch_walk: Some(CROUCH_WALKING),
         run_phase: MAN_RUN_PHASE,
+        walk_speed: None,
     },
     // The woman in the hard hat and safety vest (`wo_`, owner 2026-11-20): her own "2 Chain Fingers" rig at the
     // woman's height, with the woman's animations (`reaproveitar_animacoes.py`): the woman's timings.
@@ -331,6 +376,7 @@ pub(super) const PEOPLE: [Profile; 7] = [
         settle: Some(WOMAN_SETTLE),
         crouch_walk: Some(CROUCH_WALKING),
         run_phase: WOMAN_RUN_PHASE,
+        walk_speed: None,
     },
     // The MaxDevMod branded man (`wx_`, owner 2026-11-29): his own "3 Chain Fingers" rig at the man's height,
     // with the tattooed man's animations (`reaproveitar_animacoes.py`): his timings.
@@ -347,6 +393,7 @@ pub(super) const PEOPLE: [Profile; 7] = [
         settle: Some(MAN_SETTLE),
         crouch_walk: Some(CROUCH_WALKING),
         run_phase: MAN_RUN_PHASE,
+        walk_speed: None,
     },
 ];
 

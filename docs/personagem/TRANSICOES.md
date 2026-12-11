@@ -503,3 +503,48 @@ ponto mais baixo) achou o pé errado no andar dele. Com ele, a troca cairia no p
   atrasado em relação a para onde ele ia: por um instante andava de lado. Voltou a ser quase tão rápida quanto antes
   (16/s, no máximo 12 andando e 11 correndo, alcançada em ~0,03 s), suave só no começo e no fim. O resto do escorregar
   é o da seção 7.8 (o corpo 44% mais rápido que os passos): o item 2, que espera a decisão do dono.
+
+
+---
+## 9. Parar com freada natural e o corpo no passo dos pés (2026-12-11, padrão de animação v1.1)
+
+O dono: ao parar, "fica esquisita, como se estivesse fazendo vários frames, eu consigo ver a troca"; ao parar de correr,
+"para do nada, não tem aquela freada natural". Teste só com o Tatuado (`wt`); dando certo, vai para os outros.
+
+**Auditoria (medido no Blender, `tatuado_animado.blend`):** os clipes do Mixamo estão dentro do padrão (quadril sobe e
+desce 6,4 cm, gira ±6°, ombros em contra-rotação ±12°, braços ±21°, emenda do ciclo 0°). O robótico vem de duas coisas:
+1. **O corpo mais rápido que os pés:** os pés do andar do Tatuado vão a 1,45–1,52 m/s; o corpo no jogo, a ~2,15 (§7.8).
+2. **O "settle" antigo:** a pose do andar congelada e misturada em 0,3 s até o parado (dá para ver a troca), e da
+   corrida nenhum: o `stop` (fim do Female Stop Walking) começa sempre da mesma pose.
+
+**O que mudou:**
+- `tools/personagem/transicao_parar_v2.py`: o `settle` (action `andar_parar`) agora tem 16 pedaços de 26 quadros
+  (0,83 s): 0–7 andando, 8–15 correndo. Em cada um o corpo segue com o embalo e freia, o pé apoiado fica preso no chão
+  (IK), o outro dá um passo em arco até o lugar dele no parado (e o apoiado dá um passinho de ajuste se precisar),
+  o quadril amortece, o tronco faz o follow-through (correndo: inclina para trás freando), e o overlap deixa
+  braços, mãos e cabeça chegarem depois. O 1º quadro é o do andar/corrida; o último, o quadro 1 do parado.
+  Medido: escorregar do pé no chão 0–4 cm por quadro (o antigo: até 7,7), sem saltos nas pontas. A antiga fica como
+  `andar_parar_v1` na cena.
+- `animation.rs`: `Settle.pieces` (8, ou 16 com a corrida); `WT_SETTLE` (26 quadros, 16 pedaços); `Profile.walk_speed`
+  e `WT_WALK_SPEED = 0.95` (o corpo a ~1,5 m/s, o passo dos pés). Os outros personagens não mudam.
+- `person.rs`: `was_running`; parando de uma corrida, toca o pedaço 8 + o oitavo mais perto da corrida.
+- `mod.rs`: o limite da cápsula andando vem do perfil, se houver.
+- Vídeo antes/depois renderizado no Blender: `tatuado_parar_antes_depois.mp4` (na conversa com o Claude).
+
+
+## 10. Agachar natural (2026-12-11, padrão v1.1, Tatuado)
+
+O dono: "a animação de agachar é horrível, toda bugada"; e pediu o andar agachado casando com o agachado.
+**Medido antes:** descendo, os pés davam um passo para trás e para o lado (até 15 cm por quadro); os braços abriam;
+no fundo, o corpo ficava curvado com as mãos perto do chão e os pés 15–25 cm atrás de onde estavam em pé; no andar
+agachado, o dedo do pé esquerdo virava num quadro (28).
+
+`tools/personagem/agachar_v2.py` (as antigas ficam com `_v1` na cena):
+- `agachado`: a pose do fundo com os pés onde estão no parado (sem passo), joelhos para fora, calcanhar um pouco
+  erguido, tronco menos curvado, cabeça olhando à frente, antebraços sobre os joelhos;
+- `agachar` (40 quadros, fundo no 20): pernas e quadril primeiro, tronco, cabeça e braços depois; ao subir, o peito
+  vai à frente antes do corpo subir; pés presos no chão (escorregar 1,3 cm por quadro, antes 15);
+- `andar_agachado`: o mesmo andar 6 cm mais baixo, tronco e cabeça na metade do caminho para o agachado, pés nos
+  mesmos lugares (a mesma velocidade, 1,24 m/s), sem o dedo virado;
+- `agachado_andar` (10 quadros) e `agachado_parar` (8 pedaços de **16** quadros: `WT_CROUCH_WALKING` em `animation.rs`).
+Depois o `engatar.py` refaz o `engatar` a partir do agachar novo. Vídeo: `tatuado_agachar_antes_depois.mp4`.

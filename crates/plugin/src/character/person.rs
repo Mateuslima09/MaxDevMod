@@ -210,6 +210,9 @@ pub(super) struct Body {
     text: Option<(f32, bool)>,
     stop: Option<(f32, bool)>,
     was_moving: bool,
+    /// Whether it was running last frame (on the move with the running one): a stop from a run plays running into
+    /// standing, if the person has it ([`Settle::runs`]).
+    was_running: bool,
     /// How far into the crouch it is (seconds of its animation) while it plays, and whether it has started.
     crouch: Option<(f32, bool)>,
     /// Walking crouched ([`CrouchWalk`]): its people (walking, the way in, the way out: all, or none), its timings,
@@ -607,6 +610,7 @@ unsafe fn show_as(game: &Game, placement: &Placement, walking: &str, first: bool
             txwalking,
             text: None,
             was_moving: false,
+            was_running: false,
             gaits,
             run_phase,
             own: own.is_some(),
@@ -880,8 +884,14 @@ pub(super) unsafe fn place(
     let mut settling_now = false;
     if let (Some((settler, settle)), Some(walk)) = (body.settling.as_ref(), body.walking.as_ref()) {
         let held = phone || jumping.is_some() || crouch_held;
-        if body.was_moving && !moving && !running && !held && body.settle.is_none() {
-            let piece = nearest_piece(walk.clock, body.gaits.0.cycle);
+        // From a run, running into standing (pieces `per_gait..`: padrão v1.1, owner 2026-12-11, "when I stop running it
+        // stops out of nowhere, no natural braking"), its piece by where the run was; else walking's, as it was.
+        let from_run = body.was_running && settle.runs();
+        if body.was_moving && !moving && (!running || from_run) && !held && body.settle.is_none() {
+            let piece = match (from_run, body.running.as_ref(), body.gaits.1) {
+                (true, Some(runner), Some(run_gait)) => settle.per_gait + settle.nearest(runner.clock, run_gait.cycle),
+                _ => settle.nearest(walk.clock, body.gaits.0.cycle),
+            };
             body.settle = Some(Settling { piece, at: settle.start(piece), started: false });
         }
         match body.settle {
@@ -920,6 +930,7 @@ pub(super) unsafe fn place(
         }
     }
     body.was_moving = moving;
+    body.was_running = moving && running && body.running.is_some();
     // The phone out (`phone`), not jumping nor crouching: standing with it (taking it up first), or walking with it
     // (not running).
     let mut text_by = 0.0;
@@ -1396,13 +1407,19 @@ mod tests {
             let off = (clock.rem_euclid(cycle) - piece as f32 / PIECES as f32).rem_euclid(cycle);
             assert!(piece < PIECES && off.min(cycle - off) <= 1.0 / 16.0 + 1e-5, "{step}");
         }
-        // The pieces in the animation as Blender made them (10 frames each, back to back: 80 frames).
+        // The pieces in the animation as Blender made them, back to back: 10 frames each, 80 frames (the first
+        // `transicao_parar.py`), or the tattooed man's 26 frames each, 8 walking and 8 running, 416 frames
+        // (`transicao_parar_v2.py`, padrão v1.1).
         for person in &PEOPLE {
             let settle = person.settle.unwrap();
-            assert!((settle.start(1) - 10.0 / 30.0).abs() < 1e-6);
-            assert!((settle.length() - 79.0 / 30.0).abs() < 1e-6);
-            assert!(settle.start(PIECES - 1) + settle.piece <= settle.length() + 1e-6);
-            assert!(settle.length() < settle.idle);
+            let frames = (settle.piece * 30.0).round() + 1.0;
+            assert!(frames == 10.0 || (person.prefix == "wt" && frames == 26.0), "{}", person.prefix);
+            assert!(settle.pieces == PIECES || (person.prefix == "wt" && settle.pieces == 32 && settle.per_gait == 16));
+            assert!((settle.start(1) - frames / 30.0).abs() < 1e-6);
+            assert!((settle.length() - (settle.pieces as f32 * frames - 1.0) / 30.0).abs() < 1e-5);
+            assert!(settle.start(settle.pieces - 1) + settle.piece <= settle.length() + 1e-5);
+            assert!(settle.length() < settle.idle || person.prefix == "wt");
+            assert!(settle.nearest(0.999, 1.0) == 0 && settle.nearest(0.5, 1.0) == settle.per_gait / 2);
         }
     }
 

@@ -7,6 +7,28 @@ Marque cada item e anote o que achou; a versão anterior de cada mudança está 
 Instalado em 2026-11-05 (app, página do app e plugin, ETS2 e ATS). Nada foi para o GitHub.
 
 
+## Tatuado: agachar natural (11/12, padrão v1.1: `compilar_instalar_agachar.bat`, **reinicie o jogo**)
+
+Só o **Tatuado**. Antes: `personagem_scs\backup-agachar-v2`.
+
+- [ ] Ctrl parado: ele desce sem dar passo, os pés no lugar, e fica agachado com os antebraços nos joelhos?
+- [ ] Soltando o Ctrl: ele inclina para a frente e sobe, sem tranco no fim?
+- [ ] Ctrl + andar: sai do agachado já no passo e anda agachado mais baixo, sem o pé virar?
+- [ ] Parando andando agachado: dá o último passo e volta ao agachado (~0,5 s), sem pulo de pose?
+- [ ] Engatar a carreta à mão: continua normal (o engatar foi refeito a partir do agachar novo)?
+- [ ] 1ª pessoa agachado: a câmera ainda fica boa (o corpo mudou um pouco de lugar)?
+
+## Tatuado: parar natural e sem escorregar (11/12, padrão v1.1: rode o `.bat`, instale o plugin, **reinicie o jogo**)
+
+Só o **Tatuado**. Antes: `personagem_scs\backup-parar-v2` (a cena, o `settle.pma` e o `.pia` antigos).
+
+- [ ] Andando, solte o W em vários momentos: ele dá o último passo e para, sem congelar e sem "ver a troca"?
+- [ ] Correndo, solte o W: ele freia (o tronco vai um pouco para trás), dá o passo e para em ~0,8 s?
+- [ ] Os pés não escorregam andando (o corpo agora vai a ~1,5 m/s, ~30% mais devagar que antes)? Está lento demais?
+- [ ] No `plugin.log`, os `measure:` andando dão perto de 1,5 m/s? (o 0,95 da cápsula foi calculado pela diferença de +0,55 medida com a mulher)
+- [ ] Andar de novo no meio da parada: volta a andar sem tranco grande?
+- [ ] Os outros personagens continuam como antes?
+
 ## Assentos na cabine
 
 Novo (plugin, motor e Launcher, 2026-12-10, Bridge **v63**: instale tudo junto e **reinicie o jogo**). Ainda não
