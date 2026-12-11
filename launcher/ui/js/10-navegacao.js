@@ -112,6 +112,8 @@ function marcarNovidade() {
 
 function marcarMenu() {
   document.querySelectorAll("#menu button").forEach((b) => b.classList.toggle("ativo", b.dataset.tela === estado.tela));
+  // Com o menu rolado, traz o item ativo para a vista (ex.: ao abrir uma tela por atalho).
+  document.querySelector("#menu button.ativo")?.scrollIntoView({ block: "nearest" });
 }
 
 document.addEventListener("click", async (ev) => {
