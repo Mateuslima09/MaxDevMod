@@ -32,23 +32,17 @@ use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use westplay_shared::{KIND_BASS, KIND_MID, KIND_TWEETER, MOST_LEVEL, MOST_SPEAKERS, SpeakerDot, SpeakerDots};
-use windows::Win32::Foundation::{COLORREF, RECT, SIZE};
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_TEXTURE2D_DESC, ID3D11Device, ID3D11ShaderResourceView, ID3D11Texture2D,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT;
 use windows::Win32::Graphics::Dxgi::IDXGISwapChain;
-use windows::Win32::Graphics::Gdi::{
-    ANTIALIASED_QUALITY, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CLIP_DEFAULT_PRECIS, CreateCompatibleDC,
-    CreateDIBSection, CreateFontW, CreateSolidBrush, DEFAULT_CHARSET, DIB_RGB_COLORS, DeleteDC, DeleteObject, FW_BOLD,
-    FW_SEMIBOLD, FillRect, GdiFlush, GetTextExtentPoint32W, HFONT, HGDIOBJ, OUT_DEFAULT_PRECIS, SelectObject,
-    SetBkMode, SetTextColor, TRANSPARENT, TextOutW,
-};
 use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
-use windows::core::{Interface, w};
+use windows::core::Interface;
 
 use crate::handset::{Quad, view_format};
 use crate::log;
+use crate::speaker_card::{Bit, Card, Font, MUTED, SILVER_TEXT, TEXT};
 
 /// A new dot's distance from the eyes, and the nearest and furthest a held one goes (metres).
 pub const NEW_AT: f64 = 0.6;
@@ -609,180 +603,223 @@ fn paint_dot(rgb: u32, ring: bool) -> Vec<u8> {
     out
 }
 
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().collect()
-}
-
-/// Lines of text on a dark rounded panel (premultiplied BGRA), each line its colour and its weight, the first
-/// bigger: `em` the text's height (pixels).
-fn paint_panel(lines: &[(&str, u32, bool)], em: i32) -> Option<(u32, u32, Vec<u8>)> {
-    let pad = (em as f32 * 0.8) as i32;
-    // SAFETY: GDI objects made, drawn into a DIB of our own, flushed, copied out and let go here.
-    unsafe {
-        let dc = CreateCompatibleDC(None);
-        if dc.is_invalid() {
-            return None;
-        }
-        let font = |size: i32, bold: bool| -> HFONT {
-            let weight = if bold { FW_BOLD.0 } else { FW_SEMIBOLD.0 } as i32;
-            CreateFontW(
-                -size,
-                0,
-                0,
-                0,
-                weight,
-                0,
-                0,
-                0,
-                DEFAULT_CHARSET,
-                OUT_DEFAULT_PRECIS,
-                CLIP_DEFAULT_PRECIS,
-                ANTIALIASED_QUALITY,
-                0,
-                w!("Segoe UI"),
-            )
-        };
-        let fonts: Vec<HFONT> = lines
-            .iter()
-            .enumerate()
-            .map(|(i, (_, _, bold))| font(if i == 0 { em * 6 / 5 } else { em }, *bold))
-            .collect();
-        let sizes: Vec<(i32, i32)> = lines
-            .iter()
-            .zip(&fonts)
-            .map(|((text, _, _), f)| {
-                SelectObject(dc, HGDIOBJ(f.0));
-                let mut size = SIZE::default();
-                let _ = GetTextExtentPoint32W(dc, &wide(text), &mut size);
-                (size.cx, size.cy)
-            })
-            .collect();
-        let width = sizes.iter().map(|s| s.0).max().unwrap_or(0) + pad * 2;
-        let gap = em / 4;
-        let height = sizes.iter().map(|s| s.1).sum::<i32>() + gap * (lines.len() as i32 - 1).max(0) + pad * 2;
-        let info = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: width,
-                biHeight: -height,
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB.0,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        let mut bits: *mut c_void = std::ptr::null_mut();
-        let Ok(bitmap) = CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bits, None, 0) else {
-            for f in &fonts {
-                let _ = DeleteObject(HGDIOBJ(f.0));
-            }
-            let _ = DeleteDC(dc);
-            return None;
-        };
-        let old = SelectObject(dc, HGDIOBJ(bitmap.0));
-        let brush = CreateSolidBrush(COLORREF(0x1a1614));
-        FillRect(dc, &RECT { left: 0, top: 0, right: width, bottom: height }, brush);
-        let _ = DeleteObject(HGDIOBJ(brush.0));
-        SetBkMode(dc, TRANSPARENT);
-        let mut y = pad;
-        for (((text, rgb, _), f), (_, h)) in lines.iter().zip(&fonts).zip(&sizes) {
-            SelectObject(dc, HGDIOBJ(f.0));
-            // COLORREF is 0x00BBGGRR.
-            let bgr = ((rgb & 0xff) << 16) | (rgb & 0xff00) | ((rgb >> 16) & 0xff);
-            SetTextColor(dc, COLORREF(bgr));
-            let _ = TextOutW(dc, pad, y, &wide(text));
-            y += h + gap;
-        }
-        let _ = GdiFlush();
-        let mut pixels = std::slice::from_raw_parts(bits as *const u8, (width * height * 4) as usize).to_vec();
-        SelectObject(dc, old);
-        let _ = DeleteObject(HGDIOBJ(bitmap.0));
-        for f in &fonts {
-            let _ = DeleteObject(HGDIOBJ(f.0));
-        }
-        let _ = DeleteDC(dc);
-        crate::hints::rounded(&mut pixels, width as u32, height as u32, em as f32 * 0.7, 225);
-        Some((width as u32, height as u32, pixels))
-    }
-}
-
 /// The words, in the game's language (Portuguese, Spanish, else English).
 struct Words {
     title: &'static str,
-    /// The help, a step a line (owner 2026-12-11: "I don't know how to add a bass, a mid…").
-    steps: [&'static str; 3],
+    /// The help's rows (owner 2026-12-11: "make this menu nicer, more elegant and functional").
+    add: &'static str,
+    moving: &'static str,
+    adjust: &'static str,
     kinds: [&'static str; 3],
     sides: [&'static str; 3],
-    held: &'static str,
+    born: &'static str,
+    click: &'static str,
+    take_drop: &'static str,
+    choose: &'static str,
+    arrows: &'static str,
+    ahead_back: &'static str,
+    wheel: &'static str,
+    wheel_does: &'static str,
+    right: &'static str,
+    right_does: &'static str,
+    delete: &'static str,
+    deletes: &'static str,
+    finish: &'static str,
     take: &'static str,
+    drop: &'static str,
+    distance: &'static str,
     /// Under the look's mark when no dot is looked at.
-    nothing: &'static str,
+    here: &'static str,
+    choose_one: &'static str,
 }
 
 fn words(language: &str) -> Words {
     match language {
         "pt" => Words {
-            title: "Alto-falantes da cabine",
-            steps: [
-                "PÔR: aperte 1 = Grave (azul), 2 = Médio (verde), 3 = Agudo (vermelho). Ela vai com o seu olhar; clique para soltar.",
-                "MEXER: mire numa bolinha (ou aperte Tab até ela ficar com o anel) e clique para pegar. Setas e PgUp/PgDn empurram.",
-                "Rodinha: longe/perto ou volume   Botão direito: troca o tipo   Del: apaga   Enter: terminar",
-            ],
+            title: "ALTO-FALANTES DA CABINE",
+            add: "PÔR",
+            moving: "MEXER",
+            adjust: "AJUSTAR",
             kinds: ["Grave", "Médio", "Agudo"],
-            sides: ["os dois lados", "lado esquerdo", "lado direito"],
-            held: "clique para soltar",
-            take: "clique para pegar",
-            nothing: "Aperte 1, 2 ou 3 para pôr uma caixa aqui   ·   Tab escolhe uma",
+            sides: ["Os dois lados", "Lado esquerdo", "Lado direito"],
+            born: "nasce onde você olha",
+            click: "Clique",
+            take_drop: "Pegar / soltar",
+            choose: "Escolher",
+            arrows: "Mover",
+            ahead_back: "Frente / trás",
+            wheel: "Roda",
+            wheel_does: "Distância ou volume",
+            right: "Btn dir.",
+            right_does: "Trocar tipo",
+            delete: "Del",
+            deletes: "Apagar",
+            finish: "Concluir",
+            take: "Pegar",
+            drop: "Soltar",
+            distance: "Distância",
+            here: "Pôr uma caixa aqui",
+            choose_one: "Escolher uma",
         },
         "es" => Words {
-            title: "Altavoces de la cabina",
-            steps: [
-                "PONER: pulsa 1 = Graves (azul), 2 = Medios (verde), 3 = Agudos (rojo). Sigue tu mirada; clic para soltarlo.",
-                "MOVER: mira un punto (o pulsa Tab hasta que tenga el anillo) y haz clic para cogerlo. Flechas y RePág/AvPág lo empujan.",
-                "Rueda: lejos/cerca o volumen   Botón derecho: cambia el tipo   Supr: borra   Enter: terminar",
-            ],
+            title: "ALTAVOCES DE LA CABINA",
+            add: "PONER",
+            moving: "MOVER",
+            adjust: "AJUSTAR",
             kinds: ["Graves", "Medios", "Agudos"],
-            sides: ["ambos lados", "lado izquierdo", "lado derecho"],
-            held: "clic para soltar",
-            take: "clic para coger",
-            nothing: "Pulsa 1, 2 o 3 para poner un altavoz aquí   ·   Tab elige uno",
+            sides: ["Ambos lados", "Lado izquierdo", "Lado derecho"],
+            born: "aparece donde miras",
+            click: "Clic",
+            take_drop: "Coger / soltar",
+            choose: "Elegir",
+            arrows: "Mover",
+            ahead_back: "Delante / atrás",
+            wheel: "Rueda",
+            wheel_does: "Distancia o volumen",
+            right: "Btn der.",
+            right_does: "Cambiar tipo",
+            delete: "Supr",
+            deletes: "Borrar",
+            finish: "Terminar",
+            take: "Coger",
+            drop: "Soltar",
+            distance: "Distancia",
+            here: "Poner un altavoz aquí",
+            choose_one: "Elegir uno",
         },
         _ => Words {
-            title: "Cab speakers",
-            steps: [
-                "ADD: press 1 = Bass (blue), 2 = Mids (green), 3 = Tweeter (red). It follows your look; click to drop it.",
-                "MOVE: look at a dot (or press Tab until it's ringed) and click to pick it up. Arrows and PgUp/PgDn push it.",
-                "Wheel: further/nearer or volume   Right button: change the kind   Del: remove   Enter: done",
-            ],
+            title: "CAB SPEAKERS",
+            add: "ADD",
+            moving: "MOVE",
+            adjust: "ADJUST",
             kinds: ["Bass", "Mids", "Tweeter"],
-            sides: ["both sides", "left side", "right side"],
-            held: "click to drop",
-            take: "click to pick up",
-            nothing: "Press 1, 2 or 3 to put a speaker here   ·   Tab picks one",
+            sides: ["Both sides", "Left side", "Right side"],
+            born: "appears where you look",
+            click: "Click",
+            take_drop: "Pick up / drop",
+            choose: "Choose",
+            arrows: "Move",
+            ahead_back: "Ahead / back",
+            wheel: "Wheel",
+            wheel_does: "Distance or volume",
+            right: "Right btn",
+            right_does: "Change kind",
+            delete: "Del",
+            deletes: "Remove",
+            finish: "Done",
+            take: "Pick up",
+            drop: "Drop",
+            distance: "Distance",
+            here: "Put a speaker here",
+            choose_one: "Choose one",
         },
     }
 }
 
-/// What the dot looked at or held says: its kind, its side (as the app plays it: the bass both, the rest by the
-/// cab's middle) and its level, or that it's held.
-fn label(dot: &SpeakerDot, held: Option<f64>, language: &str) -> String {
-    let w = words(language);
-    let kind = w.kinds[match dot.kind {
+fn kind_index(kind: u32) -> usize {
+    match kind {
         KIND_BASS => 0,
         KIND_MID => 1,
         _ => 2,
-    }];
-    let side = match dot.kind {
-        KIND_BASS => 0,
-        _ if dot.at[0] < -0.15 => 1,
-        _ if dot.at[0] > 0.15 => 2,
-        _ => 0,
-    };
-    match held {
-        Some(far) => format!("{kind} · {:.0} cm · {}", far * 100.0, w.held),
-        None => format!("{kind} · {} · {:+.0} dB · {}", w.sides[side], dot.level, w.take),
     }
+}
+
+/// A key and what it does, spaced as the help's rows have them.
+fn key_does(row: &mut Vec<Bit>, key: &str, does: &str) {
+    row.extend([Bit::Key(key.into(), false), Bit::Gap(0.4), Bit::Text(does.into(), TEXT, Font::Body), Bit::Gap(1.2)]);
+}
+
+/// The help at the top: the title with how many of each kind there are, then the keys, a row each for putting,
+/// moving and adjusting, `Enter` in red at the end.
+fn help_card(dots: &[SpeakerDot], language: &str) -> Card {
+    let w = words(language);
+    let mut title = vec![Bit::Text(w.title.into(), SILVER_TEXT, Font::Title), Bit::Gap(2.0), Bit::Fill];
+    for kind in [KIND_BASS, KIND_MID, KIND_TWEETER] {
+        let count = dots.iter().filter(|d| d.kind == kind).count();
+        title.extend([
+            Bit::Dot(colour(kind)),
+            Bit::Gap(0.3),
+            Bit::Text(count.to_string(), TEXT, Font::Bold),
+            Bit::Gap(0.9),
+        ]);
+    }
+    title.push(Bit::Text(format!("{}/{MOST_SPEAKERS}", dots.len()), MUTED, Font::Bold));
+    let mut add = vec![Bit::Section(w.add.into())];
+    for (i, kind) in [KIND_BASS, KIND_MID, KIND_TWEETER].into_iter().enumerate() {
+        add.extend([
+            Bit::Key((i + 1).to_string(), false),
+            Bit::Gap(0.45),
+            Bit::Dot(colour(kind)),
+            Bit::Gap(0.3),
+            Bit::Text(w.kinds[i].into(), TEXT, Font::Body),
+            Bit::Gap(1.2),
+        ]);
+    }
+    add.push(Bit::Text(w.born.into(), MUTED, Font::Body));
+    let mut moving = vec![Bit::Section(w.moving.into())];
+    key_does(&mut moving, w.click, w.take_drop);
+    key_does(&mut moving, "Tab", w.choose);
+    key_does(&mut moving, "↑ ↓ ← →", w.arrows);
+    key_does(&mut moving, "PgUp  PgDn", w.ahead_back);
+    let mut adjust = vec![Bit::Section(w.adjust.into())];
+    key_does(&mut adjust, w.wheel, w.wheel_does);
+    key_does(&mut adjust, w.right, w.right_does);
+    key_does(&mut adjust, w.delete, w.deletes);
+    adjust.extend([
+        Bit::Fill,
+        Bit::Key("Enter".into(), true),
+        Bit::Gap(0.4),
+        Bit::Text(w.finish.into(), TEXT, Font::Bold),
+    ]);
+    Card { rows: vec![title, add, moving, adjust], titled: true }
+}
+
+/// What's under the dot looked at or held (its kind, its side as the app plays it, its level or distance, the
+/// click's use), or under the look's mark with none.
+fn label_card(dot: Option<&SpeakerDot>, held: Option<f64>, language: &str) -> Card {
+    let w = words(language);
+    let mut row = Vec::new();
+    match dot {
+        Some(dot) => {
+            let kind = kind_index(dot.kind);
+            let side = match dot.kind {
+                KIND_BASS => 0,
+                _ if dot.at[0] < -0.15 => 1,
+                _ if dot.at[0] > 0.15 => 2,
+                _ => 0,
+            };
+            row.extend([
+                Bit::Dot(colour(dot.kind)),
+                Bit::Gap(0.4),
+                Bit::Text(w.kinds[kind].into(), colour(dot.kind), Font::Bold),
+                Bit::Gap(0.7),
+            ]);
+            match held {
+                Some(far) => {
+                    row.extend([Bit::Text(format!("{:.0} cm", far * 100.0), MUTED, Font::Body), Bit::Gap(1.3)]);
+                    key_does(&mut row, w.click, w.drop);
+                    key_does(&mut row, w.wheel, w.distance);
+                }
+                None => {
+                    row.extend([
+                        Bit::Text(format!("{} · {:+.0} dB", w.sides[side], dot.level), MUTED, Font::Body),
+                        Bit::Gap(1.3),
+                    ]);
+                    key_does(&mut row, w.click, w.take);
+                }
+            }
+        }
+        None => {
+            row.extend([Bit::Key("1".into(), false), Bit::Gap(0.2), Bit::Key("2".into(), false), Bit::Gap(0.2)]);
+            key_does(&mut row, "3", w.here);
+            key_does(&mut row, "Tab", w.choose_one);
+        }
+    }
+    // The last gap off: the card ends at its text.
+    if matches!(row.last(), Some(Bit::Gap(_))) {
+        row.pop();
+    }
+    Card { rows: vec![row], titled: false }
 }
 
 struct Texture {
@@ -797,7 +834,7 @@ struct Renderer {
     /// Each kind's sprite, plain and ringed, and the look's mark; the help panel (its words and height); the label (its text).
     dots: Vec<Texture>,
     help: Option<((String, u32), Texture)>,
-    label: Option<(String, Texture)>,
+    label: Option<((String, u32), Texture)>,
 }
 
 // SAFETY: used only on the game's render thread (`Present`), behind the mutex.
@@ -894,45 +931,33 @@ unsafe fn draw(swapchain: *mut c_void, view: &View, dots: &[SpeakerDot], held: O
             .or(aimed)
             .filter(|&i| i < dots.len())
             .map(|i| order.iter().find(|o| o.0 == i).map_or((i, sw / 2.0, sh / 2.0), |o| (i, o.1, o.2)));
-        let text = match shown {
-            Some((i, _, _)) => label(&dots[i], held.map(|_| length(sub(at_of(&dots[i]), view.eye))), language),
-            None => words(language).nothing.to_owned(),
+        let card = match shown {
+            Some((i, _, _)) => {
+                label_card(Some(&dots[i]), held.map(|_| length(sub(at_of(&dots[i]), view.eye))), language)
+            }
+            None => label_card(None, None, language),
         };
         let (x, y) = shown.map_or((sw / 2.0, sh / 2.0), |(_, x, y)| (x, y));
-        let tint = shown.map_or(0xffffff, |(i, _, _)| colour(dots[i].kind));
-        {
-            if r.label.as_ref().is_none_or(|(t, _)| *t != text) {
-                let em = (sh * 0.017) as i32;
-                r.label = paint_panel(&[(&text, tint, true)], em.max(12)).and_then(|(w, h, px)| {
-                    crate::hints::upload(&device, w, h, &px, format)
-                        .ok()
-                        .map(|view| (text, Texture { size: (w, h), view }))
-                });
-            }
-            if let Some((_, tex)) = &r.label {
-                let (w, h) = (tex.size.0 as f32, tex.size.1 as f32);
-                let left = (x - w / 2.0).clamp(4.0, (sw - w - 4.0).max(4.0));
-                let top = (y + sh * 0.05).clamp(4.0, (sh - h - 4.0).max(4.0));
-                let _ = r.quad.draw(&r.device, &context, swapchain, &tex.view, ndc(left, top, w, h));
-            }
+        let key = (format!("{:?}", card.rows), desc.Height);
+        if r.label.as_ref().is_none_or(|(k, _)| *k != key) {
+            let em = (sh * 0.0155) as i32;
+            r.label = crate::speaker_card::paint(&card, em.max(11)).and_then(|(w, h, px)| {
+                crate::hints::upload(&device, w, h, &px, format).ok().map(|view| (key, Texture { size: (w, h), view }))
+            });
+        }
+        if let Some((_, tex)) = &r.label {
+            let (w, h) = (tex.size.0 as f32, tex.size.1 as f32);
+            let left = (x - w / 2.0).clamp(4.0, (sw - w - 4.0).max(4.0));
+            let top = (y + sh * 0.05).clamp(4.0, (sh - h - 4.0).max(4.0));
+            let _ = r.quad.draw(&r.device, &context, swapchain, &tex.view, ndc(left, top, w, h));
         }
 
-        // The keys, at the top.
-        let w = words(language);
-        let count = format!("{}  ({}/{MOST_SPEAKERS})", w.title, dots.len());
-        let key = (format!("{count}|{language}"), desc.Height);
+        // The help, at the top.
+        let card = help_card(dots, language);
+        let key = (format!("{:?}", card.rows), desc.Height);
         if r.help.as_ref().is_none_or(|(k, _)| *k != key) {
-            let em = (sh * 0.016) as i32;
-            r.help = paint_panel(
-                &[
-                    (&count, 0xffffff, true),
-                    (w.steps[0], 0xe5e7eb, false),
-                    (w.steps[1], 0xe5e7eb, false),
-                    (w.steps[2], 0xaab1bc, false),
-                ],
-                em.max(12),
-            )
-            .and_then(|(pw, ph, px)| {
+            let em = (sh * 0.0145) as i32;
+            r.help = crate::speaker_card::paint(&card, em.max(11)).and_then(|(pw, ph, px)| {
                 crate::hints::upload(&device, pw, ph, &px, format)
                     .ok()
                     .map(|view| (key, Texture { size: (pw, ph), view }))
@@ -1092,15 +1117,35 @@ mod tests {
     }
 
     #[test]
-    fn the_label_says_the_kind_the_side_and_the_level() {
-        assert_eq!(
-            label(&dot(KIND_MID, [-1.0, 1.0, 0.0]), None, "pt"),
-            "Médio · lado esquerdo · +0 dB · clique para pegar"
-        );
-        assert_eq!(
-            label(&SpeakerDot { level: -3.0, ..dot(KIND_BASS, [1.0, 1.0, 0.0]) }, None, "pt"),
-            "Grave · os dois lados · -3 dB · clique para pegar"
-        );
-        assert_eq!(label(&dot(KIND_TWEETER, [1.0, 1.0, 0.0]), Some(0.8), "en"), "Tweeter · 80 cm · click to drop");
+    fn the_cards_say_the_kind_the_side_the_level_and_count_each_kind() {
+        let texts = |card: &Card| -> Vec<String> {
+            card.rows
+                .iter()
+                .flatten()
+                .filter_map(|b| match b {
+                    Bit::Text(t, _, _) | Bit::Key(t, _) => Some(t.clone()),
+                    _ => None,
+                })
+                .collect()
+        };
+        let card = label_card(Some(&dot(KIND_MID, [-1.0, 1.0, 0.0])), None, "pt");
+        assert_eq!(texts(&card), ["Médio", "Lado esquerdo · +0 dB", "Clique", "Pegar"]);
+        let bass = SpeakerDot { level: -3.0, ..dot(KIND_BASS, [1.0, 1.0, 0.0]) };
+        assert_eq!(texts(&label_card(Some(&bass), None, "pt"))[1], "Os dois lados · -3 dB");
+        let held = label_card(Some(&dot(KIND_TWEETER, [1.0, 1.0, 0.0])), Some(0.8), "en");
+        assert_eq!(texts(&held), ["Tweeter", "80 cm", "Click", "Drop", "Wheel", "Distance"]);
+        assert!(texts(&label_card(None, None, "pt")).contains(&"Pôr uma caixa aqui".to_owned()));
+        // The help counts each kind and ends with Enter in red.
+        let dots = [dot(KIND_BASS, [0.0; 3]), dot(KIND_MID, [0.0; 3]), dot(KIND_MID, [0.0; 3])];
+        let help = help_card(&dots, "pt");
+        assert_eq!(help.rows.len(), 4);
+        assert!(texts(&help).starts_with(&[
+            "ALTO-FALANTES DA CABINE".to_owned(),
+            "1".into(),
+            "2".into(),
+            "0".into(),
+            "3/16".into()
+        ]));
+        assert!(help.rows[3].contains(&Bit::Key("Enter".into(), true)));
     }
 }
