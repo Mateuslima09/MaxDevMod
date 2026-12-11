@@ -298,6 +298,8 @@ pub(crate) enum PageMessage {
         wash: Option<bool>,
         rain_intensity: Option<u32>,
         rain_test: Option<bool>,
+        /// Seconds the bodywork drops take to dry after the rain (`Settings::rain_drops_dry_s`; 0 the usual).
+        rain_dry_s: Option<u16>,
         /// "Ver peças": the plugin colours each truck piece it recognises (for checking, not saved).
         show_pieces: Option<bool>,
         /// Personalizado's pace per situation (a slider moved: `intensity` comes as 5 with it).

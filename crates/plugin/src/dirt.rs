@@ -1131,6 +1131,9 @@ struct State {
     rain_drops_intensity: u8,
     /// Session-only test toggle to preview rain droplets & wind flow on dry days.
     rain_drops_test: bool,
+    /// Seconds the drops take to dry after the rain, parked, from soaked (the player's choice; the road's wind dries
+    /// them three times faster).
+    rain_drops_dry_s: u16,
     /// Live bodywork water film / droplet wetness (`0.0..=1.0`), builds in rain/WAP/test and dries with wind.
     body_wetness: f32,
     /// Smoothed active rainfall intensity (`0.0..=1.0`).
@@ -1170,6 +1173,7 @@ impl Default for State {
             active_road_dust: 0.0,
             rain_drops_intensity: 0,
             rain_drops_test: false,
+            rain_drops_dry_s: westplay_shared::RAIN_DROPS_DRY_DEFAULT_S,
             body_wetness: 0.0,
             active_rain: 0.0,
             wind_speed: 0.0,
@@ -1578,9 +1582,10 @@ pub fn on_frame_end(speed_mps: f32, paused: bool, trailer_connected: bool) {
     let mud_after = s.mud_after;
     let weather = s.after_rain.ground(weather, game_minutes, mud_after);
     let rain = weather.road_wet;
-    if let Some((rd_intensity, rd_test, _)) = rain_drops_cfg {
-        s.rain_drops_intensity = rd_intensity;
-        s.rain_drops_test = rd_test;
+    if let Some(rd) = rain_drops_cfg {
+        s.rain_drops_intensity = rd.intensity;
+        s.rain_drops_test = rd.test_mode;
+        s.rain_drops_dry_s = rd.dry_s;
     }
     s.at_wash_site = at_station;
 
@@ -1711,7 +1716,7 @@ pub fn on_frame_end(speed_mps: f32, paused: bool, trailer_connected: bool) {
         // Independent bodywork rain-droplets & wind-drying physics (runs even when 3D dirt is Off!). Only rain
         // falling now wets the body: the road's wetness (both numbers the host sends) stays long after it stops,
         // and the drops stayed with it (the owner, 2026-12-06).
-        let live_rain = drops_rain(s.weather, rain_drops_cfg.map(|(_, _, p)| p));
+        let live_rain = drops_rain(s.weather, rain_drops_cfg.map(|rd| rd.active_rain_pct));
         step_rain_drops(&mut s, dt.clamp(0.0, 0.1), speed_mps, live_rain);
     }
 
@@ -1758,8 +1763,9 @@ fn step_rain_drops(s: &mut State, dt: f32, speed_mps: f32, live_rain: f32) {
     } else if s.body_wetness > 0.0 {
         // Dry faster at highway speed due to wind evaporation; gentle evaporation while parked.
         let wind_dry = (speed_mps.abs() / 25.0).clamp(0.0, 1.2);
-        // About 45 s parked, 15 s on the highway, from soaked.
-        let dry_rate = 0.022 + 0.045 * wind_dry;
+        // From soaked, the player's seconds parked (45 unless chosen), a third of them on the highway.
+        let parked_rate = 1.0 / f32::from(westplay_shared::rain_drops_dry_s(s.rain_drops_dry_s));
+        let dry_rate = parked_rate * (1.0 + 2.0 * wind_dry);
         s.body_wetness = (s.body_wetness - dry_rate * dt).max(0.0);
     }
 
@@ -2323,5 +2329,25 @@ mod tests {
             step_rain_drops(&mut s, 0.1, 0.0, drops_rain(after, Some(80)));
         }
         assert!(s.body_wetness <= 0.015, "parked, a minute after the rain the drops are gone: {}", s.body_wetness);
+    }
+
+    #[test]
+    fn the_drops_dry_in_the_time_the_player_chose() {
+        let dry_after = |dry_s: u16, speed: f32, secs: u32| {
+            let mut s = State { rain_drops_intensity: 2, body_wetness: 1.0, rain_drops_dry_s: dry_s, ..State::default() };
+            for _ in 0..secs * 10 {
+                step_rain_drops(&mut s, 0.1, speed, 0.0);
+            }
+            s.body_wetness
+        };
+        // Five minutes chosen: still wet after four, dry after five (parked).
+        assert!(dry_after(300, 0.0, 240) > 0.15);
+        assert!(dry_after(300, 0.0, 301) <= 0.015);
+        // On the highway the wind dries them in a third of it.
+        assert!(dry_after(300, 25.0, 101) <= 0.015);
+        assert!(dry_after(300, 25.0, 80) > 0.1);
+        // 0 (never chosen): the old 45 s.
+        assert!(dry_after(0, 0.0, 40) > 0.05);
+        assert!(dry_after(0, 0.0, 46) <= 0.015);
     }
 }

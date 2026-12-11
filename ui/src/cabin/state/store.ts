@@ -391,6 +391,8 @@ export interface LiveState {
     simulateStation: boolean
     rainIntensity: number
     rainTest: boolean
+    /** Seconds the bodywork drops take to dry after the rain, parked (45 unless chosen). */
+    rainDryS: number
     wetPct: number
     /** "Ver peças": the plugin colours the truck pieces it recognises (checking only). */
     showPieces: boolean
@@ -629,6 +631,7 @@ export const useLive = create<LiveState>()(() => ({
     simulateStation: true,
     rainIntensity: 0,
     rainTest: false,
+    rainDryS: 45,
     wetPct: 0,
     showPieces: false,
     rates: REALISTIC_DIRT,
@@ -749,6 +752,7 @@ function receiveHostMessage(now: () => number): (message: HostMessage) => void {
             simulateStation: message.simulateStation,
             rainIntensity: message.rainIntensity ?? was.dirt.rainIntensity,
             rainTest: message.rainTest ?? was.dirt.rainTest,
+            rainDryS: message.rainDryS ?? was.dirt.rainDryS,
             wetPct: message.wetPct ?? was.dirt.wetPct,
             showPieces: message.showPieces ?? was.dirt.showPieces,
             rates: message.rates ?? was.dirt.rates,

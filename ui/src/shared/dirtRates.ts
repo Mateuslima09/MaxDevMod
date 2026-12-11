@@ -135,6 +135,28 @@ export function paceText(step: number, pt: boolean): string {
 }
 
 /** "90 min de jogo", "Seca ao parar". */
+/** How long the bodywork drops take to dry after the rain, parked (seconds; the road's wind dries them in a third):
+ * the choices on the phone and in the Launcher (owner 2026-12-10). 45 is the usual. */
+export const RAIN_DRY_CHOICES = [15, 30, 45, 90, 120, 300, 600, 1200] as const
+export const RAIN_DRY_DEFAULT = 45
+
+/** The choice nearest to `seconds` (its index in {@link RAIN_DRY_CHOICES}). */
+export function rainDryIndex(seconds: number): number {
+  let best = 0
+  RAIN_DRY_CHOICES.forEach((c, i) => {
+    if (Math.abs(c - seconds) < Math.abs(RAIN_DRY_CHOICES[best] - seconds)) best = i
+  })
+  return best
+}
+
+/** `seconds` as the phone shows them: "45 s", "2 min", "1 min 30 s". Real time, not the game's clock. */
+export function rainDryText(seconds: number, pt: boolean): string {
+  const m = Math.floor(seconds / 60)
+  const s = seconds % 60
+  const text = m === 0 ? `${s} s` : s === 0 ? `${m} min` : `${m} min ${s} s`
+  return seconds === RAIN_DRY_DEFAULT ? `${text} (${pt ? 'padrão' : 'default'})` : text
+}
+
 export function mudAfterText(minutes: number, pt: boolean): string {
   if (minutes <= 0) return pt ? 'Seca quando a chuva para' : 'Dry when the rain stops'
   if (minutes < 60) return pt ? `${minutes} min no relógio do jogo` : `${minutes} min on the game clock`

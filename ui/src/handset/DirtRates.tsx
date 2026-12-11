@@ -4,11 +4,14 @@ import {
   LEVEL_CUSTOM,
   MUD_AFTER_MAX,
   PRESETS,
+  RAIN_DRY_CHOICES,
   SITUATIONS,
   STEP_MAX,
   STEP_MIN,
   mudAfterText,
   paceText,
+  rainDryIndex,
+  rainDryText,
   ratesAt,
   withStep,
 } from '../shared/dirtRates'
@@ -119,6 +122,34 @@ function Slider({
         <span>{faster}</span>
       </div>
     </div>
+  )
+}
+
+/** How long the bodywork drops take to dry after the rain stops (owner 2026-12-10), with the drops on. */
+export function RainDrySlider({ pt }: { pt: boolean }) {
+  const seconds = useLive((s) => s.dirt.rainDryS)
+  const index = rainDryIndex(seconds)
+  return (
+    <Slider
+      label={pt ? 'Gotas secam em' : 'Drops dry in'}
+      hint={
+        pt
+          ? 'Depois que a chuva para, com o caminhão parado. Andando, o vento seca em um terço disso.'
+          : 'After the rain stops, with the truck parked. Driving, the wind dries them in a third of it.'
+      }
+      valueText={rainDryText(seconds, pt)}
+      value={index}
+      min={0}
+      max={RAIN_DRY_CHOICES.length - 1}
+      step={1}
+      slower={pt ? 'Secam logo' : 'Dry soon'}
+      faster={pt ? 'Ficam mais tempo' : 'Stay longer'}
+      onChange={(i) => {
+        const rainDryS = RAIN_DRY_CHOICES[i]
+        useLive.setState((s) => ({ dirt: { ...s.dirt, rainDryS } }))
+        postToHost({ type: 'dirt', rainDryS })
+      }}
+    />
   )
 }
 

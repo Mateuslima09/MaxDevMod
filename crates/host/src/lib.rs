@@ -1856,7 +1856,16 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                         log!("[screen] keep screen on with truck off: {}", if on { "on" } else { "off" });
                     }
                 }
-                Some(PageMessage::Dirt { intensity, simulate_station, wash, rain_intensity, rain_test, show_pieces, custom }) => {
+                Some(PageMessage::Dirt {
+                    intensity,
+                    simulate_station,
+                    wash,
+                    rain_intensity,
+                    rain_test,
+                    rain_dry_s,
+                    show_pieces,
+                    custom,
+                }) => {
                     if let Some(show) = show_pieces {
                         dirt_show_pieces = show;
                     }
@@ -1891,6 +1900,15 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                         if settings.rain_drops_intensity != rain_drops_intensity as u8 {
                             settings.rain_drops_intensity = rain_drops_intensity as u8;
                             changed = true;
+                        }
+                    }
+                    if let Some(secs) = rain_dry_s {
+                        // 0 the usual; the rest kept as the plugin will use it.
+                        let secs = if secs == 0 { 0 } else { westplay_shared::rain_drops_dry_s(secs) };
+                        if settings.rain_drops_dry_s != secs {
+                            settings.rain_drops_dry_s = secs;
+                            changed = true;
+                            log!("dirt: the drops dry in {} s after the rain", westplay_shared::rain_drops_dry_s(secs));
                         }
                     }
                     if let Some(rtest) = rain_test {
@@ -1928,6 +1946,7 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                             rain_drops_intensity as u8,
                             rain_drops_test,
                             active_rain_pct,
+                            settings.rain_drops_dry_s,
                         ),
                         Ordering::Release,
                     );
@@ -3434,6 +3453,7 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                     rain_drops_intensity as u8,
                     rain_drops_test,
                     active_rain_pct,
+                    config.settings.get().rain_drops_dry_s,
                 ),
                 Ordering::Release,
             );
@@ -3507,6 +3527,8 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                     "showPieces": dirt_show_pieces,
                     "rainIntensity": rain_drops_intensity,
                     "rainTest": rain_drops_test,
+                    // Seconds the drops take to dry after the rain, as the plugin uses them (45 unless chosen).
+                    "rainDryS": westplay_shared::rain_drops_dry_s(config.settings.get().rain_drops_dry_s),
                     "wetPct": wet_pct,
                     // The sliders: the pace in force per situation (the preset's or Personalizado's), and
                     // Personalizado's own, kept while a preset is chosen.
