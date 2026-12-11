@@ -136,6 +136,12 @@ pub struct Settings {
     /// `2` = Realistic, `3` = Heavy). Independent from dirt and persisted across sessions.
     #[serde(deserialize_with = "lenient")]
     pub rain_drops_intensity: u8,
+    /// How long the bodywork drops take to dry after the rain, parked, from soaked, in seconds (owner 2026-12-10: "uma
+    /// opção de quanto tempo as gotas secam depois da chuva"); on the road the wind dries them in a third of it. 0, the
+    /// usual 45 s; the rest within `westplay_shared::RAIN_DROPS_DRY_MIN_S..=RAIN_DROPS_DRY_MAX_S`. The phone's Sujeira
+    /// and the Launcher's Controles change the same setting.
+    #[serde(deserialize_with = "lenient")]
+    pub rain_drops_dry_s: u16,
     /// Live gearbox HUD (Câmbio) settings: shown, corner, fine X/Y position, size preset + fine scale %,
     /// opacity %, RPM bar toggle, and on-foot visibility.
     #[serde(deserialize_with = "lenient")]

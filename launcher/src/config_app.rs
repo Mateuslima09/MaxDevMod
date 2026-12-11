@@ -35,6 +35,7 @@ pub const PERMITIDAS: &[&str] = &[
     "/brakeSmoke",
     "/brakeHud",
     "/policeInspection",
+    "/rainDropsDryS",
     "/gearHud/enabled",
     "/suspensionAuto",
     "/hintsItems/getOut",
@@ -191,6 +192,15 @@ mod testes {
         let salvo = salvar(tmp.path(), &json!({ "interaction": { "mode": "qualquer" }, "cursorSize": 42 })).unwrap();
         assert_eq!(salvo["interaction"]["mode"], config_padrao()["interaction"]["mode"]);
         assert_eq!(salvo["cursorSize"], config_padrao()["cursorSize"]);
+    }
+
+    #[test]
+    fn o_tempo_das_gotas_secarem_e_gravado() {
+        let tmp = tempfile::tempdir().unwrap();
+        assert_eq!(ler(tmp.path())["rainDropsDryS"], 0, "0: o padrão, 45 s");
+        let salvo = salvar(tmp.path(), &json!({ "rainDropsDryS": 300 })).unwrap();
+        assert_eq!(salvo["rainDropsDryS"], 300);
+        assert_eq!(ler(tmp.path())["rainDropsDryS"], 300);
     }
 
     #[test]
