@@ -1300,10 +1300,12 @@ mod tests {
         // Told the page only outside.
         let json = serde_json::to_value(ears).unwrap();
         assert_eq!(json["outside"], serde_json::json!(true));
-        assert!(serde_json::to_value(Head::outside([-3.0, 0.5, 0.0], None).map(|h| Head { outside: false, ..h }))
-            .unwrap()
-            .get("outside")
-            .is_none());
+        assert!(
+            serde_json::to_value(Head::outside([-3.0, 0.5, 0.0], None).map(|h| Head { outside: false, ..h }))
+                .unwrap()
+                .get("outside")
+                .is_none()
+        );
     }
 
     #[test]
