@@ -317,7 +317,26 @@ function telaPersonagem() {
       <div class="cartao-topo"><h3>O que fazer a pé</h3></div>
       ${recursos}
     </article>
+    ${cartaoAssentos(p)}
   </section>`;
+}
+
+// Trocar de assento na cabine: motorista, passageiro e cama (olhar para o banco e apertar a tecla), o balão sobre
+// o banco, a cama e a distância dela, e entrar pela porta do passageiro (essa, só com o Modo Personagem).
+function cartaoAssentos(p) {
+  const ligado = p.seats !== false;
+  const cama = p.bedBack ?? 55;
+  return `<article class="cartao">
+      <div class="cartao-topo"><h3>Assentos na cabine</h3></div>
+      <p class="miudo">Na câmera de dentro da cabine (1), olhe para outro banco ou para a cama: aparece um balão com a tecla <b>${esc(nomeTecla(p.seatKey ?? 0x45))}</b> para ir até lá. A tecla muda em <button type="button" class="link" data-tela="controles">Controles</button>. Com o caminhão andando, só se "Dirigir de qualquer assento" estiver ligado.</p>
+      <div class="ajuste"><div><b>Trocar de assento</b><small>Banco do motorista, do passageiro e cama.</small></div>${chaveMotor("/character/seats", ligado)}</div>
+      <div class="ajuste"><div><b>Balão sobre o banco</b><small>O aviso "Aperte ${esc(nomeTecla(p.seatKey ?? 0x45))} para ir…". Desligado, a tecla continua valendo (e aparece na barra de dicas).</small></div>${chaveMotor("/character/seatBubble", p.seatBubble !== false, !ligado)}</div>
+      <div class="ajuste"><div><b>Ir para a cama</b><small>Desligue em caminhão sem cama (cabine curta).</small></div>${chaveMotor("/character/bed", p.bed !== false, !ligado)}</div>
+      <div class="ajuste"><div><b>Distância da cama</b><small>Quanto atrás do banco do motorista você senta na cama. Ajuste se a câmera ficar fora do lugar.</small></div>
+        <div class="lado"><input type="range" id="distancia-cama" min="20" max="100" step="5" value="${cama}" ${ligado && p.bed !== false ? "" : "disabled"} /><b id="distancia-cama-valor">${cama} cm</b></div></div>
+      <div class="ajuste"><div><b>Dirigir de qualquer assento</b><small>Ligado, dá para trocar de lugar e continuar dirigindo do banco do passageiro ou da cama, com o caminhão andando. Desligado, ao andar você volta para o banco do motorista.</small></div>${chaveMotor("/character/seatsWhileMoving", !!p.seatsWhileMoving, !ligado)}</div>
+      <div class="ajuste"><div><b>Entrar pela porta do passageiro</b><small>A pé (Modo Personagem): entrando por ela, você senta no banco do passageiro.</small></div>${chaveMotor("/character/passengerDoor", p.passengerDoor !== false, !ligado || !p.enabled)}</div>
+    </article>`;
 }
 
 // ---- No jogo (dentro de Instalação): instalar o plugin e o mod no jogo, com o código do app ----

@@ -29,6 +29,30 @@ const CAB_SETTLE_DELAY: f32 = 0.08;
 const CAB_SETTLE_SECS: f32 = 0.90;
 const CAB_DOOR_SHUT_AT: f32 = 0.20;
 
+/// Which of the cab's doors (owner 2026-12-10: "get in by the passenger's door too, onto the passenger's seat"):
+/// the driver's, on the head's side, or the passenger's, across the cab from it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Door {
+    Driver,
+    Passenger,
+}
+
+impl Door {
+    /// The seat's place in the truck (its own space, metres): the driver's head, or across the cab from it.
+    pub fn head(self, truck: &Truck) -> [f64; 3] {
+        let [hx, hy, hz] = truck.head.map(f64::from);
+        match self {
+            Door::Driver => [hx, hy, hz],
+            Door::Passenger => [-hx, hy, hz],
+        }
+    }
+
+    /// The door's side of the cab: `1.0` its right, `-1.0` its left.
+    pub fn side(self, truck: &Truck) -> f64 {
+        if self.head(truck)[0] > 0.0 { 1.0 } else { -1.0 }
+    }
+}
+
 /// A place on the way: where the eyes are (world metres), where they look (heading and pitch, radians, as the
 /// walking look keeps them), how long getting there from the last takes, and whether a foot lands there.
 #[derive(Clone, Copy, Debug)]
@@ -48,6 +72,8 @@ pub struct Climb {
     pub approach: bool,
     /// Whether this climb is entering the cab (triggers the Camera 0 -> Camera 1 blink at its end).
     entering: bool,
+    /// The door it goes by (in: the seat it ends on).
+    pub door: Door,
 }
 
 /// From behind the person into their eyes (third person, climbing in), quickly: seconds a metre, and at least and
@@ -57,22 +83,22 @@ const APPROACH_LEAST: f32 = 0.25;
 const APPROACH_MOST: f32 = 0.6;
 
 impl Climb {
-    /// From `from` (where camera 0 is), looking `yaw`, `pitch`, into the truck's cab.
-    pub fn new(from: [f64; 3], yaw: f32, pitch: f32, truck: &Truck) -> Self {
-        Climb { keys: path(from, yaw, pitch, truck), time: 0.0, approach: false, entering: true }
+    /// From `from` (where camera 0 is), looking `yaw`, `pitch`, into the truck's cab by `door`.
+    pub fn new(from: [f64; 3], yaw: f32, pitch: f32, truck: &Truck, door: Door) -> Self {
+        Climb { keys: path(from, yaw, pitch, truck, door), time: 0.0, approach: false, entering: true, door }
     }
 
     /// From `from` (camera 0, behind the person in third person) into their `eyes` first, then as `new` from
     /// there: the person seen till the camera is where they look from.
-    pub fn from_behind(from: [f64; 3], eyes: [f64; 3], yaw: f32, pitch: f32, truck: &Truck) -> Self {
+    pub fn from_behind(from: [f64; 3], eyes: [f64; 3], yaw: f32, pitch: f32, truck: &Truck, door: Door) -> Self {
         let apart = (from[0] - eyes[0]).hypot(from[1] - eyes[1]).hypot(from[2] - eyes[2]) as f32;
         let secs = (apart * APPROACH_PER_METRE).clamp(APPROACH_LEAST, APPROACH_MOST);
         let mut keys = vec![
             Key { at: from, yaw, pitch, secs: 0.0, step: false },
             Key { at: eyes, yaw, pitch, secs, step: false },
         ];
-        keys.extend(path(eyes, yaw, pitch, truck).into_iter().skip(1));
-        Climb { keys, time: 0.0, approach: true, entering: true }
+        keys.extend(path(eyes, yaw, pitch, truck, door).into_iter().skip(1));
+        Climb { keys, time: 0.0, approach: true, entering: true, door }
     }
 
     /// Whether the camera reached the person's eyes in the last `dt` seconds (`from_behind`).
@@ -86,9 +112,10 @@ impl Climb {
     }
 
     /// Out of the truck's cab (owner 2026-11-05: "an animation getting out, not all at once"): from the seat, up
-    /// into the doorway, down the step, onto the ground by the door, looking out.
-    pub fn out(truck: &Truck) -> Self {
-        Climb { keys: path_out(truck), time: 0.0, approach: false, entering: false }
+    /// into the doorway, down the step, onto the ground by the door, looking out. By `door`, from its seat, or
+    /// from `from` (world metres: the bed, `seats`) when given.
+    pub fn out(truck: &Truck, door: Door, from: Option<[f64; 3]>) -> Self {
+        Climb { keys: path_out(truck, door, from), time: 0.0, approach: false, entering: false, door }
     }
 
     /// Where the way ends: the eyes and their look.
@@ -149,8 +176,9 @@ pub struct CabSettle {
 }
 
 impl CabSettle {
-    pub fn new(truck: &Truck) -> Self {
-        let door_x = if truck.head[0] > 0.0 { 1.0 } else { -1.0 };
+    /// Sat down having come in by `door`: the glance goes toward it.
+    pub fn new(truck: &Truck, door: Door) -> Self {
+        let door_x = door.side(truck) as f32;
         Self { time: 0.0, door_x, sent_x: 0, sent_y: 0, door_shut: false, last: std::time::Instant::now() }
     }
 
@@ -231,9 +259,9 @@ struct Places {
     toward_cab: f32,
 }
 
-fn places(truck: &Truck) -> Places {
-    let [hx, hy, hz] = truck.head.map(f64::from);
-    let side = if hx > 0.0 { 1.0 } else { -1.0 };
+fn places(truck: &Truck, door: Door) -> Places {
+    let [hx, hy, hz] = door.head(truck);
+    let side = door.side(truck);
     let turn = f64::from(truck.heading) * std::f64::consts::TAU;
     let standing = hy + STANDING_OVER_SEATED;
     Places {
@@ -256,8 +284,9 @@ const ONTO_THE_GROUND: f32 = 0.6;
 
 /// The places out: from the seat (looking ahead), into the doorway, down the step, onto the ground by the door
 /// (where the walk starts), turned away from the cab.
-fn path_out(truck: &Truck) -> Vec<Key> {
-    let Places { ground, step, doorway, seat, ahead, toward_cab } = places(truck);
+fn path_out(truck: &Truck, door: Door, from: Option<[f64; 3]>) -> Vec<Key> {
+    let Places { ground, step, doorway, seat, ahead, toward_cab } = places(truck, door);
+    let seat = from.unwrap_or(seat);
     let out = (toward_cab + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU);
     let key = |at, yaw, pitch, secs, step| Key { at, yaw, pitch, secs, step };
     vec![
@@ -269,8 +298,8 @@ fn path_out(truck: &Truck) -> Vec<Key> {
 }
 
 /// The places: from `from`, to the door on the ground, up the step, through the doorway, onto the seat.
-fn path(from: [f64; 3], yaw: f32, pitch: f32, truck: &Truck) -> Vec<Key> {
-    let Places { ground, step, doorway, seat, ahead, toward_cab } = places(truck);
+fn path(from: [f64; 3], yaw: f32, pitch: f32, truck: &Truck, door: Door) -> Vec<Key> {
+    let Places { ground, step, doorway, seat, ahead, toward_cab } = places(truck, door);
     let walk = (from[0] - ground[0]).hypot(from[2] - ground[2]).hypot(from[1] - ground[1]) as f32 / WALK_SPEED;
     let key = |at, yaw, pitch, secs, step| Key { at, yaw, pitch, secs, step };
     vec![
@@ -322,7 +351,7 @@ mod tests {
     #[test]
     fn the_climb_goes_from_the_camera_up_the_step_onto_the_seat() {
         let from = [97.0, 11.8, 199.0];
-        let mut climb = Climb::new(from, 1.0, 0.0, &truck());
+        let mut climb = Climb::new(from, 1.0, 0.0, &truck(), Door::Driver);
         let (first, _) = climb.go(0.0);
         assert_eq!(first.unwrap().0, from);
         // Up all the way, a foot landing twice (the step, the cab's floor), then the seat: the driver's head.
@@ -346,7 +375,7 @@ mod tests {
     #[test]
     fn cab_settle_blinks_moves_head_and_returns_to_zero_sum() {
         let truck = truck();
-        let mut climb = Climb::new([97.0, 11.8, 199.0], 1.0, 0.0, &truck);
+        let mut climb = Climb::new([97.0, 11.8, 199.0], 1.0, 0.0, &truck, Door::Driver);
         let mut blinks = 0usize;
         while climb.go(0.02).0.is_some() {
             if climb.blink_now(0.02) {
@@ -355,7 +384,7 @@ mod tests {
         }
         assert_eq!(blinks, 1, "entering climb should trigger the dark blink once before switching to Camera 1");
 
-        let mut settle = CabSettle::new(&truck);
+        let mut settle = CabSettle::new(&truck, Door::Driver);
         let (mut sum_x, mut sum_y) = (0i32, 0i32);
         let (mut max_x, mut max_y) = (0i32, 0i32);
         let mut door_shuts = 0usize;
@@ -378,22 +407,58 @@ mod tests {
     #[test]
     fn the_door_is_looked_at_from_outside_it() {
         // Facing north, the left-hand door to the west: looking east, into the cab (heading 3π/2).
-        let keys = path([97.0, 11.8, 199.0], 0.0, 0.0, &truck());
+        let keys = path([97.0, 11.8, 199.0], 0.0, 0.0, &truck(), Door::Driver);
         assert!((keys[1].yaw - 3.0 * std::f32::consts::FRAC_PI_2).abs() < 1e-4);
         assert!((keys[1].at[0] - 98.4).abs() < 1e-6 && (keys[1].at[1] - 11.8).abs() < 1e-6);
     }
 
     #[test]
+    fn the_passengers_door_is_across_the_cab_and_its_climb_ends_on_the_passengers_seat() {
+        let truck = truck();
+        // The driver's head at x -0.6 (left-hand drive): the passenger's door on the right, outside x +0.6.
+        let keys = path([102.0, 11.8, 199.0], 0.0, 0.0, &truck, Door::Passenger);
+        assert!((keys[1].at[0] - 101.6).abs() < 1e-6, "{:?}", keys[1].at);
+        // Looking west, into the cab (heading π/2).
+        assert!((keys[1].yaw - std::f32::consts::FRAC_PI_2).abs() < 1e-4);
+        let end = keys.last().unwrap().at;
+        assert!((end[0] - 100.6).abs() < 1e-6 && (end[1] - 12.5).abs() < 1e-6 && (end[2] - 198.2).abs() < 1e-6);
+        // Settling in, the glance goes the other way (toward the passenger's door).
+        let mut settle = CabSettle::new(&truck, Door::Passenger);
+        let mut sum = 0;
+        let mut first = 0;
+        while let (Some((dx, _)), _) = settle.step(0.02) {
+            sum += dx;
+            if first == 0 && sum.abs() > 5 {
+                first = sum.signum();
+            }
+        }
+        assert_eq!((first, sum), (1, 0));
+    }
+
+    #[test]
+    fn getting_out_from_the_bed_starts_there_and_ends_by_the_drivers_door() {
+        let truck = truck();
+        let bed = [100.0, 12.3, 199.2];
+        let mut out = Climb::out(&truck, Door::Driver, Some(bed));
+        assert_eq!(out.go(0.0).0.unwrap().0, bed);
+        assert_eq!(out.end().unwrap().0, places(&truck, Door::Driver).ground);
+        // And from the passenger's seat, by the passenger's door.
+        let out = Climb::out(&truck, Door::Passenger, None);
+        assert_eq!(out.keys[0].at, places(&truck, Door::Passenger).seat);
+        assert!(out.end().unwrap().0[0] > 101.0);
+    }
+
+    #[test]
     fn getting_out_goes_from_the_seat_down_the_step_onto_the_ground_where_the_walk_starts() {
         let truck = truck();
-        let mut out = Climb::out(&truck);
+        let mut out = Climb::out(&truck, Door::Driver, None);
         let (first, _) = out.go(0.0);
         // From the driver's head, to the ground by the door (the walk's start: `walk_start`'s place).
         assert!((first.unwrap().0[0] - 99.4).abs() < 1e-6);
         let (end, yaw, pitch) = out.end().unwrap();
-        assert_eq!(end, places(&truck).ground);
+        assert_eq!(end, places(&truck, Door::Driver).ground);
         // Turned away from the cab, looking a little down.
-        let off = (yaw - places(&truck).toward_cab).rem_euclid(std::f32::consts::TAU);
+        let off = (yaw - places(&truck, Door::Driver).toward_cab).rem_euclid(std::f32::consts::TAU);
         assert!((off - std::f32::consts::PI).abs() < 1e-4 && pitch < 0.0);
         // Down all the way in under 2 s, a foot landing twice (the step, the ground), never under the ground.
         // (The ground's landing comes with the way's end: `climb_frame` plays it before it looks at the end.)

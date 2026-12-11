@@ -967,6 +967,7 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
             host.manual_coupling.store(switch(character.coupling), Ordering::Release);
             host.manual_refuel.store(switch(character.refuel), Ordering::Release);
             host.pay_attendant.store(switch(character.pay_attendant), Ordering::Release);
+            host.cab_seats.store(character.cab_seats().pack(), Ordering::Release);
             host.virtual_mirrors.store(config.settings.get().virtual_mirrors.bridge_value(), Ordering::Release);
             cursor::set_size(config.settings.get().cursor_size.factor());
             let screen = config.settings.get().screen;
@@ -3054,7 +3055,9 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                 0.0
             };
             let turn = game_settings.camera().steering_turn(telemetry.steering);
-            let head = speakers::Head::of(telemetry).turned(turn);
+            // Heard from the seat sat on (another seat moves the eyes and ears: owner 2026-12-11).
+            let seat = plugin.seat_offset.each_ref().map(|v| f32::from_bits(v.load(Ordering::Acquire)));
+            let head = speakers::Head::of(telemetry).turned(turn).moved(seat);
             // The truck's speakers: its parts' for a truck whose speakers come with them (none until they're
             // found), else its own.
             let own_speakers = match &part_speakers {

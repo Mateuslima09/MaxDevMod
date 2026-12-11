@@ -20,6 +20,7 @@ pub mod names;
 pub mod navigator;
 pub mod pad;
 pub mod screens;
+pub mod seats;
 pub mod seqlock;
 pub mod telemetry;
 
@@ -28,5 +29,6 @@ pub use cab_speakers::*;
 pub use economy::*;
 pub use input::*;
 pub use screens::*;
+pub use seats::*;
 pub use seqlock::*;
 pub use telemetry::*;

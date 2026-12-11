@@ -1076,6 +1076,14 @@ fn icon_sdf(u: f32, v: f32, w: f32, action: Action) -> f32 {
             // Cluster of 3 soap foam bubbles!
             ring(0.36, 0.62, 0.21).min(ring(0.64, 0.42, 0.17)).min(ring(0.42, 0.26, 0.11))
         }
+        Action::ChangeSeat => {
+            // A seat seen from the side (backrest, cushion, its foot) and an arrow over it, to the next one.
+            let seat = line(0.26, 0.30, 0.34, 0.66)
+                .min(line(0.34, 0.66, 0.66, 0.66))
+                .min(line(0.50, 0.66, 0.50, 0.86));
+            let arrow = line(0.48, 0.24, 0.84, 0.24).min(line(0.72, 0.13, 0.84, 0.24)).min(line(0.72, 0.35, 0.84, 0.24));
+            seat.min(arrow)
+        }
     }
 }
 

@@ -49,13 +49,15 @@ pub enum Action {
     SwitchToSoap,
     /// Right Mouse Button while holding the tactical flashlight: cycle Normal / Turbo / Warm focus.
     FlashlightMode,
+    /// The seat-change key in the cab, looking at another seat (`character::seats`), the balloon hidden.
+    ChangeSeat,
 }
 
 impl Action {
     /// Concise action label in the game's language (two letters), English otherwise.
     pub(crate) fn words(self, language: &str) -> &'static str {
         let i = self as usize;
-        let words: [&str; 26] = match language {
+        let words: [&str; 27] = match language {
             "pt" => [
                 "Sair do caminhão",
                 "Entrar no caminhão",
@@ -83,6 +85,7 @@ impl Action {
                 "Modo água",
                 "Modo sabão",
                 "Foco da lanterna",
+                "Trocar de assento",
             ],
             "es" => [
                 "Bajar del camión",
@@ -111,6 +114,7 @@ impl Action {
                 "Modo agua",
                 "Modo jabón",
                 "Modo de luz",
+                "Cambiar de asiento",
             ],
             "de" => [
                 "Aussteigen",
@@ -139,6 +143,7 @@ impl Action {
                 "Wassermodus",
                 "Schaummodus",
                 "Lichtmodus",
+                "Sitz wechseln",
             ],
             "fr" => [
                 "Descendre du camion",
@@ -167,6 +172,7 @@ impl Action {
                 "Mode eau",
                 "Mode savon",
                 "Mode lampe",
+                "Changer de siège",
             ],
             "it" => [
                 "Scendi dal camion",
@@ -195,6 +201,7 @@ impl Action {
                 "Modalità acqua",
                 "Modalità sapone",
                 "Fascio luce",
+                "Cambia posto",
             ],
             "pl" => [
                 "Wysiądź",
@@ -223,6 +230,7 @@ impl Action {
                 "Tryb wody",
                 "Tryb piany",
                 "Tryb światła",
+                "Zmień miejsce",
             ],
             "ru" => [
                 "Выйти",
@@ -251,6 +259,7 @@ impl Action {
                 "Режим воды",
                 "Режим пены",
                 "Режим луча",
+                "Пересесть",
             ],
             "tr" => [
                 "Tırdan in",
@@ -279,6 +288,7 @@ impl Action {
                 "Su modu",
                 "Köpük modu",
                 "Işık modu",
+                "Koltuk değiştir",
             ],
             "nl" => [
                 "Uitstappen",
@@ -307,6 +317,7 @@ impl Action {
                 "Watermodus",
                 "Zeepmodus",
                 "Lichtstand",
+                "Van stoel wisselen",
             ],
             "cs" => [
                 "Vystoupit",
@@ -335,6 +346,7 @@ impl Action {
                 "Režim vody",
                 "Režim pěny",
                 "Režim světla",
+                "Přesednout si",
             ],
             _ => [
                 "Get out",
@@ -363,6 +375,7 @@ impl Action {
                 "Water mode",
                 "Soap mode",
                 "Beam mode",
+                "Change seat",
             ],
         };
         words[i]

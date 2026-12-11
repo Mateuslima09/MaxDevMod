@@ -210,7 +210,8 @@ let previaMotor = {
 };
 let previaCfgMotor = {
   screen: { truckStrip: "off", split: "off", resolution: "gameDefault", keepScreenOn: false }, graphics: { gpu: null },
-  character: { enabled: true, sensitivity: 20, key: 119, person: 6, hints: true, hintsKey: 0, papers: true, coupling: true, refuel: true, payAttendant: true },
+  character: { enabled: true, sensitivity: 20, key: 119, person: 6, hints: true, hintsKey: 0, papers: true, coupling: true, refuel: true, payAttendant: true,
+    seats: true, seatBubble: true, seatKey: 69, bed: true, bedBack: 55, passengerDoor: true, seatsWhileMoving: false },
   launchWithGame: true, look: { wallpaper: null, iconSet: null },
   cabSpeakers: { layouts: { "volvo.fh16_2012": [{ kind: "mid", at: [-1, 0.5, -0.6], level: 0 }, { kind: "bass", at: [0, 1.8, 0.4], level: 0 }] } },
 };
@@ -235,7 +236,7 @@ let previaConfig = {
     character: { key: 53, withInteractionKey: true }, hints: { key: 54, withInteractionKey: true },
     roughRoad: { key: 55, withInteractionKey: true },
   },
-  character: { enabled: true, key: 119, hints: true },
+  character: { enabled: true, key: 119, hints: true, seats: true, seatKey: 69, seatBubble: true, bed: true, passengerDoor: true, seatsWhileMoving: false },
   cursorSize: "small", brakeFade: true, brakeSmoke: true, brakeHud: true, gearHud: { enabled: true }, suspensionAuto: true,
 };
 

@@ -480,6 +480,7 @@ unsafe fn on_present(swapchain: *mut c_void) {
         crate::hints::on_present(swapchain);
         crate::fuel_meter::on_present(swapchain);
         crate::fuel_bubble::on_present(swapchain);
+        crate::seat_bubble::on_present(swapchain);
         crate::brake_hud::on_present(swapchain);
         crate::gear_hud::on_present(swapchain);
         crate::speaker_place::on_present(swapchain);

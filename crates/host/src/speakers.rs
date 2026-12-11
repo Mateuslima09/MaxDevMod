@@ -1067,6 +1067,14 @@ impl Head {
         Self { heading: (self.heading + by).rem_euclid(1.0), ..self }
     }
 
+    /// The head moved `by` (metres, cab space): sat on another seat. Nothing that isn't a cab's size moves it.
+    pub fn moved(self, by: [f32; 3]) -> Self {
+        if by.iter().any(|v| !v.is_finite() || v.abs() > 3.0) {
+            return self;
+        }
+        Self { x: self.x + by[0], y: self.y + by[1], z: self.z + by[2], ..self }
+    }
+
     /// Whether it's a place in a cab and a way to face (numbers, of a cab's size).
     pub fn is_sound(&self) -> bool {
         [self.x, self.y, self.z].iter().all(|v| v.is_finite() && v.abs() < 10.0)
@@ -1250,6 +1258,10 @@ mod tests {
         let head = Head { x: 0.0, y: 0.3, z: 0.1, heading: 0.05, pitch: -0.02 };
         assert!(head.is_sound());
         assert!(!Head { x: f32::NAN, ..head }.is_sound() && !Head { y: 1e9, ..head }.is_sound());
+        // On the passenger's seat: heard from there; a nonsense move is no move.
+        let moved = head.moved([1.0, 0.0, 0.1]);
+        assert!((moved.x - 1.0).abs() < 1e-6 && (moved.z - 0.2).abs() < 1e-6 && moved.heading == head.heading);
+        assert_eq!(head.moved([f32::NAN, 0.0, 0.0]), head);
         let bass = speaker([OPEN, 100.0], 0.0, Channel::Both, [0.0, 1.0, 0.0]);
         assert!(are_sound(&[bass]));
         assert!(!are_sound(&[Speaker { at: [f32::INFINITY, 0.0, 0.0], ..bass }]));

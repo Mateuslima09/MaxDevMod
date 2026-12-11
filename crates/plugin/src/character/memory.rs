@@ -223,6 +223,27 @@ pub(super) unsafe fn debug_camera(image: &Image, core: usize) -> Result<usize, &
     }
 }
 
+/// Every camera in the game's camera manager, with its class name (`seats`: the cab's own camera among them).
+///
+/// # Safety
+/// `core` is the game's core object.
+pub(super) unsafe fn cameras(image: &Image, core: usize) -> Result<Vec<(usize, String)>, &'static str> {
+    // SAFETY: every read guarded.
+    unsafe {
+        let manager = (0..CORE_SIZE)
+            .step_by(8)
+            .filter_map(|off| read::<usize>(core + off))
+            .find(|&p| class_name(image, p).as_deref() == Some("camera_manager"))
+            .ok_or("no camera manager")?;
+        let list = read::<usize>(manager + MANAGER_LIST).ok_or("no camera list")?;
+        let count = read::<usize>(manager + MANAGER_LIST + 8).filter(|&c| c <= 64).ok_or("no camera count")?;
+        Ok((0..count)
+            .filter_map(|i| read::<usize>(list + i * 8))
+            .filter_map(|c| class_name(image, c).map(|name| (c, name)))
+            .collect())
+    }
+}
+
 /// An object's class name, from its `get_class` (`lea rax, [descriptor]; ret`) and the descriptor's name.
 ///
 /// # Safety
