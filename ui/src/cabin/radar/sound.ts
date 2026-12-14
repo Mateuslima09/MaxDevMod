@@ -1,8 +1,11 @@
 /**
- * The radar warnings' sound: a chime made with Web Audio (no recording to ship), and the voice, Windows' own
- * (the Web Speech API: in WebView2, the voices installed in Windows, offline; nothing recorded or sent anywhere).
+ * The radar warnings' sound: a chime made with Web Audio (no recording to ship), and the voice. In Portuguese the
+ * natural recorded voice (falas.ts, public/radar/voz; owner 2026-12-12: no more Windows' voice); in the other languages
+ * Windows' own (the Web Speech API: in WebView2, the voices installed in Windows, offline).
  * Both from the page's own sound, as the reversing sensors' beeps.
  */
+
+import { recordedClip } from './falas'
 
 export type Chime = 'warn' | 'urge' | 'passed'
 
@@ -113,6 +116,53 @@ export function onVoices(changed: () => void): () => void {
  * for the language: the chime alone then.
  */
 export function say(
+  words: string | readonly string[],
+  languages: readonly string[],
+  named: string,
+  volume: number,
+  done: () => void,
+): boolean {
+  const parts = typeof words === 'string' ? [words] : words
+  if (languages[0]?.toLowerCase().startsWith('pt')) return playRecorded(parts, volume, done)
+  return sayWindows(parts.join(' '), languages, named, volume, done)
+}
+
+let playing: HTMLAudioElement | null = null
+
+/** Plays the recorded clips one after another (the warning cut short by a new one). */
+function playRecorded(parts: readonly string[], volume: number, done: () => void): boolean {
+  const clips = parts.map(recordedClip).filter((clip): clip is string => clip !== null)
+  if (clips.length === 0) return false
+  playing?.pause()
+  let over = false
+  const finish = () => {
+    if (over) return
+    over = true
+    done()
+  }
+  const next = (i: number) => {
+    if (over) return
+    if (i >= clips.length) return finish()
+    try {
+      const a = new Audio(`./radar/voz/${clips[i]}.ogg`)
+      playing = a
+      a.volume = Math.max(0, Math.min(1, volume))
+      a.onended = () => next(i + 1)
+      a.onerror = () => next(i + 1)
+      a.onpause = () => {
+        if (!a.ended) finish()
+      }
+      a.play().catch(() => next(i + 1))
+    } catch {
+      finish()
+    }
+  }
+  setTimeout(finish, 12000)
+  next(0)
+  return true
+}
+
+function sayWindows(
   words: string,
   languages: readonly string[],
   named: string,

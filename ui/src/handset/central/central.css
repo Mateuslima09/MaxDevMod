@@ -1,0 +1,477 @@
+/* The Central's keypad (Keypad.tsx) and app (CentralApp.tsx). Drawn at 1160 px wide (the model "Terminal MAXDEV MOD"),
+   zoomed to its room. */
+.cx-fit {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.cx-dev {
+  position: relative;
+  flex: none;
+  background: #2b2d31;
+  border-radius: 56px 56px 38px 38px / 96px 96px 38px 38px;
+  padding: 26px 28px 92px;
+  box-shadow:
+    0 14px 34px #0007,
+    inset 0 2px 0 #ffffff18,
+    inset 0 -3px 0 #0006;
+  color: #e8e8e8;
+  user-select: none;
+  font-family: 'Arial', system-ui, sans-serif;
+}
+.cx-close {
+  position: absolute;
+  right: 26px;
+  top: 18px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 0;
+  background: #3b3e44;
+  color: #fff;
+  font: 700 28px/1 system-ui;
+  cursor: pointer;
+  z-index: 1;
+}
+.cx-top {
+  display: grid;
+  grid-template-columns: 150px 1fr 150px;
+  gap: 26px;
+  align-items: center;
+}
+.cx-grill {
+  height: 110px;
+  background: radial-gradient(circle, #1c1d20 2.2px, transparent 2.6px) 0 0 / 12px 12px;
+  border-radius: 30px;
+  opacity: 0.9;
+}
+.cx-dia {
+  position: relative;
+  width: 150px;
+  height: 150px;
+  margin: 14px auto 0;
+}
+.cx-dia button {
+  position: absolute;
+  width: 62px;
+  height: 62px;
+  border: 0;
+  background: #f2f2f2;
+  border-radius: 50% 50% 12px 50%;
+  box-shadow: 0 3px 0 #0007;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.cx-dia button svg {
+  width: 26px;
+  height: 26px;
+}
+.cx-dia button:active,
+.cx-dia button.down {
+  filter: brightness(0.85);
+}
+.cx-dia .u {
+  left: 44px;
+  top: 0;
+  transform: rotate(45deg);
+}
+.cx-dia .d {
+  left: 44px;
+  bottom: 0;
+  transform: rotate(225deg);
+}
+.cx-dia .l {
+  left: 0;
+  top: 44px;
+  transform: rotate(-45deg);
+}
+.cx-dia .r {
+  right: 0;
+  top: 44px;
+  transform: rotate(135deg);
+}
+.cx-dia .u > svg {
+  transform: rotate(-45deg);
+}
+.cx-dia .d > svg {
+  transform: rotate(-225deg);
+}
+.cx-dia .l > svg {
+  transform: rotate(45deg);
+}
+.cx-dia .r > svg {
+  transform: rotate(-135deg);
+}
+.cx-face {
+  background: #c9ccd1;
+  border-radius: 34px 34px 26px 26px;
+  padding: 14px 22px;
+  color: #2b2d31;
+}
+.cx-logo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.cx-logo b {
+  font:
+    900 30px/1 'Arial Black',
+    'Arial',
+    system-ui;
+  letter-spacing: -0.5px;
+  color: #1d2a44;
+}
+.cx-logo b span {
+  color: #e4002b;
+}
+.cx-logo svg {
+  width: 30px;
+  height: 30px;
+}
+.cx-lcd {
+  background: #9db86a;
+  border-radius: 6px;
+  padding: 10px 14px;
+  font:
+    600 31px/1 'Consolas',
+    'Lucida Console',
+    monospace;
+  color: #1f2a14;
+  white-space: pre;
+  overflow: hidden;
+  box-shadow:
+    inset 0 0 22px #4d6430aa,
+    0 0 0 4px #1f2328;
+}
+.cx-ln {
+  display: block;
+  height: 34px;
+  line-height: 34px;
+}
+.cx-ln.inv {
+  background: #1f2a14;
+  color: #9db86a;
+}
+.cx-ln.blink {
+  animation: cx-blink 1s steps(1) infinite;
+}
+@keyframes cx-blink {
+  50% {
+    opacity: 0.15;
+  }
+}
+.cx-warn {
+  font:
+    800 12.5px 'Arial',
+    system-ui;
+  text-align: center;
+  margin: 8px 0 6px;
+}
+.cx-leds {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px 12px;
+  font:
+    700 13.5px/1.25 'Arial',
+    system-ui;
+}
+.cx-leds span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.cx-leds i {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #2f3236;
+  box-shadow: inset 0 0 2px #000;
+}
+.cx-leds i.g {
+  background: #3ddc4a;
+  box-shadow: 0 0 7px #3ddc4a;
+}
+.cx-leds i.y {
+  background: #ffb300;
+  box-shadow: 0 0 7px #ffb300;
+}
+.cx-leds i.r {
+  background: #ff2d2d;
+  box-shadow: 0 0 7px #ff2d2d;
+}
+.cx-bot {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 16px;
+  margin-top: 18px;
+  align-items: start;
+}
+.cx-grid {
+  display: grid;
+  gap: 10px;
+}
+.cx-load {
+  grid-template-columns: repeat(2, 92px);
+  grid-auto-rows: 94px;
+}
+.cx-mac {
+  grid-template-columns: repeat(4, 92px) 78px 60px;
+  grid-auto-rows: 94px;
+  justify-content: center;
+}
+.cx-num {
+  grid-template-columns: repeat(3, 62px);
+  grid-auto-rows: 68px;
+}
+.cx-dev .cx-k {
+  border: 0;
+  border-radius: 12px;
+  background: #3b3e44;
+  color: #ffffff;
+  box-shadow:
+    0 4px 0 #111,
+    inset 0 1px 0 #ffffff24;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font:
+    800 14.5px/1.05 'Arial',
+    system-ui;
+  text-align: center;
+  padding: 5px;
+  cursor: pointer;
+  -webkit-font-smoothing: antialiased;
+}
+.cx-dev .cx-k:active,
+.cx-dev .cx-k.down {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 #0008;
+}
+.cx-dev .cx-k svg {
+  width: 42px;
+  height: 34px;
+  stroke: #ffffff;
+  fill: none;
+  stroke-width: 2.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.cx-dev .cx-k.dk {
+  background: #35383e;
+  color: #ffffff;
+  box-shadow:
+    0 4px 0 #111,
+    inset 0 1px 0 #ffffff22;
+}
+.cx-dev .cx-k.dk svg {
+  stroke: #ffffff;
+}
+.cx-dev .cx-k.gy {
+  background: #d8dce2;
+  color: #1d2024;
+  box-shadow:
+    0 4px 0 #0008,
+    inset 0 1px 0 #fff;
+}
+.cx-dev .cx-k.gy svg {
+  stroke: #1d2024;
+}
+.cx-dev .cx-k.red {
+  background: #e2342f;
+  color: #fff;
+  font-size: 15px;
+}
+.cx-dev .cx-k.ok {
+  background: #22a447;
+  color: #fff;
+  font-size: 40px;
+}
+.cx-dev .cx-k.ex {
+  background: #35383e;
+  color: #f4f5f7;
+  box-shadow: 0 4px 0 #111;
+}
+.cx-k.ex b {
+  font-size: 22px;
+}
+.cx-num .cx-k {
+  font:
+    800 30px/1 'Arial',
+    system-ui;
+}
+.cx-num .cx-k small {
+  font:
+    800 12px 'Arial',
+    system-ui;
+}
+.cx-num .cx-k.del {
+  color: #e2342f;
+}
+.cx-num .cx-k.ent {
+  color: #22a447;
+}
+.cx-tag {
+  display: block;
+  font:
+    800 9px 'Arial',
+    system-ui;
+  color: #fff;
+  border-radius: 4px;
+  padding: 2px 5px;
+}
+.cx-tag.g {
+  background: #22a447;
+}
+.cx-tag.r {
+  background: #e2342f;
+}
+.cx-dev .cx-panic {
+  position: absolute;
+  left: 50%;
+  margin-left: -38px;
+  bottom: 10px;
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  border: 4px solid #181a1d !important;
+  background: radial-gradient(circle at 35% 30%, #ff5252, #b80000) !important;
+  color: #ffffff !important;
+  font:
+    800 13px 'Arial',
+    system-ui;
+  box-shadow:
+    0 4px 0 #000,
+    0 0 14px rgba(255, 45, 45, 0.45);
+  cursor: pointer;
+}
+.cx-dev .cx-panic:active,
+.cx-dev .cx-panic.hold {
+  box-shadow: 0 0 0 8px #ff2d2d77;
+}
+
+/* The app. */
+.cx-app-keypad {
+  height: 224px;
+  width: 100%;
+  margin: 4px 0 8px;
+  padding: 0 8px;
+  box-sizing: border-box;
+}
+.cx-app-status {
+  font-weight: 700;
+  font-size: 13px;
+}
+.cx-app-status.blocked {
+  color: #ff3b30;
+}
+.cx-app-status.on {
+  color: #34c759;
+}
+.cx-onoff {
+  display: inline-flex;
+  margin-left: auto;
+}
+.cx-onoff.locked {
+  opacity: 0.42;
+  pointer-events: none;
+}
+.cx-input {
+  font: inherit;
+  width: 96px;
+  text-align: right;
+  background: var(--ios-fill, rgba(120, 120, 128, 0.2));
+  border: 1px solid var(--ios-card-border, rgba(255, 255, 255, 0.14));
+  border-radius: 8px;
+  padding: 4px 8px;
+  color: inherit;
+  outline: none;
+  margin-left: auto;
+}
+.cx-log {
+  font-size: 13px;
+  line-height: 1.35;
+}
+.cx-log time {
+  opacity: 0.6;
+  margin-right: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.cx-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.cx-stepper button,
+.cx-remove {
+  border: 0;
+  border-radius: 7px;
+  background: rgba(120, 120, 128, 0.24);
+  color: inherit;
+  font: 600 15px/1 system-ui;
+  min-width: 28px;
+  height: 26px;
+  padding: 0 7px;
+  cursor: pointer;
+}
+.cx-remove {
+  font-size: 12.5px;
+  margin-left: auto;
+  color: #ff3b30;
+}
+.cx-stepper button:disabled,
+.cx-remove:disabled {
+  opacity: 0.35;
+}
+.cx-stepper b {
+  font-variant-numeric: tabular-nums;
+  min-width: 48px;
+  font-size: 13px;
+  text-align: center;
+}
+/* Borderless centered Keypad overlay (both in cab and on foot): only the keypad itself, no dark frame. */
+.handset.is-keypad-only {
+  background: transparent !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  border-radius: 0 !important;
+}
+.bp-keypad-only {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  padding: 10px;
+  box-sizing: border-box;
+}
+.bp-keypad-only .cx-close {
+  background: #e2342f;
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55);
+}
+/* The backpack's window for it: wide, as the device is (a document's is 440 px at most). */
+.bp-doc-stage.is-keypad {
+  width: min(96vw, 1400px);
+  max-width: none;
+  height: min(94vh, 1000px);
+  max-height: 94vh;
+}
+.bp-doc-stage.is-keypad .bp-doc-body {
+  height: calc(100% - 52px);
+  max-height: none;
+  overflow: hidden;
+}

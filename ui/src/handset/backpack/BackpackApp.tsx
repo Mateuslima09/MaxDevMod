@@ -1,8 +1,9 @@
 import { type PointerEvent as ReactPointerEvent, useEffect, useMemo, useState } from 'react'
-import { useLive } from '../../cabin/state/store'
+import { useBackpackOverlay, useLive } from '../../cabin/state/store'
 import { CnhCard } from '../cnh/CnhCard'
 import { CrvCard } from '../cnh/CrvCard'
 import { useCnh } from '../cnh/store'
+import { Keypad } from '../central/Keypad'
 import { DanfePreview } from '../Paper'
 import { BackpackLogoIcon, ItemIcon } from './icons'
 import {
@@ -45,6 +46,7 @@ const WORDS = {
     weight: 'Peso',
     docs: 'Documentos',
     viewDoc: 'Ver',
+    useKeypad: 'Usar teclado',
     moveToCabin: 'Guardar na Cabine',
     moveToBackpack: 'Pegar p/ Mochila',
     close: 'Fechar',
@@ -71,6 +73,7 @@ const WORDS = {
     weight: 'Weight',
     docs: 'Documents',
     viewDoc: 'View',
+    useKeypad: 'Use keypad',
     moveToCabin: 'Store in Cabin',
     moveToBackpack: 'Take to Backpack',
     close: 'Close',
@@ -260,6 +263,21 @@ export function BackpackApp({
 
   const fmtKg = (v: number) => (language === 'pt' ? v.toFixed(1).replace('.', ',') : v.toFixed(1))
 
+  // Tell HandsetApp when the Central keypad is open so it expands & centers even when on foot.
+  useEffect(() => {
+    useBackpackOverlay.setState({ viewingKeypad: viewing === 'tecladoCentral' })
+    return () => useBackpackOverlay.setState({ viewingKeypad: false })
+  }, [viewing])
+
+  // -------------------- BORDERLESS CENTERED KEYPAD VIEW --------------------
+  if (viewing === 'tecladoCentral') {
+    return (
+      <div className="bp-keypad-only">
+        <Keypad onClose={() => setViewing(null)} />
+      </div>
+    )
+  }
+
   // -------------------- FULL-SCREEN DOCUMENT VIEWER MODAL (CNH, CRV, OR NOTA FISCAL) --------------------
   if (viewing) {
     return (
@@ -392,7 +410,7 @@ export function BackpackApp({
                   className="bp-btn is-primary"
                   onClick={() => handleView(activeSelected.id)}
                 >
-                  {t.viewDoc}
+                  {activeSelected.id === 'tecladoCentral' ? t.useKeypad : t.viewDoc}
                 </button>
                 <button
                   type="button"
@@ -542,7 +560,7 @@ export function BackpackApp({
                     className="bp-btn is-primary"
                     onClick={() => handleView(activeSelected.id)}
                   >
-                    {t.viewDoc}
+                    {activeSelected.id === 'tecladoCentral' ? t.useKeypad : t.viewDoc}
                   </button>
                   <button
                     type="button"

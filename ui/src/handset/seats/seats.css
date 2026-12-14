@@ -1,0 +1,23 @@
+/* The Personagem app's camera place on each seat (SeatAdjust.tsx). */
+.handset .seat-adjust-pick {
+  padding: 10px 12px;
+}
+.handset .seat-adjust-step {
+  display: flex;
+  gap: 8px;
+}
+.handset .seat-adjust-step button {
+  min-width: 78px;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 10px;
+  background: var(--ios-fill);
+  color: var(--ios-label);
+  font-size: 14px;
+}
+.handset .seat-adjust-step button:active {
+  background: var(--ios-sep);
+}
+.handset .seat-adjust-reset {
+  color: var(--ios-tint);
+}

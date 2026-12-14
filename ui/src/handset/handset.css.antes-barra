@@ -1,0 +1,7427 @@
+/* The phone in the game (HandsetApp.tsx), as an iPhone (owner 2026-11-03: "everything as on the iPhone"): a phone
+   of the page's size, its corners left transparent so the game shows around them; the plugin draws it over the
+   game's picture. On the player's own phone (handset-remote), the screen alone, as wide as theirs. */
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  background: transparent;
+  overflow: hidden;
+}
+
+/* MAXDEV MOD Light Glassmorphism tokens, dark and light (owner 2026-11-22). */
+.handset {
+  --ios-bg: #0d0f13;
+  --ios-group: rgb(24 27 33 / 0.84);
+  --ios-card-border: rgb(255 255 255 / 0.11);
+  --ios-fill: rgb(255 255 255 / 0.13);
+  --ios-sep: rgb(255 255 255 / 0.09);
+  --ios-label: #f5f7fa;
+  --ios-secondary: rgb(218 222 232 / 0.66);
+  --ios-tint: #e53935;
+  --ios-red: #e53935;
+  --ios-green: #30d158;
+  --ios-material: rgb(22 25 31 / 0.8);
+  --ios-material-edge: rgb(255 255 255 / 0.12);
+  --edge: 12px;
+  --tile-gap: 10px;
+  --panel-radius: 22px;
+  position: fixed;
+  inset: 0;
+  padding: 7px;
+  border-radius: 54px;
+  background: linear-gradient(145deg, #3a3b40, #121216 40%, #26272c);
+  box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / 0.18);
+  font-family:
+    'Inter Variable',
+    -apple-system,
+    system-ui,
+    sans-serif;
+  letter-spacing: -0.01em;
+  user-select: none;
+}
+
+.handset.appearance-light {
+  --ios-bg: #f2f2f7;
+  --ios-group: rgb(255 255 255 / 0.88);
+  --ios-card-border: rgb(20 22 26 / 0.1);
+  --ios-fill: rgb(118 118 128 / 0.14);
+  --ios-sep: rgb(60 60 67 / 0.22);
+  --ios-label: #14161a;
+  --ios-secondary: rgb(60 60 67 / 0.64);
+  --ios-tint: #d32f2f;
+  --ios-red: #d32f2f;
+  --ios-green: #34c759;
+  --ios-material: rgb(255 255 255 / 0.86);
+  --ios-material-edge: rgb(255 255 255 / 0.55);
+}
+
+.handset button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease,
+    transform 120ms ease,
+    opacity 140ms ease;
+}
+
+.handset button:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.handset-screen {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  border-radius: 47px;
+  overflow: hidden;
+  background: var(--ios-bg);
+  color: var(--ios-label);
+}
+
+/* The home screen's wallpapers (Settings): the one chosen, the same in light and dark (owner 2026-11-03: "so it
+   doesn't keep changing"). Their pickers in Settings show them too. */
+.handset-screen.at-home {
+  color: #fff;
+}
+
+/* The wallpaper on a layer of its own, drawn once: a gradient as big as the screen, drawn again with whatever
+   changed over it (the time, the speed) twenty times a second, was more than a phone could. */
+.handset-screen.at-home::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--wallpaper);
+  transform: translateZ(0);
+}
+
+.handset-screen.at-home > :not(.ios-home-indicator) {
+  position: relative;
+}
+
+/* The pickers in Settings show their wallpaper. */
+.ios-wallpaper {
+  background: var(--wallpaper) !important;
+}
+
+.wallpaper-maxdevmod {
+  --wallpaper:
+    url('/maxdevmod-logo.png') center 46% / 84% auto no-repeat,
+    radial-gradient(85% 45% at 50% 46%, rgba(220, 28, 38, 0.34) 0%, rgba(120, 12, 20, 0.14) 45%, transparent 72%),
+    radial-gradient(75% 45% at 15% 10%, rgba(255, 50, 50, 0.22) 0%, transparent 65%),
+    radial-gradient(80% 50% at 88% 92%, rgba(185, 20, 32, 0.26) 0%, transparent 70%),
+    linear-gradient(160deg, #0b0c10 0%, #151118 48%, #09090d 100%);
+}
+
+.wallpaper-aurora {
+  --wallpaper:
+    radial-gradient(90% 55% at 15% 10%, #3a6df0 0%, transparent 70%),
+    radial-gradient(80% 60% at 95% 55%, #a443d8 0%, transparent 70%),
+    radial-gradient(90% 60% at 20% 100%, #e0566e 0%, transparent 70%), #141433;
+}
+
+.wallpaper-ocean {
+  --wallpaper:
+    radial-gradient(90% 60% at 80% 5%, #4fd1ff 0%, transparent 70%),
+    radial-gradient(90% 60% at 10% 60%, #1a73e8 0%, transparent 70%),
+    radial-gradient(90% 60% at 80% 100%, #00b894 0%, transparent 70%), #04213f;
+}
+
+.wallpaper-sunset {
+  --wallpaper:
+    radial-gradient(90% 55% at 20% 5%, #ffb547 0%, transparent 70%),
+    radial-gradient(90% 60% at 90% 45%, #ff5e62 0%, transparent 70%),
+    radial-gradient(90% 60% at 15% 100%, #7b2ff7 0%, transparent 70%), #2a0f2e;
+}
+
+/* On the player's own phone: the screen alone, the status bar in the band its notch leaves. */
+.handset-remote {
+  padding: 0;
+  border-radius: 0;
+  background: #000;
+  box-shadow: none;
+}
+
+.handset-remote .handset-screen {
+  border-radius: 0;
+  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+.handset-remote .ios-island {
+  display: none;
+}
+
+.handset-remote .ios-status {
+  height: max(34px, env(safe-area-inset-top));
+  padding: 0 22px;
+}
+
+/* The status bar: the time, the island, the signal, Wi-Fi, the battery. */
+.ios-status {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 50px;
+  padding: 0 24px 0 34px;
+}
+
+.ios-status-time {
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.ios-island {
+  position: absolute;
+  top: 11px;
+  left: 50%;
+  width: 104px;
+  height: 30px;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: #000;
+}
+
+.ios-status-icons {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ios-status-icons svg {
+  display: block;
+  fill: currentColor;
+}
+
+/* The home indicator: back home from an app (owner 2026-11-19: "a little bigger"; its touch area bigger still). */
+.ios-home-indicator {
+  position: absolute;
+  bottom: 7px;
+  left: 50%;
+  width: 150px;
+  height: 7px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  transform: translateX(-50%);
+  background: currentColor !important;
+  opacity: 0.85;
+  z-index: 3;
+}
+
+/* Its touch area, wider and taller than the bar (the mouse's dot hits it more easily). */
+.ios-home-indicator::before {
+  content: '';
+  position: absolute;
+  inset: -12px -20px -6px;
+}
+
+/* ===== The home screen (Home.tsx): its pages, their dots, the dock. ===== */
+
+.ios-home {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ios-pages {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  touch-action: pan-y;
+}
+
+.ios-track {
+  display: flex;
+  width: 200%;
+  height: 100%;
+  transition: transform 320ms cubic-bezier(0.25, 0.9, 0.3, 1);
+}
+
+.ios-track:active {
+  transition: none;
+}
+
+.ios-page {
+  width: 50%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 6px 20px 0;
+  box-sizing: border-box;
+}
+
+.ios-dots {
+  flex: none;
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 0;
+}
+
+.ios-dots button {
+  width: 7px;
+  height: 7px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.35) !important;
+}
+
+.ios-dots button.on {
+  background: #fff !important;
+}
+
+.ios-dock {
+  flex: none;
+  display: flex;
+  justify-content: space-around;
+  margin: 0 10px 22px;
+  padding: 12px 8px;
+  border-radius: 32px;
+  background: rgb(255 255 255 / 0.18);
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.25);
+}
+
+.ios-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px 0;
+}
+
+.ios-app {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  background: none !important;
+  color: #fff !important;
+}
+
+.ios-app:active .ios-icon {
+  filter: brightness(0.75);
+}
+
+.ios-app-label {
+  font-size: 11.5px;
+  font-weight: 500;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 0.45);
+}
+
+@keyframes ios-home-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ===== Icons (icons.tsx): iOS's rounded square, its gloss, a white glyph. ===== */
+
+.ios-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  border-radius: 13.5px;
+  color: #fff;
+  overflow: hidden;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
+}
+
+.ios-icon::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.22), transparent 55%);
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.2);
+}
+
+.ios-icon svg {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  fill: currentColor;
+}
+
+.ios-icon.small {
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  box-shadow: none;
+}
+
+.ios-icon.small svg {
+  width: 19px;
+  height: 19px;
+}
+
+.ios-icon-maps {
+  background: linear-gradient(160deg, #6ee0a0, #2bb673 45%, #1d8fe3);
+}
+
+.ios-icon-music {
+  background: linear-gradient(180deg, #fb5c74, #fa233b);
+}
+
+.ios-icon-youtubeMusic {
+  background: linear-gradient(180deg, #ff3d3d, #c4001a);
+}
+
+.ios-icon-spotify {
+  background: linear-gradient(180deg, #2a2a2a, #121212);
+  color: #1ed760;
+}
+
+.ios-icon-suspension {
+  background: linear-gradient(180deg, #48484a, #1c1c1e);
+}
+
+.ios-icon-commands {
+  background: linear-gradient(160deg, #5ac8fa, #5856d6 55%, #af52de);
+}
+
+.ios-icon-freight {
+  background: linear-gradient(180deg, #ffcc4d, #ff9500);
+}
+
+.ios-icon-truck {
+  background: linear-gradient(180deg, #4dabf7, #1c7ed6);
+}
+
+.ios-icon-settings {
+  background: linear-gradient(180deg, #a2a2a8, #6e6e73);
+}
+
+/* ===== Widgets: iOS's glass, rounded, on the wallpaper. ===== */
+
+.ios-widget {
+  flex: none;
+  border-radius: 22px;
+  background: var(--ios-material);
+  box-shadow: inset 0 0 0 0.5px var(--ios-material-edge);
+  color: var(--ios-label);
+  overflow: hidden;
+}
+
+.ios-widget-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.ios-widget-small {
+  aspect-ratio: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 14px;
+  box-sizing: border-box;
+}
+
+.ios-widget-kicker {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--ios-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ios-widget-big {
+  font-size: 40px;
+  font-weight: 650;
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+
+.ios-widget-line {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ios-widget-clock .ios-widget-kicker {
+  color: var(--ios-red);
+  text-transform: uppercase;
+}
+
+/* The weather's symbol and its temperature (temperature.ts) side by side. */
+.ios-weather-now {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ios-weather-now .ios-widget-big {
+  font-size: 32px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ios-widget-truck .ios-widget-big {
+  color: var(--ios-tint);
+}
+
+/* What plays: the Dashboard's Now Playing card, as the widget's own (its own backdrop of the cover). */
+.ios-widget-music {
+  display: flex;
+  min-height: 0;
+  background: transparent;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
+.ios-widget-music .widget-slot,
+.ios-widget-music .widget {
+  flex: 1;
+  margin: 0;
+  border-radius: 22px;
+}
+
+.ios-widget-music .widget {
+  padding: 12px 14px;
+  gap: 12px;
+}
+
+.ios-music-big .widget {
+  min-height: 150px;
+}
+
+/* Where the truck is headed. */
+.ios-widget-arrival {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+}
+
+.ios-arrival-flag {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--ios-tint);
+}
+
+.ios-arrival-flag svg {
+  width: 20px;
+  height: 20px;
+  fill: #fff;
+}
+
+.ios-arrival-text {
+  min-width: 0;
+}
+
+.ios-arrival-text > div {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ios-arrival-title {
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.ios-arrival-detail {
+  font-size: 12.5px;
+  font-weight: 550;
+  color: var(--ios-green);
+}
+
+.ios-arrival-detail.late {
+  color: var(--ios-red);
+}
+
+/* The minimap, the second page's widget: as tall as the page leaves it. */
+.ios-widget-map {
+  flex: 1 1 0;
+  min-height: 120px;
+  max-height: 340px;
+}
+
+.ios-widget-map .handset-scaled-page {
+  display: flex;
+}
+
+.ios-widget-map .map-tile {
+  flex: 1;
+  border-radius: 0;
+}
+
+/* ===== An app (HandsetApp.tsx): its navigation bar, its large title, its content. ===== */
+
+.ios-app-screen {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  animation: ios-app-in 280ms cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+@keyframes ios-app-in {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+}
+
+.ios-nav {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: 38px;
+  padding: 0 8px;
+}
+
+.ios-back {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 6px;
+  border: 0;
+  background: none !important;
+  color: var(--ios-tint) !important;
+  font-size: 16px !important;
+}
+
+.ios-back svg {
+  width: 11px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ios-nav-title {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.ios-content {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 0 16px 30px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.ios-large-title {
+  margin: 0 0 -6px 2px;
+  font-size: 32px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+}
+
+/* The cab's own screens (Scaled.tsx), full. */
+.compact .ios-content {
+  gap: 0;
+  padding: 0 0 22px;
+  overflow: hidden;
+}
+
+.handset-scaled {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.handset-scaled-page {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+}
+
+/* The cab's music screens in the phone: a size container, so a tall page (the iPhone's) can stand them up. */
+.handset-cab .handset-scaled-page {
+  container: handset-page / size;
+}
+
+/* YT Music's player standing up on the iPhone (owner 2026-12-09: made for the cab's wide screen, it had the cover
+   beside the song, squeezed, the repeat button cut off): the cover on top, as wide as the page, the song under it. */
+@container handset-page (max-aspect-ratio: 2 / 3) {
+  .handset.shell .ytm-now-main {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
+    gap: clamp(24px, 4cqh, 48px);
+    padding: 8px 6px 18px;
+  }
+
+  .handset.shell .ytm-now-art {
+    align-self: center;
+    width: min(100cqw, 50cqh);
+  }
+
+  .handset.shell .ytm-now-art.video {
+    width: 100cqw;
+  }
+
+  .handset.shell .ytm-now-song {
+    flex: none;
+    gap: clamp(14px, 2.2cqh, 26px);
+  }
+
+  .handset.shell .ytm-now-title {
+    font-size: calc(38px * var(--text-scale, 1));
+    -webkit-line-clamp: 1;
+  }
+
+  .handset.shell .ytm-app .ytm-now-artist {
+    font-size: calc(24px * var(--text-scale, 1));
+  }
+
+  .handset.shell .ytm-app .ytm-controls button.ytm-round {
+    width: 84px;
+    height: 84px;
+  }
+
+  .handset.shell .ytm-app button.ytm-play {
+    flex: none;
+    width: 110px;
+    height: 110px;
+  }
+}
+
+/* ===== Lists (ios.tsx): iOS's grouped, inset rows. ===== */
+
+.ios-section {
+  flex: none;
+}
+
+.ios-section-header {
+  margin: 0 0 6px 16px;
+  font-size: 12.5px;
+  font-weight: 500;
+  text-transform: uppercase;
+  color: var(--ios-secondary);
+}
+
+.ios-section-footer {
+  margin: 6px 16px 0;
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--ios-secondary);
+}
+
+.ios-list {
+  border-radius: 16px;
+  background: var(--ios-group);
+  border: 1px solid var(--ios-card-border);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.05),
+    0 4px 14px rgb(0 0 0 / 0.22);
+  overflow: hidden;
+}
+
+.ios-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 46px;
+  padding: 6px 14px;
+  border: 0;
+  box-sizing: border-box;
+  background: none;
+  text-align: left;
+  font-size: 15.5px;
+}
+
+/* The separator: from the text on, as iOS's. */
+.ios-row + .ios-row::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 14px;
+  right: 0;
+  height: 0.5px;
+  background: var(--ios-sep);
+}
+
+.ios-row:has(.ios-row-icon, .ios-icon) + .ios-row::before,
+.ios-row + .ios-row:has(.ios-row-icon, .ios-icon)::before {
+  left: 56px;
+}
+
+.ios-row-button:active {
+  background: var(--ios-fill) !important;
+}
+
+.ios-row-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ios-row-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ios-row-detail {
+  font-size: 12.5px;
+  color: var(--ios-secondary);
+}
+
+.ios-row-value {
+  flex: none;
+  color: var(--ios-secondary);
+}
+
+.ios-row-value.late {
+  color: var(--ios-red);
+  font-weight: 600;
+}
+
+.ios-row-wrap {
+  display: block;
+  padding: 4px 0;
+  white-space: normal;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.ios-row-action {
+  justify-content: center;
+  color: var(--ios-tint) !important;
+  font-weight: 500;
+}
+
+.ios-row-action:active {
+  background: var(--ios-fill) !important;
+}
+
+.ios-chevron {
+  flex: none;
+  width: 8px;
+  height: 14px;
+  fill: none;
+  stroke: var(--ios-secondary);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.7;
+}
+
+.ios-row-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  color: #fff;
+}
+
+.ios-row-icon svg {
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
+}
+
+/* A row's own control: the segmented, the volume. */
+.ios-segmented {
+  flex: none;
+  display: flex;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--ios-fill);
+  border: 1px solid var(--ios-card-border);
+}
+
+.ios-segmented button {
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  font-size: 13px !important;
+  font-weight: 500;
+}
+
+/* Full-width multi-option segmented controls (e.g. Dirt Intensity, Suspension delays) fit cleanly without clipping on phone width. */
+.ios-row-label:has(.ios-segmented) {
+  overflow: visible;
+}
+
+.ios-row-label > .ios-segmented,
+.ios-row-label > div > .ios-segmented {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.ios-row-label > .ios-segmented button,
+.ios-row-label > div > .ios-segmented button {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 5px 4px;
+  font-size: 11px !important;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.ios-segmented button:active {
+  transform: scale(0.96);
+}
+
+.ios-segmented button.on {
+  background: var(--ios-tint) !important;
+  color: #fff !important;
+  font-weight: 650;
+  box-shadow: 0 2px 8px rgb(229 57 53 / 0.32);
+}
+
+.appearance-light .ios-segmented button.on {
+  background: var(--ios-tint) !important;
+  color: #fff !important;
+}
+
+.handset .phone-volume {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  color: var(--ios-secondary);
+}
+
+.handset .phone-volume input {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--ios-tint);
+}
+
+/* A big headline over an app's lists: the cargo and its pay, the truck's speed. */
+.ios-hero {
+  flex: none;
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--ios-group);
+  text-align: center;
+}
+
+.ios-hero-kicker {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ios-secondary);
+}
+
+.ios-hero-title {
+  margin-top: 4px;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.ios-hero-value {
+  margin-top: 6px;
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--ios-green);
+}
+
+.ios-hero-speed {
+  margin: 4px 0;
+  font-size: 64px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.04em;
+}
+
+.ios-hero-speed span {
+  margin-left: 6px;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--ios-secondary);
+}
+
+.ios-empty {
+  margin: auto;
+  font-size: 16px;
+  color: var(--ios-secondary);
+}
+
+/* ===== The truck's commands (CommandsApp.tsx): Control Center tiles, held as long as they're pressed. ===== */
+
+.handset-commands {
+  flex: none;
+}
+
+.handset-commands .handset-kicker {
+  margin: 0 0 6px 16px;
+  font-size: 12.5px;
+  font-weight: 500;
+  text-transform: uppercase;
+  color: var(--ios-secondary);
+}
+
+.handset-commands.tone-blue {
+  --tone: #0a84ff;
+}
+
+.handset-commands.tone-green {
+  --tone: #30d158;
+}
+
+.handset-commands.tone-orange {
+  --tone: #ff9f0a;
+}
+
+.handset-command-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.handset .handset-command {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 54px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--ios-group);
+  color: var(--ios-label);
+  font-size: 13px !important;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: left;
+  touch-action: none;
+  -webkit-touch-callout: none;
+  transition:
+    background 120ms ease,
+    transform 120ms ease;
+}
+
+.handset .handset-command.wide {
+  grid-column: span 2;
+  justify-content: center;
+}
+
+.handset .handset-command:active {
+  background: var(--tone);
+  color: #fff;
+  transform: scale(0.96);
+}
+
+.handset-command-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--tone);
+  color: #fff;
+}
+
+.handset .handset-command:active .handset-command-icon {
+  background: rgb(255 255 255 / 0.25);
+}
+
+.handset-command-icon svg {
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
+}
+
+.handset-command-label {
+  min-width: 0;
+}
+
+.ios-row-off {
+  color: var(--ios-secondary);
+}
+
+/* A choice as wide as its row. */
+.ios-row-label .ios-segmented {
+  display: flex;
+  gap: 2px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.ios-row-label .ios-segmented button {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 5px 4px;
+  font-size: 12px !important;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The real icons (the cab's): the image is the whole icon, its own colours and gloss. */
+.ios-icon-real {
+  background: none;
+}
+
+.ios-icon-real::after {
+  display: none;
+}
+
+.ios-icon-real img {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* Settings: the wallpapers to choose from, each a little phone of it. */
+.ios-wallpapers {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+  padding: 12px;
+}
+
+.handset.is-ipad .ios-wallpapers {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.handset .ios-wallpaper {
+  position: relative;
+  aspect-ratio: 9 / 16;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 14px;
+  outline: 0.5px solid rgb(127 127 127 / 0.35);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.handset .ios-wallpaper.on {
+  border-color: var(--ios-tint);
+  outline-color: transparent;
+}
+
+.ios-wallpaper span {
+  margin-bottom: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.35);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.handset .ios-tone-row {
+  width: 100%;
+  justify-content: space-between;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.handset .ios-tone-row.on {
+  font-weight: 600;
+}
+
+.ios-tone-check {
+  color: var(--ios-tint);
+  font-weight: 700;
+  font-size: 16px;
+}
+
+/* ===== Nupay (NupayApp.tsx): the bank's purple head, its totals, the history by day. ===== */
+
+.ios-icon-nupay {
+  background: linear-gradient(180deg, #9a33e6, #6a0dad);
+}
+
+.ios-content-nupay {
+  padding-top: 0;
+}
+
+.nupay {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.nupay-head {
+  margin: 0 -16px;
+  padding: 14px 20px 20px;
+  background: linear-gradient(160deg, #8a19d6, #5c0a99);
+  color: #fff;
+  border-bottom: 1px solid rgb(255 255 255 / 0.12);
+}
+
+.nupay-tabs {
+  display: flex;
+}
+
+.nupay-tabs .ios-segmented {
+  width: 100%;
+  box-sizing: border-box;
+  gap: 4px;
+}
+
+.nupay-tabs .ios-segmented button {
+  flex: 1 1 0;
+  padding: 7px 10px;
+  font-size: 13.5px !important;
+}
+
+.nupay-section {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.nupay-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.nupay-hello {
+  font-size: 14px;
+  font-weight: 600;
+  opacity: 0.85;
+}
+
+.handset .nupay-balance {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #fff;
+}
+
+.nupay-balance-value {
+  font-size: 30px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+}
+
+.nupay-balance svg {
+  width: 22px;
+  height: 22px;
+  fill: currentColor;
+  opacity: 0.8;
+}
+
+.nupay-note {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  opacity: 0.85;
+}
+
+.nupay-summary {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 0;
+}
+
+.nupay-total {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--ios-group);
+  border: 1px solid var(--ios-card-border);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.18);
+}
+
+.nupay-total span {
+  font-size: 12px;
+  color: var(--ios-secondary);
+}
+
+.nupay-total strong {
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.nupay-total.in strong {
+  color: var(--ios-green);
+}
+
+.nupay-total.out strong {
+  color: var(--ios-red);
+}
+
+.nupay-pending {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: rgb(48 209 88 / 0.14);
+  border: 1px solid rgb(48 209 88 / 0.35);
+}
+
+.nupay-pending-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.nupay-pending-info strong {
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--ios-green);
+}
+
+.nupay-pending-info span {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--ios-label);
+  opacity: 0.86;
+}
+
+.handset .nupay-pending-cancel {
+  flex: none;
+  padding: 6px 11px;
+  border: 1px solid rgb(229 57 53 / 0.45);
+  border-radius: 999px;
+  background: rgb(229 57 53 / 0.16);
+  color: var(--ios-red);
+  font-size: 12.5px !important;
+  font-weight: 650;
+}
+
+.nupay-loan-card {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 7px;
+  padding: 12px 14px;
+}
+
+.nupay-loan-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.nupay-loan-rate {
+  font-size: 12.5px;
+  color: var(--ios-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.nupay-loan-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--ios-fill);
+  overflow: hidden;
+}
+
+.nupay-loan-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #9a33e6, var(--ios-tint));
+}
+
+.nupay-offer {
+  min-height: 58px;
+  padding: 10px 14px;
+}
+
+.nupay-offer.selected {
+  background: rgb(48 209 88 / 0.12) !important;
+}
+
+.nupay-offer-pill {
+  flex: none;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgb(229 57 53 / 0.16);
+  border: 1px solid rgb(229 57 53 / 0.35);
+  color: var(--ios-tint);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.nupay-offer-pill.selected {
+  background: var(--ios-green);
+  border-color: var(--ios-green);
+  color: #09130c;
+}
+
+.nupay-title {
+  margin: 0 0 0 2px;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+/* The history's title, and beside it its "Clear" (NupayApp.tsx), asked once more before it goes. */
+.nupay-history-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.handset .nupay-clear {
+  padding: 4px 2px;
+  border: 0;
+  background: none;
+  color: var(--ios-red);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.nupay-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 10px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--ios-material);
+  box-shadow: inset 0 0 0 1px var(--ios-material-edge);
+}
+
+.nupay-confirm p {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+}
+
+.nupay-confirm span {
+  font-size: 13px;
+  opacity: 0.7;
+}
+
+.nupay-confirm-buttons {
+  display: flex;
+  gap: 10px;
+}
+
+.handset .nupay-confirm-buttons button {
+  flex: 1;
+  padding: 10px;
+  border: 0;
+  border-radius: 12px;
+  background: rgb(127 127 127 / 0.2);
+  color: inherit;
+  font-weight: 600;
+}
+
+.handset .nupay-confirm-buttons button.danger {
+  background: var(--ios-red);
+  color: #fff;
+}
+
+.nupay-day h3 {
+  margin: 0 0 6px 16px;
+  font-size: 12.5px;
+  font-weight: 500;
+  text-transform: uppercase;
+  color: var(--ios-secondary);
+}
+
+.nupay-row {
+  min-height: 56px;
+}
+
+.nupay-kind {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--ios-fill);
+  color: var(--ios-label);
+}
+
+.nupay-kind svg {
+  width: 19px;
+  height: 19px;
+  fill: currentColor;
+}
+
+.nupay-kind-delivered {
+  background: rgb(48 209 88 / 0.18);
+  color: var(--ios-green);
+}
+
+.nupay-kind-fined,
+.nupay-kind-cancelled {
+  background: rgb(255 69 58 / 0.16);
+  color: var(--ios-red);
+}
+
+.nupay-kind-other {
+  background: rgb(138 25 214 / 0.18);
+  color: #a64de8;
+}
+
+.nupay-amount {
+  flex: none;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.nupay-amount.in {
+  color: var(--ios-green);
+}
+
+.nupay-empty,
+.nupay-foot {
+  margin: 0 8px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--ios-secondary);
+}
+
+.nupay-row + .nupay-row::before {
+  left: 62px;
+}
+
+/* Services (ServicesApp.tsx): its two buttons, larger. */
+/* The Central's terminal (icons.tsx) on its graphite, as the device's body. */
+.ios-icon-phone {
+  background: linear-gradient(180deg, #65e27a 0%, #2fbf4f 100%);
+}
+
+.ios-icon-central {
+  background: linear-gradient(160deg, #474a51 0%, #2b2d31 55%, #18191c 100%);
+}
+
+.ios-icon-services {
+  background: linear-gradient(180deg, #ffb340, #ff7a00);
+}
+
+.handset .handset-services .handset-command {
+  min-height: 76px;
+  font-size: 16px !important;
+}
+
+.handset-services .handset-command-icon {
+  width: 44px;
+  height: 44px;
+}
+
+.handset-services .handset-command-icon svg {
+  width: 24px;
+  height: 24px;
+}
+
+/* No blur behind anything in the phone (owner 2026-11-03: "it stutters a lot, and goes black"): a phone's browser
+   redraws a blurred backdrop at every change under it, and Android's Chrome draws it black or half-done while
+   going full screen; the cab's glass too (its music widgets). Its glass is a plain tint here. */
+.handset *,
+.handset *::before,
+.handset *::after {
+  backdrop-filter: none !important;
+}
+
+.handset .ios-widget-music .widget {
+  background-color: var(--ios-material);
+}
+
+/* On the player's own phone, the map's card on the second page: it opens Maps. */
+.handset .ios-map-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 0;
+  color: var(--ios-label);
+}
+
+/* Adjust Screen's settings (ScreenFitList.tsx): a value between a minus and a plus, round and tinted. */
+.ios-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ios-stepper button {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: none;
+  background: var(--ios-fill);
+  color: var(--ios-tint);
+  font-size: 18px;
+  line-height: 1;
+  font-family: inherit;
+}
+
+.ios-stepper button:disabled {
+  color: var(--ios-secondary);
+  opacity: 0.5;
+}
+
+.ios-stepper-value {
+  min-width: 44px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.ios-row-action:disabled {
+  color: var(--ios-secondary) !important;
+}
+
+/* The Personagem app (CharacterApp.tsx): its icon, and each person's picture to tap, the chosen one ringed. */
+.ios-icon-character {
+  background: linear-gradient(180deg, #34c3ff, #0a7cff);
+}
+
+.handset-people {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding: 6px 14px 0;
+}
+
+.handset.is-ipad .handset-people {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  padding: 8px 18px 0;
+}
+
+.handset-person {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px 8px 11px;
+  border: 1px solid var(--ios-card-border);
+  border-radius: 18px;
+  background: var(--ios-group);
+  color: inherit;
+  font: inherit;
+  overflow: hidden;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.handset-person:active {
+  transform: scale(0.97);
+}
+
+.handset-person[data-chosen] {
+  border-color: var(--ios-tint);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--ios-tint) 16%, var(--ios-group)), var(--ios-group));
+  box-shadow:
+    inset 0 0 0 1px var(--ios-tint),
+    0 8px 20px -12px color-mix(in srgb, var(--ios-tint) 85%, transparent);
+}
+
+.handset-person-check {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--ios-tint);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
+.handset-person-stage {
+  width: 100%;
+  height: 104px;
+  border-radius: 12px;
+  background: radial-gradient(
+    ellipse 68% 74% at 50% 54%,
+    rgba(255, 255, 255, 0.11) 0%,
+    rgba(255, 255, 255, 0.025) 60%,
+    transparent 100%
+  );
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.handset.appearance-light .handset-person-stage {
+  background: radial-gradient(
+    ellipse 68% 74% at 50% 54%,
+    rgba(0, 0, 0, 0.06) 0%,
+    rgba(0, 0, 0, 0.015) 60%,
+    transparent 100%
+  );
+}
+
+.handset.is-ipad .handset-person-stage {
+  height: 132px;
+}
+
+.handset-person-stage img {
+  height: 132%;
+  width: auto;
+  max-width: none;
+  object-fit: contain;
+  transform: translateY(-5%);
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.42));
+  pointer-events: none;
+}
+
+.handset-person-name {
+  display: block;
+  width: 100%;
+  text-align: center;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.handset-people-note {
+  margin: 12px 14px 18px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--ios-group);
+  border: 1px solid var(--ios-card-border);
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--ios-secondary);
+  text-align: center;
+}
+
+/* ===== TikTok App (TikTokApp.tsx) ===== */
+
+.ios-icon-tiktok {
+  background: #010101;
+  color: #ffffff;
+}
+
+.ios-icon-tiktok svg {
+  filter: drop-shadow(-1.5px -1.5px 0 #25f4ee) drop-shadow(1.5px 1.5px 0 #fe2c55);
+}
+
+/* TikTok's own site shows under the phone's page (crates/host tiktok.rs), through the app: the phone's back and
+   the screen are left open there, the phone's edge drawn as a ring around it. */
+.handset.on-tiktok {
+  background: none;
+  box-shadow:
+    inset 0 0 0 1.5px rgb(255 255 255 / 0.18),
+    inset 0 0 0 7px #1b1c20;
+}
+
+.handset-screen.on-tiktok {
+  background: transparent;
+  color: #fff;
+}
+
+.handset-screen.on-tiktok .ios-status {
+  background: #000;
+}
+
+/* No growing in: where the app is cut open is told to the host as it's laid out. */
+.ios-app-screen.is-tiktok {
+  animation: none;
+}
+
+.ios-content-tiktok {
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.tiktok-app {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  color: #fff;
+}
+
+.tiktok-hole {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.tiktok-cover {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  background: #000;
+  font-size: 14px;
+  color: rgb(255 255 255 / 0.7);
+}
+
+.tiktok-spinner {
+  width: 26px;
+  height: 26px;
+  border: 3px solid rgb(255 255 255 / 0.2);
+  border-top-color: #fe2c55;
+  border-radius: 50%;
+  animation: tiktok-spin 0.9s linear infinite;
+}
+
+@keyframes tiktok-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.tiktok-note {
+  flex: none;
+  margin: 0;
+  padding: 6px 12px;
+  background: #121212;
+  font-size: 11.5px;
+  line-height: 1.25;
+  text-align: center;
+  color: rgb(255 255 255 / 0.75);
+}
+
+.tiktok-note.live {
+  color: #fff;
+}
+
+.tiktok-note.live::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: #fe2c55;
+  animation: tiktok-live 1.4s ease-in-out infinite;
+}
+
+@keyframes tiktok-live {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* The app's own tabs: TikTok's pages. Room under them for the home indicator. */
+.tiktok-tabs {
+  flex: none;
+  display: flex;
+  padding: 5px 4px 20px;
+  background: #000;
+  border-top: 1px solid rgb(255 255 255 / 0.12);
+}
+
+.handset .tiktok-tab {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 0;
+  border: 0;
+  background: none;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: rgb(255 255 255 / 0.55) !important;
+}
+
+.tiktok-tab svg {
+  width: 21px;
+  height: 21px;
+  fill: currentColor;
+}
+
+.tiktok-tab span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tiktok-tab.on,
+.tiktok-tab:active {
+  color: #fff !important;
+}
+
+.tiktok-remote {
+  margin: 24px 6px 0;
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--ios-secondary);
+}
+
+/* ===== Notifications (notifications.tsx) ===== */
+
+/* A banner under the status bar, as iOS's. With the phone put away only its top shows for it (the plugin's
+   handset.rs: a fifth of the phone), so it keeps within that. */
+.ios-banner {
+  position: absolute;
+  top: 46px;
+  left: 8px;
+  right: 8px;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 56px;
+  padding: 9px 12px;
+  border-radius: 20px;
+  background: rgb(38 38 44 / 0.94);
+  box-shadow:
+    0 8px 24px rgb(0 0 0 / 0.45),
+    inset 0 0 0 1px rgb(255 255 255 / 0.1);
+  color: #fff;
+  animation: ios-banner-in 420ms cubic-bezier(0.2, 1.2, 0.3, 1);
+  pointer-events: none;
+}
+
+.handset.appearance-light .ios-banner {
+  background: rgb(250 250 252 / 0.96);
+  box-shadow:
+    0 8px 24px rgb(0 0 0 / 0.25),
+    inset 0 0 0 1px rgb(0 0 0 / 0.06);
+  color: #000;
+}
+
+.ios-banner.leaving {
+  animation: ios-banner-out 320ms ease-in forwards;
+}
+
+@keyframes ios-banner-in {
+  from {
+    opacity: 0;
+    transform: translateY(-70px) scale(0.94);
+  }
+}
+
+@keyframes ios-banner-out {
+  to {
+    opacity: 0;
+    transform: translateY(-40px) scale(0.96);
+  }
+}
+
+.ios-banner-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+}
+
+.ios-banner-icon svg {
+  width: 21px;
+  height: 21px;
+  fill: currentColor;
+}
+
+.ios-banner-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.ios-banner-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12.5px;
+}
+
+.ios-banner-head i {
+  font-style: normal;
+  opacity: 0.55;
+}
+
+.ios-banner-body {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 13.5px;
+  line-height: 1.22;
+  overflow-wrap: anywhere;
+}
+
+.ios-banner-gift .ios-banner-body,
+.ios-banner-delivered .ios-banner-body,
+.ios-banner-warning .ios-banner-body {
+  font-weight: 650;
+}
+
+/* The game's notifications: the app's own icon (Nupay's, the truck's, the jobs'), banner-sized. */
+.ios-banner-app {
+  flex: none;
+  display: grid;
+  place-items: center;
+}
+
+.ios-banner-app .ios-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+}
+
+.ios-banner-app .ios-icon svg {
+  width: 21px;
+  height: 21px;
+}
+
+/* ===== The cargo's paper (Paper.tsx) ===== */
+
+/* In place of the phone, in its frame: a sheet of paper, shown large in the middle of the game's screen (the
+   plugin's handset.rs) and used with the mouse. */
+/* The fifth wheel's lock to pull (FifthWheel.tsx), in the paper's place. */
+.fifth-wheel {
+  position: relative;
+  width: min(92vw, 720px);
+  margin: auto;
+  padding: 18px 20px 20px;
+  border-radius: 22px;
+  background: linear-gradient(180deg, #1d1f23, #121316);
+  box-shadow: 0 24px 60px rgb(0 0 0 / 0.55);
+  color: #f2f2f7;
+  user-select: none;
+}
+
+.fifth-wheel h1 {
+  margin: 0 0 6px;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.fifth-wheel-drawing {
+  display: block;
+  width: 100%;
+  height: auto;
+  touch-action: none;
+}
+
+.fifth-wheel-handle {
+  cursor: grab;
+}
+
+.fifth-wheel-handle.released {
+  cursor: default;
+}
+
+.fifth-wheel-hint {
+  margin: 8px 0 0;
+  font-size: 14px;
+  text-align: center;
+  color: rgb(235 235 245 / 0.75);
+}
+
+.fifth-wheel-hint.released {
+  color: #30d158;
+  font-weight: 600;
+}
+
+.handset.is-paper {
+  padding: 8px;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.paper {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 16px 14px 12px;
+  border-radius: 5px;
+  background:
+    repeating-linear-gradient(0deg, rgb(0 0 0 / 0.012) 0 1px, transparent 1px 3px),
+    linear-gradient(180deg, #fdfcf7, #f4f1e6);
+  box-shadow:
+    0 6px 22px rgb(0 0 0 / 0.5),
+    inset 0 0 0 1px rgb(0 0 0 / 0.12);
+  color: #1c1c1c;
+  font-size: 11px;
+  letter-spacing: 0;
+  animation: paper-in 320ms cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+@keyframes paper-in {
+  from {
+    opacity: 0;
+    transform: translateY(26px) rotate(-1.5deg);
+  }
+}
+
+.handset .paper-close {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  font-size: 20px;
+  line-height: 1;
+  color: #6b6b6b;
+}
+
+.paper-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 22px 8px 0;
+  border-bottom: 2px solid #1c1c1c;
+}
+
+.paper-head h1 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.paper-head p {
+  margin: 2px 0 0;
+  font-size: 8.5px;
+  line-height: 1.2;
+  color: #555;
+}
+
+.paper-head dl {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 1px 6px;
+  margin: 0;
+  font-size: 9px;
+  align-content: start;
+}
+
+.paper-head dt {
+  color: #666;
+}
+
+.paper-head dd {
+  margin: 0;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.paper-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border: 1px solid #444;
+  border-width: 1px 0 0 1px;
+}
+
+.paper-field {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  padding: 4px 6px 5px;
+  border: 1px solid #444;
+  border-width: 0 1px 1px 0;
+}
+
+.paper-field.wide {
+  grid-column: 1 / -1;
+}
+
+.paper-field small {
+  font-size: 7.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #666;
+}
+
+.paper-field b {
+  font-size: 12px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.paper-field span {
+  font-size: 10px;
+  color: #444;
+}
+
+.paper-sign {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 3px;
+}
+
+.paper-pad {
+  position: relative;
+  flex: 1;
+  min-height: 96px;
+  display: flex;
+  flex-direction: column;
+}
+
+.paper-pad canvas {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  border: 1px dashed #8a8a8a;
+  border-radius: 4px;
+  background: rgb(255 255 255 / 0.6);
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.paper-pad-hint {
+  position: absolute;
+  top: 38%;
+  left: 0;
+  right: 0;
+  font-size: 11px;
+  text-align: center;
+  color: #999;
+  pointer-events: none;
+}
+
+.paper-pad-buttons {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.paper-line {
+  margin: 0;
+  padding-top: 3px;
+  border-top: 1px solid #1c1c1c;
+  font-size: 8.5px;
+  text-align: center;
+  color: #444;
+}
+
+.paper-declares {
+  margin: 0 0 auto;
+  font-size: 11px;
+  line-height: 1.3;
+}
+
+.paper-signatures {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.paper-kept {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  height: 62px;
+}
+
+.paper-kept img {
+  max-width: 100%;
+  max-height: 100%;
+}
+
+.paper-recipient {
+  width: 100%;
+  height: 100%;
+}
+
+.paper-recipient path {
+  fill: none;
+  stroke: #1d1d1d;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: paper-signing 1.6s ease-in-out forwards;
+}
+
+@keyframes paper-signing {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* The stamp, come down askew: red ink, not quite even. */
+.paper-stamp {
+  position: absolute;
+  right: 10px;
+  bottom: 34px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 6px 12px 5px;
+  border: 2.5px solid #c21d2b;
+  border-radius: 8px;
+  color: #c21d2b;
+  opacity: 0.86;
+  transform: rotate(-11deg);
+  animation: paper-stamped 260ms cubic-bezier(0.2, 1.4, 0.4, 1);
+  pointer-events: none;
+}
+
+.paper-stamp b {
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  line-height: 1.05;
+}
+
+.paper-stamp span {
+  font-size: 7.5px;
+  font-weight: 600;
+}
+
+@keyframes paper-stamped {
+  from {
+    opacity: 0;
+    transform: rotate(-11deg) scale(1.9);
+  }
+}
+
+.paper-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 34px;
+}
+
+.paper-foot p {
+  margin: 0;
+  font-size: 9.5px;
+  line-height: 1.25;
+  text-align: center;
+  color: #444;
+}
+
+.handset .paper-button {
+  flex: 1;
+  padding: 8px 10px;
+  border: 1px solid #555;
+  border-radius: 7px;
+  background: #fff;
+  font-size: 12px;
+  font-weight: 650;
+  color: #1c1c1c;
+}
+
+.handset .paper-button.main {
+  border-color: #1f6f3d;
+  background: #1f8f4a;
+  color: #fff;
+}
+
+.handset .paper-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* The home screen's other page by a tap (Home.tsx), in the corners of the dots' row. */
+.ios-dots {
+  position: relative;
+}
+
+.handset .ios-page-arrow {
+  position: absolute;
+  top: 50%;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  transform: translateY(-50%);
+  background: rgb(255 255 255 / 0.18) !important;
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.3);
+  color: #fff;
+}
+
+.ios-page-arrow.left {
+  left: 18px;
+}
+
+.ios-page-arrow.right {
+  right: 18px;
+}
+
+.ios-page-arrow svg {
+  width: 9px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.handset .ios-page-arrow:disabled {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* The ignition's buttons (CommandsApp.tsx). */
+.handset-commands.tone-red {
+  --tone: #ff453a;
+}
+
+/* The fuel's bill, paid on Nupay at the pump's attendant (FuelBill.tsx): large, in place of the phone. */
+.fuel-bill {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 22px;
+  background: #f4f2f7;
+  box-shadow: 0 6px 22px rgb(0 0 0 / 0.5);
+  color: #1d1b20;
+  animation: paper-in 320ms cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+.fuel-bill-head {
+  padding: 18px 20px 24px;
+  background: linear-gradient(180deg, #8a19d6, #6a0dad);
+  color: #fff;
+}
+
+.fuel-bill-app {
+  font-size: 15px;
+  font-weight: 750;
+  letter-spacing: -0.01em;
+}
+
+.fuel-bill-head p {
+  margin: 18px 0 2px;
+  font-size: 13px;
+  opacity: 0.85;
+}
+
+.fuel-bill-total {
+  display: block;
+  font-size: 32px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+}
+
+.handset .fuel-bill-close {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.18);
+  color: #fff;
+  font-size: 20px;
+  line-height: 1;
+}
+
+.fuel-bill-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 18px 14px;
+}
+
+.fuel-bill-station {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.fuel-bill-station svg {
+  width: 40px;
+  height: 40px;
+  padding: 9px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: #ece3f6;
+  fill: #6a0dad;
+}
+
+.fuel-bill-station b {
+  display: block;
+  font-size: 15px;
+}
+
+.fuel-bill-station span {
+  font-size: 13px;
+  color: #6b6670;
+}
+
+.fuel-bill-rows {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px 12px;
+  margin: 0;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: #fff;
+  font-size: 14px;
+}
+
+.fuel-bill-rows dt {
+  color: #6b6670;
+}
+
+.fuel-bill-rows dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.fuel-bill-rows dd.strong {
+  font-weight: 800;
+}
+
+.handset .fuel-bill-pay {
+  margin-top: auto;
+  padding: 14px;
+  border: 0;
+  border-radius: 999px;
+  background: #820ad1;
+  color: #fff;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.fuel-bill-paid {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: auto;
+  padding: 12px;
+  border-radius: 999px;
+  background: #e5f6ea;
+  color: #127a36;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.fuel-bill-paid svg {
+  width: 22px;
+  height: 22px;
+  fill: currentColor;
+}
+
+.fuel-bill-note {
+  margin: 0;
+  text-align: center;
+  font-size: 12px;
+  color: #6b6670;
+}
+
+/* ===== The Suspensão app (SuspensionApp.tsx, owner 2026-11-18): the rig from the side on its air springs. ===== */
+
+.susp {
+  --susp-cab-top: #ff6a3d;
+  --susp-cab-bottom: #d4301c;
+  --susp-box-top: #3a3f4b;
+  --susp-box-bottom: #22262e;
+  --susp-up: #30d158;
+  --susp-down: #ff9f0a;
+  --susp-accent: #0a84ff;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-bottom: 18px;
+}
+
+.susp-hero {
+  position: relative;
+  padding: 14px 12px 6px;
+  border-radius: 24px;
+  background:
+    radial-gradient(120% 80% at 50% 0%, rgb(10 132 255 / 0.22), transparent 70%),
+    linear-gradient(180deg, #14171d, #0b0d11);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.06);
+  overflow: hidden;
+}
+
+.susp-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 0 4px 6px;
+  color: #fff;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.susp-status {
+  font-size: 12px;
+  font-weight: 600;
+  color: rgb(235 235 245 / 0.6);
+  transition: color 200ms ease;
+}
+
+.susp-status.up {
+  color: var(--susp-up);
+}
+
+.susp-status.down {
+  color: var(--susp-down);
+}
+
+.susp-status.off {
+  color: #ff453a;
+}
+
+/* The engine off (SuspensionApp.tsx): why nothing moves; shaken at a press. */
+.susp-engine-off {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgb(255 69 58 / 0.16);
+  box-shadow: inset 0 0 0 1px rgb(255 69 58 / 0.45);
+  color: rgb(255 255 255 / 0.92);
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+
+.susp-engine-off svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  fill: #ff453a;
+}
+
+.susp-engine-off strong {
+  display: block;
+  font-size: 13.5px;
+  margin-bottom: 2px;
+}
+
+.susp-engine-off.nudged {
+  animation: susp-nudge 420ms ease;
+}
+
+@keyframes susp-nudge {
+  0%,
+  100% {
+    translate: 0;
+  }
+  20%,
+  60% {
+    translate: -6px;
+  }
+  40%,
+  80% {
+    translate: 6px;
+  }
+}
+
+/* The controls with the engine off: still pressable (the notice says why), dimmed. */
+.susp.engine-off .susp-pad,
+.susp.engine-off .susp-presets {
+  opacity: 0.45;
+}
+
+.susp-unknown {
+  position: absolute;
+  inset: auto 12px 10px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgb(0 0 0 / 0.55);
+  color: rgb(235 235 245 / 0.8);
+  font-size: 11.5px;
+  text-align: center;
+}
+
+.susp-rig {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.susp-ground {
+  stroke: rgb(255 255 255 / 0.25);
+  stroke-width: 1.5;
+}
+
+.susp-road {
+  stroke: rgb(255 255 255 / 0.12);
+  stroke-width: 2;
+  stroke-dasharray: 14 12;
+  animation: susp-road 2.4s linear infinite;
+}
+
+@keyframes susp-road {
+  to {
+    stroke-dashoffset: -26;
+  }
+}
+
+.susp-chassis {
+  stroke: #8e8e93;
+  stroke-width: 6;
+  stroke-linecap: round;
+}
+
+.susp-hitch {
+  fill: #636366;
+}
+
+.susp-cab {
+  stroke: rgb(0 0 0 / 0.35);
+  stroke-width: 1;
+}
+
+.susp-window {
+  fill: rgb(120 180 255 / 0.55);
+}
+
+.susp-light {
+  fill: #ffd60a;
+  filter: drop-shadow(0 0 3px #ffd60a);
+}
+
+.susp-grille {
+  fill: rgb(0 0 0 / 0.4);
+}
+
+.susp-box {
+  stroke: rgb(255 255 255 / 0.12);
+  stroke-width: 1;
+}
+
+.susp-trailer {
+  opacity: 0.85;
+  transition: opacity 250ms ease;
+}
+
+.susp-trailer.focus {
+  opacity: 1;
+}
+
+.susp-wheel circle:first-child {
+  fill: #1c1c1e;
+  stroke: #3a3a3c;
+  stroke-width: 3;
+}
+
+.susp-wheel .susp-rim {
+  fill: #8e8e93;
+}
+
+.susp-wheel.faint {
+  opacity: 0.35;
+}
+
+.susp-bellows path {
+  fill: #2c2c2e;
+  stroke: #5a5a5e;
+  stroke-width: 1;
+  transition:
+    fill 200ms ease,
+    stroke 200ms ease;
+}
+
+.susp-bellows.focus path {
+  stroke: var(--susp-accent);
+}
+
+.susp-bellows.air-up path {
+  fill: rgb(48 209 88 / 0.35);
+  stroke: var(--susp-up);
+}
+
+.susp-bellows.air-down path {
+  fill: rgb(255 159 10 / 0.3);
+  stroke: var(--susp-down);
+}
+
+.susp-flow {
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-dasharray: 2 5;
+}
+
+.air-up .susp-flow {
+  stroke: var(--susp-up);
+  animation: susp-flow-up 0.45s linear infinite;
+}
+
+.air-down .susp-flow {
+  stroke: var(--susp-down);
+  animation: susp-flow-down 0.45s linear infinite;
+}
+
+@keyframes susp-flow-up {
+  to {
+    stroke-dashoffset: 7;
+  }
+}
+
+@keyframes susp-flow-down {
+  to {
+    stroke-dashoffset: -7;
+  }
+}
+
+.susp-gauges {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.susp-gauge {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 6px 8px;
+  border-radius: 18px;
+  background: var(--ios-group);
+  transition:
+    box-shadow 200ms ease,
+    opacity 200ms ease;
+}
+
+.susp-gauge.active {
+  box-shadow: inset 0 0 0 2px var(--susp-accent);
+}
+
+.susp-gauge.off {
+  opacity: 0.4;
+}
+
+.susp-gauge-bar {
+  position: relative;
+  width: 14px;
+  height: 64px;
+  border-radius: 7px;
+  background: rgb(120 120 128 / 0.24);
+  overflow: hidden;
+}
+
+.susp-gauge-zero {
+  position: absolute;
+  left: -2px;
+  right: -2px;
+  top: 50%;
+  height: 2px;
+  margin-top: -1px;
+  background: var(--ios-secondary);
+}
+
+.susp-gauge-fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-radius: 7px;
+}
+
+.susp-gauge-fill.up {
+  background: linear-gradient(0deg, rgb(48 209 88 / 0.5), var(--susp-up));
+}
+
+.susp-gauge-fill.down {
+  background: linear-gradient(180deg, rgb(255 159 10 / 0.5), var(--susp-down));
+}
+
+.susp-gauge-value {
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--ios-label);
+}
+
+.susp-gauge-label {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ios-secondary);
+}
+
+.susp-parts {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 2px;
+  padding: 2px;
+  border-radius: 12px;
+  background: rgb(120 120 128 / 0.24);
+}
+
+.handset .susp-part {
+  padding: 7px 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ios-label);
+  font-size: 12.5px !important;
+  font-weight: 600;
+  transition:
+    background 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.handset .susp-part.on {
+  background: var(--ios-group);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.25);
+}
+
+.handset .susp-part:disabled {
+  opacity: 0.35;
+}
+
+.susp-pad {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.handset .susp-hold {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  height: 104px;
+  border: 0;
+  border-radius: 28px;
+  background: var(--ios-group);
+  color: var(--ios-label);
+  touch-action: none;
+  -webkit-touch-callout: none;
+  overflow: hidden;
+  transition: transform 140ms ease;
+}
+
+.handset .susp-hold svg {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.handset .susp-hold.up svg {
+  color: var(--susp-up);
+}
+
+.handset .susp-hold.down svg {
+  color: var(--susp-down);
+}
+
+.susp-hold-label {
+  position: relative;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.susp-hold-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+
+.susp-hold.up .susp-hold-ring {
+  background: radial-gradient(circle at 50% 40%, rgb(48 209 88 / 0.35), transparent 70%);
+}
+
+.susp-hold.down .susp-hold-ring {
+  background: radial-gradient(circle at 50% 40%, rgb(255 159 10 / 0.35), transparent 70%);
+}
+
+.handset .susp-hold.active {
+  transform: scale(0.96);
+}
+
+.susp-hold.active .susp-hold-ring {
+  opacity: 1;
+  animation: susp-pulse 0.9s ease-in-out infinite;
+}
+
+@keyframes susp-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.susp-presets {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.handset .susp-preset {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 12px 4px 10px;
+  border: 0;
+  border-radius: 18px;
+  background: var(--ios-group);
+  color: var(--ios-label);
+  font-size: 12.5px !important;
+  font-weight: 600;
+  overflow: hidden;
+}
+
+.susp-preset-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: rgb(10 132 255 / 0.16);
+  color: var(--susp-accent);
+}
+
+.susp-preset-icon svg {
+  width: 22px;
+  height: 22px;
+}
+
+.handset .susp-preset.running::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  width: 100%;
+  background: var(--susp-accent);
+  transform-origin: left;
+  animation: susp-progress 5s linear forwards;
+}
+
+.susp-preset.running .susp-preset-icon {
+  animation: susp-pulse 0.9s ease-in-out infinite;
+}
+
+@keyframes susp-progress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.susp-note {
+  margin: 0 16px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--ios-secondary);
+}
+
+/* The rig drawn as a truck (owner 2026-11-18: "a nice truck, not a fake one"). */
+.susp-tarmac {
+  fill: #1f2228;
+}
+
+.susp-shadow {
+  fill: rgb(0 0 0 / 0.45);
+}
+
+.susp-rail {
+  fill: #3a3a3c;
+}
+
+.susp-hitch {
+  fill: #636366;
+}
+
+.susp-tail {
+  fill: #ff453a;
+  filter: drop-shadow(0 0 2px #ff453a);
+}
+
+.susp-guard {
+  fill: #1c1c1e;
+}
+
+.susp-tank {
+  stroke: rgb(0 0 0 / 0.25);
+  stroke-width: 0.6;
+}
+
+.susp-skirt,
+.susp-cab,
+.susp-deflector {
+  stroke: rgb(0 0 0 / 0.35);
+  stroke-width: 0.8;
+}
+
+.susp-glass {
+  stroke: rgb(0 0 0 / 0.4);
+  stroke-width: 0.8;
+}
+
+.susp-line {
+  fill: none;
+  stroke: rgb(0 0 0 / 0.35);
+  stroke-width: 0.9;
+}
+
+.susp-handle,
+.susp-step {
+  fill: #c7c7cc;
+}
+
+.susp-grille {
+  fill: none;
+  stroke: rgb(0 0 0 / 0.55);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+
+.susp-light {
+  fill: #fff6cc;
+  filter: drop-shadow(0 0 3px #ffe58a);
+}
+
+.susp-bumper {
+  fill: #2c2c2e;
+}
+
+.susp-mirror-arm {
+  stroke: #2c2c2e;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+
+.susp-mirror {
+  fill: #2c2c2e;
+}
+
+.susp-shine {
+  fill: none;
+  stroke: rgb(255 255 255 / 0.35);
+  stroke-width: 1.2;
+  stroke-linecap: round;
+}
+
+.susp-exhaust {
+  stroke: rgb(0 0 0 / 0.3);
+  stroke-width: 0.5;
+}
+
+.susp-wheel .susp-rim {
+  stroke: rgb(0 0 0 / 0.3);
+  stroke-width: 0.6;
+}
+
+.susp-hub {
+  fill: #48484a;
+}
+
+.susp-nut {
+  fill: #48484a;
+}
+
+.susp-box {
+  stroke: rgb(0 0 0 / 0.25);
+  stroke-width: 0.8;
+}
+
+.susp-stripe {
+  fill: none;
+  stroke: #ff9f0a;
+  stroke-width: 2.4;
+}
+
+.susp-door {
+  stroke: rgb(0 0 0 / 0.25);
+  stroke-width: 0.9;
+}
+
+.susp-underrun {
+  fill: #3a3a3c;
+}
+
+.susp-leg {
+  stroke: #636366;
+  stroke-width: 2.4;
+}
+
+/* The parts as buttons: a card each, a little truck with its part lit, the chosen one filled. */
+.handset .susp-parts {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  padding: 0;
+  background: none;
+}
+
+.handset .susp-part {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 10px 2px 9px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--ios-group);
+  box-shadow: inset 0 0 0 1px rgb(120 120 128 / 0.28);
+  color: var(--ios-label);
+  font-size: 12px !important;
+  font-weight: 700;
+  transition:
+    background 180ms ease,
+    box-shadow 180ms ease,
+    transform 120ms ease;
+}
+
+.handset .susp-part svg {
+  width: 34px;
+  height: 22px;
+  fill: rgb(142 142 147 / 0.55);
+}
+
+.handset .susp-part svg .lit {
+  fill: var(--susp-accent);
+}
+
+.handset .susp-part svg .arrow {
+  fill: none;
+  stroke: var(--susp-accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.handset .susp-part:active {
+  transform: scale(0.95);
+}
+
+.handset .susp-part.on {
+  background: var(--susp-accent);
+  box-shadow: 0 4px 12px rgb(10 132 255 / 0.4);
+  color: #fff;
+}
+
+.handset .susp-part.on svg {
+  fill: rgb(255 255 255 / 0.45);
+}
+
+.handset .susp-part.on svg .lit {
+  fill: #fff;
+}
+
+.handset .susp-part.on svg .arrow {
+  stroke: #fff;
+}
+
+.handset .susp-part:disabled {
+  opacity: 0.35;
+}
+
+/* The rig at a real truck's proportions (owner 2026-11-18: "a nice truck, like a real one"). */
+.susp-tarmac {
+  fill: #1c1f24;
+}
+
+.susp-shadow {
+  fill: rgb(0 0 0 / 0.55);
+}
+
+.susp-rail,
+.susp-frame {
+  fill: #2c2c2e;
+}
+
+.susp-hitch {
+  fill: #48484a;
+}
+
+.susp-flap {
+  fill: #111;
+}
+
+.susp-fairing,
+.susp-extender,
+.susp-cab {
+  stroke: rgb(0 0 0 / 0.4);
+  stroke-width: 0.6;
+}
+
+.susp-cab-shade {
+  stroke: none;
+}
+
+.susp-screen,
+.susp-glass {
+  stroke: #1c1c1e;
+  stroke-width: 1.1;
+}
+
+.susp-glare {
+  fill: rgb(255 255 255 / 0.18);
+}
+
+.susp-line {
+  fill: none;
+  stroke: rgb(0 0 0 / 0.35);
+  stroke-width: 0.7;
+}
+
+.susp-belt {
+  fill: none;
+  stroke: rgb(255 255 255 / 0.18);
+  stroke-width: 0.8;
+}
+
+.susp-grille {
+  fill: none;
+  stroke: #1c1c1e;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.susp-headlight {
+  filter: drop-shadow(0 0 2.5px rgb(255 255 255 / 0.8));
+}
+
+.susp-marker {
+  fill: #ff9f0a;
+  filter: drop-shadow(0 0 2px #ff9f0a);
+}
+
+.susp-mirror-arm {
+  fill: none;
+  stroke: #2c2c2e;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+}
+
+.susp-roof-light {
+  fill: #ff9f0a;
+}
+
+.susp-shine {
+  fill: none;
+  stroke: rgb(255 255 255 / 0.45);
+  stroke-width: 1;
+  stroke-linecap: round;
+}
+
+.susp-sidewall {
+  fill: none;
+  stroke: rgb(255 255 255 / 0.06);
+  stroke-width: 1;
+}
+
+.susp-wheel .susp-rim {
+  stroke: rgb(0 0 0 / 0.35);
+  stroke-width: 0.6;
+}
+
+.susp-wheel .susp-rim.dual {
+  fill: #3a3a3c;
+}
+
+.susp-hub {
+  fill: #636366;
+}
+
+.susp-nut {
+  fill: #c7c7cc;
+}
+
+.susp-box {
+  stroke: rgb(0 0 0 / 0.3);
+  stroke-width: 0.8;
+}
+
+.susp-panel {
+  stroke: rgb(0 0 0 / 0.08);
+  stroke-width: 1;
+}
+
+.susp-stripe {
+  fill: #ff9f0a;
+}
+
+.susp-guard-rail,
+.susp-underrun {
+  fill: #8e8e93;
+}
+
+.susp-leg {
+  fill: #636366;
+}
+
+.susp-leg-foot {
+  fill: #48484a;
+}
+
+.susp-bellows.focus path {
+  opacity: 0.9;
+}
+
+/* Caminhão: the reversing camera moved by hand, its name and how far beside its two buttons. */
+.ios-camera-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ios-camera-name b {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.ios-camera-buttons {
+  display: flex;
+  gap: 6px;
+}
+
+.handset .ios-camera-buttons button {
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--ios-fill, rgb(120 120 128 / 0.2));
+  color: var(--ios-blue, #0a84ff);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* Settings: a game notification's group, its name above its on/off. */
+.ios-alert-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 0;
+}
+
+/* The reversing camera's own app (owner 2026-11-20). */
+.ios-icon-camera {
+  background: linear-gradient(180deg, #3a3a3c, #000000);
+}
+
+/* MaxDevMod's floating screen's app (owner 2026-11-20). */
+.ios-icon-floatScreen {
+  background: linear-gradient(180deg, #d71920, #5a0a0d);
+}
+
+.ios-camera-pad {
+  display: grid;
+  grid-template-columns: 1fr 1.2fr 1fr;
+  grid-template-areas: '. up .' 'forward now back' '. down .';
+  gap: 8px;
+  margin-top: 12px;
+  align-items: stretch;
+}
+
+.handset .ios-camera-key {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 64px;
+  padding: 8px 6px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--ios-fill, rgb(120 120 128 / 0.2));
+  color: var(--ios-blue, #0a84ff);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.handset .ios-camera-key span {
+  font-size: 22px;
+  line-height: 1;
+}
+
+.handset .ios-camera-key:active {
+  opacity: 0.6;
+}
+
+.ios-camera-key.up {
+  grid-area: up;
+}
+
+.ios-camera-key.down {
+  grid-area: down;
+}
+
+.ios-camera-key.forward {
+  grid-area: forward;
+}
+
+.ios-camera-key.back {
+  grid-area: back;
+}
+
+.ios-camera-now {
+  grid-area: now;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  font-size: 13px;
+  text-align: center;
+}
+
+.ios-camera-now b {
+  display: block;
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The scroll bar at the page's right edge, to drag with a finger (ScrollThumb.tsx; owner 2026-11-20). */
+.ios-scroll-track {
+  position: absolute;
+  right: 0;
+  z-index: 5;
+  width: 22px;
+  touch-action: none;
+  cursor: pointer;
+}
+
+.ios-scroll-thumb {
+  position: absolute;
+  right: 4px;
+  width: 7px;
+  border-radius: 4px;
+  background: rgb(150 150 160 / 0.55);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.15);
+  transition:
+    width 120ms ease,
+    background 120ms ease;
+}
+
+.ios-scroll-track:hover .ios-scroll-thumb,
+.ios-scroll-track.dragging .ios-scroll-thumb {
+  width: 11px;
+  background: rgb(170 170 180 / 0.85);
+}
+
+/* The volume keys on the phone's left side, as an iPhone's (SideKeys.tsx): the phone a little narrower, so they
+   stand out of its edge in the strip it leaves; each wider than it looks, to be easy to hit.
+   `width: auto` overrides `.shell`'s `width: 100%` so `left: 5px; right: 0` doesn't push the right bezel 5 px past
+   the viewport (owner 2026-11-22). */
+.handset.with-keys {
+  left: 5px;
+  width: auto;
+  overflow: visible;
+}
+
+.handset .side-key {
+  position: absolute;
+  left: -7px;
+  width: 14px;
+  height: 52px;
+  padding: 0;
+  border: 0;
+  background: transparent !important;
+  cursor: pointer;
+  z-index: 30;
+}
+
+.handset .side-key::before {
+  content: '';
+  position: absolute;
+  left: 3px;
+  top: 0;
+  bottom: 0;
+  width: 5px;
+  border-radius: 3px 0 0 3px;
+  background: linear-gradient(90deg, #55565c, #2a2b30);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.14);
+}
+
+.handset .side-key:active::before {
+  left: 4px;
+  filter: brightness(1.3);
+}
+
+.handset .side-key-up {
+  top: 150px;
+}
+
+.handset .side-key-down {
+  top: 212px;
+}
+
+/* The volume while it's changed: a pill by the keys, as iOS shows it. */
+.handset .side-volume {
+  position: absolute;
+  left: 14px;
+  top: 140px;
+  width: 30px;
+  height: 128px;
+  border-radius: 15px;
+  overflow: hidden;
+  background: rgb(60 60 66 / 0.75);
+  backdrop-filter: blur(5px);
+  color: #fff;
+  z-index: 40;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  animation: side-volume-in 0.18s ease-out;
+}
+
+.handset .side-volume-fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgb(255 255 255 / 0.92);
+  transition: height 0.12s ease-out;
+}
+
+.handset .side-volume svg {
+  position: relative;
+  margin-bottom: 9px;
+  color: #555;
+  mix-blend-mode: normal;
+}
+
+@keyframes side-volume-in {
+  from {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+}
+
+/* The Freios app's discs (BrakesApp.tsx). */
+.ios-brake-discs {
+  display: flex;
+  justify-content: space-around;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.ios-brake-disc {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+}
+.ios-brake-disc b {
+  font-size: 17px;
+}
+
+/* ===== Bolsa de Fretes / Job Market (JobMarketApp.tsx) ===== */
+.ios-icon-jobMarket {
+  background: linear-gradient(180deg, #10b981, #047857);
+}
+
+.jm-root {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-bottom: 18px;
+}
+
+.jm-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.jm-controls .ios-segmented {
+  width: 100%;
+  display: flex;
+}
+
+.jm-controls .ios-segmented button {
+  flex: 1;
+}
+
+.jm-search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.jm-search {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 10px;
+  border: 0;
+  font-size: 13px;
+  background: rgb(118 118 128 / 0.16);
+  color: inherit;
+  outline: none;
+}
+
+.jm-search::placeholder {
+  color: var(--ios-muted, #8e8e93);
+}
+
+.jm-refresh {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 0;
+  display: grid;
+  place-items: center;
+  background: rgb(16 185 129 / 0.16);
+  color: #10b981;
+  cursor: pointer;
+}
+
+.jm-refresh.spinning svg {
+  animation: jm-spin 0.8s linear infinite;
+}
+
+@keyframes jm-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.jm-sort-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.jm-pill {
+  height: 28px;
+  border-radius: 8px;
+  border: 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: rgb(118 118 128 / 0.14);
+  color: inherit;
+  cursor: pointer;
+}
+
+.jm-pill.on {
+  background: #10b981;
+  color: #fff;
+}
+
+.jm-city-row {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+}
+
+.jm-city-row::-webkit-scrollbar {
+  display: none;
+}
+
+.jm-chip {
+  flex: none;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 13px;
+  border: 0;
+  font-size: 11.5px;
+  font-weight: 500;
+  background: rgb(118 118 128 / 0.14);
+  color: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.jm-chip.on {
+  background: #0a84ff;
+  color: #fff;
+}
+
+.jm-toast {
+  padding: 9px 12px;
+  border-radius: 11px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.jm-toast.ok {
+  background: rgb(48 209 88 / 0.18);
+  color: #16a34a;
+}
+
+.appearance-dark .jm-toast.ok {
+  color: #4ade80;
+}
+
+.jm-toast.err {
+  background: rgb(255 69 58 / 0.18);
+  color: #dc2626;
+}
+
+.appearance-dark .jm-toast.err {
+  color: #ff6961;
+}
+
+.jm-banner {
+  padding: 8px 11px;
+  border-radius: 10px;
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.jm-banner.warn {
+  background: rgb(255 159 10 / 0.16);
+  color: #b45309;
+}
+
+.appearance-dark .jm-banner.warn {
+  color: #fbbf24;
+}
+
+.jm-banner.info {
+  background: rgb(10 132 255 / 0.15);
+  color: #1d4ed8;
+}
+
+.appearance-dark .jm-banner.info {
+  color: #60a5fa;
+}
+
+.jm-banner.note {
+  background: rgb(118 118 128 / 0.14);
+  color: var(--ios-muted, #8e8e93);
+}
+
+.jm-count {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+  color: var(--ios-muted, #8e8e93);
+  padding: 0 2px;
+}
+
+.jm-est {
+  font-size: 10.5px;
+  opacity: 0.85;
+}
+
+.jm-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.jm-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 11px 12px;
+  border-radius: 14px;
+  background: var(--ios-card, #fff);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
+}
+
+.appearance-dark .jm-card {
+  background: #1c1c1e;
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.08);
+}
+
+.jm-card-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.jm-cargo {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.2;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jm-pay {
+  flex: none;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #16a34a;
+}
+
+.appearance-dark .jm-pay {
+  color: #30d158;
+}
+
+.jm-route {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.jm-stop {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  min-width: 0;
+}
+
+.jm-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.jm-dot.origin {
+  background: #30d158;
+}
+
+.jm-dot.dest {
+  background: #ff453a;
+}
+
+.jm-city {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.jm-co {
+  font-size: 11px;
+  color: var(--ios-muted, #8e8e93);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jm-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--ios-muted, #8e8e93);
+}
+
+.jm-near {
+  color: #0a84ff;
+  font-weight: 600;
+}
+
+.jm-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.jm-tag {
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.jm-tag.red {
+  background: rgb(255 69 58 / 0.16);
+  color: #ef4444;
+}
+
+.jm-tag.amber {
+  background: rgb(255 159 10 / 0.18);
+  color: #d97706;
+}
+
+.jm-tag.blue {
+  background: rgb(10 132 255 / 0.16);
+  color: #2563eb;
+}
+
+.jm-tag.purple {
+  background: rgb(168 85 247 / 0.16);
+  color: #9333ea;
+}
+
+.jm-tag.orange {
+  background: rgb(249 115 22 / 0.16);
+  color: #ea580c;
+}
+
+.jm-tag.teal {
+  background: rgb(20 184 166 / 0.16);
+  color: #0d9488;
+}
+
+.jm-tag.slate {
+  background: rgb(118 118 128 / 0.16);
+  color: #64748b;
+}
+
+.appearance-dark .jm-tag.amber {
+  color: #fbbf24;
+}
+
+.appearance-dark .jm-tag.blue {
+  color: #60a5fa;
+}
+
+.appearance-dark .jm-tag.purple {
+  color: #c084fc;
+}
+
+.appearance-dark .jm-tag.orange {
+  color: #fb923c;
+}
+
+.appearance-dark .jm-tag.teal {
+  color: #2dd4bf;
+}
+
+.appearance-dark .jm-tag.slate {
+  color: #cbd5e1;
+}
+
+.jm-exp {
+  margin-left: auto;
+  font-size: 10px;
+  color: var(--ios-muted, #8e8e93);
+}
+
+.jm-card-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+  margin-top: 2px;
+}
+
+.handset .jm-details-btn {
+  width: 100%;
+  height: 32px;
+  border: 0;
+  border-radius: 9px;
+  font-size: 12px;
+  font-weight: 600;
+  background: rgb(10 132 255 / 0.16) !important;
+  color: #0a84ff !important;
+  cursor: pointer;
+}
+
+.appearance-dark .handset .jm-details-btn,
+.handset.appearance-dark .jm-details-btn {
+  background: rgb(10 132 255 / 0.22) !important;
+  color: #60a5fa !important;
+}
+
+.handset .jm-accept {
+  width: 100%;
+  height: 32px;
+  border: 0;
+  border-radius: 9px;
+  font-size: 12.5px;
+  font-weight: 600;
+  background: #10b981 !important;
+  color: #fff !important;
+  cursor: pointer;
+}
+
+.handset .jm-accept.jm-accept-lg {
+  height: 38px;
+  font-size: 13.5px;
+  border-radius: 11px;
+}
+
+.handset .jm-accept:disabled {
+  opacity: 0.36;
+  cursor: default;
+}
+
+.jm-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-bottom: 18px;
+}
+
+.handset .jm-back-btn {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px 5px 6px;
+  border: 0;
+  border-radius: 9px;
+  font-size: 12.5px;
+  font-weight: 600;
+  background: rgb(118 118 128 / 0.16) !important;
+  color: #0a84ff !important;
+  cursor: pointer;
+}
+
+.jm-detail-hero {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--ios-card, #fff);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
+}
+
+.appearance-dark .jm-detail-hero,
+.appearance-dark .jm-detail-card,
+.appearance-dark .jm-detail-cell {
+  background: #1c1c1e;
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.08);
+}
+
+.jm-detail-img-wrap {
+  width: 100%;
+  height: 128px;
+  border-radius: 11px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 45%, rgb(16 185 129 / 0.14), rgb(118 118 128 / 0.12));
+}
+
+.jm-detail-img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.jm-detail-img.is-photo {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.jm-detail-img-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--ios-muted, #8e8e93);
+}
+
+.jm-detail-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.jm-detail-title {
+  font-size: 15.5px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.jm-detail-pay {
+  flex: none;
+  font-size: 16px;
+  font-weight: 700;
+  color: #16a34a;
+}
+
+.appearance-dark .jm-detail-pay {
+  color: #30d158;
+}
+
+.jm-detail-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 12px;
+  border-radius: 14px;
+  background: var(--ios-card, #fff);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
+}
+
+.jm-detail-stop {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+}
+
+.jm-detail-stop .jm-dot {
+  margin-top: 5px;
+}
+
+.jm-detail-stop-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: 12px;
+  min-width: 0;
+}
+
+.jm-detail-stop-text strong {
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.jm-detail-kicker {
+  font-size: 10.5px;
+  color: var(--ios-muted, #8e8e93);
+}
+
+.jm-detail-divider {
+  height: 1px;
+  background: rgb(118 118 128 / 0.16);
+  margin-left: 16px;
+}
+
+.jm-detail-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.jm-detail-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 9px 10px;
+  border-radius: 12px;
+  background: var(--ios-card, #fff);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
+}
+
+.jm-detail-cell.wide {
+  grid-column: 1 / -1;
+}
+
+.jm-detail-cell span {
+  font-size: 10.5px;
+  color: var(--ios-muted, #8e8e93);
+}
+
+.jm-detail-cell strong {
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.jm-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 2px;
+  padding: 8px 9px;
+  border-radius: 9px;
+  background: rgb(255 159 10 / 0.14);
+  font-size: 11.5px;
+  line-height: 1.3;
+}
+
+.jm-confirm-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.handset .jm-btn {
+  height: 30px;
+  border: 0;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.handset .jm-btn.cancel {
+  background: rgb(118 118 128 / 0.24) !important;
+  color: inherit;
+}
+
+.handset .jm-btn.primary {
+  background: #10b981 !important;
+  color: #fff !important;
+}
+
+.jm-more,
+.jm-retry {
+  height: 34px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  background: #10b981 !important;
+  color: #fff !important;
+  cursor: pointer;
+}
+
+.jm-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 28px 14px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--ios-muted, #8e8e93);
+}
+
+.jm-empty p {
+  margin: 0;
+  line-height: 1.4;
+}
+
+/* ===== Vertical iPad (iPadOS) Mode (HandsetApp.tsx + Home.tsx) ===== */
+.handset.is-ipad {
+  padding: 11px;
+  border-radius: 30px;
+  background: linear-gradient(145deg, #45474f, #17181d 40%, #2c2e35);
+  box-shadow:
+    inset 0 0 0 1.5px rgb(255 255 255 / 0.22),
+    inset 0 0 0 3px rgb(0 0 0 / 0.55);
+}
+
+.handset.is-ipad .handset-screen {
+  border-radius: 20px;
+}
+
+.handset.is-ipad .ios-status.is-ipad {
+  height: auto;
+  padding: 9px 20px 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.ipad-status-day {
+  margin-left: 4px;
+  font-weight: 500;
+  opacity: 0.85;
+}
+
+.handset.is-ipad .ios-home-indicator {
+  width: 175px;
+}
+
+.ipad-home {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.ipad-page {
+  padding: 8px 22px 0;
+  gap: 16px;
+}
+
+.ipad-widgets {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: none;
+}
+
+.ipad-widgets-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+
+.ipad-widgets-top .ios-widget {
+  aspect-ratio: auto;
+  min-width: 0;
+  height: 92px;
+  min-height: 92px;
+  max-height: 92px;
+  padding: 12px 16px;
+  justify-content: space-between;
+}
+
+.ipad-widgets-bottom {
+  display: flex;
+  gap: 12px;
+  align-items: stretch;
+}
+
+.ipad-widget-music {
+  flex: 1.35 1 0;
+  min-width: 0;
+  min-height: 118px;
+}
+
+.ipad-widget-music .widget {
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.ipad-widgets-bottom .ios-widget-arrival {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 12px 14px;
+}
+
+.ipad-widget-map {
+  height: 215px;
+  min-height: 215px;
+  max-height: 215px;
+  flex: none;
+}
+
+.ipad-home .ios-grid {
+  grid-template-columns: repeat(5, 1fr);
+  gap: 16px 6px;
+}
+
+.ipad-home .ios-app-label {
+  font-size: 11.5px;
+}
+
+.ipad-home .ios-clock-time {
+  font-size: 32px;
+  line-height: 1.05;
+}
+
+.ipad-dock {
+  margin: 0 auto 18px;
+  padding: 10px 18px;
+  gap: 14px;
+  border-radius: 28px;
+  justify-content: center;
+}
+
+.handset.is-ipad .ios-content {
+  padding-left: 16px;
+  padding-right: 16px;
+}
+
+.handset.is-ipad .ios-content-tiktok,
+.handset.is-ipad .ios-content-youtube,
+.handset.is-ipad .compact .ios-content {
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.handset.is-ipad .ios-large-title {
+  font-size: 30px;
+}
+
+/* Job Market (Cargas) in iPad mode: crisp 2-column grid with strict minmax(0, 1fr) so nothing clips! */
+.handset.is-ipad .ios-content-jobMarket {
+  overflow-x: hidden;
+}
+
+.handset.is-ipad .jm-root {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.handset.is-ipad .jm-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.handset.is-ipad .jm-card {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  padding: 10px;
+  box-sizing: border-box;
+}
+
+.handset.is-ipad .jm-card-top,
+.handset.is-ipad .jm-stop,
+.handset.is-ipad .jm-card-foot {
+  min-width: 0;
+}
+
+.handset.is-ipad .jm-cargo {
+  font-size: 12.5px;
+}
+
+.handset.is-ipad .jm-pay {
+  font-size: 13px;
+}
+
+.handset.is-ipad .jm-card-actions {
+  gap: 6px;
+}
+
+.handset.is-ipad .jm-details-btn,
+.handset.is-ipad .jm-accept {
+  font-size: 11.5px;
+  padding: 0 6px;
+}
+
+.handset.is-ipad .jm-detail-img-wrap {
+  height: 184px;
+}
+
+.handset.is-ipad .jm-detail-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+/* ===== In-game Phone / iPad Search TextField & On-Screen Keyboard ===== */
+.jm-search-field {
+  flex: 1;
+  min-width: 0;
+}
+
+.jm-search-field .text-field {
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 10px;
+  background: rgb(118 118 128 / 0.18);
+  font-size: 13px;
+  gap: 7px;
+  display: flex;
+  align-items: center;
+  cursor: text;
+}
+
+.jm-search-field .text-field.typing {
+  box-shadow: 0 0 0 1.5px #0a84ff;
+}
+
+.jm-search-field .text-field-text {
+  font-size: 13px;
+  line-height: 1.2;
+}
+
+.jm-search-field .text-field-clear {
+  width: 22px;
+  height: 22px;
+  font-size: 13px;
+}
+
+.jm-search-icon {
+  flex: none;
+  opacity: 0.6;
+}
+
+.handset-keyboard {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 30;
+}
+
+.handset-keyboard .keyboard {
+  pointer-events: auto;
+  left: 6px;
+  right: 6px;
+  bottom: 18px;
+  height: 192px;
+  padding: 8px 5px;
+  gap: 5px;
+  --gap: 3px;
+  border-radius: 16px;
+  z-index: 30;
+}
+
+.handset-keyboard .keyboard .key {
+  border-radius: 7px;
+  font-size: 14px;
+}
+
+.handset-keyboard .keyboard .key-return {
+  font-size: 12px;
+}
+
+.handset-keyboard .keyboard-chip {
+  font-size: 11px;
+  padding: 3px 10px;
+  top: -28px;
+}
+
+.handset.is-ipad .handset-keyboard .keyboard {
+  left: 12px;
+  right: 12px;
+  bottom: 20px;
+  height: 228px;
+  padding: 10px 8px;
+  gap: 7px;
+  --gap: 5px;
+  border-radius: 18px;
+}
+
+.handset.is-ipad .handset-keyboard .keyboard .key {
+  border-radius: 9px;
+  font-size: 17px;
+}
+
+.handset.is-ipad .handset-keyboard .keyboard .key-return {
+  font-size: 13.5px;
+}
+
+.ios-icon-backpack {
+  background: linear-gradient(155deg, #e53935 0%, #8e1b1b 100%);
+  color: #fff;
+}
+
+/* ===== YouTube loading cover (always loaded before lazy YouTubeApp chunk so the first open never flashes a transparent bezel) ===== */
+.handset-screen.on-youtube {
+  background: #0f0f0f;
+  color: #f1f1f1;
+}
+
+.handset.appearance-light .handset-screen.on-youtube {
+  background: #ffffff;
+  color: #0f0f0f;
+}
+
+.handset-screen.on-youtube .ios-status {
+  background: #0f0f0f;
+}
+
+.handset.appearance-light .handset-screen.on-youtube .ios-status {
+  background: #ffffff;
+}
+
+.ios-app-screen.is-youtube {
+  animation: none;
+}
+
+.ios-content-youtube {
+  gap: 0;
+  padding: 0 !important;
+  overflow: hidden;
+}
+
+.yt-loading-cover {
+  flex: 1;
+  min-height: 0;
+  background: #0f0f0f;
+}
+
+.appearance-light .yt-loading-cover {
+  background: #ffffff;
+}
+
+/* ===== iPad Bezel Ring when TikTok cuts a transparent video hole (YouTube's: youtube/youtube.css) ===== */
+.handset.is-ipad.on-tiktok {
+  background: none;
+  box-shadow:
+    inset 0 0 0 1.5px rgb(255 255 255 / 0.22),
+    inset 0 0 0 14px #16171b;
+}
+
+/* ===== Active Job Card & Cancel Button (JobMarketApp.tsx + FreightApp) ===== */
+.jm-active-card {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 11px 12px;
+  border-radius: 14px;
+  background: rgb(255 159 10 / 0.12);
+  border: 1px solid rgb(255 159 10 / 0.35);
+}
+
+.appearance-dark .jm-active-card {
+  background: linear-gradient(180deg, rgb(255 159 10 / 0.14), rgb(28 28 30 / 0.92));
+  border-color: rgb(255 159 10 / 0.38);
+}
+
+.jm-active-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.jm-active-head-left {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+}
+
+.jm-active-badge {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: #ff9f0a;
+  color: #111;
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.jm-active-name {
+  font-size: 13.5px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.handset .jm-active-toggle {
+  flex: none;
+  padding: 4px 9px;
+  border: 0;
+  border-radius: 8px;
+  background: rgb(118 118 128 / 0.22);
+  color: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.jm-active-body {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.jm-active-thumb {
+  flex: none;
+  width: 96px;
+  height: 62px;
+  border-radius: 9px;
+  overflow: hidden;
+  background: #111;
+}
+
+.handset.is-ipad .jm-active-thumb {
+  width: 136px;
+  height: 78px;
+}
+
+.jm-active-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.jm-active-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.jm-active-pay {
+  font-size: 14px;
+  font-weight: 800;
+  color: #30d158;
+}
+
+.handset .jm-cancel-btn {
+  width: 100%;
+  height: 34px;
+  border: 0;
+  border-radius: 9px;
+  background: rgb(255 69 58 / 0.18) !important;
+  color: #ff453a !important;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.handset .jm-cancel-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.jm-confirm.jm-confirm-danger {
+  background: rgb(255 69 58 / 0.14);
+  border: 1px solid rgb(255 69 58 / 0.35);
+}
+
+.handset .jm-btn.danger {
+  background: #ff453a !important;
+  color: #fff !important;
+}
+
+.freight-cancel-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+/* ===== Upgraded Live Nupay Bank & Loans (NupayApp.tsx) ===== */
+.nupay-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.nupay-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  background: rgba(255, 255, 255, 0.14);
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.nupay-live-pill.on {
+  background: rgba(48, 209, 88, 0.22);
+  color: #a7f3d0;
+}
+
+.nupay-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.nupay-toast {
+  margin: 0 14px 10px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.nupay-toast.ok {
+  background: rgba(48, 209, 88, 0.18);
+  border: 1px solid rgba(48, 209, 88, 0.38);
+  color: #15803d;
+}
+
+.appearance-dark .nupay-toast.ok {
+  color: #86efac;
+}
+
+.nupay-toast.err {
+  background: rgba(255, 69, 58, 0.16);
+  border: 1px solid rgba(255, 69, 58, 0.36);
+  color: #b91c1c;
+}
+
+.appearance-dark .nupay-toast.err {
+  color: #fca5a5;
+}
+
+.nupay-credit-card {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--ios-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.nupay-credit-head,
+.nupay-credit-sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+}
+
+.nupay-credit-head span {
+  color: var(--ios-muted);
+  font-weight: 600;
+}
+
+.nupay-credit-head strong {
+  font-size: 14px;
+  font-weight: 800;
+  color: #820ad1;
+}
+
+.appearance-dark .nupay-credit-head strong {
+  color: #c084fc;
+}
+
+.nupay-credit-sub {
+  font-size: 11px;
+  color: var(--ios-muted);
+}
+
+.nupay-loan-bar-fill.credit {
+  background: linear-gradient(90deg, #820ad1, #a855f7);
+}
+
+.nupay-loan-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.nupay-loan-sub-label {
+  font-size: 11px;
+  color: var(--ios-muted);
+}
+
+.nupay-loan-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 10px;
+  font-size: 11.5px;
+  color: var(--ios-muted);
+  margin-top: 2px;
+}
+
+.nupay-loan-metrics strong {
+  color: var(--ios-text);
+}
+
+.nupay-loan-actions {
+  margin-top: 8px;
+  width: 100%;
+}
+
+.nupay-repay-btn {
+  width: 100%;
+  border: 0;
+  border-radius: 10px;
+  padding: 8px 12px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  background: rgba(130, 10, 209, 0.14);
+  color: #820ad1;
+  cursor: pointer;
+}
+
+.appearance-dark .nupay-repay-btn {
+  background: rgba(168, 85, 247, 0.22);
+  color: #e9d5ff;
+}
+
+.nupay-repay-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.nupay-repay-confirm {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: rgba(130, 10, 209, 0.12);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.nupay-repay-btns {
+  display: flex;
+  gap: 6px;
+}
+
+.nupay-repay-btns button {
+  border: 0;
+  border-radius: 8px;
+  padding: 5px 10px;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: var(--ios-surface-2);
+  color: var(--ios-text);
+  cursor: pointer;
+}
+
+.nupay-repay-btns button.primary {
+  background: #820ad1;
+  color: #ffffff;
+}
+
+.nupay-offer.locked {
+  opacity: 0.55;
+}
+
+.nupay-offer-total {
+  opacity: 0.78;
+}
+
+.nupay-offer-pill.disabled {
+  background: rgba(142, 142, 147, 0.22);
+  color: var(--ios-muted);
+}
+
+.nupay-kind-loan {
+  background: rgba(130, 10, 209, 0.16);
+  color: #820ad1;
+}
+
+.appearance-dark .nupay-kind-loan {
+  background: rgba(168, 85, 247, 0.24);
+  color: #d8b4fe;
+}
+
+.nupay-kind-loanRepay {
+  background: rgba(48, 209, 88, 0.18);
+  color: #16a34a;
+}
+
+.appearance-dark .nupay-kind-loanRepay {
+  color: #86efac;
+}
+
+/* ===== Minha Empresa / Garagem (GarageApp.tsx) ===== */
+.ios-icon-garage {
+  background: linear-gradient(155deg, #1d4ed8 0%, #0f172a 100%);
+}
+
+.ios-content-garage {
+  padding-top: 0 !important;
+}
+
+.garage-app {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 24px;
+}
+
+.garage-hero {
+  background: linear-gradient(150deg, #0f172a 0%, #1e3a8a 60%, #1d4ed8 100%);
+  color: #ffffff;
+  border-radius: 18px;
+  padding: 14px 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.24);
+}
+
+.garage-hero-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.garage-kicker {
+  display: block;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  color: #93c5fd;
+  margin-bottom: 2px;
+}
+
+.garage-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.garage-refresh-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.garage-refresh-btn svg {
+  width: 17px;
+  height: 17px;
+}
+
+.garage-refresh-btn.spinning svg {
+  animation: garage-spin 0.8s linear infinite;
+}
+
+@keyframes garage-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.garage-stats-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.garage-stat {
+  background: rgba(255, 255, 255, 0.11);
+  border-radius: 11px;
+  padding: 7px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.garage-stat span {
+  font-size: 9.5px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.72);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.garage-stat strong {
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.garage-stat.money strong {
+  color: #86efac;
+  font-size: 11.5px;
+}
+
+.garage-tabs {
+  margin-top: -2px;
+}
+
+.garage-banner {
+  padding: 10px 12px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.garage-banner.warn {
+  background: rgba(255, 159, 10, 0.15);
+  border: 1px solid rgba(255, 159, 10, 0.35);
+  color: #b45309;
+}
+
+.appearance-dark .garage-banner.warn {
+  color: #fcd34d;
+}
+
+.garage-banner.ok {
+  background: rgba(48, 209, 88, 0.16);
+  border: 1px solid rgba(48, 209, 88, 0.36);
+  color: #15803d;
+}
+
+.appearance-dark .garage-banner.ok {
+  color: #86efac;
+}
+
+.garage-banner.err {
+  background: rgba(255, 69, 58, 0.15);
+  border: 1px solid rgba(255, 69, 58, 0.36);
+  color: #b91c1c;
+}
+
+.appearance-dark .garage-banner.err {
+  color: #fca5a5;
+}
+
+.garage-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.garage-card {
+  background: var(--ios-surface);
+  border-radius: 16px;
+  padding: 12px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  border: 1px solid rgba(128, 128, 128, 0.14);
+}
+
+.garage-card.active {
+  border-color: rgba(37, 99, 235, 0.52);
+  box-shadow: 0 4px 14px rgba(37, 99, 235, 0.12);
+}
+
+.garage-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.garage-card-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.garage-vehicle-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(37, 99, 235, 0.14);
+  color: #2563eb;
+}
+
+.appearance-dark .garage-vehicle-icon {
+  background: rgba(96, 165, 250, 0.18);
+  color: #93c5fd;
+}
+
+.garage-vehicle-icon.trailer {
+  background: rgba(245, 158, 11, 0.16);
+  color: #d97706;
+}
+
+.appearance-dark .garage-vehicle-icon.trailer {
+  color: #fbbf24;
+}
+
+.garage-vehicle-icon.bay {
+  background: rgba(16, 185, 129, 0.16);
+  color: #059669;
+}
+
+.appearance-dark .garage-vehicle-icon.bay {
+  color: #6ee7b7;
+}
+
+.garage-vehicle-icon svg {
+  width: 20px;
+  height: 20px;
+}
+
+.garage-card-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.garage-card-sub {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  color: var(--ios-muted);
+  line-height: 1.25;
+}
+
+.garage-pill {
+  flex-shrink: 0;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.garage-pill.active {
+  background: rgba(48, 209, 88, 0.18);
+  color: #15803d;
+}
+
+.appearance-dark .garage-pill.active {
+  color: #86efac;
+}
+
+.garage-pill.ai {
+  background: rgba(59, 130, 246, 0.16);
+  color: #2563eb;
+}
+
+.appearance-dark .garage-pill.ai {
+  color: #93c5fd;
+}
+
+.garage-pill.idle {
+  background: rgba(142, 142, 147, 0.16);
+  color: var(--ios-muted);
+}
+
+.garage-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.garage-plate {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  background: #f8fafc;
+  color: #0f172a;
+  border: 1.5px solid #334155;
+}
+
+.garage-meta-chip {
+  padding: 2px 8px;
+  border-radius: 7px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--ios-surface-2);
+  color: var(--ios-muted);
+}
+
+.garage-meta-chip.warn {
+  background: rgba(255, 69, 58, 0.14);
+  color: #dc2626;
+}
+
+.appearance-dark .garage-meta-chip.warn {
+  color: #fca5a5;
+}
+
+.garage-bays {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(46px, 1fr));
+  gap: 6px;
+}
+
+.garage-bay {
+  border-radius: 10px;
+  padding: 6px 4px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  border: 1px dashed rgba(142, 142, 147, 0.35);
+  background: var(--ios-surface-2);
+}
+
+.garage-bay.player {
+  border-style: solid;
+  border-color: rgba(37, 99, 235, 0.6);
+  background: rgba(37, 99, 235, 0.15);
+  color: #1d4ed8;
+}
+
+.appearance-dark .garage-bay.player {
+  color: #93c5fd;
+}
+
+.garage-bay.occupied {
+  border-style: solid;
+  border-color: rgba(16, 185, 129, 0.45);
+  background: rgba(16, 185, 129, 0.12);
+  color: #047857;
+}
+
+.appearance-dark .garage-bay.occupied {
+  color: #6ee7b7;
+}
+
+.garage-bay-num {
+  font-size: 10px;
+  font-weight: 800;
+  opacity: 0.72;
+}
+
+.garage-bay-state {
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.garage-card-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.garage-active-note {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ios-muted);
+  text-align: center;
+  padding: 4px 0;
+}
+
+.garage-action-btn {
+  width: 100%;
+  border: 0;
+  border-radius: 11px;
+  padding: 9px 12px;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition:
+    opacity 0.15s ease,
+    transform 0.12s ease;
+}
+
+.garage-action-btn:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.garage-action-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.garage-action-btn.primary {
+  background: linear-gradient(135deg, #2563eb, #1d4ed8);
+  color: #ffffff;
+}
+
+.garage-action-btn.secondary {
+  background: rgba(255, 69, 58, 0.14);
+  color: #dc2626;
+}
+
+.appearance-dark .garage-action-btn.secondary {
+  color: #fca5a5;
+}
+
+.garage-action-btn.upgrade {
+  background: linear-gradient(135deg, #059669, #047857);
+  color: #ffffff;
+}
+
+.garage-upgrade-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: 11px;
+  background: rgba(5, 150, 105, 0.13);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.garage-upgrade-btns {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.garage-upgrade-btns button {
+  border: 0;
+  border-radius: 8px;
+  padding: 6px 12px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--ios-surface-2);
+  color: var(--ios-text);
+  cursor: pointer;
+}
+
+.garage-upgrade-btns button.primary {
+  background: #059669;
+  color: #ffffff;
+}
+
+.garage-empty-card {
+  background: var(--ios-surface);
+  border-radius: 16px;
+  padding: 20px 16px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--ios-muted);
+}
+
+.handset.is-ipad .garage-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+/* ═══ Responsive Garage Hero KPI Grid on iPhone width ═══ */
+.handset:not(.is-ipad) .garage-stats-strip {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.handset:not(.is-ipad) .garage-stat strong {
+  font-size: 13px;
+}
+
+/* ═══ First-Time Interactive Phone Tutorial (Liquid Glass Onboarding) ═══ */
+.ios-tutorial {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  padding: 46px 16px 20px;
+  background:
+    radial-gradient(circle at 50% 8%, rgba(229, 57, 53, 0.22), transparent 52%),
+    radial-gradient(circle at 85% 92%, rgba(10, 132, 255, 0.16), transparent 48%), rgba(11, 13, 18, 0.94);
+  backdrop-filter: blur(26px) saturate(160%);
+  -webkit-backdrop-filter: blur(26px) saturate(160%);
+  color: #f5f7fa;
+  animation: ios-tutorial-fade 220ms ease-out;
+}
+
+.handset.appearance-light .ios-tutorial {
+  background:
+    radial-gradient(circle at 50% 8%, rgba(211, 47, 47, 0.14), transparent 52%),
+    radial-gradient(circle at 85% 92%, rgba(10, 132, 255, 0.12), transparent 48%), rgba(242, 243, 248, 0.96);
+  color: #14161a;
+}
+
+.ios-tutorial.is-ipad {
+  padding: 54px 48px 28px;
+}
+
+@keyframes ios-tutorial-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ios-tutorial-slide {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.ios-tutorial-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.ios-tutorial-counter {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  opacity: 0.65;
+  white-space: nowrap;
+}
+
+.ios-tutorial-progress {
+  flex: 1;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.handset.appearance-light .ios-tutorial-progress {
+  background: rgba(20, 22, 26, 0.12);
+}
+
+.ios-tutorial-progress-bar {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #e53935, #ff6b6b);
+  transition: width 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ios-tutorial-skip {
+  border: none;
+  background: transparent;
+  padding: 4px 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ios-secondary);
+}
+
+.ios-tutorial-skip:hover {
+  color: var(--ios-label);
+}
+
+.ios-tutorial-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 12px 0;
+  animation: ios-tutorial-slide 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  scrollbar-width: none;
+}
+
+.ios-tutorial-body::-webkit-scrollbar {
+  display: none;
+}
+
+.ios-tutorial-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+}
+
+.ios-tutorial-badge-ring {
+  width: 112px;
+  height: 112px;
+  border-radius: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.04));
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    0 14px 36px rgba(0, 0, 0, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  margin-bottom: 6px;
+}
+
+.handset.appearance-light .ios-tutorial-badge-ring {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.92), rgba(255, 255, 255, 0.65));
+  border-color: rgba(20, 22, 26, 0.1);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.1);
+}
+
+.ios-tutorial-icon-cluster {
+  display: grid;
+  grid-template-columns: repeat(2, 34px);
+  gap: 8px;
+  align-items: center;
+  justify-items: center;
+}
+
+.ios-tutorial-kicker {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ios-tint);
+}
+
+.ios-tutorial-title {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.2;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.ios-tutorial.is-ipad .ios-tutorial-title {
+  font-size: 24px;
+}
+
+.ios-tutorial-desc {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ios-secondary);
+}
+
+.ios-tutorial-pills {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.ios-tutorial-pills span {
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.handset.appearance-light .ios-tutorial-pills span {
+  background: rgba(255, 255, 255, 0.85);
+  border-color: rgba(20, 22, 26, 0.1);
+}
+
+.ios-tutorial-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ios-tutorial-cards,
+.ios-tutorial-features {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.ios-tutorial-key-card,
+.ios-tutorial-feature-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 11px;
+  border-radius: 16px;
+  background: var(--ios-group);
+  border: 1px solid var(--ios-card-border);
+}
+
+.ios-tutorial-keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.ios-tutorial-keys kbd {
+  min-width: 26px;
+  padding: 4px 7px;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 800;
+  text-align: center;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+}
+
+.handset.appearance-light .ios-tutorial-keys kbd {
+  background: #fff;
+  border-color: rgba(20, 22, 26, 0.18);
+  box-shadow: 0 2px 0 rgba(20, 22, 26, 0.14);
+}
+
+.ios-tutorial-plus {
+  font-size: 11px;
+  font-weight: 700;
+  opacity: 0.6;
+}
+
+.ios-tutorial-mouse-pill {
+  padding: 4px 8px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(229, 57, 53, 0.2);
+  border: 1px solid rgba(229, 57, 53, 0.45);
+  color: #ff8a80;
+}
+
+.handset.appearance-light .ios-tutorial-mouse-pill {
+  background: rgba(211, 47, 47, 0.12);
+  border-color: rgba(211, 47, 47, 0.35);
+  color: #b71c1c;
+}
+
+.ios-tutorial-key-text,
+.ios-tutorial-feature-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ios-tutorial-key-text strong,
+.ios-tutorial-feature-text strong {
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.ios-tutorial-key-text span,
+.ios-tutorial-feature-text span {
+  font-size: 11.2px;
+  line-height: 1.32;
+  color: var(--ios-secondary);
+}
+
+.ios-tutorial-tip {
+  margin: 4px 0 0;
+  padding: 8px 10px;
+  border-radius: 12px;
+  font-size: 11.2px;
+  line-height: 1.38;
+  color: var(--ios-secondary);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--ios-card-border);
+}
+
+.handset.appearance-light .ios-tutorial-tip {
+  background: rgba(20, 22, 26, 0.04);
+}
+
+.ios-tutorial-mockup {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 18px;
+  background: var(--ios-group);
+  border: 1px solid var(--ios-card-border);
+  margin-top: 2px;
+}
+
+.ios-tutorial-mockup-pages {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ios-tutorial-mockup-page {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--ios-card-border);
+}
+
+.ios-tutorial-mockup-label {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ios-secondary);
+}
+
+.ios-tutorial-mockup-grid {
+  display: grid;
+  grid-template-columns: repeat(2, auto);
+  gap: 6px;
+}
+
+.ios-tutorial-mockup-arrow {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--ios-tint);
+  letter-spacing: 2px;
+}
+
+.ios-tutorial-mockup-dock {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid var(--ios-card-border);
+}
+
+.ios-tutorial-bullets {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ios-secondary);
+}
+
+.ios-tutorial-bullets strong {
+  color: var(--ios-label);
+}
+
+.ios-tutorial-setup {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.ios-tutorial-setup-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: var(--ios-group);
+  border: 1px solid var(--ios-card-border);
+}
+
+.ios-tutorial-setup-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ios-secondary);
+}
+
+.ios-tutorial-footer {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 10px;
+}
+
+.ios-tutorial-dots {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+}
+
+.ios-tutorial-dot {
+  width: 7px;
+  height: 7px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.24);
+  transition:
+    width 180ms ease,
+    background-color 180ms ease;
+}
+
+.handset.appearance-light .ios-tutorial-dot {
+  background: rgba(20, 22, 26, 0.2);
+}
+
+.ios-tutorial-dot.on {
+  width: 20px;
+  background: var(--ios-tint);
+}
+
+.ios-tutorial-actions {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr;
+  gap: 8px;
+}
+
+.ios-tutorial-btn {
+  height: 40px;
+  border-radius: 14px;
+  font-size: 13px;
+  font-weight: 700;
+  border: 1px solid transparent;
+}
+
+.ios-tutorial-btn.secondary {
+  background: var(--ios-group);
+  border-color: var(--ios-card-border);
+  color: var(--ios-label);
+}
+
+.ios-tutorial-btn.primary {
+  background: linear-gradient(135deg, #e53935, #c62828);
+  color: #fff;
+  box-shadow: 0 6px 18px rgba(229, 57, 53, 0.34);
+}
+
+.ios-tutorial-btn:active {
+  transform: scale(0.97);
+}
+
+/* ═══ Minha Empresa: Photo Banners & Full Details View ═══ */
+.garage-photo-banner {
+  position: relative;
+  height: 108px;
+  margin: -12px -12px 10px;
+  border-radius: 17px 17px 10px 10px;
+  overflow: hidden;
+  cursor: pointer;
+  background: #141821;
+}
+
+.handset.is-ipad .garage-photo-banner {
+  height: 126px;
+}
+
+.garage-photo-banner img,
+.garage-detail-hero img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.garage-photo-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(8, 10, 14, 0.25) 0%, rgba(8, 10, 14, 0.72) 100%);
+}
+
+.garage-photo-badge {
+  position: absolute;
+  top: 9px;
+  left: 10px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #fff;
+  background: rgba(12, 15, 22, 0.76);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  backdrop-filter: blur(8px);
+}
+
+.garage-photo-pill {
+  position: absolute;
+  top: 9px;
+  right: 10px;
+}
+
+/* No photo of the player's own vehicle yet: how to get one, over the stock picture. */
+.garage-photo-hint {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 8px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.55);
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 10px;
+  font-weight: 600;
+  text-align: center;
+}
+
+/* The plugin's photo: the vehicle in the middle of it, as it was framed. */
+.garage-photo-banner img.garage-own-photo,
+.garage-detail-hero img.garage-own-photo {
+  object-position: center;
+}
+
+.garage-card-footer-split {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 8px;
+}
+
+.garage-action-btn.details {
+  padding: 0 12px;
+  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid var(--ios-card-border);
+  color: var(--ios-label);
+}
+
+.handset.appearance-light .garage-action-btn.details {
+  background: rgba(20, 22, 26, 0.06);
+}
+
+.garage-detail-view {
+  gap: 12px;
+}
+
+.garage-detail-back {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: none;
+  background: transparent;
+  padding: 4px 2px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ios-tint);
+}
+
+.garage-detail-hero {
+  position: relative;
+  height: 158px;
+  border-radius: 20px;
+  overflow: hidden;
+  border: 1px solid var(--ios-card-border);
+  background: #141821;
+}
+
+.handset.is-ipad .garage-detail-hero {
+  height: 196px;
+}
+
+.garage-detail-hero-title {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 12px;
+  color: #fff;
+}
+
+.garage-detail-hero-title h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.18;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.55);
+}
+
+.garage-detail-hero-title p {
+  margin: 3px 0 0;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.garage-detail-meter {
+  padding: 11px 13px;
+  border-radius: 16px;
+  background: var(--ios-group);
+  border: 1px solid var(--ios-card-border);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.garage-detail-meter-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--ios-secondary);
+}
+
+.garage-detail-meter-head strong {
+  color: var(--ios-label);
+}
+
+.garage-detail-bar {
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.handset.appearance-light .garage-detail-bar {
+  background: rgba(20, 22, 26, 0.1);
+}
+
+.garage-detail-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #30d158, #34c759);
+}
+
+.garage-detail-bar-fill.warn {
+  background: linear-gradient(90deg, #f59e0b, #fbbf24);
+}
+
+.garage-detail-bar-fill.danger {
+  background: linear-gradient(90deg, #e53935, #ff5252);
+}
+
+.garage-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.garage-detail-spec {
+  padding: 10px 11px;
+  border-radius: 14px;
+  background: var(--ios-group);
+  border: 1px solid var(--ios-card-border);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.garage-detail-spec span {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ios-secondary);
+}
+
+.garage-detail-spec strong {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ios-label);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.garage-detail-roster {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.garage-detail-roster-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ios-secondary);
+  padding: 0 2px;
+}
+
+.garage-detail-roster-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--ios-group);
+  border: 1px solid var(--ios-card-border);
+  text-align: left;
+}
+
+.garage-detail-roster-item > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.garage-detail-roster-item strong {
+  font-size: 13px;
+  color: var(--ios-label);
+}
+
+.garage-detail-roster-item span {
+  font-size: 11.5px;
+  color: var(--ios-secondary);
+}
+
+.garage-detail-chevron {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--ios-secondary);
+}
+
+.garage-detail-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* --------------------------------------------------------------------------
+ * Faróis (Headlights) app
+ * -------------------------------------------------------------------------- */
+.ios-icon-lights {
+  background: linear-gradient(155deg, #1d6bf3 0%, #0b2358 100%);
+}
+
+.lights-app {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.lights-hero {
+  margin: 4px 14px 12px;
+  border-radius: 16px;
+  background: radial-gradient(110% 95% at 50% 100%, #1a2234 0%, #0b0e16 70%, #07090f 100%);
+  border: 1px solid var(--ios-card-border);
+  overflow: hidden;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+}
+
+.lights-stage {
+  display: block;
+  width: 100%;
+  height: 122px;
+}
+
+.lights-hero-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.lights-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #e5e7eb;
+}
+
+.lights-pill.high {
+  color: #7cc4ff;
+}
+
+.lights-pill.low {
+  color: #7ef2a9;
+}
+
+.lights-pill.park {
+  color: #ffd66b;
+}
+
+.lights-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  flex: none;
+}
+
+.lights-meta {
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.56);
+  font-variant-numeric: tabular-nums;
+}
+
+.lights-flash-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 0;
+}
+
+.lights-action-btn {
+  padding: 9px 10px;
+  border-radius: 11px;
+  border: 1px solid var(--ios-card-border);
+  background: var(--ios-fill);
+  color: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: center;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    transform 0.1s ease,
+    background 0.15s ease;
+}
+
+.lights-action-btn:active,
+.lights-action-btn.on {
+  transform: scale(0.97);
+  background: #2563eb;
+  border-color: #60a5fa;
+  color: #fff;
+}
+
+.lights-action-btn.accent {
+  background: rgba(59, 130, 246, 0.18);
+  border-color: rgba(96, 165, 250, 0.42);
+  color: #93c5fd;
+}
+
+.lights-action-btn.accent:active {
+  background: #2563eb;
+  color: #fff;
+}
+
+.lights-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 7px;
+  width: 100%;
+  padding: 4px 0;
+}
+
+.lights-chip {
+  padding: 8px 6px;
+  border-radius: 10px;
+  border: 1px solid var(--ios-card-border);
+  background: var(--ios-fill);
+  color: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition:
+    transform 0.1s ease,
+    background 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.lights-chip:active {
+  transform: scale(0.96);
+}
+
+.lights-chip.amber {
+  background: rgba(255, 159, 10, 0.22);
+  border-color: rgba(255, 159, 10, 0.65);
+  color: #ffc65c;
+}
+
+.lights-chip.red {
+  background: rgba(255, 69, 58, 0.24);
+  border-color: rgba(255, 69, 58, 0.7);
+  color: #ff8a80;
+}
+
+.lights-chip.green {
+  background: rgba(48, 209, 88, 0.22);
+  border-color: rgba(48, 209, 88, 0.65);
+  color: #7ef2a9;
+}
+
+.lights-chip.blue {
+  background: rgba(10, 132, 255, 0.22);
+  border-color: rgba(10, 132, 255, 0.65);
+  color: #7cc4ff;
+}
+
+.lights-swatch-block {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  width: 100%;
+  padding: 4px 0;
+}
+
+.lights-swatches {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  width: 100%;
+}
+
+.lights-swatch {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 7px 3px 6px;
+  border-radius: 11px;
+  border: 1px solid var(--ios-card-border);
+  background: var(--ios-fill);
+  color: inherit;
+  cursor: pointer;
+  min-width: 0;
+  transition:
+    transform 0.1s ease,
+    border-color 0.15s ease,
+    background 0.15s ease;
+}
+
+.lights-swatch:active {
+  transform: scale(0.96);
+}
+
+.lights-swatch.on {
+  border-color: var(--ios-tint);
+  background: rgba(229, 57, 53, 0.16);
+  box-shadow: 0 0 0 1px rgba(229, 57, 53, 0.35);
+}
+
+.lights-swatch-orb {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+}
+
+.lights-swatch-name {
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.lights-swatch-sub {
+  font-size: 9px;
+  color: var(--ios-secondary);
+  line-height: 1;
+}
+
+.lights-swatches-compact .lights-swatch {
+  padding: 6px 3px;
+}
+
+.lights-match-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 11px;
+  border: 1px solid var(--ios-card-border);
+  background: var(--ios-fill);
+  color: var(--ios-label);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    transform 0.12s ease,
+    border-color 0.14s ease,
+    background 0.14s ease;
+}
+
+.lights-match-btn:active {
+  transform: scale(0.98);
+}
+
+.lights-match-btn.on {
+  border-color: var(--ios-tint);
+  background: rgba(229, 57, 53, 0.16);
+  box-shadow: 0 0 0 1px rgba(229, 57, 53, 0.35);
+}
+
+.appearance-light .lights-hero {
+  background: radial-gradient(110% 95% at 50% 100%, #1e293b 0%, #0f172a 75%, #090d16 100%);
+}
+
+.appearance-light .lights-action-btn.accent {
+  color: #1d4ed8;
+  background: rgba(37, 99, 235, 0.12);
+}
+
+/* --------------------------------------------------------------------------
+ * Câmbio (Gear HUD) app
+ * -------------------------------------------------------------------------- */
+.ios-icon-gears {
+  background: linear-gradient(155deg, #273142 0%, #11151d 100%);
+}
+
+.gears-app {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.gear-hero {
+  margin: 4px 14px 12px;
+  padding: 12px;
+  border-radius: 16px;
+  background: linear-gradient(155deg, #161922 0%, #0d0f15 100%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.gear-hero.redline {
+  border-color: rgba(255, 69, 58, 0.55);
+  box-shadow: 0 8px 24px rgba(255, 69, 58, 0.22);
+}
+
+.gear-hero-top {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.gear-tile {
+  flex: 0 0 86px;
+  border-radius: 12px;
+  background: #1c1f27;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 6px 6px;
+  gap: 2px;
+}
+
+.gear-tile.tone-neutral {
+  border-color: rgba(255, 214, 10, 0.45);
+  color: #ffd60a;
+}
+
+.gear-tile.tone-reverse,
+.gear-tile.tone-redline {
+  border-color: rgba(255, 69, 58, 0.55);
+  color: #ff453a;
+}
+
+.gear-tile.tone-warn {
+  border-color: rgba(255, 159, 10, 0.5);
+  color: #ff9f0a;
+}
+
+.gear-tile.tone-drive {
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+.gear-tile-num {
+  font-size: 32px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.gear-tile-sub {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: #8ec5ff;
+}
+
+.gear-tile.tone-neutral .gear-tile-sub {
+  color: #ffd60a;
+}
+
+.gear-tile.tone-reverse .gear-tile-sub {
+  color: #ff6961;
+}
+
+.gear-pills {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 7px;
+  min-width: 0;
+}
+
+.gear-pill {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.gear-pill.tone-blue {
+  border-color: rgba(58, 141, 255, 0.55);
+  background: rgba(58, 141, 255, 0.16);
+}
+
+.gear-pill.tone-green {
+  border-color: rgba(48, 209, 88, 0.55);
+  background: rgba(48, 209, 88, 0.16);
+}
+
+.gear-pill.tone-amber {
+  border-color: rgba(255, 159, 10, 0.55);
+  background: rgba(255, 159, 10, 0.16);
+}
+
+.gear-pill.tone-red {
+  border-color: rgba(255, 69, 58, 0.55);
+  background: rgba(255, 69, 58, 0.16);
+}
+
+.gear-pill-dot {
+  font-size: 11px;
+  line-height: 1;
+  color: #aeb4be;
+}
+
+.gear-pill.tone-blue .gear-pill-dot {
+  color: #3a8dff;
+}
+
+.gear-pill.tone-green .gear-pill-dot {
+  color: #30d158;
+}
+
+.gear-pill.tone-amber .gear-pill-dot {
+  color: #ff9f0a;
+}
+
+.gear-pill.tone-red .gear-pill-dot {
+  color: #ff453a;
+}
+
+.gear-pill-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.gear-pill-cap {
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #9ba3b0;
+  line-height: 1.1;
+}
+
+.gear-pill-val {
+  font-size: 12px;
+  font-weight: 800;
+  color: #ffffff;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gear-hero-rpm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.gear-rpm-track {
+  flex: 1;
+  height: 7px;
+  border-radius: 999px;
+  background: #272b34;
+  overflow: hidden;
+}
+
+.gear-rpm-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.08s linear;
+}
+
+.gear-rpm-fill.tone-green {
+  background: #30d158;
+}
+
+.gear-rpm-fill.tone-amber {
+  background: #ffb800;
+}
+
+.gear-rpm-fill.tone-red {
+  background: #ff3b30;
+}
+
+.gear-rpm-meta {
+  font-size: 10px;
+  font-weight: 700;
+  color: #9ba3b0;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.gear-hero-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 10px;
+  color: #8b93a2;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  padding-top: 6px;
+}
+
+.gear-slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  padding: 2px 0;
+}
+
+.gear-slider-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.gear-slider-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ios-label);
+}
+
+.gear-slider-val {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ios-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.gear-slider-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.gear-step-btn {
+  width: 28px;
+  height: 26px;
+  border-radius: 8px;
+  border: 1px solid var(--ios-card-border);
+  background: var(--ios-fill);
+  color: var(--ios-label);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.gear-step-btn:active {
+  transform: scale(0.94);
+}
+
+.gear-range-input {
+  flex: 1;
+  accent-color: #30d158;
+  height: 4px;
+  cursor: pointer;
+}
+
+/* The dirt's profiles (owner 2026-12-09): three by two, each name whole with a word under it. */
+.ios-row-label:has(.dirt-levels) {
+  overflow: visible;
+}
+
+.dirt-levels {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+  padding: 2px 0;
+}
+
+.dirt-levels button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-width: 0;
+  padding: 8px 4px 7px;
+  border-radius: 12px;
+  border: 1px solid var(--ios-card-border);
+  background: var(--ios-fill);
+  color: var(--ios-label);
+  cursor: pointer;
+  transition:
+    background 0.18s ease,
+    border-color 0.18s ease,
+    transform 0.12s ease,
+    box-shadow 0.18s ease;
+}
+
+.dirt-levels button b {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px !important;
+  font-weight: 650;
+  line-height: 1.2;
+}
+
+.dirt-levels button small {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px !important;
+  line-height: 1.2;
+  color: var(--ios-secondary);
+}
+
+.dirt-levels button:active {
+  transform: scale(0.96);
+}
+
+.dirt-levels button.on {
+  background: var(--ios-tint);
+  border-color: var(--ios-tint);
+  color: #fff;
+  box-shadow: 0 4px 14px rgb(229 57 53 / 0.35);
+}
+
+.dirt-levels button.on small {
+  color: rgb(255 255 255 / 0.82);
+}
+
+/* The dirt's pace per situation (owner 2026-12-09): a hint under the name, and the slider's two ends named. */
+.dirt-rate-hint {
+  margin-top: -3px;
+  font-size: 11.5px;
+  color: var(--ios-secondary);
+}
+
+.dirt-rate-ends {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 36px;
+  font-size: 11px;
+  color: var(--ios-secondary);
+}
+
+.gear-reset-btn {
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--ios-card-border);
+  background: var(--ios-fill);
+  color: var(--ios-tint);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.gear-reset-btn:active {
+  transform: scale(0.98);
+}
+
+/* The Freios app's brake HUD place and look (owner 2026-12-02): a little screen with the HUD, and arrows. */
+.brake-hud-preview {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 10px;
+  overflow: hidden;
+  background: linear-gradient(180deg, #6f8fb3 0%, #a9bfd6 46%, #59606a 47%, #3b4048 100%);
+  border: 1px solid var(--ios-card-border);
+}
+
+.brake-hud-preview-hud {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  border-radius: 16%/30%;
+  background: rgba(16, 16, 16, 0.72);
+  transition:
+    left 0.15s,
+    top 0.15s,
+    width 0.15s,
+    height 0.15s,
+    opacity 0.15s;
+}
+
+.brake-hud-preview-hud i {
+  display: block;
+  height: 46%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #f5c400;
+}
+
+.brake-hud-preview-hud i + i {
+  background: #2ecc71;
+}
+
+.brake-hud-move {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+}
+
+.brake-hud-pad {
+  display: grid;
+  grid-template-columns: repeat(3, 34px);
+  grid-template-rows: repeat(3, 30px);
+  gap: 4px;
+}
+
+.brake-hud-pad .gear-step-btn {
+  width: 34px;
+  height: 30px;
+  font-size: 12px;
+}
+
+.brake-hud-pad .up {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.brake-hud-pad .left {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.brake-hud-pad .mid {
+  grid-column: 2;
+  grid-row: 2;
+  color: var(--ios-tint);
+}
+
+.brake-hud-pad .right {
+  grid-column: 3;
+  grid-row: 2;
+}
+
+.brake-hud-pad .down {
+  grid-column: 2;
+  grid-row: 3;
+}
+
+/* The reversing camera app's tabs: options, camera, sensor (owner 2026-12-06). */
+.ios-camera-tabs {
+  margin: 4px 16px 14px;
+}
+.ios-camera-tabs > * {
+  width: 100%;
+}
+
+/* The phone's Câmera and Fotos apps, and the garage's "Trocar foto" (owner 2026-12-06). */
+.ios-icon-photoCamera {
+  background: linear-gradient(180deg, #f2f2f7, #c7c7cc);
+}
+.ios-icon-gallery {
+  background: #ffffff;
+}
+.ios-icon-cnh {
+  background: linear-gradient(155deg, #16a34a 0%, #0d6e43 52%, #0b4a9c 100%);
+}
+.photo-app {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  padding: 4px 16px 24px;
+}
+.photo-viewfinder {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #000;
+}
+.photo-viewfinder img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.photo-viewfinder-empty {
+  width: 100%;
+  height: 100%;
+  background: radial-gradient(circle at 50% 45%, #2c2c2e, #000);
+}
+.photo-viewfinder-label {
+  position: absolute;
+  left: 10px;
+  bottom: 8px;
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+}
+.photo-corner {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  border: 0 solid #ffd60a;
+}
+.photo-corner.tl {
+  top: 10px;
+  left: 10px;
+  border-top-width: 3px;
+  border-left-width: 3px;
+}
+.photo-corner.tr {
+  top: 10px;
+  right: 10px;
+  border-top-width: 3px;
+  border-right-width: 3px;
+}
+.photo-corner.bl {
+  bottom: 10px;
+  left: 10px;
+  border-bottom-width: 3px;
+  border-left-width: 3px;
+}
+.photo-corner.br {
+  bottom: 10px;
+  right: 10px;
+  border-bottom-width: 3px;
+  border-right-width: 3px;
+}
+.photo-shutter {
+  align-self: center;
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  border: 4px solid var(--ios-label, #fff);
+  background: transparent;
+  padding: 5px;
+  cursor: pointer;
+}
+.photo-shutter span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: var(--ios-label, #fff);
+  transition: transform 0.12s;
+}
+.photo-shutter:active span {
+  transform: scale(0.88);
+}
+.photo-shutter:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.photo-help {
+  margin: 0;
+  color: var(--ios-secondary, #8e8e93);
+  font-size: 13px;
+  text-align: center;
+  line-height: 1.35;
+}
+.photo-help.small {
+  font-size: 11px;
+}
+.photo-status {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+  color: var(--ios-tint, #0a84ff);
+}
+.photo-status.failed {
+  color: var(--ios-red, #ff453a);
+}
+.photo-status.ok {
+  color: var(--ios-green, #30d158);
+}
+.photo-tabs > * {
+  width: 100%;
+}
+.photo-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3px;
+}
+.photo-thumb {
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  background: #1c1c1e;
+  overflow: hidden;
+  cursor: pointer;
+}
+.photo-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.photo-back {
+  align-self: flex-start;
+  border: 0;
+  background: none;
+  color: var(--ios-tint, #0a84ff);
+  font-size: 15px;
+  padding: 0;
+  cursor: pointer;
+}
+.photo-large {
+  width: 100%;
+  border-radius: 12px;
+  display: block;
+}
+.photo-large.small {
+  max-height: 140px;
+  object-fit: cover;
+}
+.photo-actions {
+  display: flex;
+  gap: 8px;
+}
+.photo-actions.column {
+  flex-direction: column;
+}
+.photo-actions > * {
+  flex: 1;
+}
+.photo-button {
+  border: 0;
+  border-radius: 12px;
+  padding: 11px 12px;
+  font-size: 14px;
+  font-weight: 600;
+  background: var(--ios-fill, rgba(120, 120, 128, 0.24));
+  color: var(--ios-label, #fff);
+  cursor: pointer;
+}
+.photo-button.primary {
+  background: var(--ios-tint, #0a84ff);
+  color: #fff;
+}
+.photo-button.danger {
+  color: var(--ios-red, #ff453a);
+}
+.photo-confirm {
+  border-radius: 12px;
+  padding: 12px;
+  background: var(--ios-group, rgba(120, 120, 128, 0.16));
+  text-align: center;
+}
+.photo-confirm p {
+  margin: 0 0 10px;
+  font-size: 13px;
+}
+.photo-heading {
+  margin: 4px 0 0;
+  font-size: 17px;
+}
+.photo-subheading {
+  margin: 6px 0 0;
+  font-size: 12px;
+  text-transform: uppercase;
+  color: var(--ios-secondary, #8e8e93);
+}
+.photo-vehicle {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  border: 0;
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--ios-group, rgba(120, 120, 128, 0.16));
+  color: var(--ios-label, #fff);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.photo-vehicle span {
+  color: var(--ios-secondary, #8e8e93);
+}
+.photo-vehicle:disabled {
+  opacity: 0.5;
+}
+.photo-chooser {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 10px 0 4px;
+}
+
+/* The brand's art over the stock picture (owner 2026-12-06): its colour washed over the photo from the left, and its
+   name, large and spaced, as a showroom's banner. Under the scrim, the badge and the title. */
+.garage-brand-art {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    100deg,
+    color-mix(in srgb, var(--brand) 72%, transparent) 0%,
+    color-mix(in srgb, var(--brand) 30%, transparent) 42%,
+    transparent 70%
+  );
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 0 14px 6px;
+  overflow: hidden;
+}
+.garage-brand-art span {
+  font-family: 'Bahnschrift', 'Segoe UI', system-ui, sans-serif;
+  font-weight: 800;
+  font-stretch: condensed;
+  font-size: 30px;
+  line-height: 1;
+  letter-spacing: 0.12em;
+  color: rgba(255, 255, 255, 0.9);
+  text-shadow:
+    0 2px 10px rgba(0, 0, 0, 0.55),
+    0 0 1px color-mix(in srgb, var(--brand) 80%, #000);
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: clip;
+}
+.garage-detail-hero .garage-brand-art span {
+  font-size: 40px;
+}
+
+/* The truck drawn in its brand's colour (BrandTruckArt.tsx), filling the card's picture. */
+.garage-truck-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  background: radial-gradient(120% 90% at 70% 100%, #141a24, #07090d);
+}
+.garage-truck-art-name {
+  font:
+    800 22px 'Bahnschrift',
+    'Segoe UI',
+    system-ui,
+    sans-serif;
+  letter-spacing: 0.12em;
+  opacity: 0.9;
+}
+
+/* ===== Arranging the home screen (Home.tsx useArrange): the icons shake, one follows the finger. ===== */
+
+.ios-home {
+  position: relative;
+}
+
+.ios-home.editing .ios-app .ios-icon {
+  animation: ios-wiggle 260ms ease-in-out infinite alternate;
+}
+
+.ios-home.editing .ios-app:nth-child(2n) .ios-icon {
+  animation-delay: -130ms;
+}
+
+.ios-home.editing .ios-app:nth-child(3n) .ios-icon {
+  animation-duration: 300ms;
+}
+
+@keyframes ios-wiggle {
+  from {
+    transform: rotate(-2.2deg);
+  }
+  to {
+    transform: rotate(2.2deg);
+  }
+}
+
+.ios-home.editing .ios-app:active .ios-icon {
+  filter: none;
+}
+
+.ios-home .ios-app.lifted {
+  opacity: 0.25;
+}
+
+.ios-home .ios-app.drop-target .ios-icon {
+  box-shadow:
+    0 0 0 3px rgb(255 255 255 / 0.85),
+    0 2px 8px rgb(0 0 0 / 0.25);
+  transform: scale(0.9);
+  animation: none;
+}
+
+.ios-drag-ghost {
+  position: absolute;
+  z-index: 60;
+  pointer-events: none;
+  transform: translate(-50%, -50%) scale(1.15);
+  filter: drop-shadow(0 8px 14px rgb(0 0 0 / 0.45));
+}
+
+.handset .ios-edit-done {
+  position: absolute;
+  top: 2px;
+  right: 16px;
+  z-index: 50;
+  padding: 5px 14px;
+  border: 0;
+  border-radius: 14px;
+  background: rgb(255 255 255 / 0.32) !important;
+  color: #fff !important;
+  font-size: 13px;
+  font-weight: 600;
+  backdrop-filter: blur(12px);
+}
+
+.ios-home.editing .ios-page {
+  padding-top: 36px;
+}
+
+/* ===== The brand's logo on a truck's card without a photo (GarageApp FleetPhoto), as the phone's look is. ===== */
+
+.garage-logo-art {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(90% 80% at 50% 55%, color-mix(in srgb, var(--brand) 22%, transparent), transparent 70%),
+    linear-gradient(180deg, #f7f8fb, #e6e9ef);
+}
+
+.appearance-dark .garage-logo-art {
+  background:
+    radial-gradient(90% 80% at 50% 55%, color-mix(in srgb, var(--brand) 30%, transparent), transparent 70%),
+    linear-gradient(180deg, #141821, #07090d);
+}
+
+.garage-logo-art img {
+  position: absolute;
+  left: 20%;
+  top: 12%;
+  width: 60%;
+  height: 58%;
+  object-fit: contain;
+  filter: drop-shadow(0 4px 10px rgb(0 0 0 / 0.18));
+}
+
+.garage-logo-art .garage-logo-dark,
+.appearance-dark .garage-logo-art .garage-logo-light {
+  display: none;
+}
+
+.appearance-dark .garage-logo-art .garage-logo-dark {
+  display: block;
+}

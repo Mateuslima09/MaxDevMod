@@ -1,0 +1,38 @@
+﻿**********************
+Início da transcrição do Windows PowerShell
+Hora de início: 20261211182717
+Nome de Usuário: MATEUSPC\barce
+Executar como Usuário: MATEUSPC\barce
+Nome da Configuração: 
+Computador: MATEUSPC (Microsoft Windows NT 10.0.26300.0)
+Aplicativo Host: powershell -NoProfile -ExecutionPolicy Bypass -File C:\Users\barce\Documents\MaxDevMod\etapa7\tools\personagem\compilar_instalar_tatuado.ps1 -SoCodigo
+ID do Processo: 22904
+PSVersion: 5.1.26100.10248
+PSEdition: Desktop
+PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1.26100.10248
+BuildVersion: 10.0.26100.10248
+CLRVersion: 4.0.30319.42000
+WSManStackVersion: 3.0
+PSRemotingProtocolVersion: 2.3
+SerializationVersion: 1.1.0.1
+**********************
+
+== 0. Conferindo se o jogo e o MaxDevMod estao fechados  (18:27:17)
+
+== 6. Testes do Modo Personagem (plugin)  (18:27:17)
+
+
+== 7. Compilar tudo (tools\compilar.ps1)  (18:27:26)
+
+
+== 8. Instalar (Etapa 7, com backup em Documents\MaxDevMod-backups)  (18:30:47)
+Backup em C:\Users\barce\Documents\MaxDevMod-backups\2026-12-11-1830-etapa-7 ...
+Instalando o app (com o motor) e o MaxDevMod Launcher...
+Instalando o plugin novo (maxdevmod.dll) nos jogos...
+Etapa 7 instalada. Backup: C:\Users\barce\Documents\MaxDevMod-backups\2026-12-11-1830-etapa-7
+
+FIM OK 18:30:51: abra o jogo e teste o Tatuado (docs\personagem\TESTES.md).
+**********************
+Fim da transcrição do Windows PowerShell
+Hora de término: 20261211183051
+**********************

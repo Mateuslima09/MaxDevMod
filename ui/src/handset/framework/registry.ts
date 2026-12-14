@@ -137,6 +137,13 @@ export const MOBILE_APPS: Record<AppId, MobileAppManifest> = {
     supportsIpad: true,
     supportsRemote: true,
   },
+  airHose: {
+    id: 'airHose',
+    category: 'vehicle',
+    chrome: 'standard',
+    supportsIpad: true,
+    supportsRemote: true,
+  },
   brakes: {
     id: 'brakes',
     category: 'vehicle',
@@ -179,6 +186,20 @@ export const MOBILE_APPS: Record<AppId, MobileAppManifest> = {
     supportsIpad: true,
     supportsRemote: true,
   },
+  central: {
+    id: 'central',
+    category: 'vehicle',
+    chrome: 'standard',
+    supportsIpad: true,
+    supportsRemote: false,
+  },
+  phone: {
+    id: 'phone',
+    category: 'life',
+    chrome: 'standard',
+    supportsIpad: true,
+    supportsRemote: false,
+  },
   settings: {
     id: 'settings',
     category: 'system',
@@ -204,12 +225,15 @@ export const IPHONE_PAGE_TWO: readonly AppId[] = [
 export const IPHONE_PAGE_THREE: readonly AppId[] = [
   'camera',
   'floatScreen',
+  'airHose',
   'brakes',
   'gears',
   'lights',
   'photoCamera',
   'gallery',
   'cnh',
+  'central',
+  'phone',
 ]
 
 /** Default iPadOS home-screen layout (dock + 2 pages), preserving exact v2.5.3 order. */
@@ -232,12 +256,15 @@ export const IPAD_PAGE_TWO: readonly AppId[] = [
   'suspension',
   'camera',
   'floatScreen',
+  'airHose',
   'brakes',
   'gears',
   'lights',
   'photoCamera',
   'gallery',
   'cnh',
+  'central',
+  'phone',
 ]
 
 export function getAppManifest(id: AppId): MobileAppManifest {

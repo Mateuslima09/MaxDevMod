@@ -164,6 +164,23 @@ body,
   padding: 0 22px;
 }
 
+/* A call under way with the Phone app away: the time's place a green pill, back to the call (PhoneApp). */
+.handset .ios-status-call {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 58px;
+  justify-content: center;
+  padding: 3px 10px;
+  border: none;
+  border-radius: 999px;
+  background: var(--ios-green);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
 /* The status bar: the time, the island, the signal, Wi-Fi, the battery. */
 .ios-status {
   position: relative;
@@ -1518,6 +1535,15 @@ body,
 }
 
 /* Services (ServicesApp.tsx): its two buttons, larger. */
+/* The Central's terminal (icons.tsx) on its graphite, as the device's body. */
+.ios-icon-phone {
+  background: linear-gradient(180deg, #65e27a 0%, #2fbf4f 100%);
+}
+
+.ios-icon-central {
+  background: linear-gradient(160deg, #474a51 0%, #2b2d31 55%, #18191c 100%);
+}
+
 .ios-icon-services {
   background: linear-gradient(180deg, #ffb340, #ff7a00);
 }
@@ -3460,6 +3486,26 @@ body,
 .ios-icon-floatScreen {
   background: linear-gradient(180deg, #d71920, #5a0a0d);
 }
+.ios-icon-airHose {
+  background: linear-gradient(180deg, #2563eb, #1e3a8a);
+}
+.ios-nudges {
+  display: inline-flex;
+  gap: 8px;
+}
+.ios-nudge {
+  min-width: 34px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
+  font-size: 15px;
+  cursor: pointer;
+}
+.ios-nudge:active {
+  background: rgba(59, 130, 246, 0.45);
+}
 
 .ios-camera-pad {
   display: grid;
@@ -4806,7 +4852,6 @@ body,
   margin-top: 4px;
 }
 
-
 /* ===== Upgraded Live Nupay Bank & Loans (NupayApp.tsx) ===== */
 .nupay-head-row {
   display: flex;
@@ -5415,7 +5460,9 @@ body,
   font-size: 12.5px;
   font-weight: 700;
   cursor: pointer;
-  transition: opacity 0.15s ease, transform 0.12s ease;
+  transition:
+    opacity 0.15s ease,
+    transform 0.12s ease;
 }
 
 .garage-action-btn:active:not(:disabled) {
@@ -5498,7 +5545,6 @@ body,
   gap: 10px;
 }
 
-
 /* ═══ Responsive Garage Hero KPI Grid on iPhone width ═══ */
 .handset:not(.is-ipad) .garage-stats-strip {
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -5507,7 +5553,6 @@ body,
 .handset:not(.is-ipad) .garage-stat strong {
   font-size: 13px;
 }
-
 
 /* ═══ First-Time Interactive Phone Tutorial (Liquid Glass Onboarding) ═══ */
 .ios-tutorial {
@@ -5519,8 +5564,7 @@ body,
   padding: 46px 16px 20px;
   background:
     radial-gradient(circle at 50% 8%, rgba(229, 57, 53, 0.22), transparent 52%),
-    radial-gradient(circle at 85% 92%, rgba(10, 132, 255, 0.16), transparent 48%),
-    rgba(11, 13, 18, 0.94);
+    radial-gradient(circle at 85% 92%, rgba(10, 132, 255, 0.16), transparent 48%), rgba(11, 13, 18, 0.94);
   backdrop-filter: blur(26px) saturate(160%);
   -webkit-backdrop-filter: blur(26px) saturate(160%);
   color: #f5f7fa;
@@ -5530,8 +5574,7 @@ body,
 .handset.appearance-light .ios-tutorial {
   background:
     radial-gradient(circle at 50% 8%, rgba(211, 47, 47, 0.14), transparent 52%),
-    radial-gradient(circle at 85% 92%, rgba(10, 132, 255, 0.12), transparent 48%),
-    rgba(242, 243, 248, 0.96);
+    radial-gradient(circle at 85% 92%, rgba(10, 132, 255, 0.12), transparent 48%), rgba(242, 243, 248, 0.96);
   color: #14161a;
 }
 
@@ -5639,7 +5682,9 @@ body,
   justify-content: center;
   background: linear-gradient(145deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.04));
   border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  box-shadow:
+    0 14px 36px rgba(0, 0, 0, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2);
   margin-bottom: 6px;
 }
 
@@ -5936,7 +5981,9 @@ body,
   border: none;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.24);
-  transition: width 180ms ease, background-color 180ms ease;
+  transition:
+    width 180ms ease,
+    background-color 180ms ease;
 }
 
 .handset.appearance-light .ios-tutorial-dot {
@@ -5977,7 +6024,6 @@ body,
 .ios-tutorial-btn:active {
   transform: scale(0.97);
 }
-
 
 /* ═══ Minha Empresa: Photo Banners & Full Details View ═══ */
 .garage-photo-banner {
@@ -6255,7 +6301,6 @@ body,
   gap: 8px;
 }
 
-
 /* --------------------------------------------------------------------------
  * Faróis (Headlights) app
  * -------------------------------------------------------------------------- */
@@ -6348,7 +6393,9 @@ body,
   text-align: center;
   cursor: pointer;
   user-select: none;
-  transition: transform 0.1s ease, background 0.15s ease;
+  transition:
+    transform 0.1s ease,
+    background 0.15s ease;
 }
 
 .lights-action-btn:active,
@@ -6391,7 +6438,10 @@ body,
   overflow: hidden;
   text-overflow: ellipsis;
   cursor: pointer;
-  transition: transform 0.1s ease, background 0.15s ease, border-color 0.15s ease;
+  transition:
+    transform 0.1s ease,
+    background 0.15s ease,
+    border-color 0.15s ease;
 }
 
 .lights-chip:active {
@@ -6449,7 +6499,10 @@ body,
   color: inherit;
   cursor: pointer;
   min-width: 0;
-  transition: transform 0.1s ease, border-color 0.15s ease, background 0.15s ease;
+  transition:
+    transform 0.1s ease,
+    border-color 0.15s ease,
+    background 0.15s ease;
 }
 
 .lights-swatch:active {
@@ -6503,7 +6556,10 @@ body,
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  transition: transform 0.12s ease, border-color 0.14s ease, background 0.14s ease;
+  transition:
+    transform 0.12s ease,
+    border-color 0.14s ease,
+    background 0.14s ease;
 }
 
 .lights-match-btn:active {
@@ -6842,7 +6898,11 @@ body,
   background: var(--ios-fill);
   color: var(--ios-label);
   cursor: pointer;
-  transition: background 0.18s ease, border-color 0.18s ease, transform 0.12s ease, box-shadow 0.18s ease;
+  transition:
+    background 0.18s ease,
+    border-color 0.18s ease,
+    transform 0.12s ease,
+    box-shadow 0.18s ease;
 }
 
 .dirt-levels button b {
@@ -7056,10 +7116,30 @@ body,
   height: 22px;
   border: 0 solid #ffd60a;
 }
-.photo-corner.tl { top: 10px; left: 10px; border-top-width: 3px; border-left-width: 3px; }
-.photo-corner.tr { top: 10px; right: 10px; border-top-width: 3px; border-right-width: 3px; }
-.photo-corner.bl { bottom: 10px; left: 10px; border-bottom-width: 3px; border-left-width: 3px; }
-.photo-corner.br { bottom: 10px; right: 10px; border-bottom-width: 3px; border-right-width: 3px; }
+.photo-corner.tl {
+  top: 10px;
+  left: 10px;
+  border-top-width: 3px;
+  border-left-width: 3px;
+}
+.photo-corner.tr {
+  top: 10px;
+  right: 10px;
+  border-top-width: 3px;
+  border-right-width: 3px;
+}
+.photo-corner.bl {
+  bottom: 10px;
+  left: 10px;
+  border-bottom-width: 3px;
+  border-left-width: 3px;
+}
+.photo-corner.br {
+  bottom: 10px;
+  right: 10px;
+  border-bottom-width: 3px;
+  border-right-width: 3px;
+}
 .photo-shutter {
   align-self: center;
   width: 76px;
@@ -7227,9 +7307,12 @@ body,
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background:
-    linear-gradient(100deg, color-mix(in srgb, var(--brand) 72%, transparent) 0%,
-      color-mix(in srgb, var(--brand) 30%, transparent) 42%, transparent 70%);
+  background: linear-gradient(
+    100deg,
+    color-mix(in srgb, var(--brand) 72%, transparent) 0%,
+    color-mix(in srgb, var(--brand) 30%, transparent) 42%,
+    transparent 70%
+  );
   display: flex;
   align-items: center;
   justify-content: flex-start;
@@ -7244,7 +7327,9 @@ body,
   line-height: 1;
   letter-spacing: 0.12em;
   color: rgba(255, 255, 255, 0.9);
-  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.55), 0 0 1px color-mix(in srgb, var(--brand) 80%, #000);
+  text-shadow:
+    0 2px 10px rgba(0, 0, 0, 0.55),
+    0 0 1px color-mix(in srgb, var(--brand) 80%, #000);
   white-space: nowrap;
   max-width: 100%;
   overflow: hidden;
@@ -7264,7 +7349,11 @@ body,
   background: radial-gradient(120% 90% at 70% 100%, #141a24, #07090d);
 }
 .garage-truck-art-name {
-  font: 800 22px 'Bahnschrift', 'Segoe UI', system-ui, sans-serif;
+  font:
+    800 22px 'Bahnschrift',
+    'Segoe UI',
+    system-ui,
+    sans-serif;
   letter-spacing: 0.12em;
   opacity: 0.9;
 }
@@ -7372,4 +7461,71 @@ body,
 
 .appearance-dark .garage-logo-art .garage-logo-dark {
   display: block;
+}
+
+/* Remote QR-code phone fullscreen entry overlay (hides the mobile browser bar on tap). */
+.remote-fs-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  padding: 24px;
+  background: rgb(8 10 14 / 0.84);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.remote-fs-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: min(290px, 84vw);
+  padding: 28px 24px;
+  border: 1.5px solid rgb(255 255 255 / 0.2);
+  border-radius: 26px;
+  background: linear-gradient(145deg, #e53935, #b71c1c);
+  color: #fff;
+  box-shadow:
+    0 18px 42px rgb(0 0 0 / 0.55),
+    0 0 0 1px rgb(229 57 53 / 0.35);
+  text-align: center;
+}
+
+.remote-fs-btn:active {
+  transform: scale(0.97);
+}
+
+.remote-fs-btn svg {
+  width: 44px;
+  height: 44px;
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.remote-fs-btn strong {
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.remote-fs-btn span {
+  font-size: 13px;
+  opacity: 0.88;
+}
+
+.remote-fs-skip {
+  border: 0;
+  background: transparent;
+  color: rgb(255 255 255 / 0.65);
+  font-size: 14px;
+  padding: 8px 14px;
 }

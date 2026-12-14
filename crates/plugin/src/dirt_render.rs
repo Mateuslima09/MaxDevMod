@@ -3065,11 +3065,7 @@ impl Renderer {
         // SAFETY: live immediate context, RTV, and SRVs; DeviceContextState restores ETS2 state cleanly.
         unsafe {
             IN_DRAW.store(true, Ordering::Release);
-            let ctx1 = context.cast::<ID3D11DeviceContext1>().ok();
-            let mut prev_state: Option<ID3DDeviceContextState> = None;
-            if let (Some(c1), Some(st)) = (&ctx1, &self.ctx_state) {
-                c1.SwapDeviceContextState(st, Some(&mut prev_state));
-            }
+            let _state_guard = crate::d3d::D3dStateGuard::save(context);
 
             let data = CompositeConstants {
                 inv_proj: *inv_proj,
@@ -3180,9 +3176,7 @@ impl Renderer {
                 context.OMSetRenderTargets(Some(&[None]), None);
             }
 
-            if let (Some(c1), Some(prev)) = (&ctx1, prev_state) {
-                c1.SwapDeviceContextState(&prev, None);
-            }
+            drop(_state_guard);
             IN_DRAW.store(false, Ordering::Release);
         }
     }

@@ -787,8 +787,12 @@ pub fn log_stats() {
 mod tests {
     use super::*;
 
+    /// The tests that change trucks share the module's flags: one at a time (cargo runs tests side by side).
+    static TRUCKS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn another_truck_is_not_on_westplays_screen_until_one_is_drawn_in_it() {
+        let _one = TRUCKS.lock().unwrap_or_else(|e| e.into_inner());
         ON_SUPPORTED_TRUCK.store(true, Ordering::Release);
         truck_changed("scania.s_2016");
         assert!(!on_supported_truck());
@@ -825,6 +829,7 @@ mod tests {
 
     #[test]
     fn a_real_truck_change_forgets_the_own_screen_an_unnamed_one_doesnt() {
+        let _one = TRUCKS.lock().unwrap_or_else(|e| e.into_inner());
         OWN_SCREEN_SEEN.store(true, Ordering::Release);
         // TruckersMP's now-and-then truck with no id, the player still in theirs.
         truck_changed("");

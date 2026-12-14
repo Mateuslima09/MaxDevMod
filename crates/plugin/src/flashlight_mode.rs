@@ -1163,11 +1163,7 @@ impl FlashlightRenderer {
                 context.CopyResource(copy_tex, backbuffer);
             }
 
-            let ctx1 = context.cast::<ID3D11DeviceContext1>().ok();
-            let mut prev_state: Option<ID3DDeviceContextState> = None;
-            if let (Some(c1), Some(st)) = (&ctx1, &self.ctx_state) {
-                c1.SwapDeviceContextState(st, Some(&mut prev_state));
-            }
+            let _state_guard = crate::d3d::D3dStateGuard::save(context);
 
             let vp = D3D11_VIEWPORT {
                 TopLeftX: 0.0,
@@ -1257,9 +1253,6 @@ impl FlashlightRenderer {
             }
 
             context.OMSetRenderTargets(Some(&[None]), None);
-            if let (Some(c1), Some(prev)) = (&ctx1, prev_state) {
-                c1.SwapDeviceContextState(&prev, None);
-            }
         }
     }
 }
@@ -1327,11 +1320,7 @@ impl FlashlightRenderer {
         // SAFETY: live immediate context, RTV, and SRVs on the game's render thread; state restored via DeviceContextState.
         unsafe {
             context.CopyResource(&copy_tex, backbuffer);
-            let ctx1 = context.cast::<ID3D11DeviceContext1>().ok();
-            let mut prev_state: Option<ID3DDeviceContextState> = None;
-            if let (Some(c1), Some(st)) = (&ctx1, &self.ctx_state) {
-                c1.SwapDeviceContextState(st, Some(&mut prev_state));
-            }
+            let _state_guard = crate::d3d::D3dStateGuard::save(context);
             let vp = D3D11_VIEWPORT { TopLeftX: 0.0, TopLeftY: 0.0, Width: w as f32, Height: h as f32, MinDepth: 0.0, MaxDepth: 1.0 };
             context.RSSetViewports(Some(&[vp]));
             context.RSSetState(&self.raster);
@@ -1361,9 +1350,6 @@ impl FlashlightRenderer {
                 context.PSSetShaderResources(0, Some(&[None, None, None, None, None]));
             }
             context.OMSetRenderTargets(Some(&[None]), None);
-            if let (Some(c1), Some(prev)) = (&ctx1, prev_state) {
-                c1.SwapDeviceContextState(&prev, None);
-            }
         }
     }
 }

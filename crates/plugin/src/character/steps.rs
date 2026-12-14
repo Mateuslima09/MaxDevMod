@@ -132,6 +132,23 @@ pub(crate) fn flashlight_click(power: bool) {
     send(sound, 0, if power { 0.72 } else { 0.48 });
 }
 
+/// Smooth, linear continuous compressed-air blow gun hiss (no rhythmic pulsing).
+pub(crate) fn air_hose_loop(blowing: bool, volume: f32) {
+    let sound = WALKS + RUNS + 7;
+    let vol = volume.clamp(0.0, 1.0);
+    if blowing && vol > 0.005 {
+        send(sound, LOOP, vol);
+    } else {
+        send(sound, STOP, 0.0);
+    }
+}
+
+/// Short pneumatic click when grabbing or holstering the cabin air hose.
+pub(crate) fn air_hose_click() {
+    let sound = WALKS + RUNS + 6;
+    send(sound, 0, 0.52);
+}
+
 /// One of the brake fade's sounds now, at `volume` (0..1); how long it lasts.
 pub(crate) fn brake(which: BrakeSound, volume: f32) -> Duration {
     let (sound, bytes) = match which {
@@ -336,7 +353,77 @@ fn recorded() -> Vec<Vec<f32>> {
     sounds.push(synth_wap_jet());
     sounds.push(synth_wap_impact());
     sounds.push(synth_flashlight_click());
+    sounds.push(synth_air_hose_jet());
     sounds
+}
+
+/// Synthesizes a 3.0-second seamless, hyper-realistic 10-bar truck cab air blow gun hiss
+/// (rich pressurized airflow body + crisp metallic nozzle jet + airy high-frequency sibilance, zero pulsing).
+fn synth_air_hose_jet() -> Vec<f32> {
+    let n = (RATE as usize) * 3;
+    let fade = 6_000; // 250 ms equal-power crossfade tail for an invisible loop seam
+    let total = n + fade;
+    let mut raw = vec![0.0f32; total];
+    let mut seed = 0x9e37_79b9u32;
+
+    // Layer 1: Low-mid pressurized air rush (body from 10-bar hose & cab acoustics)
+    let mut body_lp1 = 0.0f32;
+    let mut body_lp2 = 0.0f32;
+    let mut body_hp_x = 0.0f32;
+    let mut body_hp_y = 0.0f32;
+
+    // Layer 2: Focused metallic nozzle jet band (1.8..5.5 kHz) — signature "PSSSHHH" bite
+    let mut jet_hp_x = 0.0f32;
+    let mut jet_hp_y = 0.0f32;
+    let mut jet_lp = 0.0f32;
+
+    // Layer 3: Crisp high-frequency compressed air sibilance (6..11 kHz)
+    let mut air_lp = 0.0f32;
+
+    // Subtle 2-pole resonant nozzle whistle filter (~3.6 kHz, very gentle Q for realistic metal tip)
+    let mut res_y1 = 0.0f32;
+    let mut res_y2 = 0.0f32;
+    let w0 = std::f32::consts::TAU * 3650.0 / RATE as f32;
+    let r = 0.90f32;
+    let a1 = -2.0 * r * w0.cos();
+    let a2 = r * r;
+
+    for slot in &mut raw {
+        seed = xorshift(seed);
+        let white = (seed as f32 / u32::MAX as f32) * 2.0 - 1.0;
+
+        // Layer 1: warm pressurized air body
+        body_hp_y = 0.94 * (body_hp_y + white - body_hp_x);
+        body_hp_x = white;
+        body_lp1 += (body_hp_y - body_lp1) * 0.16;
+        body_lp2 += (body_lp1 - body_lp2) * 0.16;
+
+        // Layer 2: sharp pressurized nozzle stream
+        jet_hp_y = 0.78 * (jet_hp_y + white - jet_hp_x);
+        jet_hp_x = white;
+        jet_lp += (jet_hp_y - jet_lp) * 0.48;
+
+        // Layer 3: fine airy hiss
+        air_lp += (white - air_lp) * 0.24;
+        let hiss = white - air_lp;
+
+        // Subtle metallic nozzle resonance
+        let res_in = white * 0.045;
+        let res_y = res_in - a1 * res_y1 - a2 * res_y2;
+        res_y2 = res_y1;
+        res_y1 = res_y;
+
+        // Soft saturation for punchy, realistic compressed-air presence
+        let mix = body_lp2 * 0.85 + jet_lp * 0.72 + hiss * 0.44 + res_y * 0.26;
+        *slot = (mix * 0.85).tanh() * 0.72;
+    }
+
+    let mut out = raw[..n].to_vec();
+    for i in 0..fade {
+        let angle = (i as f32 / fade as f32) * std::f32::consts::FRAC_PI_2;
+        out[i] = out[i] * angle.sin() + raw[n + i] * angle.cos();
+    }
+    out
 }
 
 /// Synthesizes a crisp 38 ms mechanical tail-switch click (double micro-impulse + damped metallic resonance).
@@ -482,7 +569,7 @@ mod tests {
         let sounds = recorded();
         // The steps, the doors' two, the brake fade's two, then the three made here (the washer's jet and impact, the
         // flashlight's click): never silent, never past full scale.
-        assert_eq!(sounds.len(), WALKS + RUNS + 4 + 3);
+        assert_eq!(sounds.len(), WALKS + RUNS + 4 + 4);
         for s in &sounds[WALKS + RUNS + 4..] {
             let loudest = s.iter().fold(0.0f32, |m, v| m.max(v.abs()));
             assert!(!s.is_empty() && loudest > 0.05 && loudest <= 1.0, "{loudest}");

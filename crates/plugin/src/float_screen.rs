@@ -127,7 +127,7 @@ pub fn is_on() -> bool {
 /// Whether the cab is looked for in the draws: for the screen, or for the cab's ceiling light (`cab_light`), which is
 /// placed by the same cab.
 fn finding() -> bool {
-    ON.load(Ordering::Relaxed) || crate::cab_light::is_on()
+    ON.load(Ordering::Relaxed) || crate::cab_light::is_on() || crate::air_hose::is_on()
 }
 
 /// The cab found this frame (its interior's modelview and the projection), taken at [`begin_present`].
@@ -513,9 +513,12 @@ pub unsafe fn on_vs_constant_buffers1(
     if !seen_through_lens(&numbers) {
         return;
     }
-    let follows = miss <= FOLLOW_FARTHEST && follows_last(&numbers);
+    let other_seat = crate::character::seats::on_other_seat();
+    let max_dist = if other_seat { 2.8 } else { FOLLOW_FARTHEST };
+    let follows = miss <= max_dist && follows_last(&numbers);
     let offset = HEAD_OFFSET.each_ref().map(|h| f32::from_bits(h.load(Ordering::Relaxed)));
-    if miss > FOLLOW_FARTHEST || (miss > HEAD_NEAR && !follows && !at_offset(&numbers, offset) && !seat_moved()) {
+    // Only accept blocks whose origin matches the true cab interior (at driver head + seat offset), never stray parts!
+    if miss > max_dist || (miss > HEAD_NEAR && !follows && !at_offset(&numbers, offset) && !seat_moved()) {
         return;
     }
     if stats_on() {
@@ -580,6 +583,9 @@ fn is_camera_outside(
 /// Whether the game's camera is physically outside the cab (farther than [`CAB_CAMERA_MAX_DIST`] from the driver's
 /// default head in world space, OR leaned out past the driver's side window). Returns `false` if unavailable.
 fn camera_outside_cab() -> bool {
+    if crate::character::seats::on_other_seat() {
+        return false;
+    }
     let Some(camera) = crate::camera::position() else { return false };
     let truck = crate::telemetry::truck();
     let head = crate::telemetry::head_default();
@@ -1148,8 +1154,9 @@ pub fn begin_present() {
     for (slot, value) in HEAD.iter().zip(now) {
         slot.store(value.to_bits(), Ordering::Relaxed);
     }
+    let seat = crate::character::seats::offset();
     for (i, slot) in HEAD_OFFSET.iter().enumerate() {
-        slot.store((now[i] - head[i]).to_bits(), Ordering::Relaxed);
+        slot.store((now[i] - head[i] + seat[i]).to_bits(), Ordering::Relaxed);
     }
     *FRAME_CAB.lock().unwrap_or_else(|e| e.into_inner()) = take_cab();
 }
@@ -1520,9 +1527,7 @@ impl Drawing {
             }
             place[16..28].copy_from_slice(&frame_layout(height));
             context.UpdateSubresource(&self.place, 0, None, place.as_ptr().cast(), 0, 0);
-            let context1: ID3D11DeviceContext1 = context.cast().map_err(|e| step(e, "the context"))?;
-            let mut game = None;
-            context1.SwapDeviceContextState(&self.state, Some(&mut game));
+            let _state_guard = crate::d3d::D3dStateGuard::save(context);
             context.OMSetRenderTargets(Some(&[Some(target.clone())]), None);
             context.OMSetBlendState(&self.blend, None, 0xffff_ffff);
             context.RSSetState(&self.rasterizer);
@@ -1550,9 +1555,6 @@ impl Drawing {
             // Let go of the game's back buffer: it's resized only once nothing holds it.
             context.OMSetRenderTargets(Some(&[None]), None);
             context.PSSetShaderResources(0, Some(&[None, None, None]));
-            if let Some(game) = &game {
-                context1.SwapDeviceContextState(game, None);
-            }
             Ok(())
         }
     }

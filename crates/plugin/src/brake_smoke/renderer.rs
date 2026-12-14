@@ -462,10 +462,8 @@ impl Drawing {
         }
         // SAFETY: live device/context/views; DeviceContextState restores the game's D3D state cleanly.
         unsafe {
-            let context1: ID3D11DeviceContext1 = context.cast()?;
-            let mut previous = None;
             IN_DRAW.store(true, Ordering::Relaxed);
-            context1.SwapDeviceContextState(&self.state, Some(&mut previous));
+            let _state_guard = crate::d3d::D3dStateGuard::save(context);
 
             // Optional 4×1 depth probe (runs at most once per ~1 s or on first frame with depth SRV).
             if let (Some((srv, _, _, _, _)), Some(coords)) = (depth_srv, probe_coords) {
@@ -548,9 +546,7 @@ impl Drawing {
             context.PSSetShaderResources(0, Some(&[None]));
             context.OMSetRenderTargets(Some(&[None]), None);
 
-            if let Some(previous) = previous {
-                context1.SwapDeviceContextState(&previous, None);
-            }
+            drop(_state_guard);
             IN_DRAW.store(false, Ordering::Relaxed);
             Ok(())
         }

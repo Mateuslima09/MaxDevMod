@@ -1758,11 +1758,7 @@ pub unsafe fn render_on_present(swapchain: &IDXGISwapChain, frame: &WapRenderFra
         let gun_proj = perspective_rh(52.0f32.to_radians(), bb_desc.Width as f32 / bb_desc.Height as f32, 0.04, 4.0);
         let gun_mvp = mat_mul(&gun_proj, &gun_mv);
 
-        let ctx1 = context.cast::<ID3D11DeviceContext1>().ok();
-        let mut prev_state: Option<ID3DDeviceContextState> = None;
-        if let (Some(c1), Some(st)) = (&ctx1, &r.ctx_state) {
-            c1.SwapDeviceContextState(st, Some(&mut prev_state));
-        }
+        let _state_guard = crate::d3d::D3dStateGuard::save(&context);
 
         // 0) Dispatch next 1×1 center-depth probe.
         if !r.probe_pending {
@@ -1921,9 +1917,6 @@ pub unsafe fn render_on_present(swapchain: &IDXGISwapChain, frame: &WapRenderFra
         }
 
         context.OMSetRenderTargets(Some(&[None]), None);
-        if let (Some(c1), Some(prev)) = (&ctx1, prev_state) {
-            c1.SwapDeviceContextState(&prev, None);
-        }
     }
 }
 

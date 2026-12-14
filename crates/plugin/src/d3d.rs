@@ -9,6 +9,7 @@
 //! Function addresses come from the vtables of a throwaway device + swap chain. MinHook patches the
 //! function bodies inside d3d11.dll/dxgi.dll, so the hooks apply to the game's own device too.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU8, AtomicU64, AtomicUsize, Ordering};
@@ -26,6 +27,7 @@ use windows::Win32::Graphics::Dxgi::{
     IDXGIDevice, IDXGISwapChain,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Memory::{PAGE_PROTECTION_FLAGS, PAGE_READWRITE, VirtualProtect};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DestroyWindow, GetForegroundWindow, GetWindowRect, IsIconic, IsWindowVisible, WINDOW_EX_STYLE,
     WS_OVERLAPPEDWINDOW,
@@ -76,11 +78,37 @@ static ORIG_CREATE_PIXEL_SHADER: AtomicUsize = AtomicUsize::new(0);
 static ORIG_PS_SET_SHADER_RESOURCES: AtomicUsize = AtomicUsize::new(0);
 static ORIG_PRESENT: AtomicUsize = AtomicUsize::new(0);
 static ORIG_PRESENT1: AtomicUsize = AtomicUsize::new(0);
+static PRESENT_SLOT: AtomicUsize = AtomicUsize::new(0);
+static PRESENT1_SLOT: AtomicUsize = AtomicUsize::new(0);
 static ORIG_OM_SET_RENDER_TARGETS: AtomicUsize = AtomicUsize::new(0);
 static ORIG_OM_SET_RENDER_TARGETS_AND_UAVS: AtomicUsize = AtomicUsize::new(0);
 
 static FRAME: AtomicU64 = AtomicU64::new(0);
 static FIRST_PRESENT_LOGGED: AtomicBool = AtomicBool::new(false);
+
+thread_local! {
+    static IN_ORIGINAL_PRESENT: Cell<bool> = const { Cell::new(false) };
+}
+
+struct OriginalPresentGuard(bool);
+
+impl OriginalPresentGuard {
+    fn enter() -> Self {
+        Self(IN_ORIGINAL_PRESENT.with(|flag| flag.replace(true)))
+    }
+}
+
+impl Drop for OriginalPresentGuard {
+    fn drop(&mut self) {
+        IN_ORIGINAL_PRESENT.with(|flag| flag.set(self.0));
+    }
+}
+
+/// Whether this thread is currently inside the original `Present`/`Present1` chain
+/// (where external overlays like RTSS / MSI Afterburner draw their OSD).
+pub fn in_original_present() -> bool {
+    IN_ORIGINAL_PRESENT.with(Cell::get)
+}
 /// How often (game frames) the game's window is looked at, and how it was as last logged (0: not yet;
 /// [`window_mode`]'s).
 const WINDOW_EVERY_FRAMES: u64 = 120;
@@ -125,9 +153,6 @@ pub unsafe fn install() -> Result<(), String> {
         let DummyVtables { device: device_vtbl, context: context_vtbl, swapchain: swapchain_vtbl } = dummy_vtables()?;
 
         let create_texture2d = *device_vtbl.add(VTBL_DEVICE_CREATE_TEXTURE2D);
-        let present = *swapchain_vtbl.add(VTBL_SWAPCHAIN_PRESENT);
-        // IDXGISwapChain1 shares the object's vtable; slot 22 exists on DXGI 1.2+ swap chains.
-        let present1 = *swapchain_vtbl.add(VTBL_SWAPCHAIN1_PRESENT1);
 
         hook(create_texture2d, create_texture2d_hook as *mut c_void, &ORIG_CREATE_TEXTURE2D, "CreateTexture2D")?;
         hook(
@@ -148,8 +173,24 @@ pub unsafe fn install() -> Result<(), String> {
             &ORIG_PS_SET_SHADER_RESOURCES,
             "PSSetShaderResources",
         )?;
-        hook(present, present_hook as *mut c_void, &ORIG_PRESENT, "Present")?;
-        hook(present1, present1_hook as *mut c_void, &ORIG_PRESENT1, "Present1")?;
+        // Vtable-hook Present / Present1 instead of inline-patching dxgi.dll with MinHook, so overlays
+        // like RTSS / MSI Afterburner see an unmodified dxgi.dll prologue and never crash on unload.
+        hook_vtable_slot(
+            swapchain_vtbl,
+            VTBL_SWAPCHAIN_PRESENT,
+            present_hook as *const () as usize,
+            &ORIG_PRESENT,
+            &PRESENT_SLOT,
+            "Present",
+        )?;
+        hook_vtable_slot(
+            swapchain_vtbl,
+            VTBL_SWAPCHAIN1_PRESENT1,
+            present1_hook as *const () as usize,
+            &ORIG_PRESENT1,
+            &PRESENT1_SLOT,
+            "Present1",
+        )?;
         hook(
             *context_vtbl.add(VTBL_CONTEXT_OM_SET_RENDER_TARGETS),
             om_set_render_targets_hook as *mut c_void,
@@ -171,12 +212,56 @@ pub unsafe fn install() -> Result<(), String> {
     }
 }
 
-/// Diagnostics on unload (the hooks themselves are removed by `hooks::remove_all`).
+/// Diagnostics and vtable restoration on unload (MinHook hooks are removed by `hooks::remove_all`).
 pub fn on_unload() {
+    // SAFETY: slots were saved by `hook_vtable_slot` from `dxgi.dll`'s live swapchain vtable.
+    unsafe {
+        restore_vtable_slot(&PRESENT_SLOT, &ORIG_PRESENT);
+        restore_vtable_slot(&PRESENT1_SLOT, &ORIG_PRESENT1);
+    }
     if crate::probes::on(crate::probes::Probe::Textures) {
         dump_textures();
     }
     screens::log_stats();
+}
+
+unsafe fn hook_vtable_slot(
+    vtbl: *const usize,
+    slot: usize,
+    detour: usize,
+    original: &AtomicUsize,
+    slot_addr: &AtomicUsize,
+    name: &str,
+) -> Result<(), String> {
+    unsafe {
+        let entry = vtbl.add(slot) as *mut usize;
+        let orig = *entry;
+        original.store(orig, Ordering::Release);
+        let mut old = PAGE_PROTECTION_FLAGS(0);
+        VirtualProtect(entry as *const c_void, std::mem::size_of::<usize>(), PAGE_READWRITE, &mut old)
+            .map_err(|e| format!("VirtualProtect {name}: {e}"))?;
+        std::ptr::write_volatile(entry, detour);
+        let _ = VirtualProtect(entry as *const c_void, std::mem::size_of::<usize>(), old, &mut old);
+        slot_addr.store(entry as usize, Ordering::Release);
+        log!("vtable-hooked {name} at slot {slot} ({orig:#x})");
+        Ok(())
+    }
+}
+
+unsafe fn restore_vtable_slot(slot_addr: &AtomicUsize, original: &AtomicUsize) {
+    let addr = slot_addr.swap(0, Ordering::AcqRel);
+    let orig = original.load(Ordering::Acquire);
+    if addr == 0 || orig == 0 {
+        return;
+    }
+    unsafe {
+        let entry = addr as *mut usize;
+        let mut old = PAGE_PROTECTION_FLAGS(0);
+        if VirtualProtect(entry as *const c_void, std::mem::size_of::<usize>(), PAGE_READWRITE, &mut old).is_ok() {
+            std::ptr::write_volatile(entry, orig);
+            let _ = VirtualProtect(entry as *const c_void, std::mem::size_of::<usize>(), old, &mut old);
+        }
+    }
 }
 
 struct DummyVtables {
@@ -356,7 +441,7 @@ unsafe extern "system" fn ps_set_shader_resources_hook(
     unsafe {
         let original: PSSetShaderResourcesFn =
             std::mem::transmute(ORIG_PS_SET_SHADER_RESOURCES.load(Ordering::Acquire));
-        if crate::hires::in_blit() || crate::dirt_render::in_draw() {
+        if crate::hires::in_blit() || crate::dirt_render::in_draw() || in_original_present() {
             return original(this, start_slot, count, views);
         }
         let mut swapped = std::mem::MaybeUninit::<[*mut c_void; 128]>::uninit();
@@ -388,7 +473,7 @@ unsafe extern "system" fn om_set_render_targets_hook(
     // the original function, called with the game's arguments as they came.
     unsafe {
         let original: OMSetRenderTargetsFn = std::mem::transmute(ORIG_OM_SET_RENDER_TARGETS.load(Ordering::Acquire));
-        if crate::hires::in_blit() || crate::dirt_render::in_draw() {
+        if crate::hires::in_blit() || crate::dirt_render::in_draw() || in_original_present() {
             return original(this, count, views, depth_stencil);
         }
         guarded(|| screens::on_set_render_targets(count, views));
@@ -423,7 +508,7 @@ unsafe extern "system" fn om_set_render_targets_and_uavs_hook(
     unsafe {
         let original: OMSetRenderTargetsAndUavsFn =
             std::mem::transmute(ORIG_OM_SET_RENDER_TARGETS_AND_UAVS.load(Ordering::Acquire));
-        if crate::hires::in_blit() || crate::dirt_render::in_draw() {
+        if crate::hires::in_blit() || crate::dirt_render::in_draw() || in_original_present() {
             return original(this, rtv_count, views, depth_stencil, uav_start, uav_count, uavs, uav_initial_counts);
         }
         // D3D11_KEEP_RENDER_TARGETS_AND_DEPTH_STENCIL leaves the current targets bound.
@@ -451,6 +536,7 @@ unsafe extern "system" fn present_hook(this: *mut c_void, sync_interval: u32, fl
     unsafe {
         guarded(|| on_present(this));
         let original: PresentFn = std::mem::transmute(ORIG_PRESENT.load(Ordering::Acquire));
+        let _guard = OriginalPresentGuard::enter();
         original(this, sync_interval, flags)
     }
 }
@@ -469,6 +555,7 @@ unsafe extern "system" fn present1_hook(
     unsafe {
         guarded(|| on_present(this));
         let original: Present1Fn = std::mem::transmute(ORIG_PRESENT1.load(Ordering::Acquire));
+        let _guard = OriginalPresentGuard::enter();
         original(this, sync_interval, flags, params)
     }
 }
@@ -507,42 +594,87 @@ fn record_texture(desc: &D3D11_TEXTURE2D_DESC, initial_data: bool) {
     TEXTURES_DIRTY.store(true, Ordering::Relaxed);
 }
 
+/// Temporary live isolation mode read from `Documents\MaxDevMod\logs\rtss_isolate.txt`:
+/// 0 = normal, 1 = skip all on_present draws, 2 = skip HUDs, 3 = skip brake_smoke/dirt,
+/// 4 = skip mirror/hires/handset/float, 5 = skip hide_virtual.
+static RTSS_ISOLATE: AtomicU8 = AtomicU8::new(0);
+
+pub fn rtss_isolate_mode() -> u8 {
+    RTSS_ISOLATE.load(Ordering::Relaxed)
+}
+
+fn poll_rtss_isolate() {
+    let path = crate::log::log_dir().join("rtss_isolate.txt");
+    let next = std::fs::read_to_string(path).ok().map_or(0, |s| match s.trim().to_ascii_lowercase().as_str() {
+        "1" | "all" => 1,
+        "2" | "hud" => 2,
+        "3" | "smoke" => 3,
+        "4" | "mirror" => 4,
+        "5" | "hide" => 5,
+        _ => 0,
+    });
+    if RTSS_ISOLATE.swap(next, Ordering::Relaxed) != next {
+        log!("rtss_isolate: mode -> {next}");
+    }
+}
+
 /// # Safety
 /// `swapchain` is the game's, alive through its `Present`.
 unsafe fn on_present(swapchain: *mut c_void) {
     // SAFETY: the game's live swap chain (the caller's contract).
     unsafe {
         let frame = FRAME.fetch_add(1, Ordering::Relaxed) + 1;
+        if frame == 1 || frame.is_multiple_of(60) {
+            poll_rtss_isolate();
+        }
+        let iso = RTSS_ISOLATE.load(Ordering::Relaxed);
         // The probes' switches first: everything below asks them.
         crate::probes::refresh();
         screens::on_frame(frame);
         // The interaction key's toggle, then the keybinds (which may need it).
         crate::input::on_frame();
         crate::keybinds::on_frame();
-        // The cab found in this frame's draws (the floating screen's and the ceiling light's place).
-        crate::float_screen::begin_present();
-        // 3D brake smoke in the scene, behind UI overlays (floating screen, phone, HUD); the cab's ceiling light.
-        crate::brake_smoke::on_present(swapchain);
-        // The phone's Câmera: the game's view as it is, before MaxDevMod draws over it.
-        if let Some(sc) = IDXGISwapChain::from_raw_borrowed(&swapchain) {
-            crate::photo_camera::on_present(sc);
+        if iso != 1 {
+            // The cab found in this frame's draws (the floating screen's and the ceiling light's place).
+            crate::float_screen::begin_present();
+            // 3D brake smoke in the scene, behind UI overlays (floating screen, phone, HUD); the cab's ceiling light.
+            if iso != 3 {
+                crate::brake_smoke::on_present(swapchain);
+            }
+            // The phone's Câmera: the game's view as it is, before MaxDevMod draws over it.
+            if let Some(sc) = IDXGISwapChain::from_raw_borrowed(&swapchain) {
+                crate::photo_camera::on_present(sc);
+            }
+            // The floating screen under the phone and the hints (they're over the cab, it's in it).
+            if iso != 4 {
+                crate::float_screen::on_present(swapchain);
+                crate::air_hose::on_present(swapchain);
+                crate::handset::on_present(swapchain);
+            }
+            if iso != 2 {
+                crate::hints::on_present(swapchain);
+                crate::fuel_meter::on_present(swapchain);
+                crate::fuel_bubble::on_present(swapchain);
+                crate::seat_bubble::on_present(swapchain);
+                crate::brake_hud::on_present(swapchain);
+                crate::gear_hud::on_present(swapchain);
+                crate::speaker_place::on_present(swapchain);
+            }
+            if iso != 4 {
+                crate::mirror_probe::on_present(swapchain, frame);
+                crate::mirror::on_present(swapchain);
+            }
+            if iso != 2 {
+                crate::job_transition::on_present(swapchain);
+            }
+            if iso != 4 {
+                crate::hires::on_present(swapchain);
+            }
+            // Last, over everything: the screen faded to black and back (run over on foot: `character`).
+            if iso != 2 {
+                crate::fade::on_present(swapchain);
+            }
         }
-        // The floating screen under the phone and the hints (they're over the cab, it's in it).
-        crate::float_screen::on_present(swapchain);
-        crate::handset::on_present(swapchain);
-        crate::hints::on_present(swapchain);
-        crate::fuel_meter::on_present(swapchain);
-        crate::fuel_bubble::on_present(swapchain);
-        crate::seat_bubble::on_present(swapchain);
-        crate::brake_hud::on_present(swapchain);
-        crate::gear_hud::on_present(swapchain);
-        crate::speaker_place::on_present(swapchain);
-        crate::mirror_probe::on_present(swapchain, frame);
-        crate::mirror::on_present(swapchain);
-        crate::job_transition::on_present(swapchain);
-        crate::hires::on_present(swapchain);
-        // Last, over everything: the screen faded to black and back (run over on foot: `character`).
-        crate::fade::on_present(swapchain);
         crate::mirror_camera_probe::on_present(frame);
         crate::rear_camera::on_present(frame);
         crate::hide_virtual::on_present();
@@ -792,6 +924,178 @@ fn describe(key: &TexKey) -> String {
         key.misc,
         key.initial_data
     )
+}
+
+/// Pure D3D11.0 pipeline state guard used in place of `ID3D11DeviceContext1::SwapDeviceContextState`
+/// so external overlays like RTSS 7.3.5 / MSI Afterburner keep rendering when driving overlays activate.
+pub struct D3dStateGuard<'a> {
+    ctx: &'a ID3D11DeviceContext,
+    rtvs: [Option<windows::Win32::Graphics::Direct3D11::ID3D11RenderTargetView>; 8],
+    dsv: Option<windows::Win32::Graphics::Direct3D11::ID3D11DepthStencilView>,
+    blend: Option<windows::Win32::Graphics::Direct3D11::ID3D11BlendState>,
+    blend_factor: [f32; 4],
+    sample_mask: u32,
+    depth_stencil: Option<windows::Win32::Graphics::Direct3D11::ID3D11DepthStencilState>,
+    stencil_ref: u32,
+    rasterizer: Option<windows::Win32::Graphics::Direct3D11::ID3D11RasterizerState>,
+    viewports: [windows::Win32::Graphics::Direct3D11::D3D11_VIEWPORT; 16],
+    num_viewports: u32,
+    scissors: [RECT; 16],
+    num_scissors: u32,
+    input_layout: Option<windows::Win32::Graphics::Direct3D11::ID3D11InputLayout>,
+    topology: windows::Win32::Graphics::Direct3D::D3D_PRIMITIVE_TOPOLOGY,
+    vbs: [Option<windows::Win32::Graphics::Direct3D11::ID3D11Buffer>; 2],
+    vb_strides: [u32; 2],
+    vb_offsets: [u32; 2],
+    ib: Option<windows::Win32::Graphics::Direct3D11::ID3D11Buffer>,
+    ib_format: windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT,
+    ib_offset: u32,
+    vs: Option<windows::Win32::Graphics::Direct3D11::ID3D11VertexShader>,
+    vs_cbs: [Option<windows::Win32::Graphics::Direct3D11::ID3D11Buffer>; 4],
+    ps: Option<windows::Win32::Graphics::Direct3D11::ID3D11PixelShader>,
+    ps_cbs: [Option<windows::Win32::Graphics::Direct3D11::ID3D11Buffer>; 4],
+    ps_srvs: [Option<windows::Win32::Graphics::Direct3D11::ID3D11ShaderResourceView>; 12],
+    ps_samplers: [Option<windows::Win32::Graphics::Direct3D11::ID3D11SamplerState>; 4],
+    gs: Option<windows::Win32::Graphics::Direct3D11::ID3D11GeometryShader>,
+    hs: Option<windows::Win32::Graphics::Direct3D11::ID3D11HullShader>,
+    ds: Option<windows::Win32::Graphics::Direct3D11::ID3D11DomainShader>,
+}
+
+impl<'a> D3dStateGuard<'a> {
+    /// Saves the game's D3D11.0 immediate context state and clears optional shader stages for clean overlay drawing.
+    ///
+    /// # Safety
+    /// `ctx` must be the game's live immediate `ID3D11DeviceContext` on its render thread.
+    pub unsafe fn save(ctx: &'a ID3D11DeviceContext) -> Self {
+        use windows::Win32::Graphics::Direct3D11::D3D11_VIEWPORT;
+        use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT;
+        unsafe {
+            let mut rtvs = std::array::from_fn(|_| None);
+            let mut dsv = None;
+            ctx.OMGetRenderTargets(Some(&mut rtvs), Some(&mut dsv));
+
+            let mut blend = None;
+            let mut blend_factor = [0.0f32; 4];
+            let mut sample_mask = 0u32;
+            ctx.OMGetBlendState(Some(&mut blend), Some(&mut blend_factor), Some(&mut sample_mask));
+
+            let mut depth_stencil = None;
+            let mut stencil_ref = 0u32;
+            ctx.OMGetDepthStencilState(Some(&mut depth_stencil), Some(&mut stencil_ref));
+
+            let rasterizer = ctx.RSGetState().ok();
+
+            let mut viewports = [D3D11_VIEWPORT::default(); 16];
+            let mut num_viewports = 16u32;
+            ctx.RSGetViewports(&mut num_viewports, Some(viewports.as_mut_ptr()));
+
+            let mut scissors = [RECT::default(); 16];
+            let mut num_scissors = 16u32;
+            ctx.RSGetScissorRects(&mut num_scissors, Some(scissors.as_mut_ptr()));
+
+            let input_layout = ctx.IAGetInputLayout().ok();
+            let topology = ctx.IAGetPrimitiveTopology();
+
+            let mut vbs = std::array::from_fn(|_| None);
+            let mut vb_strides = [0u32; 2];
+            let mut vb_offsets = [0u32; 2];
+            ctx.IAGetVertexBuffers(0, 2, Some(vbs.as_mut_ptr()), Some(vb_strides.as_mut_ptr()), Some(vb_offsets.as_mut_ptr()));
+
+            let mut ib = None;
+            let mut ib_format = DXGI_FORMAT(0);
+            let mut ib_offset = 0u32;
+            ctx.IAGetIndexBuffer(Some(&mut ib), Some(&mut ib_format), Some(&mut ib_offset));
+
+            let mut vs = None;
+            ctx.VSGetShader(&mut vs, None, None);
+            let mut vs_cbs = std::array::from_fn(|_| None);
+            ctx.VSGetConstantBuffers(0, Some(&mut vs_cbs));
+
+            let mut ps = None;
+            ctx.PSGetShader(&mut ps, None, None);
+            let mut ps_cbs = std::array::from_fn(|_| None);
+            ctx.PSGetConstantBuffers(0, Some(&mut ps_cbs));
+            let mut ps_srvs = std::array::from_fn(|_| None);
+            ctx.PSGetShaderResources(0, Some(&mut ps_srvs));
+            let mut ps_samplers = std::array::from_fn(|_| None);
+            ctx.PSGetSamplers(0, Some(&mut ps_samplers));
+
+            let mut gs = None;
+            ctx.GSGetShader(&mut gs, None, None);
+            let mut hs = None;
+            ctx.HSGetShader(&mut hs, None, None);
+            let mut ds = None;
+            ctx.DSGetShader(&mut ds, None, None);
+
+            // Start overlay draws from a clean state (matching what SwapDeviceContextState provided).
+            ctx.GSSetShader(None, None);
+            ctx.HSSetShader(None, None);
+            ctx.DSSetShader(None, None);
+            ctx.IASetInputLayout(None);
+            ctx.OMSetDepthStencilState(None, 0);
+            ctx.OMSetBlendState(None, None, u32::MAX);
+            ctx.RSSetScissorRects(None);
+
+            Self {
+                ctx,
+                rtvs,
+                dsv,
+                blend,
+                blend_factor,
+                sample_mask,
+                depth_stencil,
+                stencil_ref,
+                rasterizer,
+                viewports,
+                num_viewports,
+                scissors,
+                num_scissors,
+                input_layout,
+                topology,
+                vbs,
+                vb_strides,
+                vb_offsets,
+                ib,
+                ib_format,
+                ib_offset,
+                vs,
+                vs_cbs,
+                ps,
+                ps_cbs,
+                ps_srvs,
+                ps_samplers,
+                gs,
+                hs,
+                ds,
+            }
+        }
+    }
+}
+
+impl Drop for D3dStateGuard<'_> {
+    fn drop(&mut self) {
+        unsafe {
+            self.ctx.OMSetRenderTargets(Some(&self.rtvs), self.dsv.as_ref());
+            self.ctx.OMSetBlendState(self.blend.as_ref(), Some(&self.blend_factor), self.sample_mask);
+            self.ctx.OMSetDepthStencilState(self.depth_stencil.as_ref(), self.stencil_ref);
+            self.ctx.RSSetState(self.rasterizer.as_ref());
+            self.ctx.RSSetViewports(Some(&self.viewports[..self.num_viewports as usize]));
+            self.ctx.RSSetScissorRects(Some(&self.scissors[..self.num_scissors as usize]));
+            self.ctx.IASetInputLayout(self.input_layout.as_ref());
+            self.ctx.IASetPrimitiveTopology(self.topology);
+            self.ctx.IASetVertexBuffers(0, 2, Some(self.vbs.as_ptr()), Some(self.vb_strides.as_ptr()), Some(self.vb_offsets.as_ptr()));
+            self.ctx.IASetIndexBuffer(self.ib.as_ref(), self.ib_format, self.ib_offset);
+            self.ctx.VSSetShader(self.vs.as_ref(), None);
+            self.ctx.VSSetConstantBuffers(0, Some(&self.vs_cbs));
+            self.ctx.PSSetShader(self.ps.as_ref(), None);
+            self.ctx.PSSetConstantBuffers(0, Some(&self.ps_cbs));
+            self.ctx.PSSetShaderResources(0, Some(&self.ps_srvs));
+            self.ctx.PSSetSamplers(0, Some(&self.ps_samplers));
+            self.ctx.GSSetShader(self.gs.as_ref(), None);
+            self.ctx.HSSetShader(self.hs.as_ref(), None);
+            self.ctx.DSSetShader(self.ds.as_ref(), None);
+        }
+    }
 }
 
 #[cfg(test)]

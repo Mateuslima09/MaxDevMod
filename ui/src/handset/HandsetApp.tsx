@@ -52,12 +52,18 @@ import { Notifications } from './notifications'
 import { TikTokApp } from './TikTokApp'
 import { SideKeys } from './SideKeys'
 import { SuspensionApp, SUSPENSION_WORDS } from './SuspensionApp'
+import { AirHoseApp } from './AirHoseApp'
 import { FloatScreenApp, FLOAT_SCREEN_WORDS } from './FloatScreenApp'
 import { BrakesApp, BRAKES_WORDS } from './BrakesApp'
 import { GearsApp, GEARS_WORDS } from './GearsApp'
 import { LightsApp, LIGHTS_WORDS } from './LightsApp'
 import { JobMarketApp, JOB_MARKET_WORDS } from './JobMarketApp'
 import { GarageApp } from './GarageApp'
+import { CentralApp } from './central/CentralApp'
+import { useCall } from './phone/call'
+import { PhoneApp } from './phone/PhoneApp'
+import { useCentralEngine } from './central/store'
+import { useSeatSender } from './seats/store'
 import { GalleryApp, PhotoCameraApp } from './PhotoApps'
 import { TutorialOverlay } from './TutorialOverlay'
 import { cancelActiveJob } from './jobMarketBridge'
@@ -98,11 +104,12 @@ export function HandsetApp({ remote }: { remote: boolean }) {
   const paper = usePaper((state) => state.stage)
   // Standalone Backpack / Cabin Glovebox HUD overlay (opened via I keybind, rendered WITHOUT the phone frame).
   const backpackOpen = useBackpackOverlay((state) => state.open)
+  const viewingKeypad = useBackpackOverlay((state) => state.viewingKeypad)
   const onFoot = useLive((state) => state.onFoot)
-  // Wide canvas (`ipad`: 768x1024) for DANFE clipboard, PRF inspection, and the 2-panel in-cab Backpack + Glovebox overlay.
+  // Wide canvas (`ipad`: 768x1024) for DANFE clipboard, PRF inspection, in-cab Backpack, and centered Keypad even on foot.
   const wideDanfe =
     !remote &&
-    (paper === 'pickup' || paper === 'delivery' || paper === 'inspection' || (backpackOpen && !onFoot))
+    (paper === 'pickup' || paper === 'delivery' || paper === 'inspection' || (backpackOpen && (!onFoot || viewingKeypad)))
   const isIpad = !remote && (prefs.device === 'ipad' || wideDanfe)
   useEffect(() => {
     if (!remote) postToHost({ type: 'phoneDevice', device: wideDanfe ? 'ipad' : prefs.device })
@@ -136,6 +143,9 @@ export function HandsetApp({ remote }: { remote: boolean }) {
   const customChrome = hasCustomChrome(app, remote)
   useTikTokNotifications(prefs, remote)
   useGameNotifications(prefs.alertsOff, remote)
+  // The Central de rastreamento's rules, in the game's phone only (owner 2026-12-11).
+  useCentralEngine(!remote)
+  useSeatSender(!remote)
   // The fuel's bill to pay at the pump's attendant, on Nupay, in place of the phone as the paper is.
   const fuelBill = useFuelBill((state) => state.bill)
   if (fuelBill && !remote) {
@@ -170,7 +180,7 @@ export function HandsetApp({ remote }: { remote: boolean }) {
   // Standalone Mochila / Porta-Luvas overlay (NO phone bezel): Model 1 centered in cab, Model 2 floating right on foot.
   if (backpackOpen && !remote) {
     return (
-      <main className={`handset shell is-paper ${onFoot ? 'is-backpack-foot' : 'is-backpack-cab'}`}>
+      <main className={`handset shell is-paper ${viewingKeypad ? 'is-keypad-only' : onFoot ? 'is-backpack-foot' : 'is-backpack-cab'}`}>
         <Suspense fallback={null}>
           <BackpackApp
             language={language === 'pt' ? 'pt' : 'en'}
@@ -192,7 +202,7 @@ export function HandsetApp({ remote }: { remote: boolean }) {
       <div
         className={`handset-screen${app === null ? ` at-home wallpaper-${prefs.wallpaper}` : ''}${onTikTok ? ' on-tiktok' : ''}${onYouTube ? ' on-youtube' : ''}${onYouTubeHole ? ' on-youtube-hole' : ''}`}
       >
-        <StatusBar ipad={isIpad} days={words.days} />
+        <StatusBar ipad={isIpad} days={words.days} onCall={app === 'phone' ? null : () => setApp('phone')} />
         <Notifications
           language={language === 'pt' ? 'pt' : 'en'}
           currency={prefs.currency}
@@ -250,7 +260,9 @@ export function HandsetApp({ remote }: { remote: boolean }) {
                   language={language === 'pt' ? 'pt' : 'en'}
                 />
               )}
-              {app === 'truck' && <TruckApp words={words} units={prefs.units} language={language === 'pt' ? 'pt' : 'en'} />}
+              {app === 'truck' && (
+                <TruckApp words={words} units={prefs.units} language={language === 'pt' ? 'pt' : 'en'} />
+              )}
               {app === 'settings' && (
                 <SettingsApp
                   words={words}
@@ -263,6 +275,8 @@ export function HandsetApp({ remote }: { remote: boolean }) {
                 />
               )}
               {app === 'nupay' && <NupayApp language={language === 'pt' ? 'pt' : 'en'} currency={prefs.currency} />}
+              {app === 'central' && <CentralApp />}
+              {app === 'phone' && <PhoneApp />}
               {app === 'services' && <ServicesApp words={SERVICES_WORDS[language === 'pt' ? 'pt' : 'en']} />}
               {app === 'character' && <CharacterApp words={CHARACTER_WORDS[language === 'pt' ? 'pt' : 'en']} />}
               {app === 'tiktok' && <TikTokApp language={language === 'pt' ? 'pt' : 'en'} remote={remote} />}
@@ -286,11 +300,7 @@ export function HandsetApp({ remote }: { remote: boolean }) {
                 />
               )}
               {app === 'garage' && (
-                <GarageApp
-                  language={language === 'pt' ? 'pt' : 'en'}
-                  currency={prefs.currency}
-                  units={prefs.units}
-                />
+                <GarageApp language={language === 'pt' ? 'pt' : 'en'} currency={prefs.currency} units={prefs.units} />
               )}
               {app === 'photoCamera' && <PhotoCameraApp language={language === 'pt' ? 'pt' : 'en'} />}
               {app === 'gallery' && <GalleryApp language={language === 'pt' ? 'pt' : 'en'} />}
@@ -316,6 +326,7 @@ export function HandsetApp({ remote }: { remote: boolean }) {
                   fitWords={words}
                 />
               )}
+              {app === 'airHose' && <AirHoseApp language={language === 'pt' ? 'pt' : 'en'} />}
             </div>
             {!compact && !onTikTok && !remote && (
               <div className="handset-keyboard">
@@ -336,8 +347,62 @@ export function HandsetApp({ remote }: { remote: boolean }) {
             onFinish={() => setReplayTutorial(false)}
           />
         )}
+        {remote && <RemoteFullscreenPrompt pt={language === 'pt'} />}
       </div>
     </main>
+  )
+}
+
+function RemoteFullscreenPrompt({ pt }: { pt: boolean }) {
+  const isStandalone =
+    typeof window !== 'undefined' &&
+    (window.matchMedia?.('(display-mode: standalone)').matches ||
+      (navigator as unknown as { standalone?: boolean }).standalone === true)
+  const [fs, setFs] = useState(
+    () => typeof document !== 'undefined' && Boolean(document.fullscreenElement || isStandalone),
+  )
+  const [dismissed, setDismissed] = useState(false)
+
+  useEffect(() => {
+    const onChange = () => setFs(Boolean(document.fullscreenElement || isStandalone))
+    document.addEventListener('fullscreenchange', onChange)
+    document.addEventListener('webkitfullscreenchange', onChange)
+    return () => {
+      document.removeEventListener('fullscreenchange', onChange)
+      document.removeEventListener('webkitfullscreenchange', onChange)
+    }
+  }, [isStandalone])
+
+  if (fs || dismissed) return null
+
+  const enter = () => {
+    const el = document.documentElement as HTMLElement & {
+      webkitRequestFullscreen?: () => Promise<void> | void
+    }
+    try {
+      const p = el.requestFullscreen?.() ?? el.webkitRequestFullscreen?.()
+      if (p && typeof (p as Promise<void>).catch === 'function') {
+        ;(p as Promise<void>).catch(() => {})
+      }
+    } catch {
+      // Some mobile browsers (e.g. iOS Safari) disallow requestFullscreen; dismiss cleanly.
+    }
+    setDismissed(true)
+  }
+
+  return (
+    <div className="remote-fs-overlay" role="dialog" aria-modal="true">
+      <button type="button" className="remote-fs-btn" onClick={enter}>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
+        </svg>
+        <strong>{pt ? 'Tela cheia 100%' : '100% Fullscreen'}</strong>
+        <span>{pt ? 'Toque para esconder a barra do navegador' : 'Tap to hide the browser bar'}</span>
+      </button>
+      <button type="button" className="remote-fs-skip" onClick={() => setDismissed(true)}>
+        {pt ? 'Continuar no navegador' : 'Continue in browser'}
+      </button>
+    </div>
   )
 }
 
@@ -392,16 +457,38 @@ function CabScreen({ scale, children }: { scale: number; children: ReactNode }) 
 }
 
 /** iOS / iPadOS status bar: time (and weekday on iPad), optional Dynamic Island on iPhone, signal, Wi-Fi and battery. */
-function StatusBar({ ipad = false, days = [] }: { ipad?: boolean; days?: string[] }) {
+function StatusBar({
+  ipad = false,
+  days = [],
+  onCall = null,
+}: {
+  ipad?: boolean
+  days?: string[]
+  /** A call under way, the Phone app away: the green pill, back to the call (owner 2026-12-12: "as a real phone"). */
+  onCall?: (() => void) | null
+}) {
   const time = useLive((state) => (state.telemetry ? cabClock(state.telemetry, state.clockShift) : null))
+  const call = useCall((s) => (s.call && s.call.state !== 'ended' ? s.call : null))
   const dayIndex = time === null ? null : Math.floor((((time / 1440) % 7) + 7) % 7)
   const dayShort = dayIndex !== null && days[dayIndex] ? days[dayIndex].slice(0, 3) : ''
   return (
     <header className={`ios-status${ipad ? ' is-ipad' : ''}`}>
-      <span className="ios-status-time">
-        {time === null ? '--:--' : formatGameTime(time)}
-        {ipad && dayShort ? <span className="ipad-status-day"> {dayShort}</span> : null}
-      </span>
+      {call && onCall ? (
+        <button type="button" className="ios-status-call" onClick={onCall} aria-label="Voltar para a ligação">
+          <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true">
+            <path
+              fill="currentColor"
+              d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1Z"
+            />
+          </svg>
+          <CallClock answeredAt={call.answeredAt} />
+        </button>
+      ) : (
+        <span className="ios-status-time">
+          {time === null ? '--:--' : formatGameTime(time)}
+          {ipad && dayShort ? <span className="ipad-status-day"> {dayShort}</span> : null}
+        </span>
+      )}
       {!ipad && <span className="ios-island" />}
       <span className="ios-status-icons" aria-hidden>
         <svg viewBox="0 0 18 12" width="18" height="12">
@@ -423,6 +510,18 @@ function StatusBar({ ipad = false, days = [] }: { ipad?: boolean; days?: string[
       </span>
     </header>
   )
+}
+
+/** How long the call has been answered (m:ss), or the dots while it rings. */
+function CallClock({ answeredAt }: { answeredAt: number }) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 500)
+    return () => window.clearInterval(id)
+  }, [])
+  if (!answeredAt) return <span>•••</span>
+  const s = Math.max(0, Math.round((now - answeredAt) / 1000))
+  return <span>{`${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`}</span>
 }
 
 /** What plays, larger, its volume, audio output (Cabine vs Celular/iPad), and the music apps to choose it in. */
@@ -545,23 +644,13 @@ function FreightApp({
               >
                 {jmWords.cancelKeep}
               </button>
-              <button
-                type="button"
-                className="jm-btn danger"
-                disabled={cancelling}
-                onClick={() => void onCancel()}
-              >
+              <button type="button" className="jm-btn danger" disabled={cancelling} onClick={() => void onCancel()}>
                 {cancelling ? jmWords.cancellingJob : jmWords.cancelYes}
               </button>
             </div>
           </div>
         ) : (
-          <button
-            type="button"
-            className="jm-cancel-btn"
-            disabled={cancelling}
-            onClick={() => void onCancel()}
-          >
+          <button type="button" className="jm-cancel-btn" disabled={cancelling} onClick={() => void onCancel()}>
             {cancelling ? jmWords.cancellingJob : jmWords.cancelJob}
           </button>
         )}
@@ -593,7 +682,8 @@ function TruckApp({ words, units, language }: { words: Words; units: Prefs['unit
           : pt
             ? 'Enlameado'
             : 'Muddy'
-  const canWash = !dirt.washing && (dirt.truckPct > 0 || dirt.trailerPct > 0) && (!dirt.simulateStation || dirt.atStation)
+  const canWash =
+    !dirt.washing && (dirt.truckPct > 0 || dirt.trailerPct > 0) && (!dirt.simulateStation || dirt.atStation)
   const fuel = units === 'mi' ? `${Math.round(t.fuel / LITRES_PER_GALLON)} gal` : `${Math.round(t.fuel)} L`
   const onOff = (on: boolean) => (on ? words.on : words.off)
   return (
@@ -628,15 +718,9 @@ function TruckApp({ words, units, language }: { words: Words; units: Prefs['unit
                 : 'Washing enabled anywhere (press L on foot for the pressure washer or use the button below).'
         }
       >
-        <Row
-          label={pt ? 'Caminhão' : 'Truck'}
-          value={`${dirt.truckPct}% · ${dirtLabel(dirt.truckPct)}`}
-        />
+        <Row label={pt ? 'Caminhão' : 'Truck'} value={`${dirt.truckPct}% · ${dirtLabel(dirt.truckPct)}`} />
         {t.trailerConnected && (
-          <Row
-            label={pt ? 'Carreta' : 'Trailer'}
-            value={`${dirt.trailerPct}% · ${dirtLabel(dirt.trailerPct)}`}
-          />
+          <Row label={pt ? 'Carreta' : 'Trailer'} value={`${dirt.trailerPct}% · ${dirtLabel(dirt.trailerPct)}`} />
         )}
         <DirtLevel pt={pt} />
         <Row
@@ -1502,6 +1586,7 @@ const WORDS = {
       suspension: 'Suspension',
       camera: 'Rear Camera',
       floatScreen: 'Screen',
+      airHose: 'Air Hose',
       brakes: 'Brakes',
       gears: 'Gears',
       lights: 'Headlights',
@@ -1511,6 +1596,8 @@ const WORDS = {
       gallery: 'Photos',
       youtube: 'YouTube',
       cnh: 'CNH Digital',
+      central: 'Central',
+      phone: 'Phone',
     } satisfies Record<AppId, string>,
     days: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],
     noJob: 'No job right now',
@@ -1556,8 +1643,7 @@ const WORDS = {
     sensorForTruck: 'Sensor of the truck alone',
     sensorForTrailer: 'Sensor of the trailer coupled now',
     sensorCargo: 'B-double / road train: no sensor, no beep and no guide lines',
-    sensorNote:
-      'If the sensor beeps with nothing behind, move it back or up. Kept for each truck and each trailer.',
+    sensorNote: 'If the sensor beeps with nothing behind, move it back or up. Kept for each truck and each trailer.',
     cameraTurning: 'Turn and view',
     cameraTilt: 'Tilt',
     cameraTiltUp: 'Up',
@@ -1687,7 +1773,8 @@ const WORDS = {
       'Alt+4 takes the phone out and puts it away. Hold Alt to use it with the mouse. The key can be changed in MaxDevMod’s Controls.',
     replayTutorial: 'Replay tutorial',
     resetHome: 'Reset home screen layout',
-    arrangeHint: 'Hold an app on the home screen until the icons shake, then drag it where you want: along its page, to another (hold it at the side), into the dock.',
+    arrangeHint:
+      'Hold an app on the home screen until the icons shake, then drag it where you want: along its page, to another (hold it at the side), into the dock.',
   },
   pt: {
     home: 'Início',
@@ -1709,6 +1796,7 @@ const WORDS = {
       suspension: 'Suspensão',
       camera: 'Câmera de Ré',
       floatScreen: 'Tela',
+      airHose: 'Mangueira',
       brakes: 'Freios',
       gears: 'Câmbio',
       lights: 'Faróis',
@@ -1718,6 +1806,8 @@ const WORDS = {
       gallery: 'Fotos',
       youtube: 'YouTube',
       cnh: 'CNH Digital',
+      central: 'Central',
+      phone: 'Telefone',
     } satisfies Record<AppId, string>,
     days: ['Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado', 'Domingo'],
     noJob: 'Nenhum frete agora',
@@ -1794,7 +1884,8 @@ const WORDS = {
     device: 'Dispositivo (Celular / iPad)',
     devicePhone: 'Celular',
     deviceIpad: 'iPad',
-    deviceHint: 'Alterne ao vivo entre o celular (iPhone) ou o tablet em pé (iPad) na tecla Alt+4, sem reiniciar o jogo.',
+    deviceHint:
+      'Alterne ao vivo entre o celular (iPhone) ou o tablet em pé (iPad) na tecla Alt+4, sem reiniciar o jogo.',
     audioOutput: 'Saída de som',
     audioOutputCabin: 'Cabine',
     audioOutputDevice: 'Celular / iPad',
@@ -1894,7 +1985,8 @@ const WORDS = {
       'Alt+4 tira e guarda o celular. Segure o Alt para mexer nele com o mouse. A tecla pode ser trocada em Controles, no MaxDevMod.',
     replayTutorial: 'Ver tutorial novamente',
     resetHome: 'Restaurar arrumação padrão',
-    arrangeHint: 'Segure um app na tela inicial até os ícones tremerem e arraste para onde quiser: na mesma tela, para outra (segure no canto) ou para o dock.',
+    arrangeHint:
+      'Segure um app na tela inicial até os ícones tremerem e arraste para onde quiser: na mesma tela, para outra (segure no canto) ou para o dock.',
   },
 }
 
@@ -1942,7 +2034,13 @@ function AudioOutputList({ words }: { words: Words }) {
 const GLYPH_SPEAKER = (
   <>
     <path d="M11 5 6 9H3v6h3l5 4V5Z" fill="currentColor" />
-    <path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    <path
+      d="M15.5 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+    />
   </>
 )
 

@@ -11,6 +11,9 @@ export interface Typing {
   read(): string
   write(text: string): void
   submit(): void
+  /** A field with its own keys on the screen (the Central's keypad): this keyboard stays away, only the player's
+   * own keyboard types into it. */
+  ownKeys?: boolean
 }
 
 interface KeyboardStore {

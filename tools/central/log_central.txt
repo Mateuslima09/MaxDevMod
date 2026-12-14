@@ -1,0 +1,38 @@
+﻿**********************
+Início da transcrição do Windows PowerShell
+Hora de início: 20261212084003
+Nome de Usuário: MATEUSPC\barce
+Executar como Usuário: MATEUSPC\barce
+Nome da Configuração: 
+Computador: MATEUSPC (Microsoft Windows NT 10.0.26300.0)
+Aplicativo Host: C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\Users\barce\Documents\MaxDevMod\etapa7\tools\central\compilar_instalar_central.ps1
+ID do Processo: 31932
+PSVersion: 5.1.26100.10248
+PSEdition: Desktop
+PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1.26100.10248
+BuildVersion: 10.0.26100.10248
+CLRVersion: 4.0.30319.42000
+WSManStackVersion: 3.0
+PSRemotingProtocolVersion: 2.3
+SerializationVersion: 1.1.0.1
+**********************
+
+== 0. Conferindo se o jogo e o MaxDevMod estao fechados  (08:40:03)
+
+== 1. Testes em Rust (ponte, plugin, host)  (08:40:03)
+
+
+== 2. Testes da interface (celular e central)  (08:40:15)
+
+
+== 3. Compilar tudo (tools\compilar.ps1)  (08:40:17)
+
+
+== 4. Instalar (Etapa 7, com backup em Documents\MaxDevMod-backups)  (08:41:25)
+
+
+FIM OK 08:41:28: abra o jogo e teste a Central (docs\central\CENTRAL.md).
+**********************
+Fim da transcrição do Windows PowerShell
+Hora de término: 20261212084128
+**********************

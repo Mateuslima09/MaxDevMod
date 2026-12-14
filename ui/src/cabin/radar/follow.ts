@@ -6,6 +6,7 @@ import { languageOf } from '../state/strings'
 import { useCabin, useLive } from '../state/store'
 import { radarOnRoute, radarStraightAhead, routeAheadOf } from './ahead'
 import { duckMusic } from './duck'
+import { spokenLimit } from './falas'
 import { currentRadars, followMapRadars, learnRadarHere, rememberRadarLimit } from './radars'
 import { RADAR_VOLUMES, reachFor, useRadarSettings } from './settings'
 import { type Chime, playChime, say } from './sound'
@@ -49,10 +50,9 @@ export function announce(event: RadarEvent, players: readonly MusicPlayer[]): vo
     event.kind === 'warn' ? (event.over ? 'urge' : 'warn') : event.kind === 'urge' ? 'urge' : 'passed'
   const chimeMs = playChime(chime, volume)
   if (settings.mode !== 'voice' || event.kind === 'passed') return
+  const limit = words === RADAR_WORDS.pt ? spokenLimit(event.limit) : event.limit
   const text =
-    event.kind === 'warn'
-      ? `${words.sayWarn(event.limit)}${event.over ? ` ${words.sayOver}` : ''}`
-      : words.sayUrge(event.limit)
+    event.kind === 'warn' ? [words.sayWarn(limit), ...(event.over ? [words.sayOver] : [])] : [words.sayUrge(limit)]
   const backUp = settings.duck ? duckMusic(players) : () => {}
   // After the chime, as a navigation's voice comes in.
   setTimeout(() => {

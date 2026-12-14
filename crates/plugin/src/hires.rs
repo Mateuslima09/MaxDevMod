@@ -781,9 +781,7 @@ impl Blitter {
             let Some(target) = self.target.as_ref() else {
                 return Err(windows::core::Error::empty());
             };
-            let context1: ID3D11DeviceContext1 = context.cast()?;
-            let mut saved = None;
-            context1.SwapDeviceContextState(&self.state, Some(&mut saved));
+            let _state_guard = crate::d3d::D3dStateGuard::save(context);
             let params: [f32; 4] = [1.0 / SCREEN_WIDTH as f32, 1.0 / SCREEN_HEIGHT as f32, sharpen, 0.0];
             context.UpdateSubresource(&self.params, 0, None, params.as_ptr().cast(), 0, 0);
             context.OMSetRenderTargets(Some(&[Some(target.rtv.clone())]), None);
@@ -808,9 +806,6 @@ impl Blitter {
             context.OMSetRenderTargets(Some(&[None]), None);
             context.PSSetShaderResources(0, Some(&[None, None]));
             context.GenerateMips(&target.srv);
-            if let Some(saved) = &saved {
-                context1.SwapDeviceContextState(saved, None);
-            }
             self.last_version = version;
             self.last_source = source_raw;
             self.last_tier = tier;

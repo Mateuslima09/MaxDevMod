@@ -128,6 +128,10 @@ export type HostMessage =
   | { type: 'screenFit'; change?: Partial<ScreenFitValues>; reset?: boolean }
   /** The cab's page's fit on the vehicle's screen now (`key`: `null`, no screen yet), relayed to the phones. */
   | { type: 'screenFitShown'; key: string | null; fit: ScreenFitValues }
+  /** Central de rastreamento state synced from the in-game phone to remote QR phones. */
+  | { type: 'centralSync'; state: unknown }
+  /** Central de rastreamento command sent from a remote QR phone to the in-game phone. */
+  | { type: 'centralCmd'; cmd: string; payload?: unknown }
   /** The settings the page applies: whether the truck's own strip stays beside WestPlay
    * (`westplay_host::settings::TruckStrip`), the wallpaper (`null`: none chosen yet) and the player's icon set
    * (`null`: WestPlay's own). Sent as the page loads and whenever they change. */
@@ -295,7 +299,10 @@ export type HostMessage =
   | ({ type: 'phoneNotification' } & PhoneNotification)
   /** The cargo's paper for the phone in the game's page to show in place of the phone (crates/host; the plugin's
    * `freight`): the nota fiscal to sign at the pick-up, the recipient's signature at the delivery; `null`: none. */
-  | { type: 'paper'; stage: 'pickup' | 'delivery' | 'lockPull' | 'lockPush' | 'legsUp' | 'legsDown' | 'inspection' | null }
+  | {
+      type: 'paper'
+      stage: 'pickup' | 'delivery' | 'lockPull' | 'lockPush' | 'legsUp' | 'legsDown' | 'inspection' | null
+    }
   /** Whether the suspension's auto reset is in the games' options as chosen (else: once the games close). */
   | { type: 'suspensionOption'; applied: boolean }
   /** The fuel filled by hand at a pump, to pay on the phone's Nupay at its attendant (crates/host; the plugin's
@@ -362,7 +369,6 @@ export type HostMessage =
   /** What YouTube Music plays; `null`: nothing. */
   | { type: 'youtubeMusicPlayback'; playback: YouTubeMusicPlayback | null }
 
-
 export type PageMessage =
   | { type: 'ready' }
   /** Adjust Screen from a phone (cabin/state/screenFit.ts), relayed by the host to the cab's page: a change, the fit
@@ -370,6 +376,10 @@ export type PageMessage =
   | { type: 'screenFit'; change?: Partial<ScreenFitValues>; reset?: boolean }
   /** The cab's page's fit on the vehicle's screen now (`key`: `null`, no screen yet), relayed to the phones. */
   | { type: 'screenFitShown'; key: string | null; fit: ScreenFitValues }
+  /** Central de rastreamento state synced from the in-game phone to remote QR phones. */
+  | { type: 'centralSync'; state: unknown }
+  /** Central de rastreamento command sent from a remote QR phone to the in-game phone. */
+  | { type: 'centralCmd'; cmd: string; payload?: unknown }
   /** A startup stage reached (the boot screens shown), for the host's startup log. */
   | { type: 'startup'; stage: string }
   /** Whether WestPlay is open on the truck's screen (or the truck's original screen shows): posted as the
@@ -488,6 +498,10 @@ export type PageMessage =
   | { type: 'closeBackpack' }
   | { type: 'policeInspection'; on: boolean }
   | { type: 'policeTrigger' }
+  /** The Central de rastreamento has the truck blocked (crates/plugin central.rs cuts the engine), or not. */
+  | { type: 'centralBlock'; on: boolean }
+  /** Where the cab's camera sits on a seat (0 driver's, 1 passenger's, 2 bed), centimetres (seats/store.ts). */
+  | { type: 'seatNudge'; seat: number; side: number; up: number; forward: number }
   /** The cargo's papers, on or off (the phone's Settings). */
   | { type: 'freightPapers'; on: boolean }
   /** Manual trailer coupling on foot, on or off (the phone's Settings). */
@@ -535,6 +549,8 @@ export type PageMessage =
   | { type: 'cameraNudge'; action: CameraNudge }
   /** MaxDevMod's floating screen in the cab (crates/plugin float_screen.rs): switched on or off, moved, turned. */
   | { type: 'floatScreen'; action: FloatScreenAction }
+  /** 3D Cabin Air Hose (crates/plugin air_hose.rs): toggle, HUD visibility, independent Base & Nozzle adjustment, keys. */
+  | { type: 'airHose'; action: string; value?: number }
   /** Live in-memory Job Market (Bolsa de Fretes): ask the plugin to snapshot live offers. */
   | { type: 'jobMarketRefresh'; id: number }
   /** Live in-memory Job Market: ask the plugin to accept an offer directly on the main thread. */
@@ -570,7 +586,6 @@ export type PageMessage =
       scalePct?: number
       opacityPct?: number
     }
-
 
 interface WebViewBridge {
   addEventListener(type: 'message', listener: (event: { data: HostMessage }) => void): void
@@ -641,4 +656,3 @@ export function subscribeHostMessages(listener: (message: HostMessage) => void):
 export function postToHost(message: PageMessage): void {
   window.chrome?.webview?.postMessage(message)
 }
-

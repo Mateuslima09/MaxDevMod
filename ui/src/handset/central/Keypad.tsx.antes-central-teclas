@@ -1,0 +1,384 @@
+import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { useLive } from '../../cabin/state/store'
+import { speedKmh } from '../../shared/format'
+import { REASON_TEXT } from './rules'
+import { click } from './sound'
+import { useCentral } from './store'
+import './central.css'
+
+/**
+ * The Central's keypad (owner 2026-12-11: "a green screen, black letters", the trackers' terminal with the MAXDEV MOD
+ * logo): its screen of 4 lines of 20, its lights, the trip's macros and the numbers. Opened from the backpack
+ * ("Usar teclado") or the phone's Central app. Drawn at its own size and scaled to the room it has.
+ */
+
+const W = 760
+const COLS = 20
+
+type Screen = { kind: 'home' } | { kind: 'confirm'; macro: Macro } | { kind: 'log'; at: number }
+
+interface Macro {
+  key: string
+  label: string
+  icon?: keyof typeof ICONS
+  /** A stop's name (the stop informed), 'go' (back on the road). */
+  does: string
+  tone?: 'g' | 'r'
+}
+
+const ICONS = {
+  flag: <path d="M12 4v26M12 5h16l-4 5 4 5H12" />,
+  stop: (
+    <>
+      <rect x="11" y="7" width="20" height="20" rx="3" />
+      <path d="M17 13h8v8h-8z" />
+    </>
+  ),
+  people: (
+    <>
+      <circle cx="13" cy="7" r="3" />
+      <circle cx="29" cy="7" r="3" />
+      <path d="M13 11v14M9 16h8M29 11v14M25 16h8M19 18h4" />
+    </>
+  ),
+  food: <path d="M9 5l12 12M21 5L9 17M27 4v6a3 3 0 0 0 6 0V4M30 13v15" />,
+  bed: (
+    <>
+      <circle cx="12" cy="8" r="3" />
+      <path d="M12 12v14M8 17h8M20 26V16h14a3 3 0 0 1 3 3v7M20 21h17" />
+    </>
+  ),
+  desk: (
+    <>
+      <circle cx="14" cy="7" r="3" />
+      <path d="M14 11v8M6 19h24v8M30 13l4-4" />
+    </>
+  ),
+  fuel: <path d="M8 28V6h12v22M8 13h12M20 10l5 3v10a2 2 0 0 0 4 0V12l-3-3" />,
+  tire: (
+    <>
+      <circle cx="21" cy="17" r="11" />
+      <circle cx="21" cy="17" r="4" />
+    </>
+  ),
+  cycle: <path d="M10 14a11 11 0 0 1 20-3M32 20a11 11 0 0 1-20 3M30 5v6h-6M12 29v-6h6" />,
+  inbox: <path d="M8 18l5-9h16l5 9v8H8zM8 18h8l2 3h6l2-3h8" />,
+  boxes: <path d="M7 16h13v12H7zM22 16h13v12H22zM14 4h13v12H14z" />,
+}
+
+const MACROS: Macro[] = [
+  { key: 'INI', label: 'INÍCIO VIAGEM', does: 'go', tone: 'g' },
+  { key: 'COLETA', label: 'COLETA', icon: 'people', does: 'Coleta' },
+  { key: 'REFEICAO', label: 'REFEIÇÃO', icon: 'food', does: 'Refeição' },
+  { key: 'PERNOITE', label: 'PERNOITE', icon: 'bed', does: 'Pernoite' },
+  { key: 'FIM', label: 'FIM VIAGEM', does: 'Fim de viagem', tone: 'r' },
+  { key: 'ENTREGA', label: 'ENTREGA', icon: 'desk', does: 'Entrega' },
+  { key: 'ABASTECER', label: 'ABASTECER', icon: 'fuel', does: 'Abastecimento' },
+  { key: 'PNEUS', label: 'PNEUS', icon: 'tire', does: 'Pneus' },
+  { key: 'CARGA', label: 'CARGA / DESCARGA', icon: 'boxes', does: 'Carga e descarga' },
+  { key: 'REINICIO', label: 'REINÍCIO', icon: 'cycle', does: 'go' },
+]
+
+const NUMBERS: [string, string][] = [
+  ['1', '.,@'],
+  ['2', 'ABC'],
+  ['3', 'DEF'],
+  ['4', 'GHI'],
+  ['5', 'JKL'],
+  ['6', 'MNO'],
+  ['7', 'PQRS'],
+  ['8', 'TUV'],
+  ['9', 'WXYZ'],
+  ['DEL', 'APAGA'],
+  ['0', ''],
+  ['ENT', 'ENTER'],
+]
+
+const fit = (s: string) => (s.toUpperCase() + ' '.repeat(COLS)).slice(0, COLS)
+/** The LCD's font has no accents. */
+const plain = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '')
+const clock = () => {
+  const d = new Date()
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+
+function Svg({ children }: { children: ReactNode }) {
+  return <svg viewBox="0 0 42 34">{children}</svg>
+}
+
+export function Keypad({ onClose }: { onClose?: () => void }) {
+  const config = useCentral((s) => s.config)
+  const run = useCentral((s) => s.run)
+  const log = useCentral((s) => s.log)
+  const lockedUntil = useCentral((s) => s.lockedUntil)
+  const kmh = useLive((s) => (s.telemetry ? speedKmh(s.telemetry.speed) : 0))
+  const [screen, setScreen] = useState<Screen>({ kind: 'home' })
+  const [input, setInput] = useState('')
+  const [flash, setFlash] = useState<{ lines: string[]; until: number } | null>(null)
+  const [, tick] = useState(0)
+  const [pressed, setPressed] = useState<string | null>(null)
+  const fitRef = useRef<HTMLDivElement>(null)
+  const [scale, setScale] = useState(1)
+
+  useEffect(() => {
+    const id = window.setInterval(() => tick((n) => n + 1), 500)
+    return () => window.clearInterval(id)
+  }, [])
+  useEffect(() => {
+    const el = fitRef.current
+    if (!el) return
+    const ro = new ResizeObserver(() => setScale(Math.min(1.4, el.clientWidth / W, el.clientHeight / 640)))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+
+  // The computer's keys too: the numbers, Enter and Backspace.
+  const pressRef = useRef<(key: string) => void>(() => {})
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      // Typing in a field (the app's passwords): the field's, not the keypad's.
+      const el = e.target as HTMLElement | null
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return
+      const k = /^\d$/.test(e.key) ? e.key : e.key === 'Enter' ? 'ENT' : e.key === 'Backspace' ? 'DEL' : null
+      if (!k) return
+      e.preventDefault()
+      pressRef.current(k)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  const show = (lines: string[], ms = 1800) => setFlash({ lines, until: Date.now() + ms })
+
+  const press = (key: string) => {
+    click(config.volume)
+    setPressed(key)
+    window.setTimeout(() => setPressed((p) => (p === key ? null : p)), 120)
+    const central = useCentral.getState()
+    if (!config.enabled) {
+      show(['CENTRAL DESATIVADA', 'ATIVE NO APP', 'CENTRAL DO CELULAR', ''])
+      return
+    }
+    if (/^\d$/.test(key)) {
+      setInput((v) => (v + key).slice(0, 8))
+      return
+    }
+    if (key === 'DEL') {
+      setInput((v) => v.slice(0, -1))
+      return
+    }
+    if (key === 'ENT') {
+      if (!input) return
+      const result = central.unlock(input)
+      setInput('')
+      if (result === 'locked') show(['TECLADO TRAVADO', 'AGUARDE', '', ''])
+      else if (result === 'wrong') show(['SENHA INCORRETA', '', '', ''])
+      else show([run.blocked ? 'DESBLOQUEADO' : 'SENHA OK', 'BOA VIAGEM', '', ''], 2200)
+      return
+    }
+    if (key === 'CANCELAR') {
+      setScreen({ kind: 'home' })
+      setInput('')
+      return
+    }
+    if (key === 'LER') {
+      setScreen({ kind: 'log', at: 0 })
+      return
+    }
+    if (key === 'UP' || key === 'DN') {
+      if (screen.kind === 'log')
+        setScreen({ kind: 'log', at: Math.max(0, Math.min(log.length - 1, screen.at + (key === 'DN' ? 1 : -1))) })
+      return
+    }
+    if (key === 'OK') {
+      if (screen.kind === 'confirm') {
+        const m = screen.macro
+        if (run.blocked) show(['VEICULO BLOQUEADO', 'DIGITE A SENHA', '', ''])
+        else central.setStop(m.does === 'go' ? null : m.does)
+        setScreen({ kind: 'home' })
+      }
+      return
+    }
+    const macro = MACROS.find((m) => m.key === key)
+    if (macro) setScreen({ kind: 'confirm', macro })
+  }
+
+  pressRef.current = press
+
+  const panic = useRef<number | null>(null)
+  const panicDown = () => {
+    panic.current = window.setTimeout(() => {
+      if (useCentral.getState().config.enabled) useCentral.getState().blockNow('panico')
+      panic.current = null
+    }, 2000)
+  }
+  const panicUp = () => {
+    if (panic.current) window.clearTimeout(panic.current)
+    panic.current = null
+  }
+
+  const locked = Date.now() < lockedUntil
+  let lines: { t: string; inv?: boolean; blink?: boolean }[]
+  if (flash && Date.now() < flash.until) lines = flash.lines.map((t) => ({ t }))
+  else if (!config.enabled)
+    lines = [
+      { t: `MAXDEV MOD    ${clock()}` },
+      { t: 'CENTRAL DESATIVADA' },
+      { t: 'ATIVE NO APP' },
+      { t: 'CENTRAL DO CELULAR' },
+    ]
+  else if (screen.kind === 'confirm')
+    lines = [
+      { t: 'CONFIRMA MACRO?' },
+      { t: plain(screen.macro.label), inv: true },
+      { t: '' },
+      { t: 'OK=SIM  CANCELAR=NAO' },
+    ]
+  else if (screen.kind === 'log') {
+    const e = log[screen.at]
+    const words = e
+      ? (plain(e.text)
+          .toUpperCase()
+          .match(/.{1,20}/g) ?? [])
+      : ['NENHUMA MENSAGEM']
+    const when = e ? new Date(e.at) : null
+    lines = [
+      {
+        t: `MSG ${log.length ? screen.at + 1 : 0}/${log.length}  ${when ? `${String(when.getHours()).padStart(2, '0')}:${String(when.getMinutes()).padStart(2, '0')}` : ''}`,
+      },
+      { t: words[0] ?? '' },
+      { t: words[1] ?? '' },
+      { t: words[2] ?? 'CANCELAR=VOLTAR' },
+    ]
+  } else if (run.blocked)
+    lines = locked
+      ? [
+          { t: 'TECLADO TRAVADO' },
+          { t: 'MUITAS TENTATIVAS' },
+          { t: `AGUARDE ${Math.ceil((lockedUntil - Date.now()) / 1000)}S` },
+          { t: '' },
+        ]
+      : [
+          { t: 'VEICULO BLOQUEADO', blink: true },
+          { t: plain(run.reason ? REASON_TEXT[run.reason] : '') },
+          { t: 'SENHA MOTORISTA:' },
+          { t: `  ${'*'.repeat(input.length)}_` },
+        ]
+  else if (run.countdown)
+    lines = [
+      { t: '!! ALERTA CENTRAL !!', blink: true },
+      { t: plain(REASON_TEXT[run.countdown.reason]) },
+      { t: `BLOQUEIO EM ${Math.ceil(run.countdown.left)}S` },
+      { t: `VEL ${kmh} KM/H` },
+    ]
+  else
+    lines = [
+      { t: `MAXDEV MOD    ${clock()}` },
+      { t: run.stop ? `PARADA: ${plain(run.stop)}` : 'EM VIAGEM' },
+      { t: config.speedOn ? `LIMITE ${config.speedLimit} KM/H` : 'SEM LIMITE' },
+      { t: input ? `SENHA: ${'*'.repeat(input.length)}_` : `VEL ${kmh} KM/H` },
+    ]
+
+  const over = config.enabled && config.speedOn && kmh > config.speedLimit
+  const leds: [string, string][] = [
+    ['Em viagem', config.enabled && !run.stop && !run.blocked ? 'g' : ''],
+    ['Em parada', run.stop ? 'y' : ''],
+    ['Bloqueado', run.blocked ? 'r' : ''],
+    ['Combustível cortado', run.blocked ? 'r' : ''],
+    ['Excesso velocidade', over ? 'r' : ''],
+    ['Alerta da central', run.countdown ? 'y' : ''],
+    ['Mensagens', log.length ? 'y' : ''],
+    ['Teclado travado', locked ? 'r' : ''],
+  ]
+
+  const cls = (k: string, extra = '') => `cx-k${extra}${pressed === k ? ' down' : ''}`
+
+  return (
+    <div className="cx-fit" ref={fitRef}>
+      <div className="cx-dev" style={{ width: W, zoom: scale }} role="group" aria-label="Teclado da central">
+        {onClose && (
+          <button type="button" className="cx-close" onClick={onClose} aria-label="Fechar teclado">
+            ×
+          </button>
+        )}
+        <div className="cx-face">
+          <div className="cx-logo">
+            <svg viewBox="0 0 32 32" fill="none" stroke="#e4002b" strokeWidth="3" strokeLinecap="round" aria-hidden>
+              <path d="M6 26a20 20 0 0 1 20-20" />
+              <path d="M11 26a15 15 0 0 1 15-15" opacity=".7" />
+              <circle cx="24" cy="24" r="3" fill="#1d2a44" stroke="none" />
+            </svg>
+            <b>
+              MAXDEV <span>MOD</span>
+            </b>
+          </div>
+          <div className="cx-lcd" aria-live="polite">
+            {lines.map((l, i) => (
+              <span key={i} className={`cx-ln${l.inv ? ' inv' : ''}${l.blink ? ' blink' : ''}`}>
+                {fit(l.t)}
+              </span>
+            ))}
+          </div>
+          <div className="cx-warn">CUIDADO: NÃO OPERAR COM O VEÍCULO EM MOVIMENTO</div>
+          <div className="cx-leds">
+            {leds.map(([label, c]) => (
+              <span key={label}>
+                <i className={c} />
+                {label}
+              </span>
+            ))}
+          </div>
+        </div>
+        <div className="cx-bot">
+          <div className="cx-mac">
+            {MACROS.map((m) => (
+              <button key={m.key} type="button" className={cls(m.key)} onClick={() => press(m.key)}>
+                {m.tone ? <span className={`cx-tag ${m.tone}`}>BOA VIAGEM</span> : m.icon && <Svg>{ICONS[m.icon]}</Svg>}
+                {m.label}
+              </button>
+            ))}
+            <button type="button" className={cls('CANCELAR', ' red')} onClick={() => press('CANCELAR')}>
+              CANCELAR
+            </button>
+            <button type="button" className={cls('OK', ' ok')} onClick={() => press('OK')}>
+              OK
+            </button>
+            <button type="button" className={cls('LER', ' gy')} onClick={() => press('LER')}>
+              <Svg>{ICONS.inbox}</Svg>
+              LER MSG
+            </button>
+            <button type="button" className={cls('UP', ' dk')} onClick={() => press('UP')} aria-label="Para cima">
+              ▲
+            </button>
+            <button type="button" className={cls('DN', ' dk')} onClick={() => press('DN')} aria-label="Para baixo">
+              ▼
+            </button>
+          </div>
+          <div className="cx-num">
+            {NUMBERS.map(([k, s]) => (
+              <button
+                key={k}
+                type="button"
+                className={cls(k, k === 'DEL' ? ' del' : k === 'ENT' ? ' ent' : '')}
+                onClick={() => press(k)}
+              >
+                {k === 'DEL' ? '⟵' : k === 'ENT' ? '↵' : k}
+                <small>{s}</small>
+              </button>
+            ))}
+          </div>
+        </div>
+        <button
+          type="button"
+          className="cx-panic"
+          onPointerDown={panicDown}
+          onPointerUp={panicUp}
+          onPointerLeave={panicUp}
+          aria-label="Pânico: segure 2 segundos"
+        >
+          PÂNICO
+        </button>
+      </div>
+    </div>
+  )
+}

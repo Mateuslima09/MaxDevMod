@@ -14,8 +14,8 @@ import {
 } from './items'
 
 describe('Backpack & Cabin Glovebox logic', () => {
-  it('contains only CNH, CRV, and Nota Fiscal documents and starts empty', () => {
-    expect(Object.keys(ITEM_CATALOG).sort()).toEqual(['cnh', 'crv', 'notaFiscal'])
+  it('contains the documents and the Central keypad, and starts empty', () => {
+    expect(Object.keys(ITEM_CATALOG).sort()).toEqual(['cnh', 'crv', 'notaFiscal', 'tecladoCentral'])
     expect(DEFAULT_BACKPACK).toHaveLength(0)
     expect(DEFAULT_CABIN).toHaveLength(0)
     expect(DEFAULT_QUICK_SLOTS).toEqual([null, null, null, null])

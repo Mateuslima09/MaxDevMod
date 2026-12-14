@@ -104,5 +104,24 @@ export function ItemIcon({ id }: { id: ItemId }) {
           </g>
         </svg>
       )
+    case 'tecladoCentral':
+      return (
+        <svg viewBox="0 0 28 28" aria-hidden="true">
+          {/* The tracker's keypad: dark body, green LCD, keys */}
+          <rect x="3" y="4" width="22" height="20" rx="4" fill="#2b2d31" />
+          <rect x="6" y="6.5" width="16" height="5.5" rx="1" fill="#9db86a" />
+          <rect x="7.5" y="8" width="8" height="1.1" fill="#1f2a14" />
+          <rect x="7.5" y="10" width="5" height="1" fill="#1f2a14" />
+          <g fill="#f4f4f4">
+            <rect x="6" y="14" width="3.6" height="3" rx="0.8" />
+            <rect x="11.2" y="14" width="3.6" height="3" rx="0.8" />
+            <rect x="16.4" y="14" width="3.6" height="3" rx="0.8" />
+            <rect x="6" y="18.6" width="3.6" height="3" rx="0.8" />
+            <rect x="11.2" y="18.6" width="3.6" height="3" rx="0.8" />
+          </g>
+          <rect x="16.4" y="18.6" width="3.6" height="3" rx="0.8" fill="#22a447" />
+          <circle cx="22.6" cy="16" r="1.2" fill="#e2342f" />
+        </svg>
+      )
   }
 }

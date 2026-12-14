@@ -4,9 +4,9 @@
  * Currently holds only real gameplay documents: CNH Digital and Nota Fiscal (DANFE).
  */
 
-export type ItemCategory = 'docs'
+export type ItemCategory = 'docs' | 'device'
 
-export type ItemId = 'cnh' | 'crv' | 'notaFiscal'
+export type ItemId = 'cnh' | 'crv' | 'notaFiscal' | 'tecladoCentral'
 
 export interface ItemDef {
   id: ItemId
@@ -89,6 +89,19 @@ export const ITEM_CATALOG: Record<ItemId, ItemDef> = {
     description: {
       pt: 'DANFE da carga atual entregue na coleta. Some automaticamente ao assinar e concluir a entrega.',
       en: 'Current cargo DANFE collected at pickup. Automatically removed upon delivery signature.',
+    },
+  },
+  tecladoCentral: {
+    id: 'tecladoCentral',
+    category: 'device',
+    weightKg: 0.4,
+    viewable: true,
+    undroppable: true,
+    name: { pt: 'Teclado da Central', en: 'Tracker Keypad' },
+    shortName: { pt: 'Teclado', en: 'Keypad' },
+    description: {
+      pt: 'Teclado do rastreador: macros de viagem e parada, mensagens e a senha para desbloquear o caminhão.',
+      en: "The tracker's keypad: trip and stop macros, messages and the password that unblocks the truck.",
     },
   },
 }

@@ -926,9 +926,7 @@ impl Drawing {
                 self.frame_view = Some((app_frame.clone(), view.ok_or_else(windows::core::Error::empty)?));
             }
             let Some((_, frame_view)) = self.frame_view.clone() else { return Ok(()) };
-            let context1: ID3D11DeviceContext1 = context.cast()?;
-            let mut game = None;
-            context1.SwapDeviceContextState(&self.state, Some(&mut game));
+            let _state_guard = crate::d3d::D3dStateGuard::save(context);
             context.ClearRenderTargetView(&self.target_view, &[0.0, 0.0, 0.0, 0.0]);
             context.OMSetRenderTargets(Some(&[Some(self.target_view.clone())]), None);
             context.RSSetState(&self.rasterizer);
@@ -961,9 +959,6 @@ impl Drawing {
             context.Draw(4, 0);
             context.OMSetRenderTargets(Some(&[None]), None);
             context.PSSetShaderResources(0, Some(&[None]));
-            if let Some(game) = &game {
-                context1.SwapDeviceContextState(game, None);
-            }
             Ok(())
         }
     }

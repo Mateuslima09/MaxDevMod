@@ -261,7 +261,12 @@ pub fn skip_draw(kind: &str, count: u32, start: u32) -> bool {
     }
     // Nothing hidden with the game paused (its menu): no virtual mirrors are shown there, and its own pictures could
     // be taken for them (owner 2026-11-14: the menu's icons went missing in reverse).
-    if !HIDE || !FINAL.load(Ordering::Relaxed) || crate::hooks::in_westplay() || crate::telemetry::paused() {
+    if !HIDE
+        || !FINAL.load(Ordering::Relaxed)
+        || crate::hooks::in_westplay()
+        || crate::telemetry::paused()
+        || crate::d3d::rtss_isolate_mode() == 5
+    {
         return false;
     }
     // A mirror's picture, or its frame: a plain quad (6 indices, a 1 x 1 texture) drawn just before a mirror's
@@ -491,6 +496,11 @@ pub fn on_present() {
     }
     DRAWN_RECENT.lock().unwrap_or_else(|e| e.into_inner())[(frame % 10) as usize] = DRAWN_NOW.swap(0, Ordering::Relaxed);
     ORDINAL.store(0, Ordering::Relaxed);
+    FINAL.store(false, Ordering::Relaxed);
+    BOUND.store(0, Ordering::Relaxed);
+    BOUND_HIDDEN.store(0, Ordering::Relaxed);
+    PLAIN.store(false, Ordering::Relaxed);
+    TEST_PICTURE.store(false, Ordering::Relaxed);
     {
         let mut order = ORDER.lock().unwrap_or_else(|e| e.into_inner());
         order.1 = std::mem::take(&mut order.0);

@@ -1,4 +1,4 @@
-//! Shared-memory [`Bridge`] layout (`WPB7` v72) and Windows file-mapping lifecycle ([`BridgeMapping`]).
+//! Shared-memory [`Bridge`] layout (`WPB7` v74) and Windows file-mapping lifecycle ([`BridgeMapping`]).
 
 use std::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
 
@@ -21,7 +21,7 @@ pub fn bridge_name() -> String {
     format!("Local\\MaxDevMod.Bridge.v{BRIDGE_VERSION}")
 }
 pub const BRIDGE_MAGIC: u32 = u32::from_le_bytes(*b"WPB7");
-pub const BRIDGE_VERSION: u32 = 72;
+pub const BRIDGE_VERSION: u32 = 74;
 
 #[repr(C)]
 pub struct Bridge {
@@ -308,6 +308,12 @@ pub struct HostBlock {
     /// Placing the truck's speakers in the cab itself (owner 2026-12-10: "coloured dots I put where I want"):
     /// [`SpeakerDots`], its `session` 0 while not placing, a new number each time it starts, with the speakers then.
     pub speaker_dots: SeqLock<SpeakerDots>,
+    /// The Central de rastreamento's block (owner 2026-12-11, ui/src/handset/central): 1 while the phone's central has
+    /// the truck blocked (the plugin cuts the engine: crates/plugin/src/central.rs), 0 free.
+    pub central_block: AtomicU32,
+    /// Where the cab's camera sits on the driver's seat, the passenger's and the bed (owner 2026-12-12, the phone's
+    /// Personagem app): [`crate::SeatNudge::pack`] each, 0 until said (none).
+    pub seat_nudges: [AtomicU32; 3],
 }
 
 impl HostBlock {

@@ -46,6 +46,8 @@ const KEY_LATELY: Duration = Duration::from_millis(400);
 /// Filling: given up if no fuel came in this long; done once none has come for this long.
 const NO_FUEL_AFTER: Duration = Duration::from_millis(3000);
 const DONE_AFTER: Duration = Duration::from_millis(1200);
+/// Realistic heavy-duty truck diesel pump flow rate (litres per second: 2.5 L/s = 150 L/min).
+const PUMP_RATE_LPS: f32 = 2.5;
 /// The same notice again no sooner than this.
 const NOTICE_AGAIN: Duration = Duration::from_millis(2500);
 /// Beside the tank, in the truck's own space (metres): how far out to either side, and from how far behind the
@@ -196,12 +198,12 @@ impl Say {
             ("es", Say::PressToEnter) => "Pulsa E junto al depósito para entrar en modo repostaje".to_owned(),
             (_, Say::PressToEnter) => "Press E by the tank to enter refuelling mode".to_owned(),
             ("pt", Say::EnteredMode) => {
-                "Modo abastecimento: segure Enter para abastecer · aperte E para sair".to_owned()
+                "Modo abastecimento: segure o botão esquerdo do mouse para abastecer · aperte E para sair".to_owned()
             }
             ("es", Say::EnteredMode) => {
-                "Modo repostaje: mantén Enter para repostar · pulsa E para salir".to_owned()
+                "Modo repostaje: mantén el botón izquierdo del ratón para repostar · pulsa E para salir".to_owned()
             }
-            (_, Say::EnteredMode) => "Refuelling mode: hold Enter to pump · press E to exit".to_owned(),
+            (_, Say::EnteredMode) => "Refuelling mode: hold Left Mouse Button to pump · press E to exit".to_owned(),
             ("pt", Say::Paid(total)) => format!("Pago: {}", money(total)),
             ("es", Say::Paid(total)) => format!("Pagado: {}", money(total)),
             (_, Say::Paid(total)) => format!("Paid: {}", money(total)),
@@ -259,8 +261,16 @@ struct RefuelSession {
     pumping: bool,
     /// Whether any fuel actually entered the tank during this session.
     ever_rose: bool,
-    /// When the current continuous pump hold began (for `NO_FUEL_AFTER`).
+    /// When the current continuous pump hold began (for `NO_FUEL_AFTER` and rate limiting).
     pump_started: Option<Instant>,
+    /// Fuel level (litres) when the current continuous pump hold began.
+    pump_hold_fuel: f32,
+    /// Whether `ACTIVATE` is currently being held to the game for rate-limited pulsing.
+    activate_sent: bool,
+    /// Accumulated time spent actively demanding fuel (`activate_sent`) without fuel rising.
+    no_rise_for: Duration,
+    /// Timestamp of the previous frame while pumping (for `no_rise_for`).
+    last_tick: Instant,
     /// When fuel last rose during the current pump hold (for `DONE_AFTER`).
     pump_rose: Option<Instant>,
     /// Tank reached full during this session (stays calmly in mode until player presses E).
@@ -661,6 +671,7 @@ pub(super) unsafe fn frame(state: &mut State) {
     let standing = truck.speed.abs() < STANDING;
     let shown = crate::d3d::game_has_keys();
     let activate_down = shown && refuel.keys.iter().any(|&key| really_down(VIRTUAL_KEY(key as u16)));
+    let pump_down = shown && really_down(VIRTUAL_KEY(0x01));
     if activate_down {
         refuel.key_down = Some(Instant::now());
     }
@@ -816,6 +827,10 @@ pub(super) unsafe fn frame(state: &mut State) {
                     pumping: false,
                     ever_rose: false,
                     pump_started: None,
+                    pump_hold_fuel: fuel,
+                    activate_sent: false,
+                    no_rise_for: Duration::ZERO,
+                    last_tick: Instant::now(),
                     pump_rose: None,
                     full_reached: false,
                     price_probe_until,
@@ -837,9 +852,9 @@ pub(super) unsafe fn frame(state: &mut State) {
         // Complete the initial live-price probe as soon as Prism3D reports the station's price
         // (typically 1-2 frames) or after the short timeout, then zero the session counter.
         if let Some(until) = session.price_probe_until {
-            if notice::pump_price_fresh() || Instant::now() >= until || activate_down {
+            if notice::pump_price_fresh() || Instant::now() >= until || pump_down {
                 session.price_probe_until = None;
-                if !activate_down {
+                if !pump_down {
                     crate::commands::hold(crate::commands::ACTIVATE, false);
                     session.start_fuel = fuel;
                 }
@@ -856,6 +871,8 @@ pub(super) unsafe fn frame(state: &mut State) {
                 session.pumping = false;
                 session.pump_started = None;
                 session.pump_rose = None;
+                session.activate_sent = false;
+                session.no_rise_for = Duration::ZERO;
                 crate::commands::hold(crate::commands::ACTIVATE, false);
                 set_nozzle_pumping(false);
                 super::steps::door(super::steps::Door::Shut, 0.0);
@@ -866,44 +883,66 @@ pub(super) unsafe fn frame(state: &mut State) {
             }
         }
         if !session.full_reached && session.price_probe_until.is_none() {
-            let wants_pump = activate_down && on_foot.is_some();
+            let wants_pump = pump_down && on_foot.is_some();
             if wants_pump && !session.pumping {
-                // Player squeezed Enter trigger: start pumping fuel.
+                // Player squeezed Left Mouse Button: hold ACTIVATE continuously for smooth linear refuelling audio.
+                let now = Instant::now();
                 session.pumping = true;
-                session.pump_started = Some(Instant::now());
+                session.pump_started = Some(now);
+                session.pump_hold_fuel = fuel;
                 session.pump_rose = None;
+                session.no_rise_for = Duration::ZERO;
+                session.last_tick = now;
+                session.activate_sent = true;
                 crate::commands::hold(crate::commands::ACTIVATE, true);
                 set_nozzle_pumping(true);
             } else if !wants_pump && session.pumping {
-                // Player released Enter trigger: pause pumping, stay smoothly in Refuelling Mode!
+                // Player released Left Mouse Button: pause pumping, stay smoothly in Refuelling Mode!
                 session.pumping = false;
                 session.pump_started = None;
                 session.pump_rose = None;
+                session.activate_sent = false;
+                session.no_rise_for = Duration::ZERO;
                 crate::commands::hold(crate::commands::ACTIVATE, false);
                 set_nozzle_pumping(false);
             }
             if session.pumping {
+                let now = Instant::now();
+                let dt = now.saturating_duration_since(session.last_tick).min(Duration::from_millis(100));
+                session.last_tick = now;
+                // Keep ACTIVATE continuously held (no rate-limit pulsing) so the game's refuel sound stays linear.
+                if !session.activate_sent {
+                    session.activate_sent = true;
+                    crate::commands::hold(crate::commands::ACTIVATE, true);
+                }
                 if rising {
                     session.ever_rose = true;
-                    session.pump_rose = Some(Instant::now());
+                    session.pump_rose = Some(now);
+                    session.no_rise_for = Duration::ZERO;
                     // Confirmed pump: lock in pump location.
                     if refuel.pump.is_none() {
                         log!("refuel: a pump here (it filled the tank)");
                         refuel.pump = Some(truck.position);
                     }
+                } else if session.activate_sent {
+                    session.no_rise_for += dt;
                 }
                 match session.pump_rose {
-                    None if session.pump_started.is_some_and(|s| s.elapsed() >= NO_FUEL_AFTER) => {
+                    None if session.no_rise_for >= NO_FUEL_AFTER => {
                         session.pumping = false;
                         session.pump_started = None;
+                        session.activate_sent = false;
+                        session.no_rise_for = Duration::ZERO;
                         crate::commands::hold(crate::commands::ACTIVATE, false);
                         set_nozzle_pumping(false);
                         to_say = Some(Say::NoFuel);
                     }
-                    Some(rose) if rose.elapsed() >= DONE_AFTER => {
+                    Some(_) if session.no_rise_for >= DONE_AFTER => {
                         session.pumping = false;
                         session.pump_started = None;
                         session.pump_rose = None;
+                        session.activate_sent = false;
+                        session.no_rise_for = Duration::ZERO;
                         session.full_reached = true;
                         crate::commands::hold(crate::commands::ACTIVATE, false);
                         set_nozzle_pumping(false);
@@ -1153,7 +1192,8 @@ pub(super) unsafe fn frame(state: &mut State) {
             } else {
                 crate::fuel_meter::MeterMode::Ready
             };
-            Some(((fuel - session.start_fuel).max(0.0), mode))
+            let shown_fuel = fuel;
+            Some(((shown_fuel - session.start_fuel).max(0.0), mode))
         }
         (None, _, Some(bill)) => Some((bill.litres, crate::fuel_meter::MeterMode::Owed)),
         (None, Some((until, litres)), None) if Instant::now() < until => {

@@ -1654,6 +1654,19 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                     set_police_inspection(&mut config, on);
                     log!("[handset] Fiscalização na balança: {}", if on { "ON" } else { "OFF" });
                 }
+                Ok(HandsetMessage::CentralBlock { on }) => {
+                    if host.central_block.swap(u32::from(on), Ordering::AcqRel) != u32::from(on) {
+                        log!("[handset] Central de rastreamento: {}", if on { "BLOQUEIO" } else { "desbloqueado" });
+                    }
+                }
+                Ok(HandsetMessage::SeatNudge { seat, side, up, forward }) => {
+                    if let Some(slot) = host.seat_nudges.get(usize::from(seat)) {
+                        let bits = westplay_shared::SeatNudge { side, up, forward }.pack();
+                        if slot.swap(bits, Ordering::AcqRel) != bits {
+                            log!("[handset] câmera do assento {seat}: lado {side} cm, altura {up} cm, frente {forward} cm");
+                        }
+                    }
+                }
                 Ok(HandsetMessage::PoliceTrigger) => {
                     set_police_inspection(&mut config, true);
                     host.police_trigger.fetch_add(1, Ordering::AcqRel);
@@ -2280,6 +2293,9 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                         let count = (host.float_screen.load(Ordering::Acquire) >> 8).wrapping_add(1) & 0x00ff_ffff;
                         host.float_screen.store((count.max(1) << 8) | press, Ordering::Release);
                     }
+                }
+                Some(PageMessage::AirHose { action, value }) => {
+                    apply_air_hose_action(&action, value);
                 }
                 Some(PageMessage::JobMarketRefresh { id }) => {
                     if let Some(overtaken) = job_market.ask_refresh(&bridge.bridge().job_market, id, Instant::now()) {
@@ -3713,6 +3729,133 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
     Ok(())
 }
 
+/// Applies a live 3D Air Hose (Mangueira de Ar) configuration action from the in-game phone app
+/// by updating `Documents\MaxDevMod\ets2\mangueira-ar.txt` (and `ats` if present), which the
+/// D3D11 plugin hot-reloads every ~150 ms.
+fn apply_air_hose_action(action: &str, value: Option<f64>) {
+    let Some(home) = std::env::var_os("USERPROFILE") else { return };
+    let root = PathBuf::from(home).join("Documents").join("MaxDevMod");
+    let mut dirs = Vec::new();
+    for sub in ["ets2", "ats"] {
+        let d = root.join(sub);
+        if d.is_dir() {
+            dirs.push(d);
+        }
+    }
+    if dirs.is_empty() {
+        let ets2 = root.join("ets2");
+        let _ = std::fs::create_dir_all(&ets2);
+        dirs.push(ets2);
+    }
+
+    let mut on = true;
+    let mut show_hud = true;
+    let mut base = [0.34f32, -0.44, -0.52];
+    let mut gun = [0.18f32, -0.34, -0.50];
+    let mut gun_yaw = 0.0f32;
+    let mut gun_pitch = 0.0f32;
+    let mut scale = 1.0f32;
+    let mut flip = false;
+    let mut key_grab = 0x45i32;
+    let mut key_blow = 0x01i32;
+    let mut key_aim = 0x02i32;
+    let mut key_edit = 0x78i32;
+    let mut key_toggle = 0x79i32;
+    let mut listen: &str = "none";
+
+    if let Some(text) = dirs.iter().find_map(|d| std::fs::read_to_string(d.join("mangueira-ar.txt")).ok()) {
+        for line in text.lines() {
+            if let Some((k, v)) = line.split_once('=') {
+                let v = v.trim();
+                match k.trim() {
+                    "on" => on = v != "0" && v != "false",
+                    "show_hud" => show_hud = v != "0" && v != "false",
+                    "base_x" | "x" => { if let Ok(n) = v.parse() { base[0] = n; } }
+                    "base_y" | "y" => { if let Ok(n) = v.parse() { base[1] = n; } }
+                    "base_z" | "z" => { if let Ok(n) = v.parse() { base[2] = n; } }
+                    "gun_x" => { if let Ok(n) = v.parse() { gun[0] = n; } }
+                    "gun_y" => { if let Ok(n) = v.parse() { gun[1] = n; } }
+                    "gun_z" => { if let Ok(n) = v.parse() { gun[2] = n; } }
+                    "gun_yaw" => { if let Ok(n) = v.parse() { gun_yaw = n; } }
+                    "gun_pitch" => { if let Ok(n) = v.parse() { gun_pitch = n; } }
+                    "scale" => { if let Ok(n) = v.parse() { scale = n; } }
+                    "flip" => flip = v == "1" || v == "true",
+                    "key_grab" => { if let Ok(n) = v.parse() { key_grab = n; } }
+                    "key_blow" => { if let Ok(n) = v.parse() { key_blow = n; } }
+                    "key_aim" => { if let Ok(n) = v.parse() { key_aim = n; } }
+                    "key_edit" => { if let Ok(n) = v.parse() { key_edit = n; } }
+                    "key_toggle" => { if let Ok(n) = v.parse() { key_toggle = n; } }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    let step = 0.03f32;
+    match action {
+        "on" => on = true,
+        "off" => on = false,
+        "toggle" => on = !on,
+        "hudOn" => show_hud = true,
+        "hudOff" => show_hud = false,
+        "flip" => flip = !flip,
+        "baseLeft" => base[0] = (base[0] - step).clamp(-1.5, 1.8),
+        "baseRight" => base[0] = (base[0] + step).clamp(-1.5, 1.8),
+        "baseUp" => base[1] = (base[1] + step).clamp(-1.3, 0.8),
+        "baseDown" => base[1] = (base[1] - step).clamp(-1.3, 0.8),
+        "baseForward" => base[2] = (base[2] - step).clamp(-1.6, 0.8),
+        "baseBack" => base[2] = (base[2] + step).clamp(-1.6, 0.8),
+        "gunLeft" => gun[0] = (gun[0] - step).clamp(-1.5, 1.8),
+        "gunRight" => gun[0] = (gun[0] + step).clamp(-1.5, 1.8),
+        "gunUp" => gun[1] = (gun[1] + step).clamp(-1.3, 0.8),
+        "gunDown" => gun[1] = (gun[1] - step).clamp(-1.3, 0.8),
+        "gunForward" => gun[2] = (gun[2] - step).clamp(-1.6, 0.8),
+        "gunBack" => gun[2] = (gun[2] + step).clamp(-1.6, 0.8),
+        "gunYawLeft" => gun_yaw = (gun_yaw - 10.0).clamp(-180.0, 180.0),
+        "gunYawRight" => gun_yaw = (gun_yaw + 10.0).clamp(-180.0, 180.0),
+        "gunPitchUp" => gun_pitch = (gun_pitch + 8.0).clamp(-85.0, 85.0),
+        "gunPitchDown" => gun_pitch = (gun_pitch - 8.0).clamp(-85.0, 85.0),
+        "bigger" => scale = (scale + 0.08).clamp(0.45, 2.0),
+        "smaller" => scale = (scale - 0.08).clamp(0.45, 2.0),
+        "keyGrab" => { if let Some(vk) = value { key_grab = (vk as i32).max(1); } }
+        "keyBlow" => { if let Some(vk) = value { key_blow = (vk as i32).max(1); } }
+        "keyAim" => { if let Some(vk) = value { key_aim = (vk as i32).max(1); } }
+        "listenGrab" => listen = "grab",
+        "listenBlow" => listen = "blow",
+        "listenAim" => listen = "aim",
+        "listenCancel" => listen = "none",
+        "reset" => {
+            on = true;
+            show_hud = true;
+            base = [0.34, -0.44, -0.52];
+            gun = [0.18, -0.34, -0.50];
+            gun_yaw = 0.0;
+            gun_pitch = 0.0;
+            scale = 1.0;
+            flip = false;
+            key_grab = 0x45;
+            key_blow = 0x01;
+            key_aim = 0x02;
+            key_edit = 0x78;
+            key_toggle = 0x79;
+        }
+        _ => return,
+    }
+
+    let body = format!(
+        "on={}\nshow_hud={}\nbase_x={:.3}\nbase_y={:.3}\nbase_z={:.3}\ngun_x={:.3}\ngun_y={:.3}\ngun_z={:.3}\ngun_yaw={:.1}\ngun_pitch={:.1}\nscale={:.2}\nflip={}\nkey_grab={}\nkey_blow={}\nkey_aim={}\nkey_edit={}\nkey_toggle={}\nlisten={}\n",
+        if on { 1 } else { 0 },
+        if show_hud { 1 } else { 0 },
+        base[0], base[1], base[2],
+        gun[0], gun[1], gun[2],
+        gun_yaw, gun_pitch, scale,
+        if flip { 1 } else { 0 },
+        key_grab, key_blow, key_aim, key_edit, key_toggle, listen,
+    );
+    for d in dirs {
+        let _ = std::fs::write(d.join("mangueira-ar.txt"), &body);
+    }
+}
 
 #[cfg(test)]
 mod tests {

@@ -57,11 +57,34 @@ pub enum Action {
     Backpack,
     /// The seat-change key in the cab, looking at another seat (`character::seats`), the balloon hidden.
     ChangeSeat,
+    /// Grab the 3D cabin air blow gun (`air_hose`).
+    GrabAirHose,
+    /// Holster the 3D cabin air blow gun.
+    PutAirHose,
+    /// Blow compressed air with the cabin air hose.
+    BlowAirHose,
+    /// Hold to freeze camera and aim only the air hose nozzle.
+    AimAirHose,
 }
 
 impl Action {
     /// Concise action label in the game's language (two letters), English otherwise.
     pub(crate) fn words(self, language: &str) -> &'static str {
+        match (self, language) {
+            (Action::GrabAirHose, "pt") => return "Pegar mangueira",
+            (Action::PutAirHose, "pt") => return "Guardar mangueira",
+            (Action::BlowAirHose, "pt") => return "Assoprar ar",
+            (Action::AimAirHose, "pt") => return "Mover bico",
+            (Action::GrabAirHose, "es") => return "Tomar manguera",
+            (Action::PutAirHose, "es") => return "Guardar manguera",
+            (Action::BlowAirHose, "es") => return "Soplar aire",
+            (Action::AimAirHose, "es") => return "Mover boquilla",
+            (Action::GrabAirHose, _) => return "Grab air hose",
+            (Action::PutAirHose, _) => return "Put away hose",
+            (Action::BlowAirHose, _) => return "Blow air",
+            (Action::AimAirHose, _) => return "Move nozzle",
+            _ => {}
+        }
         let i = self as usize;
         let words: [&str; 30] = match language {
             "pt" => [

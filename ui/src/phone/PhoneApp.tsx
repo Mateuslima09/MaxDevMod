@@ -37,6 +37,7 @@ export function PhoneApp({ connects }: { connects: boolean }) {
         {(!connects || !connected) && (
           <span className="phone-link phone-link-over">{!connects ? words.noKey : words.connecting}</span>
         )}
+        <MultimediaFullscreenPrompt pt={language === 'pt'} />
       </main>
     )
   }
@@ -54,7 +55,7 @@ export function PhoneApp({ connects }: { connects: boolean }) {
             type="button"
             className="phone-full"
             aria-label={full ? words.leaveFullScreen : words.fullScreen}
-            onClick={() => void (full ? document.exitFullscreen() : goFullScreen())}
+            onClick={() => void (full ? document.exitFullscreen() : goFullScreenAndRotate())}
           >
             <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden>
               <path
@@ -68,28 +69,86 @@ export function PhoneApp({ connects }: { connects: boolean }) {
         )}
       </header>
       <Dashboard />
+      <MultimediaFullscreenPrompt pt={language === 'pt'} />
     </main>
   )
 }
 
-/** The page full screen, without the browser's bar (owner 2026-11-01: "the browser's bar stays, sideways"). */
-function goFullScreen(): Promise<void> {
-  return document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {})
+/** The page full screen, without the browser's bar, and rotated to landscape for the multimedia panel. */
+async function goFullScreenAndRotate(): Promise<void> {
+  const el = document.documentElement as HTMLElement & {
+    webkitRequestFullscreen?: () => Promise<void> | void
+  }
+  try {
+    if (el.requestFullscreen) {
+      await el.requestFullscreen({ navigationUI: 'hide' })
+    } else if (el.webkitRequestFullscreen) {
+      await el.webkitRequestFullscreen()
+    }
+  } catch {
+    // Ignore if browser blocks fullscreen.
+  }
+  try {
+    const orientation = screen.orientation as ScreenOrientation & { lock?: (mode: string) => Promise<void> }
+    await orientation?.lock?.('landscape')
+  } catch {
+    // Ignore if browser/device doesn't support orientation lock (e.g. desktop or iOS Safari).
+  }
 }
 
-/** Whether the page is full screen now. The first touch makes it so (a browser goes full screen only for one). */
+function MultimediaFullscreenPrompt({ pt }: { pt: boolean }) {
+  const isStandalone =
+    typeof window !== 'undefined' &&
+    (window.matchMedia?.('(display-mode: standalone)').matches ||
+      (navigator as unknown as { standalone?: boolean }).standalone === true)
+  const [fs, setFs] = useState(
+    () => typeof document !== 'undefined' && Boolean(document.fullscreenElement || isStandalone),
+  )
+  const [dismissed, setDismissed] = useState(false)
+
+  useEffect(() => {
+    const onChange = () => setFs(Boolean(document.fullscreenElement || isStandalone))
+    document.addEventListener('fullscreenchange', onChange)
+    document.addEventListener('webkitfullscreenchange', onChange)
+    return () => {
+      document.removeEventListener('fullscreenchange', onChange)
+      document.removeEventListener('webkitfullscreenchange', onChange)
+    }
+  }, [isStandalone])
+
+  if (fs || dismissed) return null
+
+  const enter = () => {
+    void goFullScreenAndRotate()
+    setDismissed(true)
+  }
+
+  return (
+    <div className="phone-fs-overlay" role="dialog" aria-modal="true">
+      <button type="button" className="phone-fs-btn" onClick={enter}>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
+        </svg>
+        <strong>{pt ? 'Tela cheia + Girar' : 'Fullscreen + Rotate'}</strong>
+        <span>{pt ? 'Toque para abrir a multimídia 100% na horizontal' : 'Tap to open 100% landscape fullscreen'}</span>
+      </button>
+      <button type="button" className="phone-fs-skip" onClick={() => setDismissed(true)}>
+        {pt ? 'Continuar no navegador' : 'Continue in browser'}
+      </button>
+    </div>
+  )
+}
+
+/** Whether the page is full screen now. */
 function useFullScreen(): boolean {
   const [full, setFull] = useState(() => document.fullscreenElement !== null)
   useEffect(() => {
     const follow = () => setFull(document.fullscreenElement !== null)
-    const first = () => {
-      if (document.fullscreenEnabled && document.fullscreenElement === null) void goFullScreen()
-    }
     document.addEventListener('fullscreenchange', follow)
-    window.addEventListener('pointerup', first, { once: true })
+    document.addEventListener('webkitfullscreenchange', follow)
     return () => {
       document.removeEventListener('fullscreenchange', follow)
-      window.removeEventListener('pointerup', first)
+      document.removeEventListener('webkitfullscreenchange', follow)
     }
   }, [])
   return full

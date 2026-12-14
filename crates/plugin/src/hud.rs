@@ -362,7 +362,6 @@ impl HudQuad {
         // SAFETY: swaps into our isolated device context state, draws the premultiplied HUD quad onto the back
         // buffer, and restores the game's exact device context state before returning.
         unsafe {
-            let context1: ID3D11DeviceContext1 = context.cast()?;
             let back: ID3D11Texture2D = swapchain.GetBuffer(0)?;
             let mut desc = D3D11_TEXTURE2D_DESC::default();
             back.GetDesc(&mut desc);
@@ -371,8 +370,7 @@ impl HudQuad {
             let (active_uv, pulse) = active.unwrap_or(([0.0; 4], 0.0));
             let params = HudConstants { rect, active_uv, opacity, pulse, _pad: [0.0; 2] };
 
-            let mut previous: Option<ID3DDeviceContextState> = None;
-            context1.SwapDeviceContextState(&self.state, Some(&mut previous));
+            let _state_guard = crate::d3d::D3dStateGuard::save(context);
             context.UpdateSubresource(&self.constants, 0, None, (&params as *const HudConstants).cast(), 0, 0);
             context.OMSetRenderTargets(Some(&[target]), None);
             context.RSSetViewports(Some(&[D3D11_VIEWPORT {
@@ -395,9 +393,6 @@ impl HudQuad {
             context.Draw(4, 0);
             context.OMSetRenderTargets(None, None);
             context.PSSetShaderResources(0, Some(&[None]));
-            if let Some(previous) = previous.as_ref() {
-                context1.SwapDeviceContextState(previous, None);
-            }
             Ok(())
         }
     }
@@ -1103,6 +1098,16 @@ fn icon_sdf(u: f32, v: f32, w: f32, action: Action) -> f32 {
                 .min(line(0.50, 0.66, 0.50, 0.86));
             let arrow = line(0.48, 0.24, 0.84, 0.24).min(line(0.72, 0.13, 0.84, 0.24)).min(line(0.72, 0.35, 0.84, 0.24));
             seat.min(arrow)
+        }
+        Action::GrabAirHose | Action::PutAirHose | Action::BlowAirHose | Action::AimAirHose => {
+            // Air blow gun + air stream lines
+            let grip = line(0.30, 0.78, 0.36, 0.44);
+            let barrel = line(0.26, 0.44, 0.62, 0.44);
+            let jet = line(0.68, 0.44, 0.86, 0.36)
+                .min(line(0.68, 0.44, 0.88, 0.44))
+                .min(line(0.68, 0.44, 0.86, 0.52));
+            let base = grip.min(barrel).min(jet);
+            if action == Action::PutAirHose { base.min(line(0.20, 0.82, 0.80, 0.18)) } else { base }
         }
     }
 }

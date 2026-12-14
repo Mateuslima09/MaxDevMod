@@ -1,0 +1,82 @@
+﻿**********************
+Início da transcrição do Windows PowerShell
+Hora de início: 20261211185323
+Nome de Usuário: MATEUSPC\barce
+Executar como Usuário: MATEUSPC\barce
+Nome da Configuração: 
+Computador: MATEUSPC (Microsoft Windows NT 10.0.26300.0)
+Aplicativo Host: powershell -NoProfile -ExecutionPolicy Bypass -File C:\Users\barce\Documents\MaxDevMod\etapa7\tools\personagem\compilar_instalar_agachar.ps1
+ID do Processo: 16104
+PSVersion: 5.1.26100.10248
+PSEdition: Desktop
+PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1.26100.10248
+BuildVersion: 10.0.26100.10248
+CLRVersion: 4.0.30319.42000
+WSManStackVersion: 3.0
+PSRemotingProtocolVersion: 2.3
+SerializationVersion: 1.1.0.1
+**********************
+
+== 0. Conferindo se o jogo e o MaxDevMod estao fechados  (18:53:23)
+
+== 1. Copias de seguranca  (18:53:23)
+   em C:\Users\barce\Documents\MaxDevMod\personagem_scs\backup-agachar-v2
+
+== 2a. Blender: o parar novo (16 pedacos por passo, andando e correndo)  (18:53:23)
+PEDACO 15 (walk): pe apoiado Right, outro Left, ajuste do apoiado: sim
+PEDACO 0 (run): pe apoiado Right, outro Left, ajuste do apoiado: sim
+PEDACO 1 (run): pe apoiado Left, outro Right, ajuste do apoiado: sim
+PEDACO 2 (run): pe apoiado Left, outro Right, ajuste do apoiado: sim
+PEDACO 3 (run): pe apoiado Left, outro Right, ajuste do apoiado: sim
+PEDACO 4 (run): pe apoiado Left, outro Right, ajuste do apoiado: sim
+PEDACO 5 (run): pe apoiado Left, outro Right, ajuste do apoiado: sim
+PEDACO 6 (run): pe apoiado Left, outro Right, ajuste do apoiado: sim
+PEDACO 7 (run): pe apoiado Left, outro Right, ajuste do apoiado: sim
+PEDACO 8 (run): pe apoiado Left, outro Right, ajuste do apoiado: sim
+PEDACO 9 (run): pe apoiado Left, outro Right, ajuste do apoiado: sim
+PEDACO 10 (run): pe apoiado Right, outro Left, ajuste do apoiado: sim
+PEDACO 11 (run): pe apoiado Right, outro Left, ajuste do apoiado: sim
+PEDACO 12 (run): pe apoiado Right, outro Left, ajuste do apoiado: sim
+PEDACO 13 (run): pe apoiado Right, outro Left, ajuste do apoiado: sim
+PEDACO 14 (run): pe apoiado Right, outro Left, ajuste do apoiado: sim
+PEDACO 15 (run): pe apoiado Right, outro Left, ajuste do apoiado: sim
+FEITO andar_parar: 32 pedacos de 26 quadros (0.83 s cada), 832 quadros no total
+NO PLUGIN: Settle { piece: frame(26.0), pieces: 32 }
+Janela de informações: Salvo "tatuado_animado.blend"
+
+Blender quit
+
+== 2. Blender: o agachar novo (agachado, agachar, andar agachado e as transicoes)  (18:53:36)
+
+
+== 2b. Blender: o engatar a partir do agachar novo  (18:53:40)
+
+
+== 3. Blender: exportar as animacoes para a SCS  (18:53:42)
+
+
+== 4. Converter (SCS Conversion Tools)  (18:53:48)
+
+
+== 5. Copiar para a pasta do WestPlay  (18:53:52)
+   crouch.pma: 92.125 bytes, 11/12/2026 18:53:51
+   csettle.pma: 294.525 bytes, 11/12/2026 18:53:51
+   cstart.pma: 23.125 bytes, 11/12/2026 18:53:51
+   cwalk.pma: 73.725 bytes, 11/12/2026 18:53:51
+   settle.pma: 1.913.725 bytes, 11/12/2026 18:53:50
+   work.pma: 230.125 bytes, 11/12/2026 18:53:51
+
+== 6. Testes do Modo Personagem (plugin)  (18:53:52)
+
+
+== 7. Compilar tudo (tools\compilar.ps1)  (18:54:09)
+
+
+== 8. Instalar (Etapa 7, com backup em Documents\MaxDevMod-backups)  (18:58:09)
+
+
+FIM OK 18:58:13: abra o jogo e teste o Tatuado (docs\personagem\TESTES.md).
+**********************
+Fim da transcrição do Windows PowerShell
+Hora de término: 20261211185813
+**********************

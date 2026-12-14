@@ -1,5 +1,7 @@
 import { useCharacter } from '../cabin/state/store'
 import { postToHost } from '../shared/host'
+import { SeatAdjust } from './seats/SeatAdjust'
+import './seats/seats.css'
 
 /**
  * Who walks in the Modo Personagem, chosen in the game (owner 2026-11-07: "WestPlay in front, to change the person,
@@ -51,6 +53,7 @@ export function CharacterApp({ words }: { words: CharacterWords }) {
         })}
       </div>
       <p className="handset-people-note">{words.note}</p>
+      <SeatAdjust />
     </>
   )
 }

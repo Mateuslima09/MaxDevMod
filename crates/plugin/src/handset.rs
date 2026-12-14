@@ -290,13 +290,8 @@ impl Quad {
             let mut target = None;
             device.CreateRenderTargetView(&back, None, Some(&mut target))?;
             context.UpdateSubresource(&self.place, 0, None, rect.as_ptr().cast(), 0, 0);
-            let context1: ID3D11DeviceContext1 = context.cast()?;
-            let mut game = None;
-            context1.SwapDeviceContextState(&self.state, Some(&mut game));
+            let _state_guard = crate::d3d::D3dStateGuard::save(context);
             draw_quad(context, self, target.as_ref(), view, back_desc.Width as f32, back_desc.Height as f32);
-            if let Some(game) = &game {
-                context1.SwapDeviceContextState(game, None);
-            }
             Ok(())
         }
     }

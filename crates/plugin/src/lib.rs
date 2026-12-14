@@ -4,6 +4,7 @@
 //! `scs_telemetry_shutdown` on its main thread, possibly several times per process (`sdk reload`). Under
 //! TruckersMP its client loads it too, as one of its own plugins (`truckersmp_init`: `truckersmp`).
 
+mod air_hose;
 mod bank;
 mod brake_hud;
 mod brake_smoke;
@@ -11,6 +12,7 @@ mod gear_hud;
 mod bridge;
 mod cab_light;
 mod cab_windows;
+mod central;
 mod camera;
 mod character;
 mod commands;

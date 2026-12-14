@@ -17,6 +17,7 @@ export type AppId =
   | 'suspension'
   | 'camera'
   | 'floatScreen'
+  | 'airHose'
   | 'brakes'
   | 'gears'
   | 'lights'
@@ -26,6 +27,8 @@ export type AppId =
   | 'photoCamera'
   | 'gallery'
   | 'cnh'
+  | 'central'
+  | 'phone'
 
 /**
  * The apps that are the cab's too: their real icons (owner 2026-11-03: "the apps' real logos"), the cab's light
@@ -127,12 +130,7 @@ const GLYPHS: Record<AppId, ReactNode> = {
   // Câmbio (Gear HUD): classic H-pattern truck shifter gate with highlighted knob.
   gears: (
     <>
-      <path
-        d="M6.5 5.5v13M12 5.5v13M17.5 5.5v6.5H6.5"
-        {...STROKE}
-        stroke="#ffffff"
-        strokeWidth={2.1}
-      />
+      <path d="M6.5 5.5v13M12 5.5v13M17.5 5.5v6.5H6.5" {...STROKE} stroke="#ffffff" strokeWidth={2.1} />
       <circle cx="6.5" cy="5.5" r="1.4" fill="#ffffff" />
       <circle cx="12" cy="5.5" r="1.4" fill="#ffffff" />
       <circle cx="17.5" cy="5.5" r="2.1" fill="#30d158" />
@@ -157,10 +155,23 @@ const GLYPHS: Record<AppId, ReactNode> = {
       <path d="M12 15.5v3.5M8 19.5h8" {...STROKE} stroke="#ffffff" strokeWidth={1.8} />
     </>
   ),
+  airHose: (
+    <>
+      <path d="M5 18c1.5-2.5 3.5-2.5 5 0s3.5 2.5 5 0" {...STROKE} stroke="#93c5fd" strokeWidth={2.0} />
+      <path d="M8 14.5 9.5 8.5h6.5l3 1" {...STROKE} stroke="#ffffff" strokeWidth={2.0} />
+      <path d="M19.5 7.5 21.5 6.8M19.8 9.8h2.2M19.5 12 21.5 12.7" {...STROKE} stroke="#7dd3fc" strokeWidth={1.5} />
+    </>
+  ),
   // The phone's Câmera (owner 2026-12-06): a camera, its lens and flash.
   photoCamera: (
     <>
-      <path d="M3.5 8.5a2 2 0 0 1 2-2h2.2L9.3 4.5h5.4l1.6 2h2.2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2Z" fill="none" stroke="#3a3a3c" strokeWidth={1.8} strokeLinejoin="round" />
+      <path
+        d="M3.5 8.5a2 2 0 0 1 2-2h2.2L9.3 4.5h5.4l1.6 2h2.2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2Z"
+        fill="none"
+        stroke="#3a3a3c"
+        strokeWidth={1.8}
+        strokeLinejoin="round"
+      />
       <circle cx="12" cy="13" r="3.6" fill="none" stroke="#3a3a3c" strokeWidth={1.8} />
       <circle cx="17.4" cy="9.4" r="0.9" fill="#3a3a3c" />
     </>
@@ -218,6 +229,38 @@ const GLYPHS: Record<AppId, ReactNode> = {
       <circle cx="12" cy="7.5" r="3.5" />
       <path d="M5 20.5c.6-4.2 3.3-6.8 7-6.8s6.4 2.6 7 6.8Z" />
     </>
+  ),
+  // The tracker's terminal in small (owner 2026-12-12: "make it better"): its grey face, the green screen with the
+  // MAXDEV signal, and its keys (OK, cancel, the numbers).
+  central: (
+    <g transform="translate(12 12) scale(1.3) translate(-12 -12)">
+      <rect x="3" y="3.6" width="18" height="16.8" rx="3.4" fill="#d3d6db" />
+      <rect x="4.7" y="5.3" width="14.6" height="6.4" rx="1.1" fill="#9db86a" stroke="#1f2328" strokeWidth="0.7" />
+      <rect x="6.2" y="7" width="6.6" height="1.1" rx="0.3" fill="#1f2a14" />
+      <rect x="6.2" y="9" width="4.4" height="1.1" rx="0.3" fill="#1f2a14" />
+      <path
+        d="M14.6 10.2a3.4 3.4 0 0 1 3.4-3.4M15.9 10.2a2.1 2.1 0 0 1 2.1-2.1"
+        fill="none"
+        stroke="#e4002b"
+        strokeWidth="0.95"
+        strokeLinecap="round"
+      />
+      <circle cx="18" cy="10.2" r="0.75" fill="#1d2a44" />
+      <rect x="4.7" y="13.2" width="4.3" height="2.7" rx="0.8" fill="#e2342f" />
+      <rect x="9.85" y="13.2" width="4.3" height="2.7" rx="0.8" fill="#22a447" />
+      <rect x="15" y="13.2" width="4.3" height="2.7" rx="0.8" fill="#3b3e44" />
+      <rect x="4.7" y="16.6" width="4.3" height="2.2" rx="0.7" fill="#3b3e44" />
+      <rect x="9.85" y="16.6" width="4.3" height="2.2" rx="0.7" fill="#3b3e44" />
+      <rect x="15" y="16.6" width="4.3" height="2.2" rx="0.7" fill="#3b3e44" />
+    </g>
+  ),
+  // A real phone's: the white handset on green (owner 2026-12-12).
+  phone: (
+    <path
+      fill="#fff"
+      stroke="none"
+      d="M7.2 10.9a13.6 13.6 0 0 0 5.9 5.9l2-2a.9.9 0 0 1 .92-.22 10.3 10.3 0 0 0 3.2.51.9.9 0 0 1 .9.9v3.2a.9.9 0 0 1-.9.9A15.3 15.3 0 0 1 3.9 4.7a.9.9 0 0 1 .9-.9H8a.9.9 0 0 1 .9.9c0 1.12.18 2.2.51 3.2a.9.9 0 0 1-.22.92Z"
+    />
   ),
   services: <path d="M14.7 6.3a4 4 0 0 0-5.4 5l-6 6a1.4 1.4 0 0 0 2 2l6-6a4 4 0 0 0 5-5.4l-2.6 2.6-2-.6-.6-2Z" />,
   nupay: (

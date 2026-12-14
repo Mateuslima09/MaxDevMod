@@ -341,7 +341,8 @@ mod tests {
         let world = Pose::of(&telemetry).to_world([-3.0, 1.72, -1.09]).map(|v| v as f32);
         [telemetry.camera_x, telemetry.camera_y, telemetry.camera_z] = world;
         let at = Camera::in_cab(&telemetry).unwrap();
-        assert!(close(at, [-3.0, 0.7, 1.5]), "{at:?}");
+        // The camera's place comes as the game's f32 (a few hundredths of a millimetre off, a thousand metres out).
+        assert!(at.iter().zip([-3.0, 0.7, 1.5]).all(|(a, b)| (a - b).abs() < 1e-4), "{at:?}");
         telemetry.camera_known = false;
         assert_eq!(Camera::in_cab(&telemetry), None);
     }

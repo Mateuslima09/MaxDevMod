@@ -116,6 +116,11 @@ pub(crate) enum HandsetMessage {
     PoliceInspection { on: bool },
     /// Manual trigger to spawn the Police Officer NPC for testing the weigh-station inspection.
     PoliceTrigger,
+    /// The Central de rastreamento blocked or freed the truck (owner 2026-12-11): `HostBlock::central_block`.
+    CentralBlock { on: bool },
+    /// Where the cab's camera sits on a seat (0 driver's, 1 passenger's, 2 bed), centimetres (owner 2026-12-12):
+    /// `HostBlock::seat_nudges`.
+    SeatNudge { seat: u8, side: i32, up: i32, forward: i32 },
 }
 
 /// `{"type":"paper","stage":"pickup"}`: the cargo's paper for the phone's page to show in place of the phone
@@ -417,6 +422,8 @@ pub(crate) enum PageMessage {
     /// `left`, `right`, `turnLeft`, `turnRight`, `tiltUp`, `tiltDown`, `rollLeft`, `rollRight`, `reset`), and the cab's
     /// ceiling light from the Faróis app (`lightToggle`, `lightForward`…): `HostBlock::float_screen`.
     FloatScreen { action: String },
+    /// 3D Cabin Air Hose (Mangueira de Ar) live settings update from the in-game phone app.
+    AirHose { action: String, #[serde(default)] value: Option<f64> },
     /// Live in-memory Job Market (Bolsa de Fretes): snapshot offers from the game's live economy.
     JobMarketRefresh { id: u32 },
     /// Live in-memory Job Market: accept a chosen offer (`freight` | `cargo` | `quick`) directly on the main thread.

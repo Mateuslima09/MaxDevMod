@@ -20,7 +20,8 @@ const REPEAT_EVERY_MS = 90
  * `typing`): a chip on top says so (or that it's paused while driving), and each key it types lights up here.
  */
 export function Keyboard() {
-  const field = useKeyboard((state) => state.field)
+  // A field with its own keys on the screen (the Central's keypad): not this keyboard's.
+  const field = useKeyboard((state) => (state.field?.ownKeys ? null : state.field))
   const keys = useKeyboard((state) => state.keys)
   const physical = useKeyboard((state) => state.physical)
   const flash = useKeyboard((state) => state.flash)

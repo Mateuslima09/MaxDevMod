@@ -106,6 +106,8 @@ const PAGE_MESSAGES: &[&str] = &[
     "cameraNudge",
     // MaxDevMod's floating screen in the cab, switched and moved from the phones (owner 2026-11-20).
     "floatScreen",
+    // 3D Cabin Air Hose (Mangueira de Ar) controls from the in-game phone and remote phones.
+    "airHose",
     // Live 3D dirt & wash controls from the in-game phone and remote phones.
     "dirt",
     // Live in-memory Job Market (Bolsa de Fretes) from the in-game phone and remote phones.
@@ -122,11 +124,14 @@ const PAGE_MESSAGES: &[&str] = &[
     "headlightsFlash",
     // Gearbox HUD (Câmbio): show/hide, corner, fine X/Y position, size, scale, opacity, RPM bar.
     "gearHud",
+    // Central de rastreamento: live state & commands synced between the in-game phone and remote QR phones.
+    "centralSync",
+    "centralCmd",
 ];
 /// Messages the host only passes on to the pages, the cab's and the phones' (mirrored): Adjust Screen's, a phone's
 /// change for the cab's page, and the cab's fit for the phones (owner 2026-11-02: the screen fitted from the phone
 /// when it's too small to reach Settings on).
-const RELAYED: &[&str] = &["screenFit", "screenFitShown"];
+const RELAYED: &[&str] = &["screenFit", "screenFitShown", "centralSync", "centralCmd"];
 
 /// Messages from the phones not taken yet, at most this many (a phone sending more than the host takes loses
 /// the oldest).

@@ -29,7 +29,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use westplay_shared::CabSeats;
+use westplay_shared::{CabSeats, SeatNudge};
 use windows::Win32::UI::Input::KeyboardAndMouse::{MAPVK_VK_TO_VSC, MapVirtualKeyW, VIRTUAL_KEY};
 
 use super::climb::Door;
@@ -102,6 +102,9 @@ pub(crate) struct Layout {
     pub(crate) bed: Option<[f64; 3]>,
     /// The bed's top, end to end across the cab.
     pub(crate) bed_top: Option<([f64; 3], [f64; 3])>,
+    /// Each seat's camera moved from its place (the phone's Personagem app, owner 2026-12-12), driver's, passenger's,
+    /// bed (metres, the truck's space).
+    pub(crate) nudge: [[f64; 3]; 3],
 }
 
 /// The places for the driver's default head `head`, the bed `bed_cm` behind it (none: no bed).
@@ -116,17 +119,32 @@ pub(crate) fn layout(head: [f32; 3], bed_cm: Option<u32>) -> Layout {
             let (y, z) = (y - BED_TOP_DOWN, z + BED_TOP_BACK);
             ([-half, y, z], [half, y, z])
         }),
+        nudge: [[0.0; 3]; 3],
     }
+}
+
+/// The places with each seat's camera moved as the phone says (none until it has).
+fn nudged(lay: Layout) -> Layout {
+    let host = crate::bridge::host_alive().then(crate::bridge::get).flatten();
+    let Some(b) = host else { return lay };
+    let nudge = std::array::from_fn(|i| SeatNudge::unpack(b.host.seat_nudges[i].load(Ordering::Acquire)).metres());
+    Layout { nudge, ..lay }
 }
 
 impl Layout {
     /// Where the eyes are sitting there.
     pub(crate) fn place(&self, seat: Seat) -> Option<[f64; 3]> {
-        match seat {
-            Seat::Driver => Some(self.driver),
-            Seat::Passenger => self.passenger,
-            Seat::Bed => self.bed,
-        }
+        let (at, i) = match seat {
+            Seat::Driver => (Some(self.driver), 0),
+            Seat::Passenger => (self.passenger, 1),
+            Seat::Bed => (self.bed, 2),
+        };
+        at.map(|at| add(at, self.nudge[i]))
+    }
+
+    /// The driver's seat's place, moved as the phone says.
+    fn driver_seat(&self) -> [f64; 3] {
+        add(self.driver, self.nudge[0])
     }
 
     /// What's looked at to go there, end to end (a seat: one point, its backrest; the bed: its top, across).
@@ -452,6 +470,19 @@ fn lock() -> std::sync::MutexGuard<'static, Seats> {
     SEATS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Whether the player is currently sitting on the passenger seat, on the bed, or gliding between cab seats.
+static OTHER_SEAT: AtomicBool = AtomicBool::new(false);
+/// Current cab-space offset from the driver's default head when sitting on another seat/bed (f32 bits).
+static SEAT_OFFSET: [AtomicU32; 3] = [const { AtomicU32::new(0) }; 3];
+
+pub fn on_other_seat() -> bool {
+    OTHER_SEAT.load(Ordering::Relaxed)
+}
+
+pub fn offset() -> [f32; 3] {
+    SEAT_OFFSET.each_ref().map(|s| f32::from_bits(s.load(Ordering::Relaxed)))
+}
+
 /// Whether getting in by the passenger's door is on (the app's setting, the seats on, the cab camera not given up).
 pub(super) fn passenger_door() -> bool {
     config().is_some_and(|c| c.enabled && c.passenger_door) && lock().hook != Hook::Off
@@ -460,7 +491,7 @@ pub(super) fn passenger_door() -> bool {
 /// Sat down having come in by `door` (`character`'s climb in): the cab camera there from its first frame.
 pub(super) fn sit(door: Door) {
     let mut s = lock();
-    let lay = layout(crate::telemetry::head_default(), None);
+    let lay = nudged(layout(crate::telemetry::head_default(), None));
     let seat = match door {
         Door::Passenger if s.hook != Hook::Off && lay.passenger.is_some() => Seat::Passenger,
         _ => Seat::Driver,
@@ -525,6 +556,11 @@ pub(super) fn hint() -> Option<u32> {
 
 /// What the hook adds and where the head is, for the next updates.
 fn publish(s: &Seats, truck: &Truck) {
+    OTHER_SEAT.store(s.hook == Hook::On && (s.seat != Seat::Driver || s.glide.is_some()), Ordering::Relaxed);
+    let cab_off = if s.hook == Hook::On { s.offset } else { [0.0; 3] };
+    for (slot, value) in SEAT_OFFSET.iter().zip(cab_off) {
+        slot.store((value as f32).to_bits(), Ordering::Relaxed);
+    }
     let delta = if s.hook == Hook::On { turned(truck, s.offset) } else { [0.0; 3] };
     for (slot, value) in DELTA.iter().zip(delta) {
         slot.store((value as f32).to_bits(), Ordering::Release);
@@ -561,7 +597,7 @@ pub(super) fn frame(state: &mut State, shown: bool, paused: bool) {
     let mut s = lock();
     let dt = s.last.map_or(0.0, |last| now.duration_since(last).as_secs_f64().min(0.1));
     s.last = Some(now);
-    let lay = layout(crate::telemetry::head_default(), cfg.bed.then_some(cfg.bed_distance));
+    let lay = nudged(layout(crate::telemetry::head_default(), cfg.bed.then_some(cfg.bed_distance)));
 
     // Off (the app's setting, TruckersMP, multiplayer): back on the driver's seat at once.
     if !on {
@@ -623,7 +659,7 @@ pub(super) fn frame(state: &mut State, shown: bool, paused: bool) {
     let moving = truck.speed.abs() > MOVING && !cfg.while_moving;
     if s.seat != Seat::Driver && (lost || moving) && s.hook == Hook::On && !out_of_cab {
         let from = add(lay.driver, s.offset);
-        s.glide = Some(Glide::new(from, lay.driver));
+        s.glide = Some(Glide::new(from, lay.driver_seat()));
         s.seat = Seat::Driver;
         log!("seats: back to the driver's seat ({})", if moving { "the truck moved" } else { "that seat is off" });
     }

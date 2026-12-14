@@ -660,7 +660,7 @@ unsafe extern "system" fn draw_indexed(this: *mut c_void, count: u32, start: u32
     // SAFETY: see above.
     unsafe {
         let original: DrawIndexedFn = std::mem::transmute(DRAW_INDEXED.original(this));
-        if crate::dirt_render::in_draw() {
+        if crate::dirt_render::in_draw() || crate::d3d::in_original_present() {
             return original(this, count, start, base);
         }
         if crate::hide_virtual::skip_draw("DrawIndexed", count, start) || crate::rear_camera::skip_draw("DrawIndexed", count) {
@@ -689,6 +689,10 @@ unsafe extern "system" fn draw_indexed(this: *mut c_void, count: u32, start: u32
 unsafe extern "system" fn draw(this: *mut c_void, count: u32, start: u32) {
     // SAFETY: see above.
     unsafe {
+        let original: DrawFn = std::mem::transmute(DRAW.original(this));
+        if crate::d3d::in_original_present() {
+            return original(this, count, start);
+        }
         if crate::hide_virtual::skip_draw("Draw", count, start) || crate::rear_camera::skip_draw("Draw", count) {
             return;
         }
@@ -698,7 +702,6 @@ unsafe extern "system" fn draw(this: *mut c_void, count: u32, start: u32) {
         if crate::dirt_trace::enabled() && crate::dirt_render::has_active_piece() {
             crate::dirt_trace::on_nonindexed();
         }
-        let original: DrawFn = std::mem::transmute(DRAW.original(this));
         original(this, count, start)
     }
 }
@@ -714,7 +717,7 @@ unsafe extern "system" fn draw_indexed_instanced(
     // SAFETY: see above.
     unsafe {
         let original: DrawIndexedInstancedFn = std::mem::transmute(DRAW_INDEXED_INSTANCED.original(this));
-        if crate::dirt_render::in_draw() {
+        if crate::dirt_render::in_draw() || crate::d3d::in_original_present() {
             return original(this, count, instances, start, base, first_instance);
         }
         if crate::hide_virtual::skip_draw("DrawIndexedInstanced", count, start) || crate::rear_camera::skip_draw("DrawIndexedInstanced", count) {
@@ -752,6 +755,10 @@ unsafe extern "system" fn draw_indexed_instanced(
 unsafe extern "system" fn draw_instanced(this: *mut c_void, count: u32, instances: u32, start: u32, first: u32) {
     // SAFETY: see above.
     unsafe {
+        let original: DrawInstancedFn = std::mem::transmute(DRAW_INSTANCED.original(this));
+        if crate::d3d::in_original_present() {
+            return original(this, count, instances, start, first);
+        }
         if crate::hide_virtual::skip_draw("DrawInstanced", count, start) || crate::rear_camera::skip_draw("DrawInstanced", count) {
             return;
         }
@@ -761,7 +768,6 @@ unsafe extern "system" fn draw_instanced(this: *mut c_void, count: u32, instance
         if crate::dirt_trace::enabled() && crate::dirt_render::has_active_piece() {
             crate::dirt_trace::on_nonindexed();
         }
-        let original: DrawInstancedFn = std::mem::transmute(DRAW_INSTANCED.original(this));
         original(this, count, instances, start, first)
     }
 }

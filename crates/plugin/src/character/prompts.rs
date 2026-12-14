@@ -54,8 +54,8 @@ pub(super) fn publish_hints(state: &State) {
                 let wash_vk = u32::from(virtual_key(WASH_KEY));
                 hints.push(Hint::single(key_name(wash_vk), wash_vk, Action::StopWashWap));
             } else if refuel::in_mode(state) {
-                let pump_vk = refuel::activate_vk(state);
-                hints.push(Hint::single(key_name(pump_vk), pump_vk, Action::PumpFuel));
+                let lmb_label = if language() == "pt" { "Mouse Esq" } else { "LMB" };
+                hints.push(Hint::single(lmb_label.into(), 0x01, Action::PumpFuel));
                 let interact_vk = u32::from(virtual_key((b'E' as u16, 0x12)));
                 hints.push(Hint::single(key_name(interact_vk), interact_vk, Action::StopRefuel));
             } else {
@@ -104,6 +104,26 @@ pub(super) fn publish_hints(state: &State) {
             // Looking at another seat, its balloon hidden in the app: the key in the bar instead (`seats`).
             if let Some(seat_key) = super::seats::hint() {
                 hints.push(Hint::single(key_name(seat_key), seat_key, Action::ChangeSeat));
+            }
+            // 3D cabin air hose shortcuts (can be hidden via `show_hud=0` in the Configurator App).
+            if crate::air_hose::show_on_hud() {
+                let (grab_vk, blow_vk, aim_vk) = crate::air_hose::keys_for_hud();
+                let key_label = |vk: u32| -> String {
+                    match (vk, language()) {
+                        (0x01, "pt") => "Mouse Esq".into(),
+                        (0x02, "pt") => "Mouse Dir".into(),
+                        (0x01, _) => "LMB".into(),
+                        (0x02, _) => "RMB".into(),
+                        _ => key_name(vk),
+                    }
+                };
+                if crate::air_hose::is_grabbed() {
+                    hints.push(Hint::single(key_label(blow_vk), blow_vk, Action::BlowAirHose));
+                    hints.push(Hint::single(key_label(aim_vk), aim_vk, Action::AimAirHose));
+                    hints.push(Hint::single(key_label(grab_vk), grab_vk, Action::PutAirHose));
+                } else {
+                    hints.push(Hint::single(key_label(grab_vk), grab_vk, Action::GrabAirHose));
+                }
             }
         }
     }

@@ -59,7 +59,7 @@ pub(crate) mod seats;
 pub(crate) mod steps;
 
 pub(crate) use refuel::at_wash_notice;
-pub(crate) use steps::{BrakeSound, brake as brake_sound, brake_loop, flashlight_click, wash_loop};
+pub(crate) use steps::{BrakeSound, air_hose_click, air_hose_loop, brake as brake_sound, brake_loop, flashlight_click, wash_loop};
 
 mod memory;
 pub(crate) mod prompts;

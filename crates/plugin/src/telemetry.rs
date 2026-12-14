@@ -194,6 +194,11 @@ pub fn engine_on() -> bool {
     SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner()).engine_enabled
 }
 
+/// Whether the truck's electrical/ignition circuit is on.
+pub fn electric_on() -> bool {
+    SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner()).electric_enabled
+}
+
 /// Live gearbox & H-shifter metadata from SCS SDK `"controls"`, `"hshifter"`, `"truck"`, and live selector channels.
 #[derive(Clone, Debug)]
 struct GearboxState {
@@ -907,6 +912,8 @@ unsafe fn on_game_event(event: u32, info: *const c_void) {
                     t.connected && t.placed
                 };
                 crate::dirt::on_frame_end(speed, paused, trailer_coupled);
+                // Central de rastreamento: the block the phone's central decided (engine cut, never under TruckersMP).
+                crate::central::on_frame_end(speed, paused);
             }
             _ => {}
         }

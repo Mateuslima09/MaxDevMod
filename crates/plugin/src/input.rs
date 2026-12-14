@@ -689,6 +689,36 @@ unsafe fn on_device_state(device: *mut c_void, size: u32, state: *mut u8) {
                         *state.add(offset as usize) = 0;
                     }
                 }
+            } else if crate::air_hose::is_grabbed() {
+                if crate::air_hose::takes_mouse_aim() {
+                    let buffered =
+                        BUFFERED_READ.lock().unwrap_or_else(|e| e.into_inner()).get(&(device as usize)).copied();
+                    let moves = immediate_moves(buffered, Instant::now());
+                    let mut dx = 0i32;
+                    let mut dy = 0i32;
+                    if let Some(offset) = layout.x
+                        && offset + 4 <= size
+                    {
+                        let at = state.add(offset as usize) as *mut i32;
+                        dx = at.read_unaligned();
+                        at.write_unaligned(0);
+                    }
+                    if let Some(offset) = layout.y
+                        && offset + 4 <= size
+                    {
+                        let at = state.add(offset as usize) as *mut i32;
+                        dy = at.read_unaligned();
+                        at.write_unaligned(0);
+                    }
+                    if moves {
+                        crate::air_hose::aim_delta(dx, dy);
+                    }
+                }
+                for offset in [layout.buttons[0], layout.buttons[1]].into_iter().flatten() {
+                    if offset < size {
+                        *state.add(offset as usize) = 0;
+                    }
+                }
             } else {
                 // Post-climb Camera 1 head-settle injection for immediate-mode mouse readers (only if not buffered).
                 let buffered = BUFFERED_READ.lock().unwrap_or_else(|e| e.into_inner()).get(&(device as usize)).copied();
@@ -925,6 +955,29 @@ unsafe fn on_device_data(
                             events[at + 4..at + 8].copy_from_slice(&0u32.to_le_bytes());
                         }
                         Some(MouseObject::Button(1)) if flashlight => {
+                            events[at + 4..at + 8].copy_from_slice(&0u32.to_le_bytes());
+                        }
+                        _ => {}
+                    }
+                }
+            } else if crate::air_hose::is_grabbed() {
+                let aim = crate::air_hose::takes_mouse_aim();
+                for at in (0..kept).map(|index| index * size) {
+                    let word = |from: usize| u32::from_le_bytes(events[from..from + 4].try_into().unwrap());
+                    match layout.object(word(at)) {
+                        Some(MouseObject::X) if aim => {
+                            if !peek {
+                                crate::air_hose::aim_delta(word(at + 4) as i32, 0);
+                            }
+                            events[at + 4..at + 8].copy_from_slice(&0i32.to_le_bytes());
+                        }
+                        Some(MouseObject::Y) if aim => {
+                            if !peek {
+                                crate::air_hose::aim_delta(0, word(at + 4) as i32);
+                            }
+                            events[at + 4..at + 8].copy_from_slice(&0i32.to_le_bytes());
+                        }
+                        Some(MouseObject::Button(0 | 1)) => {
                             events[at + 4..at + 8].copy_from_slice(&0u32.to_le_bytes());
                         }
                         _ => {}

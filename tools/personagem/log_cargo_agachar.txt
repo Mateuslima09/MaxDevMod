@@ -1,0 +1,460 @@
+   Compiling westplay-plugin v2.5.3 (C:\Users\barce\Documents\MaxDevMod\etapa7\crates\plugin)
+warning: unused import: `GetAsyncKeyState`
+  --> crates\plugin\src\character\mod.rs:36:5
+   |
+36 |     GetAsyncKeyState, MAPVK_VSC_TO_VK, MapVirtualKeyW, VIRTUAL_KEY, VK_CONTROL, VK_F8, VK_LCONTROL, VK_LSHIFT,
+   |     ^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `GetAsyncKeyState`
+  --> crates\plugin\src\keybinds.rs:23:5
+   |
+23 |     GetAsyncKeyState, VIRTUAL_KEY, VK_CONTROL, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_MENU, VK_RCONTROL, VK_RMENU,
+   |     ^^^^^^^^^^^^^^^^
+
+warning: constant `MAX_BLOCK_CONSTANTS` is never used
+  --> crates\plugin\src\brake_smoke\scene_capture.rs:43:7
+   |
+43 | const MAX_BLOCK_CONSTANTS: u32 = 128;
+   |       ^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `really_down_vk` is never used
+   --> crates\plugin\src\character\mod.rs:462:15
+    |
+462 | pub(crate) fn really_down_vk(vk: u16) -> bool {
+    |               ^^^^^^^^^^^^^^
+
+warning: function `is_on` is never used
+   --> crates\plugin\src\float_screen.rs:123:8
+    |
+123 | pub fn is_on() -> bool {
+    |        ^^^^^
+
+warning: function `has_rt_views` is never used
+   --> crates\plugin\src\hires.rs:167:8
+    |
+167 | pub fn has_rt_views(target_tex_raw: usize) -> bool {
+    |        ^^^^^^^^^^^^
+
+warning: function `note_live_gps_frame` is never used
+   --> crates\plugin\src\hires.rs:268:8
+    |
+268 | pub fn note_live_gps_frame(
+    |        ^^^^^^^^^^^^^^^^^^^
+
+warning: function `reset` is never used
+  --> crates\plugin\src\job_transition.rs:67:8
+   |
+67 | pub fn reset() {
+   |        ^^^^^
+
+warning: field `logged_at` is never read
+   --> crates\plugin\src\ray.rs:277:5
+    |
+263 | struct State {
+    |        ----- field in this struct
+...
+277 |     logged_at: Option<Instant>,
+    |     ^^^^^^^^^
+
+warning: `westplay-plugin` (lib test) generated 9 warnings (run `cargo fix --lib -p westplay-plugin --tests` to apply 2 suggestions)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 15.92s
+     Running unittests src\lib.rs (target\debug\deps\westplay-6d9f8cd97c84928e.exe)
+
+running 75 tests
+test character::climb::tests::getting_out_from_the_bed_starts_there_and_ends_by_the_drivers_door ... ok
+test character::climb::tests::cab_settle_blinks_moves_head_and_returns_to_zero_sum ... ok
+test character::climb::tests::getting_out_goes_from_the_seat_down_the_step_onto_the_ground_where_the_walk_starts ... ok
+test character::climb::tests::the_climb_goes_from_the_camera_up_the_step_onto_the_seat ... ok
+test character::climb::tests::the_door_is_looked_at_from_outside_it ... ok
+test character::climb::tests::the_passengers_door_is_across_the_cab_and_its_climb_ends_on_the_passengers_seat ... ok
+test character::driver::tests::pattern_offsets_match_call_instruction ... ok
+test character::driver::tests::stack_backtrace_captures_caller_frame ... ok
+test character::freight::tests::a_job_has_its_clerk ... ok
+test character::freight::tests::a_job_with_the_players_truck_needs_its_papers ... ok
+test character::freight::tests::a_place_in_a_vehicle_comes_back_the_same ... ok
+test character::freight::tests::a_quick_job_has_no_papers ... ok
+test character::freight::tests::couples_as_the_person_gets_up ... ok
+test character::freight::tests::by_a_lone_trailer_the_clerk_stands_before_its_nose ... ok
+test character::freight::tests::every_notice_has_its_words ... ok
+test character::freight::tests::hears_the_game_say_it_can_load_here ... ok
+test character::freight::tests::hears_the_game_say_it_can_unload_here ... ok
+test character::freight::tests::reads_the_players_keys_from_their_controls ... ok
+test character::freight::tests::the_papers_are_kept_by_the_job ... ok
+test character::freight::tests::parses_wheel_gamepad_and_mouse_attach_bindings ... ok
+test character::freight::tests::the_trailer_is_coupled_by_the_fifth_wheel_only ... ok
+test character::freight::tests::the_players_own_trailer_needs_the_note_to_load ... ok
+test character::inspection::tests::only_the_games_weigh_prompt_calls_the_police ... ok
+test character::freight::tests::with_the_truck_at_the_trailer_the_clerk_stands_in_front_of_it ... ok
+test character::notice::tests::a_text_is_written_over_another_no_longer_than_it ... ok
+test character::meter::tests::a_burst_starts_with_the_keys_and_ends_after_its_time ... ok
+test character::notice::tank_full_price_tests::the_tank_full_panel_tells_the_price ... ok
+test character::notice::tests::knows_the_games_advice_to_couple ... ok
+test character::notice::tests::reads_the_pumps_price_from_its_panel ... ok
+test character::meter::tests::placing_is_summed_and_kept_between_lines ... ok
+test character::notice::tests::tells_a_text_from_other_bytes ... ok
+test character::notice::tests::the_language_is_the_games_chosen_one ... ok
+test character::notice::tests::the_notices_are_in_the_games_language_or_english ... ok
+test character::notice::tests::the_shapes_read_as_written ... ok
+test character::person::tests::patterns_read_as_written ... ok
+test character::person::tests::the_headless_body_is_the_same_person_and_animation ... ok
+test character::person::tests::a_step_is_heard_as_each_foot_comes_down ... ok
+test character::person::tests::walking_stops_from_the_nearest_piece_of_its_cycle ... ok
+test character::refuel::pump_panel_tests::the_pumps_priced_panel_is_known ... ok
+test character::refuel::tests::a_pump_fills_a_little_each_frame ... ok
+test character::refuel::tests::every_notice_has_its_words ... ok
+test character::refuel::tests::hears_the_game_speak_of_fuel ... ok
+test character::refuel::tests::knows_the_pumps_panel ... ok
+test character::refuel::tests::the_nozzle_goes_toward_the_tank ... ok
+test character::refuel::tests::the_tank_is_beside_the_truck_behind_the_cab ... ok
+test character::refuel::tests::the_tank_is_full_near_its_size ... ok
+test character::seats::tests::a_change_glides_from_seat_to_seat_low_and_behind_the_dashboard_and_ends_there ... ok
+test character::seats::tests::a_look_goes_ahead_left_up_and_back_as_the_sdk_turns_it ... ok
+test character::seats::tests::a_place_in_the_truck_turns_with_it ... ok
+test character::seats::tests::a_seats_balloon_points_at_its_backrest_not_over_the_head ... ok
+test character::seats::tests::finds_both_cab_cameras_of_ets2_1_62 ... ok
+test character::seats::tests::each_cab_camera_keeps_what_was_added_to_it ... ok
+test character::seats::tests::looking_at_the_passengers_seat_picks_it_and_only_it ... ok
+test character::seats::tests::the_bed_is_found_turned_round_to_the_passengers_side_not_only_straight_behind ... ok
+test character::seats::tests::the_passengers_seat_is_across_the_cab_and_the_bed_behind_in_the_middle ... ok
+test character::seats::tests::the_seat_looked_at_is_kept_a_little_past_where_it_was_found ... ok
+test character::steps::tests::a_loop_goes_on_until_stopped_then_fades ... ok
+test character::steps::tests::a_sound_can_start_later ... ok
+test character::steps::tests::steps_are_mixed_not_cut ... ok
+test character::tests::a_heading_turns_about_the_vertical ... ok
+test character::tests::a_placement_is_a_sector_and_a_place_in_it ... ok
+test character::tests::ahead_is_where_a_heading_looks ... ok
+test character::tests::camera_0_is_parked_off_the_drivers_head ... ok
+test character::tests::patterns_read_as_written ... ok
+test character::tests::the_body_eases_into_a_turn_and_out_of_it_never_past_it ... ok
+test character::tests::the_body_turns_where_the_player_walks_the_short_way ... ok
+test character::tests::shift_and_ctrl_are_kept_from_the_game_on_either_side_while_walking ... ok
+test character::tests::the_capsules_layers_are_the_right_ones ... ok
+test character::tests::the_door_is_on_the_drivers_side ... ok
+test character::tests::the_heading_is_read_back_from_a_rotation ... ok
+test character::tests::the_look_is_made_as_the_games_cameras_make_theirs ... ok
+test character::tests::the_third_person_camera_is_behind_and_over_the_eyes ... ok
+test character::tests::v_is_kept_from_the_game_while_walking ... ok
+test character::tests::the_wheel_brings_the_camera_nearer_and_farther_within_limits ... ok
+test character::steps::tests::the_recorded_steps_are_whole_and_smooth ... ok
+
+test result: ok. 75 passed; 0 failed; 0 ignored; 0 measured; 196 filtered out; finished in 0.02s
+
+
+== Plugin (westplay.dll)
+   Compiling westplay-plugin v2.5.3 (C:\Users\barce\Documents\MaxDevMod\etapa7\crates\plugin)
+warning: unused import: `GetAsyncKeyState`
+  --> crates\plugin\src\character\mod.rs:36:5
+   |
+36 |     GetAsyncKeyState, MAPVK_VSC_TO_VK, MapVirtualKeyW, VIRTUAL_KEY, VK_CONTROL, VK_F8, VK_LCONTROL, VK_LSHIFT,
+   |     ^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `PHONE_HEIGHT`
+  --> crates\plugin\src\handset.rs:17:23
+   |
+17 | use westplay_shared::{PHONE_HEIGHT, PHONE_PAPER, PHONE_PEEKS, PHONE_WIDTH};
+   |                       ^^^^^^^^^^^^
+
+warning: unused import: `GetAsyncKeyState`
+  --> crates\plugin\src\keybinds.rs:23:5
+   |
+23 |     GetAsyncKeyState, VIRTUAL_KEY, VK_CONTROL, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_MENU, VK_RCONTROL, VK_RMENU,
+   |     ^^^^^^^^^^^^^^^^
+
+warning: constant `MAX_BLOCK_CONSTANTS` is never used
+  --> crates\plugin\src\brake_smoke\scene_capture.rs:43:7
+   |
+43 | const MAX_BLOCK_CONSTANTS: u32 = 128;
+   |       ^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `really_down_vk` is never used
+   --> crates\plugin\src\character\mod.rs:462:15
+    |
+462 | pub(crate) fn really_down_vk(vk: u16) -> bool {
+    |               ^^^^^^^^^^^^^^
+
+warning: constant `WORK_UP` is never used
+   --> crates\plugin\src\character\animation.rs:260:18
+    |
+260 | pub(super) const WORK_UP: f32 = frame(80.0);
+    |                  ^^^^^^^
+
+warning: associated function `uniform` is never used
+   --> crates\plugin\src\dirt.rs:724:12
+    |
+722 | impl Rates {
+    | ---------- associated function in this implementation
+723 |     /// One pace everywhere (`mult`, as the single intensity was), the rain keeping up with it as it did.
+724 |     pub fn uniform(mult: f32) -> Self {
+    |            ^^^^^^^
+
+warning: methods `step` and `wash_step` are never used
+   --> crates\plugin\src\dirt.rs:824:12
+    |
+808 | impl UnitDirt {
+    | ------------- methods in this implementation
+...
+824 |     pub fn step(&mut self, dt: f32, speed_mps: f32, weather: Weather, surface: SurfaceKind, mult: f32) {
+    |            ^^^^
+...
+981 |     pub fn wash_step(&mut self, dt: f32) -> bool {
+    |            ^^^^^^^^^
+
+warning: function `is_on` is never used
+   --> crates\plugin\src\float_screen.rs:123:8
+    |
+123 | pub fn is_on() -> bool {
+    |        ^^^^^
+
+warning: function `has_rt_views` is never used
+   --> crates\plugin\src\hires.rs:167:8
+    |
+167 | pub fn has_rt_views(target_tex_raw: usize) -> bool {
+    |        ^^^^^^^^^^^^
+
+warning: function `note_live_gps_frame` is never used
+   --> crates\plugin\src\hires.rs:268:8
+    |
+268 | pub fn note_live_gps_frame(
+    |        ^^^^^^^^^^^^^^^^^^^
+
+warning: function `reset` is never used
+  --> crates\plugin\src\job_transition.rs:67:8
+   |
+67 | pub fn reset() {
+   |        ^^^^^
+
+warning: field `logged_at` is never read
+   --> crates\plugin\src\ray.rs:277:5
+    |
+263 | struct State {
+    |        ----- field in this struct
+...
+277 |     logged_at: Option<Instant>,
+    |     ^^^^^^^^^
+
+warning: `westplay-plugin` (lib) generated 13 warnings (run `cargo fix --lib -p westplay-plugin` to apply 3 suggestions)
+    Finished `release` profile [optimized + debuginfo] target(s) in 22.44s
+   ok em 23 s
+
+== P�ginas da cabine e app antigo (Tauri)
+        Info Looking up installed tauri packages to check mismatched versions...
+     Running beforeBuildCommand `npm run build:release`
+
+> westplay-ui@2.5.3 build:release
+> cross-env WESTPLAY_RELEASE=1 npm run build
+
+
+> westplay-ui@2.5.3 build
+> tsc -b && vite build
+
+[36mvite v8.3.4 [32mbuilding client environment for production...[36m[39m
+transforming...
+
+marca/maxdevmod-logo.png referenced in marca/maxdevmod-logo.png didn't resolve at build time, it will remain unchanged to be resolved at runtime
+✓ 461 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/wheel.html                                                       1.08 kB │ gzip:   0.49 kB
+dist/index.html                                                       1.28 kB │ gzip:   0.50 kB
+dist/handset.html                                                     2.15 kB │ gzip:   0.84 kB
+dist/cabin.html                                                       2.36 kB │ gzip:   0.64 kB
+dist/phone.html                                                       2.99 kB │ gzip:   0.91 kB
+dist/assets/roboto-greek-ext-wght-normal-Bgw4czJT.woff2               4.34 kB
+dist/assets/inter-vietnamese-wght-normal-CBcvBZtf.woff2              10.25 kB
+dist/assets/figtree-latin-ext-wght-normal-DCwSJGxG.woff2             10.28 kB
+dist/assets/instrument-sans-latin-ext-wght-normal-B5bTHO_g.woff2     11.14 kB
+dist/assets/inter-greek-ext-wght-normal-DlzME5K_.woff2               11.23 kB
+dist/assets/roboto-vietnamese-wght-normal-_f1XEJpo.woff2             14.34 kB
+dist/assets/roboto-greek-wght-normal-DlT9XTxE.woff2                  17.62 kB
+dist/assets/inter-cyrillic-wght-normal-DqGufNeO.woff2                18.74 kB
+dist/assets/inter-greek-wght-normal-CkhJZR-_.woff2                   18.99 kB
+dist/assets/figtree-latin-wght-normal-D_ZTVpCC.woff2                 20.15 kB
+dist/assets/roboto-symbols-wght-normal-B7iHSfaG.woff2                20.55 kB
+dist/assets/roboto-cyrillic-wght-normal-fOt7epNf.woff2               23.66 kB
+dist/assets/inter-cyrillic-ext-wght-normal-BOeWTOD4.woff2            25.96 kB
+dist/assets/roboto-latin-ext-wght-normal-DYIxWhlt.woff2              29.39 kB
+dist/assets/instrument-sans-latin-wght-normal-BbzFLZTg.woff2         30.09 kB
+dist/assets/roboto-cyrillic-ext-wght-normal-BCp_3N7R.woff2           36.65 kB
+dist/assets/roboto-math-wght-normal-4a3xuzGk.woff2                   41.34 kB
+dist/assets/roboto-latin-wght-normal-ccAYIvAh.woff2                  43.13 kB
+dist/assets/inter-latin-wght-normal-Dx4kXJAl.woff2                   48.25 kB
+dist/assets/inter-latin-ext-wght-normal-DO1Apj_S.woff2               85.06 kB
+dist/assets/maplibre-gl-csp-worker-BF1M-q9C.js                      457.88 kB
+dist/assets/demo-CXJwTt7r.css                                         0.17 kB │ gzip:   0.13 kB
+dist/assets/cabin-DCIuJKHS.css                                        0.72 kB │ gzip:   0.36 kB
+dist/assets/phone-DSWVMark.css                                        2.83 kB │ gzip:   1.01 kB
+dist/assets/roboto-efKHqLgt.css                                       4.45 kB │ gzip:   1.51 kB
+dist/assets/Keyboard-CkMcg6-M.css                                     5.14 kB │ gzip:   1.67 kB
+dist/assets/wheel-JPExoRYf.css                                        8.36 kB │ gzip:   2.52 kB
+dist/assets/BackpackApp-B2h8dfLL.css                                 10.66 kB │ gzip:   2.41 kB
+dist/assets/MapView-DattRsIC.css                                     16.09 kB │ gzip:   3.74 kB
+dist/assets/apple-CMOfLZFQ.css                                       18.53 kB │ gzip:   4.82 kB
+dist/assets/CrvCard-CbtNScJC.css                                     20.27 kB │ gzip:   4.28 kB
+dist/assets/YouTubeApp-PdWDkm-e.css                                  21.42 kB │ gzip:   4.38 kB
+dist/assets/YouTubeMusicApp-CwdovybQ.css                             24.34 kB │ gzip:   4.79 kB
+dist/assets/companion-3h8fPSMM.css                                   26.07 kB │ gzip:   6.77 kB
+dist/assets/SpotifyApp-CX9k_j0u.css                                  31.13 kB │ gzip:   6.28 kB
+dist/assets/liveMap-B2k4QVOw.css                                     69.80 kB │ gzip:  10.10 kB
+dist/assets/CabinApp-Cuy7bt9S.css                                    88.04 kB │ gzip:  17.31 kB
+dist/assets/handset-CeQNm9hy.css                                    128.46 kB │ gzip:  25.44 kB
+dist/assets/time-Dr0UVz8B.js                                          0.22 kB │ gzip:   0.17 kB
+dist/assets/app-Bb4pvwiO.js                                           0.25 kB │ gzip:   0.21 kB
+dist/assets/cabin-CWatsUrs.js                                         0.46 kB │ gzip:   0.31 kB
+dist/assets/more-DVKTOEL_.js                                          0.48 kB │ gzip:   0.31 kB
+dist/assets/clickThrough-BEXHMLpP.js                                  0.56 kB │ gzip:   0.34 kB
+dist/assets/image-DUSyeFQY.js                                         0.61 kB │ gzip:   0.31 kB
+dist/assets/modulepreload-polyfill-P2Xu9kJm.js                        0.67 kB │ gzip:   0.38 kB
+dist/assets/rolldown-runtime-hePW80VL.js                              0.71 kB │ gzip:   0.42 kB
+dist/assets/prefs-OxmiIto_.js                                         1.49 kB │ gzip:   0.85 kB
+dist/assets/preload-helper-BLdHbfdN.js                                1.51 kB │ gzip:   0.79 kB
+dist/assets/demo-CZp1Qm5X.js                                          1.93 kB │ gzip:   0.95 kB
+dist/assets/glyphs-BjCVhSYy.js                                        2.07 kB │ gzip:   0.64 kB
+dist/assets/PhoneVolume-bDZLimgd.js                                   3.38 kB │ gzip:   1.73 kB
+dist/assets/Keyboard-C-ol5Jh_.js                                      3.50 kB │ gzip:   1.44 kB
+dist/assets/phone-XpfQaapx.js                                         5.17 kB │ gzip:   2.05 kB
+dist/assets/preview-DcUh51xN.js                                       8.66 kB │ gzip:   3.61 kB
+dist/assets/CrvCard-DQGGH-Xe.js                                      11.99 kB │ gzip:   3.43 kB
+dist/assets/BackpackApp-Crl8dxnc.js                                  12.15 kB │ gzip:   3.59 kB
+dist/assets/window-5C5k6Kqk.js                                       12.67 kB │ gzip:   3.02 kB
+dist/assets/MapView-Spjspm-C.js                                      23.95 kB │ gzip:   8.26 kB
+dist/assets/wheel-DSzvJf0p.js                                        24.64 kB │ gzip:   8.74 kB
+dist/assets/CnhApp-BUbksh9S.js                                       32.60 kB │ gzip:   9.93 kB
+dist/assets/YouTubeApp-Cn5AIxUU.js                                   32.68 kB │ gzip:   9.79 kB
+dist/assets/YouTubeMusicApp-BFReXvFM.js                              41.77 kB │ gzip:  10.92 kB
+dist/assets/SpotifyApp-B_Fr_fzP.js                                   43.21 kB │ gzip:  10.18 kB
+dist/assets/apple-CR78WFue.js                                       103.70 kB │ gzip:  35.05 kB
+dist/assets/CabinApp-BXt8fyHW.js                                    174.34 kB │ gzip:  51.80 kB
+dist/assets/labels-BIJvVPTS.js                                      331.00 kB │ gzip: 105.05 kB
+dist/assets/handset-Di9NtO4V.js                                     372.75 kB │ gzip: 107.99 kB
+dist/assets/companion-CSofE2AX.js                                 1,009.06 kB │ gzip: 285.37 kB
+dist/assets/liveMap-D__E4joi.js                                   1,076.19 kB │ gzip: 292.01 kB
+
+[32m✓ built in 1.16s[39m
+[33m[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.[39m
+   Compiling maxdev-motor v2.5.3 (C:\Users\barce\Documents\MaxDevMod\etapa7\crates\motor)
+   Compiling westplay-app v2.5.3 (C:\Users\barce\Documents\MaxDevMod\etapa7\app)
+    Finished `release` profile [optimized + debuginfo] target(s) in 1m 23s
+       Built application at: C:\Users\barce\Documents\MaxDevMod\etapa7\target\release\westplay.exe
+   ok em 107 s
+
+== Plugin de novo (garante o novo no lugar)
+warning: unused import: `GetAsyncKeyState`
+  --> crates\plugin\src\character\mod.rs:36:5
+   |
+36 |     GetAsyncKeyState, MAPVK_VSC_TO_VK, MapVirtualKeyW, VIRTUAL_KEY, VK_CONTROL, VK_F8, VK_LCONTROL, VK_LSHIFT,
+   |     ^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `PHONE_HEIGHT`
+  --> crates\plugin\src\handset.rs:17:23
+   |
+17 | use westplay_shared::{PHONE_HEIGHT, PHONE_PAPER, PHONE_PEEKS, PHONE_WIDTH};
+   |                       ^^^^^^^^^^^^
+
+warning: unused import: `GetAsyncKeyState`
+  --> crates\plugin\src\keybinds.rs:23:5
+   |
+23 |     GetAsyncKeyState, VIRTUAL_KEY, VK_CONTROL, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_MENU, VK_RCONTROL, VK_RMENU,
+   |     ^^^^^^^^^^^^^^^^
+
+warning: constant `MAX_BLOCK_CONSTANTS` is never used
+  --> crates\plugin\src\brake_smoke\scene_capture.rs:43:7
+   |
+43 | const MAX_BLOCK_CONSTANTS: u32 = 128;
+   |       ^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `really_down_vk` is never used
+   --> crates\plugin\src\character\mod.rs:462:15
+    |
+462 | pub(crate) fn really_down_vk(vk: u16) -> bool {
+    |               ^^^^^^^^^^^^^^
+
+warning: constant `WORK_UP` is never used
+   --> crates\plugin\src\character\animation.rs:260:18
+    |
+260 | pub(super) const WORK_UP: f32 = frame(80.0);
+    |                  ^^^^^^^
+
+warning: associated function `uniform` is never used
+   --> crates\plugin\src\dirt.rs:724:12
+    |
+722 | impl Rates {
+    | ---------- associated function in this implementation
+723 |     /// One pace everywhere (`mult`, as the single intensity was), the rain keeping up with it as it did.
+724 |     pub fn uniform(mult: f32) -> Self {
+    |            ^^^^^^^
+
+warning: methods `step` and `wash_step` are never used
+   --> crates\plugin\src\dirt.rs:824:12
+    |
+808 | impl UnitDirt {
+    | ------------- methods in this implementation
+...
+824 |     pub fn step(&mut self, dt: f32, speed_mps: f32, weather: Weather, surface: SurfaceKind, mult: f32) {
+    |            ^^^^
+...
+981 |     pub fn wash_step(&mut self, dt: f32) -> bool {
+    |            ^^^^^^^^^
+
+warning: function `is_on` is never used
+   --> crates\plugin\src\float_screen.rs:123:8
+    |
+123 | pub fn is_on() -> bool {
+    |        ^^^^^
+
+warning: function `has_rt_views` is never used
+   --> crates\plugin\src\hires.rs:167:8
+    |
+167 | pub fn has_rt_views(target_tex_raw: usize) -> bool {
+    |        ^^^^^^^^^^^^
+
+warning: function `note_live_gps_frame` is never used
+   --> crates\plugin\src\hires.rs:268:8
+    |
+268 | pub fn note_live_gps_frame(
+    |        ^^^^^^^^^^^^^^^^^^^
+
+warning: function `reset` is never used
+  --> crates\plugin\src\job_transition.rs:67:8
+   |
+67 | pub fn reset() {
+   |        ^^^^^
+
+warning: field `logged_at` is never read
+   --> crates\plugin\src\ray.rs:277:5
+    |
+263 | struct State {
+    |        ----- field in this struct
+...
+277 |     logged_at: Option<Instant>,
+    |     ^^^^^^^^^
+
+warning: `westplay-plugin` (lib) generated 13 warnings (run `cargo fix --lib -p westplay-plugin` to apply 3 suggestions)
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.71s
+   ok em 1 s
+
+== MaxDevMod Launcher
+   Compiling maxdev-motor v2.5.3 (C:\Users\barce\Documents\MaxDevMod\etapa7\crates\motor)
+   Compiling maxdev-launcher v0.4.4 (C:\Users\barce\Documents\MaxDevMod\etapa7\launcher)
+    Finished `release` profile [optimized + debuginfo] target(s) in 1m 48s
+   ok em 109 s
+
+== Pronto
+westplay.dll                8,2 MB  11/12 18:54
+westplay.exe              113,9 MB  11/12 18:56
+maxdev-launcher.exe       102,9 MB  11/12 18:58

@@ -81,9 +81,60 @@ impl CabSeats {
     }
 }
 
+/// The most a seat's camera is moved each way (centimetres).
+pub const NUDGE_MOST: i32 = 60;
+
+/// Where the cab's camera sits on a seat, moved from its place (owner 2026-12-12: "the bed's higher on some trucks,
+/// I end up inside it: up and down, forward and back, to the sides, for each place"): centimetres, as sitting facing
+/// the windscreen. Set on the phone's Personagem app, as [`crate::HostBlock::seat_nudges`] carries it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SeatNudge {
+    /// To the right (+) or left (-).
+    pub side: i32,
+    pub up: i32,
+    /// Toward the windscreen (+) or back (-).
+    pub forward: i32,
+}
+
+impl SeatNudge {
+    /// Bit 31 said; bits 0..8, 8..16, 16..24: side, up, forward, each plus 128.
+    pub fn pack(self) -> u32 {
+        let b = |v: i32| (v.clamp(-NUDGE_MOST, NUDGE_MOST) + 128) as u32;
+        SAID | b(self.side) | b(self.up) << 8 | b(self.forward) << 16
+    }
+
+    /// Back from [`Self::pack`]; none until said.
+    pub fn unpack(bits: u32) -> Self {
+        if bits & SAID == 0 {
+            return Self::default();
+        }
+        let v = |shift: u32| (((bits >> shift) & 0xff) as i32 - 128).clamp(-NUDGE_MOST, NUDGE_MOST);
+        Self { side: v(0), up: v(8), forward: v(16) }
+    }
+
+    /// In the truck's own space (metres: x right, y up, z backwards).
+    pub fn metres(self) -> [f64; 3] {
+        [f64::from(self.side) / 100.0, f64::from(self.up) / 100.0, -f64::from(self.forward) / 100.0]
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_seats_camera_place_goes_across_and_back() {
+        for n in [
+            SeatNudge::default(),
+            SeatNudge { side: -60, up: 60, forward: 0 },
+            SeatNudge { side: 7, up: -13, forward: -42 },
+        ] {
+            assert_eq!(SeatNudge::unpack(n.pack()), n);
+        }
+        assert_eq!(SeatNudge::unpack(0), SeatNudge::default());
+        assert_eq!(SeatNudge::unpack(SeatNudge { side: 500, up: -500, forward: 1 }.pack()).up, -NUDGE_MOST);
+        assert_eq!(SeatNudge { side: 10, up: 20, forward: 30 }.metres(), [0.1, 0.2, -0.3]);
+    }
 
     #[test]
     fn the_choices_go_across_and_come_back_as_they_were() {

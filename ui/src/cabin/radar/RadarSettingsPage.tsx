@@ -63,7 +63,12 @@ export function RadarPage() {
             )}
             <SwitchRow label={words.onMap} on={settings.onMap} onToggle={(onMap) => set({ onMap })} />
           </Group>
-          {settings.mode === 'voice' && (
+          {settings.mode === 'voice' && words === RADAR_WORDS.pt && (
+            <Group header={words.voice} footer="Gravada no mod, funciona sem internet (licença livre CC0).">
+              <CheckRow label="Cadu (voz natural)" on onPick={() => {}} />
+            </Group>
+          )}
+          {settings.mode === 'voice' && words !== RADAR_WORDS.pt && (
             <Group header={words.voice} footer={voices.length === 0 ? words.noVoice : undefined}>
               <CheckRow
                 label={words.bestVoice}

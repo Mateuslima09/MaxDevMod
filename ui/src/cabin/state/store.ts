@@ -622,8 +622,22 @@ export const usePaper = create<{
  * none. Not kept. */
 export const useFuelBill = create<{ bill: FuelBill | null }>()(() => ({ bill: null }))
 
+let centralSyncListener: ((state: unknown) => void) | null = null
+let centralCmdListener: ((cmd: string, payload: unknown) => void) | null = null
+
+export function setCentralRelayListeners(
+  onSync: ((state: unknown) => void) | null,
+  onCmd: ((cmd: string, payload: unknown) => void) | null,
+) {
+  centralSyncListener = onSync
+  centralCmdListener = onCmd
+}
+
 /** Standalone Backpack / Cabin Glovebox overlay (opened via I keybind, rendered without the phone frame). */
-export const useBackpackOverlay = create<{ open: boolean }>()(() => ({ open: false }))
+export const useBackpackOverlay = create<{ open: boolean; viewingKeypad: boolean }>()(() => ({
+  open: false,
+  viewingKeypad: false,
+}))
 
 export const useLive = create<LiveState>()(() => ({
   telemetry: null,
@@ -902,6 +916,12 @@ function receiveHostMessage(now: () => number): (message: HostMessage) => void {
       case 'screenFitShown':
         useShownFit.setState({ key: message.key, fit: readFit(message.fit) })
         break
+      case 'centralSync':
+        centralSyncListener?.(message.state)
+        break
+      case 'centralCmd':
+        centralCmdListener?.(message.cmd, message.payload)
+        break
       case 'settings': {
         const cabin = useCabin.getState()
         cabin.setOemMode(message.truckStrip === 'off' ? 'off' : 'auto')
@@ -1109,7 +1129,7 @@ function receiveHostMessage(now: () => number): (message: HostMessage) => void {
         useLive.setState({ onFoot: message.on })
         break
       case 'backpackOverlay':
-        useBackpackOverlay.setState({ open: message.open })
+        useBackpackOverlay.setState({ open: message.open, ...(message.open ? {} : { viewingKeypad: false }) })
         break
       case 'map':
         receiveMapFolder(message.folder, message.built)

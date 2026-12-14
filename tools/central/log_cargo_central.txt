@@ -1,0 +1,1077 @@
+warning: unused import: `GetAsyncKeyState`
+  --> crates\plugin\src\character\mod.rs:36:5
+   |
+36 |     GetAsyncKeyState, MAPVK_VSC_TO_VK, MapVirtualKeyW, VIRTUAL_KEY, VK_CONTROL, VK_F8, VK_LCONTROL, VK_LSHIFT,
+   |     ^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `GetAsyncKeyState`
+  --> crates\plugin\src\keybinds.rs:23:5
+   |
+23 |     GetAsyncKeyState, VIRTUAL_KEY, VK_CONTROL, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_MENU, VK_RCONTROL, VK_RMENU,
+   |     ^^^^^^^^^^^^^^^^
+
+warning: constant `MAX_BLOCK_CONSTANTS` is never used
+  --> crates\plugin\src\brake_smoke\scene_capture.rs:43:7
+   |
+43 | const MAX_BLOCK_CONSTANTS: u32 = 128;
+   |       ^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `blocked` is never used
+  --> crates\plugin\src\central.rs:32:8
+   |
+32 | pub fn blocked() -> bool {
+   |        ^^^^^^^
+
+warning: function `really_down_vk` is never used
+   --> crates\plugin\src\character\mod.rs:462:15
+    |
+462 | pub(crate) fn really_down_vk(vk: u16) -> bool {
+    |               ^^^^^^^^^^^^^^
+
+warning: function `is_on` is never used
+   --> crates\plugin\src\float_screen.rs:123:8
+    |
+123 | pub fn is_on() -> bool {
+    |        ^^^^^
+
+warning: function `has_rt_views` is never used
+   --> crates\plugin\src\hires.rs:167:8
+    |
+167 | pub fn has_rt_views(target_tex_raw: usize) -> bool {
+    |        ^^^^^^^^^^^^
+
+warning: function `note_live_gps_frame` is never used
+   --> crates\plugin\src\hires.rs:268:8
+    |
+268 | pub fn note_live_gps_frame(
+    |        ^^^^^^^^^^^^^^^^^^^
+
+warning: function `reset` is never used
+  --> crates\plugin\src\job_transition.rs:67:8
+   |
+67 | pub fn reset() {
+   |        ^^^^^
+
+warning: field `logged_at` is never read
+   --> crates\plugin\src\ray.rs:277:5
+    |
+263 | struct State {
+    |        ----- field in this struct
+...
+277 |     logged_at: Option<Instant>,
+    |     ^^^^^^^^^
+
+warning: `westplay-plugin` (lib test) generated 10 warnings (run `cargo fix --lib -p westplay-plugin --tests` to apply 2 suggestions)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.41s
+     Running unittests src\lib.rs (target\debug\deps\westplay_host-6074e82ab02b4ff4.exe)
+
+running 321 tests
+test alerts::tests::a_damaged_truck_as_the_game_comes_or_changes_isnt_news ... ok
+test apple_music::tests::answers_a_songs_words ... ignored, asks music.apple.com
+test alerts::tests::a_bill_owed_is_told_once ... ok
+test alerts::tests::money_is_told_by_kind_the_same_together ... ok
+test alerts::tests::damage_is_told_at_each_step_and_a_crash_once ... ok
+test alerts::tests::a_job_there_as_the_game_comes_isnt_news ... ok
+test alerts::tests::a_new_job_and_its_deadline_are_told_once ... ok
+test alerts::tests::the_fuel_warning_is_told_as_it_comes_on ... ok
+test alerts::tests::the_rest_is_told_soon_and_due_then_again_after_a_rest ... ok
+test alerts::tests::groups_turned_off_arent_told ... ok
+test apple_music::tests::holds_the_questions_not_answered_yet ... ok
+test apple_music::tests::passes_on_only_the_accounts_picture ... ok
+test apple_music::tests::plays_on_from_where_it_paused ... ignored, plays from music.apple.com
+test apple_music::tests::passes_the_page_its_commands_as_the_app_sent_them ... ok
+test apple_music::tests::passes_on_only_what_the_app_shows ... ok
+test apple_music::tests::passes_on_what_plays ... ok
+test apple_music::tests::passes_the_page_only_safe_parts_of_a_librarys_question ... ok
+test apple_music::tests::passes_the_page_only_a_songs_id_for_its_words ... ok
+test apple_music::tests::times_playing_in_the_hidden_web_player ... ignored, plays from music.apple.com
+test apple_music::tests::reads_the_cabin_pages_commands ... ok
+test apple_music::tests::reads_apple_musics_page ... ok
+test auto_lights::tests::auto_lights_turns_on_at_night_and_in_rain_and_off_in_daylight ... ok
+test auto_lights::tests::double_flash_emits_two_clean_lighthorn_pulses ... ok
+test apple_music::tests::says_when_an_answer_doesnt_read ... ok
+test apple_music::tests::tells_the_page_the_cab ... ok
+test auto_suspension::tests::a_lowered_truck_on_a_bad_road_rises_too ... ok
+test auto_suspension::tests::braking_raise_respects_configured_delay ... ok
+test auto_suspension::tests::emergency_not_interrupted_by_braking_while_high ... ok
+test auto_suspension::tests::emergency_raises_and_returns_after_smooth_delay_while_driving ... ok
+test auto_suspension::tests::levels_the_rear_under_a_load ... ok
+test auto_suspension::tests::emergency_raises_and_returns_when_parked_if_never_rough ... ok
+test auto_suspension::tests::emergency_returns_even_with_auto_off_and_ignores_engine_off ... ok
+test auto_suspension::tests::never_raises_for_rough_road_when_stopped ... ok
+test auto_suspension::tests::not_with_it_off_the_engine_off_or_the_player_pressing ... ok
+test auto_suspension::tests::raises_on_a_rough_road ... ok
+test auto_suspension::tests::lowers_a_little_on_the_motorway_and_comes_back_in_town ... ok
+test auto_suspension::tests::up_a_little_braking_long_and_back_as_much ... ok
+test brake_fade::tests::an_empty_trailer_brakes_less_of_the_whole ... ok
+test brake_fade::tests::a_trailer_has_its_own_disc_and_a_load_heats_it_more ... ok
+test brake_fade::tests::a_long_descent_fades_and_a_rest_brings_it_back ... ok
+test brake_fade::tests::an_empty_trailer_heats_less_than_the_truck ... ok
+test brake_fade::tests::paused_nothing_moves ... ok
+test brake_fade::tests::speed_cools_faster ... ok
+test brake_fade::tests::it_grinds_by_the_hottest_disc_later_with_a_cool_one_beside_it ... ok
+test brake_fade::tests::braking_heats_and_not_braking_does_not ... ok
+test brake_fade::tests::the_brake_comes_back_slowly ... ok
+test brake_fade::tests::the_curve_keeps_all_the_brake_cool_and_never_none ... ok
+test brake_fade::tests::the_wind_by_speed ... ok
+test cab_layout::tests::dots_go_both_ways ... ok
+test brake_fade::tests::rain_and_night_cool_faster ... ok
+test cab_layout::tests::a_two_way_pair_and_a_sub_split_as_a_car_system ... ok
+test auto_suspension::tests::emergency_stays_up_on_rough_road_then_lowers_when_smooth ... ok
+test cab_layout::tests::each_truck_keeps_its_own_and_can_go_back_to_the_trucks ... ok
+test cab_layout::tests::speakers_sharing_a_job_are_quieter_each ... ok
+test cab_layout::tests::the_settings_read_as_written_and_a_bad_one_is_skipped ... ok
+test cab_layout::tests::the_trucks_own_become_dots_by_what_they_play ... ok
+test cab_layout::tests::the_starter_is_a_two_way_pair_and_a_sub_around_the_head ... ok
+test cab_layout::tests::unsound_speakers_and_too_many_are_left_out ... ok
+test cab_placing::tests::a_dot_of_no_kind_is_left_out ... ok
+test cab_layout::tests::what_a_side_has_decides_its_bands ... ok
+test cab_placing::tests::a_session_is_never_0_nor_the_last ... ok
+test cab_placing::tests::takes_the_plugins_dots_of_its_session_once_and_keeps_them_after_a_moment ... ok
+test camera::tests::finds_the_camera_in_the_cabs_space_whichever_way_the_truck_faces ... ok
+test camera::tests::is_in_the_cab_while_its_mark_is_drawn_with_the_tablet_looked_away_from ... ok
+test camera::tests::measures_the_cameras_distance_from_the_drivers_head_as_the_truck_turns ... ok
+test camera::tests::is_outside_a_few_frames_after_the_cabs_screen_goes_undrawn_and_inside_as_soon_as_its_drawn ... ok
+test camera::tests::stays_outside_when_camera_is_far_from_head_even_if_cab_frame_bumps ... ok
+test camera::tests::open_windows_increase_exterior_acoustics_directionally ... ok
+test camera::tests::never_outside_without_the_screen_to_go_by ... ok
+test camera::tests::the_menu_has_gone_once_the_cab_shows_again_in_its_pause ... ok
+test camera::tests::stays_where_it_was_while_the_game_is_paused ... ok
+test camera::tests::turns_a_trucks_point_into_the_world_as_the_sdk_turns_it_and_back ... ok
+test camera::tests::the_screen_is_out_of_view_a_second_after_the_cab_stops_being_drawn ... ok
+test capture::tests::a_frame_the_game_was_busy_for_is_tried_again_unless_a_newer_came ... ok
+test capture::tests::a_frame_arriving_early_waits_for_its_turn_and_still_goes_out ... ok
+test capture::tests::stays_on_schedule_without_a_backlog_after_idling ... ok
+test cargo_icons::tests::parses_mat_and_relative_paths ... ok
+test cargo_icons::tests::decodes_bc1_and_bc3_blocks_and_encodes_base64 ... ok
+test cargo_icons::tests::skips_fallback_and_prefers_cargo_icons_and_stripped_digits ... ok
+test cursor::tests::draws_as_the_pages_cursor_looked ... ignored, draws on the GPU
+test cursor::tests::colours_mix_as_css_mixes_them ... ok
+test cursor::tests::fades_away_untouched_and_back_as_its_used ... ok
+test cursor::tests::follows_apples_curve ... ok
+test cursor::tests::its_shadow_softens_past_its_edge ... ok
+test cursor::tests::shows_at_once_and_stays_a_while_let_go ... ok
+test cursor::tests::shrinks_while_pressed_and_goes_dark_over_light ... ok
+test customize::tests::names_are_kept_plain ... ok
+test fitted::tests::places_a_part_at_its_locator_turned_as_it_turns ... ok
+test fitted::tests::finds_the_truck_by_its_model_and_plate ... ok
+test fitted::tests::reads_each_truck_of_the_save_with_its_parts ... ok
+test gallery::tests::a_page_cannot_name_a_file_outside_the_folders ... ok
+test fitted::tests::reads_plates_the_same_whatever_the_markup_and_spacing ... ok
+test gallery::tests::names_go_into_addresses_safely ... ok
+test game_settings::tests::reads_the_steering_camera_from_a_profiles_config ... ok
+test gpu::tests::tells_a_lock_abandoned_by_a_dead_game_from_a_busy_one ... ok
+test graphics::tests::picks_the_players_choice_then_the_games_then_keeps_its_own ... ok
+test gallery::tests::a_second_photo_in_the_same_second_gets_its_own_name ... ok
+test graphics::tests::tells_webview2_the_gpu_in_decimal_halves ... ok
+test handover::tests::a_game_route_that_passes_every_node_follows ... ok
+test handover::tests::a_waypoint_goes_in_the_middle_of_the_stretch_the_game_avoids ... ok
+test handover::tests::a_later_waypoint_can_make_an_earlier_one_unneeded ... ok
+test capture::tests::handing_frames_over_under_the_device_lock_never_deadlocks_with_publishing ... ok
+test handover::tests::a_waypoint_goes_only_on_a_road_piece ... ok
+test handover::tests::a_waypoint_tried_out_and_needed_is_put_back ... ok
+test handover::tests::one_waypoint_that_holds_the_game_is_kept_without_trying ... ok
+test handover::tests::the_games_own_lane_where_the_route_runs_on_no_road_piece_is_followed ... ok
+test handover::tests::the_middle_is_by_distance_not_by_nodes ... ok
+test handover::tests::a_waypoint_not_needed_is_taken_out_and_the_needed_ones_stay ... ok
+test handover::tests::waypoints_are_handed_in_the_order_the_route_reaches_them ... ok
+test job_market::tests::accept_rpc_sends_and_returns_plugin_answer ... ok
+test job_market::tests::parses_hex_pointers_and_resolves_cargo_keys ... ok
+test job_market::tests::times_out_when_plugin_does_not_answer ... ok
+test handover::tests::gives_up_after_the_most_waypoints ... ok
+test auto_suspension::tests::stays_up_while_the_road_is_rough_and_slow ... ok
+test customize::tests::a_zip_gives_its_icons_by_their_names_never_by_where_they_sit ... ok
+test maps::tests::a_failed_map_is_tried_again_only_once_what_its_built_from_changes ... ok
+test maps::tests::a_session_that_read_no_camera_keeps_the_ones_read_before ... ok
+test customize::tests::an_icon_set_with_no_icons_adds_nothing ... ok
+test log::tests::keeps_the_log_in_documents_when_it_can ... ok
+test maps::tests::logs_the_memory_a_build_takes ... ok
+test maps::tests::every_profile_has_its_maps_state ... ok
+test auto_suspension::tests::never_the_games_reset ... ok
+test maps::tests::stops_a_build_taking_more_than_three_fifths_of_the_pc ... ok
+test maps::tests::tells_the_cab_its_maps_folder ... ok
+test maps::tests::tells_what_the_build_is_doing ... ok
+test maps::tests::tells_the_companion_the_maps_state ... ok
+test maps::tests::waits_for_memory_only_when_it_will_come ... ok
+test performance::tests::a_process_tree_is_followed_to_any_depth ... ok
+test performance::tests::a_software_renderer_says_so ... ok
+test performance::tests::names_the_companion_windows_processes_by_its_browser ... ok
+test performance::tests::pages_are_named_by_what_they_are ... ok
+test performance::tests::processor_time_is_summed_by_part_in_cores ... ok
+test performance::tests::the_pages_frames_go_in_the_line_once_it_says_them ... ok
+test planner::tests::replays_a_go_on_a_players_map ... ignored, reads a player's map and recorded routes
+test lyrics::tests::passes_only_whats_sound ... ok
+test planner::tests::a_route_starts_ahead_of_the_truck_and_comes_as_its_nodes ... ok
+test play_log::tests::a_first_report_without_a_track_is_what_it_does ... ok
+test customize::tests::icon_sets_take_only_icons_named_by_role ... ok
+test planner::tests::a_route_starts_on_the_road_the_truck_is_on_not_one_over_it ... ok
+test play_log::tests::a_track_that_falls_silent_shows_where ... ok
+test play_log::tests::says_once_a_track_loads_too_long ... ok
+test play_log::tests::logs_each_change_of_what_it_does_never_what_played ... ok
+test player::tests::finds_the_options_of_a_saves_profile ... ok
+test player::tests::reads_whether_the_profile_has_time_zones_on ... ok
+test pointer::tests::a_click_lands_where_it_was_aimed ... ok
+test pointer::tests::a_drag_moves_the_cursor_once_past_the_slop ... ok
+test pointer::tests::a_taller_page_keeps_the_cursor_where_it_was_on_the_screen ... ok
+test pointer::tests::accelerates_with_hand_speed_up_to_a_limit ... ok
+test pointer::tests::letting_go_of_the_key_releases_buttons_and_leaves ... ok
+test pointer::tests::sensitivity_scales_movement ... ok
+test pointer::tests::slow_movement_is_precise_and_fast_movement_covers_more_ground ... ok
+test pumps::tests::the_truck_is_at_a_pump_within_its_reach ... ok
+test customize::tests::a_folder_gives_all_its_wallpapers_each_with_its_looks ... ok
+test remote::tests::a_phone_may_use_the_music_apps_and_maps_but_not_sign_in_nor_youtubes_videos ... ok
+test remote::tests::a_phone_may_fit_the_cabs_screen_and_only_the_cab_tells_its_fit ... ok
+test log::tests::keeps_the_log_in_its_own_folder_saying_why_when_documents_refuses ... ok
+test remote::tests::gives_a_pages_manifest_only_with_the_key ... ok
+test remote::tests::reads_a_messages_type ... ok
+test remote::tests::undoes_a_paths_escapes ... ok
+test route::tests::a_route_still_being_written_is_left_until_it_reads_the_same_twice ... ok
+test route::tests::a_new_route_gets_a_new_number_even_under_the_same_game_id ... ok
+test route::tests::a_truck_off_the_road_keeps_its_route ... ok
+test route::tests::finds_the_route_layout_in_the_route_itself ... ok
+test route::tests::a_route_that_cant_be_read_is_held_while_the_game_navigates ... ok
+test route::tests::guesses_nothing_when_the_route_doesnt_tell ... ok
+test route::tests::follows_a_route_laid_out_otherwise_than_its_version_said ... ok
+test route::tests::locates_the_navigator_from_the_getter_registered_beside_its_name ... ok
+test route::tests::reads_a_map_node_as_the_game_keeps_it ... ok
+test route::tests::reads_a_route_once_then_only_the_progress_along_it ... ok
+test route::tests::reads_the_junctions_with_the_played_profiles_map_mods ... ok
+test route::tests::reads_the_navigators_waypoints_with_a_new_route ... ok
+test route::tests::reads_the_route_where_its_version_keeps_it ... ok
+test route_change::tests::asks_the_plugin_and_passes_its_answer_to_the_page ... ok
+test route::tests::what_does_not_add_up_reads_as_no_route ... ok
+test route_change::tests::tells_the_page_when_no_answer_comes_or_a_request_is_overtaken ... ok
+test settings::people_off_tests::the_stout_man_is_off_for_now ... ok
+test remote::tests::serves_only_files_inside_its_folder ... ok
+test settings::tests::a_bad_value_falls_back_to_its_default_without_losing_the_others ... ok
+test settings::tests::a_keybinds_controller_button_is_kept_and_a_broken_one_dropped ... ok
+test settings::tests::missing_settings_take_their_defaults ... ok
+test settings::tests::keys_have_windows_names_and_mouse_buttons_none ... ok
+test settings::tests::sensitivity_stays_in_range ... ok
+test settings::tests::shared_settings_count_changes ... ok
+test settings::tests::the_dirt_in_force_is_the_presets_or_personalizados ... ok
+test settings::tests::round_trips_through_the_file_format ... ok
+test settings::tests::the_first_versions_keys_by_name_become_their_codes ... ok
+test settings::tests::unknown_fields_are_ignored ... ok
+test settings::tests::the_modo_personagem_is_on_at_first_and_its_mouse_kept_in_range ... ok
+test customize::tests::icons_follow_light_and_dark_by_their_names ... ok
+test pumps::tests::reads_a_maps_pumps_from_beside_its_tiles ... ok
+test remote::tests::its_qr_codes_carry_the_m_in_their_middle ... ok
+test customize::tests::wallpapers_pair_by_name_and_single_ones_serve_both_looks ... ok
+test signin::tests::confirms_a_sign_in_once_the_page_says_so ... ok
+test remote::tests::keeps_its_key ... ok
+test signin::tests::hears_a_page_say_its_signed_in ... ok
+test signin::tests::is_signed_in_to_spotify_once_back_on_its_web_player ... ok
+test speakers::tests::hears_the_cab_from_outside_from_the_trucks_side_as_the_camera_turns ... ok
+test signin::tests::passes_mouse_messages_as_webview2_numbers_them ... ok
+test speakers::tests::keeps_the_tone_within_a_car_stereos_range ... ok
+test speakers::tests::knows_the_pgrs_parts_by_their_models ... ok
+test signin::tests::is_signed_in_once_back_on_youtube ... ok
+test speakers::tests::knows_the_renault_ts_interiors_by_their_models ... ok
+test maps::tests::removes_the_maps_no_profile_wants ... ok
+test speakers::tests::knows_the_scania_s_by_its_id_with_or_without_the_prefix ... ok
+test speakers::tests::every_pgr_configuration_splits_each_side_and_places_it_on_its_side ... ok
+test speakers::tests::places_each_sides_speakers_on_its_side_of_the_cab ... ok
+test graphics::tests::lists_this_pcs_gpus_with_ids_that_tell_them_apart ... ok
+test speakers::tests::places_every_renault_t_interiors_speakers_on_their_sides_mirrored ... ok
+test speakers::tests::plays_the_actros_2009_from_its_doors_and_its_shelfs_corners ... ok
+test speakers::tests::places_the_pgrs_speakers_where_its_parts_have_them ... ok
+test speakers::tests::plays_the_daf_xf_105_as_each_cab_has_its_speakers ... ok
+test speakers::tests::plays_the_daf_xf_euro6_as_each_cab_has_its_speakers ... ok
+test speakers::tests::plays_the_iveco_stralis_from_its_console_and_the_passengers_small_unit ... ok
+test speakers::tests::plays_the_man_tgx_as_each_cab_has_its_speakers ... ok
+test speakers::tests::plays_the_older_renault_t_from_its_back_wall_and_2024s_from_its_doors ... ok
+test speakers::tests::plays_the_man_tgx_euro6_as_each_cab_has_its_speakers ... ok
+test speakers::tests::reads_only_a_spectrum_of_bars ... ok
+test speakers::tests::plays_the_renault_premium_from_its_one_unit_a_side_up_in_either_roof ... ok
+test speakers::tests::splits_each_sides_sound_without_overlap ... ok
+test speakers::tests::takes_only_a_head_in_a_cab ... ok
+test speakers::tests::the_daf_xd_has_the_2021s_speakers_where_its_cabs_put_the_same_front ... ok
+test settings::tests::an_unreadable_file_is_set_aside ... ok
+test spotify::tests::answers_a_songs_words ... ignored, asks open.spotify.com
+test spotify::tests::pages_a_long_playlist ... ignored, asks open.spotify.com
+test speakers::tests::the_e_tech_t_plays_as_a_2024_low_sleeper ... ok
+test speakers::tests::the_scania_r_has_the_ss_speakers_where_its_cab_puts_the_same_interior ... ok
+test spotify::tests::plays_pauses_and_fades_in_its_own_page ... ignored, plays from open.spotify.com
+test spotify::tests::passes_the_page_its_commands_as_the_app_sent_them ... ok
+test spotify::tests::passes_on_only_what_the_app_shows ... ok
+test spotify::tests::reads_spotifys_page ... ok
+test spotify::tests::passes_on_what_plays ... ok
+test spotify::tests::sounds_through_the_truck_speakers ... ignored, plays from open.spotify.com
+test spotify::tests::reads_the_cabin_pages_commands ... ok
+test tests::a_game_is_alive_while_its_heartbeat_moves ... ok
+test spotify::tests::says_when_an_answer_doesnt_read ... ok
+test tests::a_game_run_normally_isnt_elevated ... ok
+test tests::lists_which_processes_are_elevated ... ignored
+test tests::only_one_westplay_claims_the_session ... ok
+test tests::passes_on_the_companions_sign_ins_once ... ok
+test tests::passes_the_latest_open_request_on_once ... ok
+test tests::reports_whether_westplay_is_open_to_the_companion ... ok
+test tests::player_messages_list_the_owned_garages_and_a_blocked_map ... ok
+test tests::reads_the_pages_messages ... ok
+test tests::route_messages_carry_the_nodes_and_the_progress ... ok
+test tests::tells_the_page_truckersmps_players_around_the_player ... ok
+test tests::screen_message_names_the_layout ... ok
+test tests::finds_a_module_a_process_has_loaded ... ok
+test tests::tells_the_page_the_players_wallpapers_and_icon_sets ... ok
+test tests::the_players_stops_are_the_waypoints_but_westplays_and_the_destination ... ok
+test tests::tells_the_page_the_truck_strip_wallpaper_and_icons ... ok
+test tests::weather_messages_say_the_weather_there_is_and_coming ... ok
+test tiktok::tests::goes_to_tiktoks_own_pages_only ... ok
+test tiktok::tests::hears_whether_its_signed_in_and_as_whom ... ok
+test tiktok::tests::passes_the_mouse_in_the_pages_own_pixels ... ok
+test tiktok::tests::reads_the_phones_commands ... ok
+test truck_commands::tests::a_tap_is_held_long_enough_for_the_game ... ok
+test tiktok::tests::says_the_account_to_the_phone ... ok
+test truck_commands::tests::a_press_lasts_until_let_go_but_not_for_ever ... ok
+test tiktok::tests::tells_a_lives_follows_and_gifts_as_notifications ... ok
+test truck_commands::tests::unknown_commands_are_ignored ... ok
+test typing::tests::pastes_the_clipboard_as_one_line ... ok
+test typing::tests::passes_what_was_typed_to_the_page ... ok
+test wallet::tests::the_balance_is_the_saves_and_what_the_game_moved_since ... ok
+test typing::tests::says_whether_the_keyboard_types ... ok
+test webview::tests::a_built_cab_page_runs ... ignored, loads a built cab page (WESTPLAY_UI)
+test wallet::tests::live_bank_overrides_stale_save_balance_and_mirrors_offers ... ok
+test weather::tests::code_that_isnt_the_copy_finds_nothing ... ok
+test weather::tests::finds_the_weather_through_the_saves_copy_of_it ... ok
+test webview::tests::a_page_loaded_after_deleting_the_cookies_has_none ... ignored, runs WebView2
+test weather::tests::reads_when_it_changes_next_and_how_wet_the_roads_are ... ok
+test weather::tests::weather_that_doesnt_add_up_reads_as_none ... ok
+test webview::tests::draws_on_the_gpu_it_is_told ... ignored, runs WebView2 on each GPU
+test weather::tests::reads_the_weather_there_is_and_the_one_coming ... ok
+test webview::tests::fits_a_small_view_in_its_own_shape ... ok
+test webview::tests::logs_only_a_pages_host ... ok
+test webview::tests::the_speakers_follow_a_page_back_to_an_element_it_played_before ... ignored, runs WebView2
+test youtube::tests::answers_searches_suggestions_and_up_next ... ignored, asks youtube.com
+test youtube::tests::answers_youtubes_cookie_consent_before_it_asks ... ignored, asks youtube.com
+test youtube::tests::fills_the_page_on_the_next_video ... ignored, plays videos from youtube.com
+test youtube::tests::keeps_captions_and_quality_to_whats_chosen ... ignored, plays a video from youtube.com
+test youtube::tests::keeps_speed_and_audio_track ... ignored, plays videos from youtube.com
+test youtube::tests::opens_and_closes_the_sign_in_window ... ignored, opens a window on the desktop
+test webview::tests::reloads_after_the_page_fails_and_starts_over_after_the_browser_does ... ok
+test wheel::tests::tells_a_day_as_a_date ... ok
+test youtube::tests::holds_commands_for_the_page_and_gives_a_reloaded_page_the_video_again ... ok
+test youtube::tests::keeps_the_video_on_the_frame ... ok
+test youtube::tests::passes_on_only_a_videos_fields_and_youtubes_images ... ok
+test youtube::tests::passes_on_only_real_captions_and_qualities ... ok
+test wheel::tests::reads_the_wheel_pages_values_clamped ... ok
+test youtube::tests::passes_on_only_real_channels_and_their_youtube_pictures ... ok
+test youtube::tests::passes_on_only_real_playlists ... ok
+test youtube::tests::passes_on_only_real_speeds_and_audio_tracks ... ok
+test youtube::tests::plays_a_video_with_no_ad_in_a_hidden_webview ... ignored, plays a video from youtube.com
+test youtube::tests::plays_a_video_youtube_warns_about ... ignored, plays a video from youtube.com
+test youtube::tests::plays_through_the_trucks_speakers ... ignored, plays a video from youtube.com
+test youtube::tests::passes_on_only_the_players_own_fields ... ok
+test youtube::tests::plays_only_what_looks_like_a_video ... ok
+test youtube::tests::passes_on_only_whether_signed_in_and_a_googles_picture ... ok
+test youtube::tests::reads_the_pages_commands ... ok
+test youtube::tests::takes_only_sound_questions ... ok
+test youtube_music::tests::a_music_videos_picture_fills_its_rectangle ... ignored, plays a music video from music.youtube.com
+test youtube_music::tests::answers_and_plays_in_the_hidden_web_player ... ignored, plays from music.youtube.com
+test youtube::tests::tells_the_page_the_trucks_speakers_once_and_the_head_as_it_moves ... ok
+test youtube_music::tests::holds_questions_until_answered_the_latest_only ... ok
+test youtube_music::tests::plays_a_song_youtube_warns_about ... ignored, plays a song from music.youtube.com
+test youtube_music::tests::logs_only_times_and_kinds_of_steps ... ok
+test youtube_music::tests::passes_the_page_only_what_is_sound ... ok
+test youtube_music::tests::reads_the_account_as_only_signed_in_and_its_picture ... ok
+test youtube_music::tests::reads_the_cabin_pages_commands ... ok
+test youtube_music::tests::tells_the_page_the_cab ... ok
+test youtube_music::tests::reads_what_plays ... ok
+test youtube_music::tests::reads_only_whats_shown_of_the_pages_answers ... ok
+test youtube_music::tests::writes_the_page_its_commands_as_the_app_sent_them ... ok
+test maps::tests::looks_at_once_when_the_player_asks_to_prepare_the_maps_again ... ok
+test maps::tests::looks_at_once_when_setup_sets_the_game ... ok
+test tests::the_game_shows_while_its_window_does_in_front_or_not ... ok
+test tests::a_game_runs_while_its_process_does ... ok
+test wheel::tests::makes_its_certificate_once_and_again_for_a_new_address ... ok
+test maps::tests::a_panic_caught_says_what_it_said ... ok
+test log::tests::keeps_a_panic_in_the_file_with_its_thread_and_place ... ok
+test log::tests::keeps_each_line_in_the_file_with_the_time ... ok
+
+test result: ok. 295 passed; 0 failed; 26 ignored; 0 measured; 0 filtered out; finished in 0.18s
+
+     Running unittests src\main.rs (target\debug\deps\westplay_host-b403de70f6ee580b.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (target\debug\deps\westplay-ea91c8efcee62dd9.exe)
+
+running 271 tests
+test brake_hud::tests::brake_hud_picture ... ignored
+test brake_hud::tests::colours_go_from_blue_to_red ... ok
+test brake_hud::tests::it_moves_as_nudged_and_stays_on_the_screen ... ok
+test brake_hud::tests::it_sits_in_its_corner ... ok
+test brake_smoke::tests::obb_occludes_far_side_wheels_while_keeping_near_side_visible ... ok
+test brake_smoke::tests::classifies_reversed_standard_and_empty_depth_modes ... ok
+test brake_smoke::tests::trailer_smoke_stays_close_with_gentle_wind_drift ... ok
+test brake_smoke::tests::extracts_world_camera_and_rejects_short_range_cab_projection ... ok
+test brake_smoke::math::parked_trailer_tests::truck_space_maps_onto_the_parked_trailers_space ... ok
+test brake_smoke::tests::cab_inv_matrix_inverts_cab_suspension_displacement_and_rotation ... ok
+test brake_smoke::scene_capture::tests::a_part_by_a_hub_keeps_what_it_was_taken_for_most ... ok
+test brake_smoke::scene_capture::tests::a_piece_the_tests_matched_is_recalled_by_its_place_and_turn ... ok
+test bank::tests::matches_ets2_ats_loan_daily_installments ... ok
+test brake_smoke::tests::smoke_intensity_follows_orange_and_red_thresholds ... ok
+test brake_smoke::tests::truck_submeshes_cannot_hijack_world_view_rotation ... ok
+test brake_hud::tests::it_paints_its_glass_and_discs ... ok
+test brake_smoke::tests::unit_lock_beats_rotated_gas_station_prefab_in_take_camera ... ok
+test brake_smoke::tests::unit_mv_cost_prefers_high_vote_chassis_origin_over_stray_subpivot_at_speed ... ok
+test cab_light::tests::presses_move_it_and_the_screens_are_left ... ok
+test cab_light::tests::the_lamp_is_over_the_cabs_middle_above_the_head ... ok
+test cab_windows::tests::scans_ets2_and_ats_window_update_sequence ... ok
+test character::climb::tests::getting_out_from_the_bed_starts_there_and_ends_by_the_drivers_door ... ok
+test character::climb::tests::the_climb_goes_from_the_camera_up_the_step_onto_the_seat ... ok
+test character::climb::tests::getting_out_goes_from_the_seat_down_the_step_onto_the_ground_where_the_walk_starts ... ok
+test cab_light::tests::kept_settings_read_back ... ok
+test character::freight::tests::a_place_in_a_vehicle_comes_back_the_same ... ok
+test character::freight::tests::a_quick_job_has_no_papers ... ok
+test character::driver::tests::pattern_offsets_match_call_instruction ... ok
+test character::driver::tests::stack_backtrace_captures_caller_frame ... ok
+test character::freight::tests::a_job_has_its_clerk ... ok
+test character::freight::tests::a_job_with_the_players_truck_needs_its_papers ... ok
+test character::climb::tests::the_door_is_looked_at_from_outside_it ... ok
+test character::climb::tests::cab_settle_blinks_moves_head_and_returns_to_zero_sum ... ok
+test character::climb::tests::the_passengers_door_is_across_the_cab_and_its_climb_ends_on_the_passengers_seat ... ok
+test character::freight::tests::by_a_lone_trailer_the_clerk_stands_before_its_nose ... ok
+test character::freight::tests::couples_as_the_person_gets_up ... ok
+test character::freight::tests::every_notice_has_its_words ... ok
+test character::freight::tests::the_players_own_trailer_needs_the_note_to_load ... ok
+test character::freight::tests::the_trailer_is_coupled_by_the_fifth_wheel_only ... ok
+test character::freight::tests::hears_the_game_say_it_can_unload_here ... ok
+test character::freight::tests::parses_wheel_gamepad_and_mouse_attach_bindings ... ok
+test character::freight::tests::reads_the_players_keys_from_their_controls ... ok
+test character::freight::tests::the_papers_are_kept_by_the_job ... ok
+test brake_smoke::tests::its_shaders_compile ... ok
+test character::freight::tests::with_the_truck_at_the_trailer_the_clerk_stands_in_front_of_it ... ok
+test character::meter::tests::a_burst_starts_with_the_keys_and_ends_after_its_time ... ok
+test character::inspection::tests::only_the_games_weigh_prompt_calls_the_police ... ok
+test character::freight::tests::hears_the_game_say_it_can_load_here ... ok
+test character::meter::tests::placing_is_summed_and_kept_between_lines ... ok
+test character::notice::tank_full_price_tests::the_tank_full_panel_tells_the_price ... ok
+test character::notice::tests::a_text_is_written_over_another_no_longer_than_it ... ok
+test character::notice::tests::knows_the_games_advice_to_couple ... ok
+test character::notice::tests::reads_the_pumps_price_from_its_panel ... ok
+test character::notice::tests::tells_a_text_from_other_bytes ... ok
+test character::notice::tests::the_language_is_the_games_chosen_one ... ok
+test character::notice::tests::the_notices_are_in_the_games_language_or_english ... ok
+test character::notice::tests::the_shapes_read_as_written ... ok
+test character::person::tests::patterns_read_as_written ... ok
+test character::person::tests::a_step_is_heard_as_each_foot_comes_down ... ok
+test character::person::tests::the_headless_body_is_the_same_person_and_animation ... ok
+test character::person::tests::walking_stops_from_the_nearest_piece_of_its_cycle ... ok
+test character::refuel::tests::hears_the_game_speak_of_fuel ... ok
+test character::refuel::pump_panel_tests::the_pumps_priced_panel_is_known ... ok
+test character::refuel::tests::every_notice_has_its_words ... ok
+test character::refuel::tests::a_pump_fills_a_little_each_frame ... ok
+test character::refuel::tests::knows_the_pumps_panel ... ok
+test character::refuel::tests::the_nozzle_goes_toward_the_tank ... ok
+test character::refuel::tests::the_tank_is_beside_the_truck_behind_the_cab ... ok
+test character::seats::tests::a_look_goes_ahead_left_up_and_back_as_the_sdk_turns_it ... ok
+test character::seats::tests::a_change_glides_from_seat_to_seat_low_and_behind_the_dashboard_and_ends_there ... ok
+test character::seats::tests::a_seats_balloon_points_at_its_backrest_not_over_the_head ... ok
+test character::refuel::tests::the_tank_is_full_near_its_size ... ok
+test character::seats::tests::a_place_in_the_truck_turns_with_it ... ok
+test character::seats::tests::looking_at_the_passengers_seat_picks_it_and_only_it ... ok
+test character::seats::tests::finds_both_cab_cameras_of_ets2_1_62 ... ok
+test character::seats::tests::the_bed_is_found_turned_round_to_the_passengers_side_not_only_straight_behind ... ok
+test character::seats::tests::the_passengers_seat_is_across_the_cab_and_the_bed_behind_in_the_middle ... ok
+test character::seats::tests::the_seat_looked_at_is_kept_a_little_past_where_it_was_found ... ok
+test character::steps::tests::a_sound_can_start_later ... ok
+test character::steps::tests::steps_are_mixed_not_cut ... ok
+test character::tests::a_heading_turns_about_the_vertical ... ok
+test character::steps::tests::a_loop_goes_on_until_stopped_then_fades ... ok
+test character::tests::a_placement_is_a_sector_and_a_place_in_it ... ok
+test character::tests::ahead_is_where_a_heading_looks ... ok
+test character::seats::tests::each_cab_camera_keeps_what_was_added_to_it ... ok
+test character::tests::camera_0_is_parked_off_the_drivers_head ... ok
+test character::tests::shift_and_ctrl_are_kept_from_the_game_on_either_side_while_walking ... ok
+test character::tests::the_body_eases_into_a_turn_and_out_of_it_never_past_it ... ok
+test character::tests::patterns_read_as_written ... ok
+test character::tests::the_wheel_brings_the_camera_nearer_and_farther_within_limits ... ok
+test character::tests::the_capsules_layers_are_the_right_ones ... ok
+test character::tests::the_door_is_on_the_drivers_side ... ok
+test character::tests::the_look_is_made_as_the_games_cameras_make_theirs ... ok
+test character::tests::the_third_person_camera_is_behind_and_over_the_eyes ... ok
+test character::tests::the_body_turns_where_the_player_walks_the_short_way ... ok
+test character::tests::the_heading_is_read_back_from_a_rotation ... ok
+test character::tests::v_is_kept_from_the_game_while_walking ... ok
+test commands::tests::a_relative_games_wheel_is_turned_toward_the_phones ... ok
+test commands::tests::every_input_of_the_device_has_a_name_of_its_own ... ok
+test commands::tests::the_wheels_axes_are_told_of_changes_and_of_being_let_go ... ok
+test commands::tests::the_plugins_own_commands_are_held_on_their_inputs ... ok
+test d3d::tests::knows_lossless_scaling_by_its_program ... ok
+test d3d::tests::says_the_games_window_as_it_is ... ok
+test dirt::tests::a_full_truck_still_throws_dirt_on_a_washed_patch ... ok
+test dirt::tests::a_grey_earth_road_is_soil_but_grass_and_sky_are_not ... ok
+test dirt::tests::a_lifted_axle_doesnt_keep_the_trailer_on_earth ... ok
+test dirt::tests::a_new_grounds_colour_spreads_over_the_old_one_bit_by_bit ... ok
+test dirt::tests::classifies_the_games_materials_and_map_mod_names ... ok
+test dirt::tests::a_truck_already_full_of_grey_dirt_turns_red_on_red_earth ... ok
+test dirt::tests::dirt_accumulates_faster_on_dusty_and_muddy_roads_and_stays_clamped ... ok
+test dirt::tests::each_ground_dirties_its_own_way_and_colours_the_dirt ... ok
+test dirt::tests::driving_in_the_rain_on_asphalt_cleans_even_in_test_mode ... ok
+test dirt::tests::each_slider_sets_its_own_situations_pace ... ok
+test dirt::tests::empty_wheel_slots_dont_outvote_the_wheels ... ok
+test dirt::tests::driving_an_earth_road_in_the_rain_gets_muddier_not_cleaner ... ok
+test dirt::tests::mud_dries_after_the_rain_faster_at_speed ... ok
+test dirt::tests::rain_on_a_dusty_truck_leaves_mud_streaks_of_its_colour ... ok
+test dirt::tests::rain_rinses_dust_but_a_wet_road_alone_does_not_while_parked ... ok
+test dirt::tests::saved_state_keeps_each_trailer_and_reads_the_old_lines ... ok
+test dirt::tests::the_dirt_takes_the_colour_of_the_ground_it_came_from ... ok
+test dirt::tests::stationary_truck_does_not_accumulate_dirt_and_wash_cleans_gradually ... ok
+test dirt::tests::rain_drops_default_off_wet_in_rain_and_dry_faster_with_wind ... ok
+test dirt::tests::the_drops_follow_the_rain_not_the_wet_road ... ok
+test dirt::tests::mud_on_a_red_earth_road_takes_the_road_colour_not_a_dark_brown ... ok
+test dirt::tests::the_ground_stays_muddy_only_for_the_minutes_set_after_the_rain ... ok
+test dirt::tests::the_drops_dry_in_the_time_the_player_chose ... ok
+test dirt::tests::the_presets_dirty_as_the_old_levels_did ... ok
+test dirt::tests::the_ground_colour_is_read_in_the_sun_not_in_the_trucks_shadow ... ok
+test dirt::tests::the_wash_slider_washes_faster ... ok
+test dirt_render::tests::invert_m4_recovers_identity ... ok
+test dirt_probe::tests::the_same_bytecode_gives_the_same_hash_and_another_another ... ok
+test dirt_tex::tests::means ... ignored
+test dirt_render::tests::wheels_group_into_axles_for_the_spray ... ok
+test dirt_tex::tests::write_pictures ... ignored
+test dirt_tex::tests::the_pictures_are_whole ... ok
+test dirt_tex::tests::every_layer_meets_itself_at_the_tile_edges ... ok
+test fade::tests::darkens_holds_black_and_clears ... ok
+test fleet::tests::cleans_license_plates_and_garage_tiers ... ok
+test fleet::tests::decodes_prism_base38_tokens ... ok
+test float_screen::tests::it_stands_in_front_of_the_driver_facing_the_head ... ok
+test float_screen::tests::its_place_is_kept_and_read_back ... ok
+test dirt::tests::water_without_soap_resists_cleaning_while_soap_then_water_cleans_fully ... ok
+test float_screen::tests::the_cab_is_found_with_the_seat_moved ... ok
+test float_screen::tests::leaning_out_driver_window_marks_camera_outside_cab ... ok
+test float_screen::tests::the_cabs_blocks_are_at_the_head ... ok
+test float_screen::tests::the_logo_sits_in_the_chin ... ok
+test float_screen::tests::its_shaders_compile ... ok
+test frame::tests::takes_only_the_frames_the_screens_are_made_for ... ok
+test fuel_bubble::tests::bubble_projects_in_front_and_clamps_behind ... ok
+test fuel_meter::tests::the_digits_fill_their_cells_from_the_right ... ok
+test fuel_meter::tests::write_a_meter ... ignored
+test fuel_meter::tests::the_pump_shows_total_amount_and_price ... ok
+test gear_hud::tests::formats_gears_and_split_notation_across_transmissions ... ok
+test dirt::tests::dry_earth_and_dry_mud_roads_give_dust_not_mud ... ok
+test gear_hud::tests::place_respects_corners_offsets_and_clamps_inside_screen ... ok
+test handset::tests::a_paper_is_in_the_middle_of_the_screen_in_the_frames_shape ... ok
+test dirt_probe::tests::reflects_a_compiled_shaders_texture_names ... ok
+test handset::tests::its_shaders_compile ... ok
+test handset::tests::only_its_top_shows_while_it_peeks ... ok
+test handset::tests::slides_to_its_peek_and_away ... ok
+test handset::tests::the_phone_stands_on_the_right_in_its_own_shape ... ok
+test headlights::tests::small_ets2_physical_rgb_never_blows_out_and_separates_low_from_high ... ok
+test hints::tests::the_bar_stands_in_the_middle_above_the_bottom ... ok
+test hires::tests::the_scania_2025_keeps_its_own_screen ... ok
+test hints::tests::keys_are_named_as_the_keyboard_has_them ... ok
+test hooks::tests::a_panic_in_a_hook_stops_there_and_the_next_call_still_runs ... ok
+test hooks::tests::a_panic_the_game_called_into_comes_back_as_failed ... ok
+test hud::tests::animator_fades_in_and_out_without_blinking ... ok
+test input::tests::a_button_held_before_using_the_screen_still_comes_up_for_the_game ... ok
+test fuel_bubble::tests::bubble_paints_valid_bgra_bitmap ... ok
+test fuel_meter::tests::the_meter_is_painted_and_placed_top_right ... ok
+test gear_hud::tests::paints_rounded_glass_gear_tile_and_pills ... ok
+test character::steps::tests::the_recorded_steps_are_whole_and_smooth ... ok
+test input::tests::a_mouse_read_buffered_too_moves_the_cursor_from_there_alone ... ok
+test input::tests::every_press_counts_once_however_many_frames_it_lasts ... ok
+test input::tests::finds_objects_wherever_the_data_format_puts_them ... ok
+test input::tests::recognises_buttons_by_type_when_the_format_names_no_guid ... ok
+test input::tests::keeps_the_events_wanted_packed_in_order_whole ... ok
+test job_market::tests::formats_pretty_ids_and_json_escaping ... ok
+test job_market::tests::estimates_reward_monotonically ... ok
+test input::tests::the_keys_the_game_was_sent_say_whether_the_interaction_key_is_down ... ok
+test input::tests::orders_buttons_by_their_number_wherever_numbering_starts ... ok
+test job_market::tests::parses_company_unit_and_target ... ok
+test keybinds::tests::a_messages_shift_ctrl_and_alt_get_their_side ... ok
+test keybinds::tests::tells_mouse_buttons_from_keys ... ok
+test keybinds::tests::the_generic_modifiers_stand_for_both_sides ... ok
+test mirror::tests::a_narrow_place_fits_the_mirrors_across ... ok
+test mirror_memory_scan::tests::the_search_finds_a_turn_in_this_process ... ignored, searches this whole process: the other tests running at once can fill its places first (flaky); the
+                search isn't used by the camera since 2026-11-14
+test mirror::tests::its_shaders_compile ... ok
+test mirror::tests::the_mirrors_fill_the_height_centred_in_a_wide_place ... ok
+test mirror_memory_scan::tests::a_view_is_read_from_a_draw_at_the_camera_only ... ok
+test mirror_memory_scan::tests::the_quaternion_turns_as_the_matrix ... ok
+test mirror_probe::tests::reads_eight_bit_pixels_in_either_order ... ok
+test mirror_probe::tests::reads_the_float_formats_the_game_may_draw_in ... ok
+test mirror_probe::tests::writes_a_bmp_with_padded_rows ... ok
+test mod_mount::tests::finds_the_mount_in_each_game_build ... ignored, needs game executables: WESTPLAY_GAME_EXES
+test mod_mount::tests::each_games_folder_is_known_by_its_id ... ok
+test mod_mount::tests::the_request_is_laid_out_as_the_games_mount_reads_it ... ok
+test navigation::tests::a_stop_goes_where_it_adds_the_least_way ... ok
+test hud::tests::liquid_glass_hud_scales_cleanly_and_records_capsule_uvs ... ok
+test navigation::tests::a_target_is_a_map_node_as_the_game_writes_it ... ok
+test navigation::tests::adds_a_stop_before_a_jobs_destination_and_keeps_the_jobs_mode ... ok
+test navigation::tests::ends_a_route_or_a_jobs_stops ... ok
+test navigation::tests::follows_a_route_through_its_waypoints_to_its_end ... ok
+test navigation::tests::refuses_what_the_game_wouldnt_allow ... ok
+test navigation::tests::without_a_job_a_stop_goes_before_where_the_route_ends ... ok
+test probes::tests::off_by_default ... ok
+test probes::tests::says_which_are_on ... ok
+test ray::tests::a_place_is_its_sector_and_whats_left ... ok
+test ray::tests::the_callback_is_laid_out_as_physx_and_the_casing_have_it ... ok
+test ray::tests::the_casings_cast_reads_as_in_ets2 ... ok
+test ray::tests::the_guard_tries_again_after_a_close_and_is_off_after_three ... ok
+test ray::tests::the_rays_go_back_from_the_rear_and_fan_out_at_the_corners ... ok
+test ray::tests::the_sensors_never_ask_for_the_players_own_truck_or_people ... ok
+test ray::tests::the_trailer_is_measured_from_behind_its_guessed_rear_forward ... ok
+test ray::tests::the_trailers_rear_is_the_middle_of_steady_measures_only ... ok
+test rear_camera::look_tests::a_view_looking_back_is ... ok
+test rear_camera::look_tests::the_logged_town_turn_is_not_a_mirrors ... ok
+test hints::tests::the_bar_is_painted_wider_for_more_hints ... ok
+test rear_camera::look_tests_2::the_towns_turn_is_refused_whichever_way_the_truck_faces ... ok
+test rear_camera::tests::a_flat_picture_is_left ... ok
+test rear_camera::tests::a_block_is_seen_from_the_moved_camera ... ok
+test rear_camera::tests::our_camera_is_rolled_as_the_mirror ... ok
+test rear_camera::tests::a_turned_camera_sees_the_world_turned ... ok
+test rear_camera::tests::the_camera_is_never_inside_the_trailer ... ok
+test rear_camera::tests::the_camera_moves_level ... ok
+test rear_camera::tests::the_players_moves_are_kept_by_truck_and_trailer ... ok
+test rear_camera::tilt_tests::a_pitched_truck_still_has_square_axes ... ok
+test reversing::tests::a_trailers_rear_overhang_grows_with_its_length ... ok
+test rear_camera::tilt_tests::level_axes_are_the_headings ... ok
+test reversing::tests::lays_a_tractor_out_from_its_wheels ... ok
+test reversing::tests::the_ground_is_under_the_wheels ... ok
+test screens::tests::a_real_truck_change_forgets_the_own_screen_an_unnamed_one_doesnt ... ok
+test screens::tests::lets_the_old_devices_textures_go_when_the_game_has_a_new_device ... ok
+test screens::tests::says_a_targets_size_and_format_in_one_number ... ok
+test screens::tests::the_tablet_is_blank_once_the_trucks_own_screen_shows_westplay ... ok
+test screens::tests::another_truck_is_not_on_westplays_screen_until_one_is_drawn_in_it ... ok
+test screens::tests::the_tablet_keeps_the_truck_westplays_beside_its_own_screen ... ok
+test seat_bubble::tests::downsampling_averages_and_premultiplies ... ok
+test seat_bubble::tests::the_field_of_view_is_the_games_and_a_wider_one_draws_nearer_the_middle ... ok
+test seat_bubble::tests::the_point_looked_at_is_the_screens_middle_and_one_to_the_right_is_right_of_it ... ok
+test shaders::tests::a_shader_is_named_by_its_source_entry_and_target ... ok
+test speaker_card::tests::a_fill_pushes_the_rest_right_and_sections_line_up ... ok
+test speaker_place::tests::a_dot_the_look_cant_reach_is_picked_with_tab_taken_where_it_is_and_pushed ... ok
+test speaker_place::tests::a_new_dot_is_held_where_the_player_looks_and_put_down_with_a_click ... ok
+test speaker_place::tests::a_point_ahead_is_the_screens_middle ... ok
+test speaker_place::tests::no_more_than_a_cab_takes ... ok
+test speaker_place::tests::the_app_is_told_each_change_a_dragged_dot_not_every_frame_and_done ... ok
+test speaker_place::tests::the_cards_say_the_kind_the_side_the_level_and_count_each_kind ... ok
+test speaker_place::tests::the_dot_looked_at_is_taken_turned_into_another_kind_louder_or_away ... ok
+test truckersmp::tests::fills_a_descriptors_field_cut_and_terminated ... ok
+test truckersmp::tests::lays_out_the_sdks_structures_as_its_header_asserts ... ok
+test truckersmp::tests::turns_a_rotation_into_the_games_heading ... ok
+test typing::tests::a_selection_made_while_moving_never_types ... ok
+test typing::tests::keys_with_meanings_of_their_own ... ok
+test typing::tests::some_keys_stay_the_games ... ok
+test typing::tests::types_from_a_selection_made_standing_still_until_the_truck_moves ... ok
+test speaker_place::tests::the_sprites_are_premultiplied_round_and_coloured ... ok
+test photo_camera::tests::the_photo_is_shrunk_and_written_as_a_bmp ... ok
+test speaker_card::tests::a_card_paints_premultiplied_with_clear_corners ... ok
+test log::tests::writes_off_the_callers_thread_in_order_and_finishes_before_handing_the_file_back ... ok
+test dirt::tests::rain_rinses_the_soap_and_the_soaped_dirt_but_not_the_unsoaped ... ok
+test seat_bubble::tests::the_balloon_paints_in_each_language_and_fades ... ok
+test dirt_tex::tests::layers_carry_their_detail_and_mips_down_to_one_pixel ... ok
+test brake_smoke::tests::it_renders_and_depth_occludes_smoke_on_warp ... ok
+test float_screen::tests::it_is_drawn ... ok
+test float_screen::tests::the_picture_gets_its_mipmaps ... ok
+test flashlight_mode::tests::flashlight_shaders_compile_and_illuminate_night_wall_without_lighting_sky_on_warp ... ok
+test wash_mode::tests::wap_renderer_compiles_all_shaders_and_mesh_on_warp ... ok
+test dirt_render::tests::per_piece_dirt_stains_tagged_truck_only_and_never_curb_on_warp ... ok
+test dirt_render::tests::the_dirt_shaders_compile ... ok
+
+test result: ok. 265 passed; 0 failed; 6 ignored; 0 measured; 0 filtered out; finished in 7.29s
+
+     Running unittests src\lib.rs (target\debug\deps\westplay_shared-43974c8612735c31.exe)
+
+running 43 tests
+test bridge::tests::the_bridges_name_carries_its_version ... ok
+test bridge::tests::two_mappings_share_memory ... ok
+test cityhash::tests::hashes_paths_as_the_game_does ... ok
+test cab_speakers::tests::a_list_keeps_no_more_than_a_cab_takes ... ok
+test cityhash::tests::hashes_the_empty_path_as_the_root ... ok
+test dirt_rates::tests::steps_go_through_the_bridge_unchanged ... ok
+test dirt_rates::tests::five_steps_double_the_pace ... ok
+test cab_speakers::tests::a_dot_is_sound_only_of_a_kind_in_a_cab ... ok
+test dirt_rates::tests::mud_after_is_known_only_when_set ... ok
+test navigator::tests::finds_nothing_twice_over_or_laid_out_otherwise ... ok
+test navigator::tests::reads_the_navigators_fields_from_either_version ... ok
+test economy::fleet_photo_tests::the_sdks_plate_and_the_fleets_name_the_same_photo ... ok
+test pad::tests::a_hat_points_its_way_and_both_on_a_diagonal ... ok
+test probes::tests::unknown_bits_are_dropped ... ok
+test probes::tests::bits_are_distinct_and_in_order ... ok
+test input::tests::a_keybind_carries_its_key_and_whether_its_with_the_interaction_key ... ok
+test screens::tests::screen_layouts_are_recognised_by_texture_size ... ok
+test screens::tests::mod_screens_have_slots_their_heights_told_by_setups_file ... ok
+test dirt_rates::tests::the_presets_keep_the_old_levels_pace ... ok
+test pad::tests::a_button_goes_through_the_bridge_and_back ... ok
+test pad::tests::a_button_is_down_on_its_own_device_only ... ok
+test screens::tests::screen_layouts_are_well_formed ... ok
+test screens::tests::the_7_inch_screens_page_takes_its_displays_shape ... ok
+test screens::tests::marks_a_vehicle_by_its_ids_hash_or_a_parts ... ok
+test probes::tests::off_unless_the_general_switch_is_on ... ok
+test screens::tests::the_games_toy_gps_is_westplays_only_on_the_setra_516s_tablet ... ok
+test screens::tests::the_stock_screen_is_westplays_in_every_truck_that_has_it ... ok
+test screens::tests::the_tablet_is_westplays_in_every_truck ... ok
+test seats::tests::a_seats_camera_place_goes_across_and_back ... ok
+test seats::tests::nothing_said_yet_is_the_defaults_and_odd_values_are_put_right ... ok
+test seats::tests::the_choices_go_across_and_come_back_as_they_were ... ok
+test seqlock::tests::fixed_str_round_trip ... ok
+test seqlock::tests::fixed_str_truncates_at_char_boundary ... ok
+test seqlock::tests::fixed_str_tolerates_invalid_bytes ... ok
+test seqlock::tests::key_queue_keeps_order_and_drops_when_full ... ok
+test seqlock::tests::key_queue_survives_counter_wraparound ... ok
+test seqlock::tests::seqlock_round_trip ... ok
+test seqlock::tests::truck_info_through_seqlock ... ok
+test telemetry::brake_hud_layout_tests::nothing_said_is_the_hud_as_it_was ... ok
+test telemetry::rain_drops_tests::the_drying_time_goes_along_and_an_older_engine_gets_the_default ... ok
+test telemetry::brake_hud_layout_tests::it_comes_back_as_it_went_and_leaves_the_low_bits_alone ... ok
+test seqlock::tests::a_writer_dying_mid_write_neither_hangs_readers_nor_breaks_the_next_writer ... ok
+test seqlock::tests::readers_never_see_a_write_half_done ... ok
+
+test result: ok. 43 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+   Doc-tests westplay_host
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests westplay_shared
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+> westplay-ui@2.5.3 test
+> vitest run src/handset src/shared
+
+
+ RUN  v5.0.3 C:/Users/barce/Documents/MaxDevMod/etapa7/ui
+
+
+ Test Files  16 passed (16)
+      Tests  73 passed (73)
+   Start at  08:40:16
+   Duration  685ms (transform 64%, import 20%, tests 8%, worker 7%)
+
+
+== Plugin (westplay.dll)
+warning: unused import: `GetAsyncKeyState`
+  --> crates\plugin\src\character\mod.rs:36:5
+   |
+36 |     GetAsyncKeyState, MAPVK_VSC_TO_VK, MapVirtualKeyW, VIRTUAL_KEY, VK_CONTROL, VK_F8, VK_LCONTROL, VK_LSHIFT,
+   |     ^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `PHONE_HEIGHT`
+  --> crates\plugin\src\handset.rs:17:23
+   |
+17 | use westplay_shared::{PHONE_HEIGHT, PHONE_PAPER, PHONE_PEEKS, PHONE_WIDTH};
+   |                       ^^^^^^^^^^^^
+
+warning: unused import: `GetAsyncKeyState`
+  --> crates\plugin\src\keybinds.rs:23:5
+   |
+23 |     GetAsyncKeyState, VIRTUAL_KEY, VK_CONTROL, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_MENU, VK_RCONTROL, VK_RMENU,
+   |     ^^^^^^^^^^^^^^^^
+
+warning: constant `MAX_BLOCK_CONSTANTS` is never used
+  --> crates\plugin\src\brake_smoke\scene_capture.rs:43:7
+   |
+43 | const MAX_BLOCK_CONSTANTS: u32 = 128;
+   |       ^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `blocked` is never used
+  --> crates\plugin\src\central.rs:32:8
+   |
+32 | pub fn blocked() -> bool {
+   |        ^^^^^^^
+
+warning: function `really_down_vk` is never used
+   --> crates\plugin\src\character\mod.rs:462:15
+    |
+462 | pub(crate) fn really_down_vk(vk: u16) -> bool {
+    |               ^^^^^^^^^^^^^^
+
+warning: constant `WORK_UP` is never used
+   --> crates\plugin\src\character\animation.rs:285:18
+    |
+285 | pub(super) const WORK_UP: f32 = frame(80.0);
+    |                  ^^^^^^^
+
+warning: associated function `uniform` is never used
+   --> crates\plugin\src\dirt.rs:724:12
+    |
+722 | impl Rates {
+    | ---------- associated function in this implementation
+723 |     /// One pace everywhere (`mult`, as the single intensity was), the rain keeping up with it as it did.
+724 |     pub fn uniform(mult: f32) -> Self {
+    |            ^^^^^^^
+
+warning: methods `step` and `wash_step` are never used
+   --> crates\plugin\src\dirt.rs:824:12
+    |
+808 | impl UnitDirt {
+    | ------------- methods in this implementation
+...
+824 |     pub fn step(&mut self, dt: f32, speed_mps: f32, weather: Weather, surface: SurfaceKind, mult: f32) {
+    |            ^^^^
+...
+981 |     pub fn wash_step(&mut self, dt: f32) -> bool {
+    |            ^^^^^^^^^
+
+warning: function `is_on` is never used
+   --> crates\plugin\src\float_screen.rs:123:8
+    |
+123 | pub fn is_on() -> bool {
+    |        ^^^^^
+
+warning: function `has_rt_views` is never used
+   --> crates\plugin\src\hires.rs:167:8
+    |
+167 | pub fn has_rt_views(target_tex_raw: usize) -> bool {
+    |        ^^^^^^^^^^^^
+
+warning: function `note_live_gps_frame` is never used
+   --> crates\plugin\src\hires.rs:268:8
+    |
+268 | pub fn note_live_gps_frame(
+    |        ^^^^^^^^^^^^^^^^^^^
+
+warning: function `reset` is never used
+  --> crates\plugin\src\job_transition.rs:67:8
+   |
+67 | pub fn reset() {
+   |        ^^^^^
+
+warning: field `logged_at` is never read
+   --> crates\plugin\src\ray.rs:277:5
+    |
+263 | struct State {
+    |        ----- field in this struct
+...
+277 |     logged_at: Option<Instant>,
+    |     ^^^^^^^^^
+
+warning: `westplay-plugin` (lib) generated 14 warnings (run `cargo fix --lib -p westplay-plugin` to apply 3 suggestions)
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.22s
+   ok em 0 s
+
+== Páginas da cabine e app antigo (Tauri)
+        Info Looking up installed tauri packages to check mismatched versions...
+     Running beforeBuildCommand `npm run build:release`
+
+> westplay-ui@2.5.3 build:release
+> cross-env WESTPLAY_RELEASE=1 npm run build
+
+
+> westplay-ui@2.5.3 build
+> tsc -b && vite build
+
+vite v8.3.4 building client environment for production...
+transforming...
+
+marca/maxdevmod-logo.png referenced in marca/maxdevmod-logo.png didn't resolve at build time, it will remain unchanged to be resolved at runtime
+✓ 479 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/wheel.html                                                       1.08 kB │ gzip:   0.49 kB
+dist/index.html                                                       1.28 kB │ gzip:   0.50 kB
+dist/handset.html                                                     2.15 kB │ gzip:   0.84 kB
+dist/cabin.html                                                       2.36 kB │ gzip:   0.64 kB
+dist/phone.html                                                       2.99 kB │ gzip:   0.91 kB
+dist/assets/roboto-greek-ext-wght-normal-Bgw4czJT.woff2               4.34 kB
+dist/assets/inter-vietnamese-wght-normal-CBcvBZtf.woff2              10.25 kB
+dist/assets/figtree-latin-ext-wght-normal-DCwSJGxG.woff2             10.28 kB
+dist/assets/instrument-sans-latin-ext-wght-normal-B5bTHO_g.woff2     11.14 kB
+dist/assets/inter-greek-ext-wght-normal-DlzME5K_.woff2               11.23 kB
+dist/assets/roboto-vietnamese-wght-normal-_f1XEJpo.woff2             14.34 kB
+dist/assets/roboto-greek-wght-normal-DlT9XTxE.woff2                  17.62 kB
+dist/assets/inter-cyrillic-wght-normal-DqGufNeO.woff2                18.74 kB
+dist/assets/inter-greek-wght-normal-CkhJZR-_.woff2                   18.99 kB
+dist/assets/figtree-latin-wght-normal-D_ZTVpCC.woff2                 20.15 kB
+dist/assets/roboto-symbols-wght-normal-B7iHSfaG.woff2                20.55 kB
+dist/assets/roboto-cyrillic-wght-normal-fOt7epNf.woff2               23.66 kB
+dist/assets/inter-cyrillic-ext-wght-normal-BOeWTOD4.woff2            25.96 kB
+dist/assets/roboto-latin-ext-wght-normal-DYIxWhlt.woff2              29.39 kB
+dist/assets/instrument-sans-latin-wght-normal-BbzFLZTg.woff2         30.09 kB
+dist/assets/roboto-cyrillic-ext-wght-normal-BCp_3N7R.woff2           36.65 kB
+dist/assets/roboto-math-wght-normal-4a3xuzGk.woff2                   41.34 kB
+dist/assets/roboto-latin-wght-normal-ccAYIvAh.woff2                  43.13 kB
+dist/assets/inter-latin-wght-normal-Dx4kXJAl.woff2                   48.25 kB
+dist/assets/inter-latin-ext-wght-normal-DO1Apj_S.woff2               85.06 kB
+dist/assets/maplibre-gl-csp-worker-BF1M-q9C.js                      457.88 kB
+dist/assets/demo-CXJwTt7r.css                                         0.17 kB │ gzip:   0.13 kB
+dist/assets/cabin-DCIuJKHS.css                                        0.72 kB │ gzip:   0.36 kB
+dist/assets/phone-DSWVMark.css                                        2.83 kB │ gzip:   1.01 kB
+dist/assets/roboto-efKHqLgt.css                                       4.45 kB │ gzip:   1.51 kB
+dist/assets/Keyboard-CkMcg6-M.css                                     5.14 kB │ gzip:   1.67 kB
+dist/assets/wheel-JPExoRYf.css                                        8.36 kB │ gzip:   2.52 kB
+dist/assets/BackpackApp-B2h8dfLL.css                                 10.66 kB │ gzip:   2.41 kB
+dist/assets/MapView-DattRsIC.css                                     16.09 kB │ gzip:   3.74 kB
+dist/assets/apple-CMOfLZFQ.css                                       18.53 kB │ gzip:   4.82 kB
+dist/assets/CrvCard-CbtNScJC.css                                     20.27 kB │ gzip:   4.28 kB
+dist/assets/YouTubeApp-PdWDkm-e.css                                  21.42 kB │ gzip:   4.38 kB
+dist/assets/YouTubeMusicApp-CwdovybQ.css                             24.34 kB │ gzip:   4.79 kB
+dist/assets/companion-3h8fPSMM.css                                   26.07 kB │ gzip:   6.77 kB
+dist/assets/SpotifyApp-CX9k_j0u.css                                  31.13 kB │ gzip:   6.28 kB
+dist/assets/liveMap-B2k4QVOw.css                                     69.80 kB │ gzip:  10.10 kB
+dist/assets/CabinApp-Cuy7bt9S.css                                    88.04 kB │ gzip:  17.31 kB
+dist/assets/handset-OvZamng4.css                                    138.56 kB │ gzip:  27.69 kB
+dist/assets/time-Dr0UVz8B.js                                          0.22 kB │ gzip:   0.17 kB
+dist/assets/app-Bb4pvwiO.js                                           0.25 kB │ gzip:   0.21 kB
+dist/assets/cabin-Db8SjUrD.js                                         0.46 kB │ gzip:   0.31 kB
+dist/assets/more-DVKTOEL_.js                                          0.48 kB │ gzip:   0.31 kB
+dist/assets/clickThrough-BEXHMLpP.js                                  0.56 kB │ gzip:   0.34 kB
+dist/assets/image-DUSyeFQY.js                                         0.61 kB │ gzip:   0.31 kB
+dist/assets/modulepreload-polyfill-P2Xu9kJm.js                        0.67 kB │ gzip:   0.38 kB
+dist/assets/rolldown-runtime-hePW80VL.js                              0.71 kB │ gzip:   0.42 kB
+dist/assets/prefs-OxmiIto_.js                                         1.49 kB │ gzip:   0.85 kB
+dist/assets/preload-helper-BLdHbfdN.js                                1.51 kB │ gzip:   0.79 kB
+dist/assets/demo-CZp1Qm5X.js                                          1.93 kB │ gzip:   0.95 kB
+dist/assets/glyphs-BjCVhSYy.js                                        2.07 kB │ gzip:   0.64 kB
+dist/assets/PhoneVolume-CX773Hpx.js                                   3.38 kB │ gzip:   1.73 kB
+dist/assets/Keyboard-CEXjAnsm.js                                      3.52 kB │ gzip:   1.45 kB
+dist/assets/phone-CnVW1Dfq.js                                         5.17 kB │ gzip:   2.05 kB
+dist/assets/preview-DcUh51xN.js                                       8.66 kB │ gzip:   3.61 kB
+dist/assets/CrvCard-B6Rnchhv.js                                      11.99 kB │ gzip:   3.43 kB
+dist/assets/BackpackApp-DTASFQD7.js                                  12.35 kB │ gzip:   3.65 kB
+dist/assets/window-5C5k6Kqk.js                                       12.67 kB │ gzip:   3.02 kB
+dist/assets/MapView-B9d_zqoG.js                                      23.95 kB │ gzip:   8.26 kB
+dist/assets/wheel-DSzvJf0p.js                                        24.64 kB │ gzip:   8.74 kB
+dist/assets/CnhApp-aFkv4RBE.js                                       32.60 kB │ gzip:   9.94 kB
+dist/assets/YouTubeApp-CVj5iffu.js                                   32.68 kB │ gzip:   9.79 kB
+dist/assets/YouTubeMusicApp-CSBeJDRp.js                              41.77 kB │ gzip:  10.92 kB
+dist/assets/SpotifyApp-CtjENoGK.js                                   43.21 kB │ gzip:  10.18 kB
+dist/assets/apple-DCcVNrcW.js                                       103.84 kB │ gzip:  35.09 kB
+dist/assets/CabinApp-DvBd-GgW.js                                    175.64 kB │ gzip:  52.32 kB
+dist/assets/labels-BIJvVPTS.js                                      331.00 kB │ gzip: 105.05 kB
+dist/assets/handset-CP9-vcZe.js                                     425.05 kB │ gzip: 125.10 kB
+dist/assets/companion-CSofE2AX.js                                 1,009.06 kB │ gzip: 285.37 kB
+dist/assets/liveMap-D__E4joi.js                                   1,076.19 kB │ gzip: 292.01 kB
+
+✓ built in 1.00s
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+   Compiling westplay-app v2.5.3 (C:\Users\barce\Documents\MaxDevMod\etapa7\app)
+    Finished `release` profile [optimized + debuginfo] target(s) in 52.37s
+       Built application at: C:\Users\barce\Documents\MaxDevMod\etapa7\target\release\westplay.exe
+   ok em 66 s
+
+== Plugin de novo (garante o novo no lugar)
+warning: unused import: `GetAsyncKeyState`
+  --> crates\plugin\src\character\mod.rs:36:5
+   |
+36 |     GetAsyncKeyState, MAPVK_VSC_TO_VK, MapVirtualKeyW, VIRTUAL_KEY, VK_CONTROL, VK_F8, VK_LCONTROL, VK_LSHIFT,
+   |     ^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `PHONE_HEIGHT`
+  --> crates\plugin\src\handset.rs:17:23
+   |
+17 | use westplay_shared::{PHONE_HEIGHT, PHONE_PAPER, PHONE_PEEKS, PHONE_WIDTH};
+   |                       ^^^^^^^^^^^^
+
+warning: unused import: `GetAsyncKeyState`
+  --> crates\plugin\src\keybinds.rs:23:5
+   |
+23 |     GetAsyncKeyState, VIRTUAL_KEY, VK_CONTROL, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_MENU, VK_RCONTROL, VK_RMENU,
+   |     ^^^^^^^^^^^^^^^^
+
+warning: constant `MAX_BLOCK_CONSTANTS` is never used
+  --> crates\plugin\src\brake_smoke\scene_capture.rs:43:7
+   |
+43 | const MAX_BLOCK_CONSTANTS: u32 = 128;
+   |       ^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `blocked` is never used
+  --> crates\plugin\src\central.rs:32:8
+   |
+32 | pub fn blocked() -> bool {
+   |        ^^^^^^^
+
+warning: function `really_down_vk` is never used
+   --> crates\plugin\src\character\mod.rs:462:15
+    |
+462 | pub(crate) fn really_down_vk(vk: u16) -> bool {
+    |               ^^^^^^^^^^^^^^
+
+warning: constant `WORK_UP` is never used
+   --> crates\plugin\src\character\animation.rs:285:18
+    |
+285 | pub(super) const WORK_UP: f32 = frame(80.0);
+    |                  ^^^^^^^
+
+warning: associated function `uniform` is never used
+   --> crates\plugin\src\dirt.rs:724:12
+    |
+722 | impl Rates {
+    | ---------- associated function in this implementation
+723 |     /// One pace everywhere (`mult`, as the single intensity was), the rain keeping up with it as it did.
+724 |     pub fn uniform(mult: f32) -> Self {
+    |            ^^^^^^^
+
+warning: methods `step` and `wash_step` are never used
+   --> crates\plugin\src\dirt.rs:824:12
+    |
+808 | impl UnitDirt {
+    | ------------- methods in this implementation
+...
+824 |     pub fn step(&mut self, dt: f32, speed_mps: f32, weather: Weather, surface: SurfaceKind, mult: f32) {
+    |            ^^^^
+...
+981 |     pub fn wash_step(&mut self, dt: f32) -> bool {
+    |            ^^^^^^^^^
+
+warning: function `is_on` is never used
+   --> crates\plugin\src\float_screen.rs:123:8
+    |
+123 | pub fn is_on() -> bool {
+    |        ^^^^^
+
+warning: function `has_rt_views` is never used
+   --> crates\plugin\src\hires.rs:167:8
+    |
+167 | pub fn has_rt_views(target_tex_raw: usize) -> bool {
+    |        ^^^^^^^^^^^^
+
+warning: function `note_live_gps_frame` is never used
+   --> crates\plugin\src\hires.rs:268:8
+    |
+268 | pub fn note_live_gps_frame(
+    |        ^^^^^^^^^^^^^^^^^^^
+
+warning: function `reset` is never used
+  --> crates\plugin\src\job_transition.rs:67:8
+   |
+67 | pub fn reset() {
+   |        ^^^^^
+
+warning: field `logged_at` is never read
+   --> crates\plugin\src\ray.rs:277:5
+    |
+263 | struct State {
+    |        ----- field in this struct
+...
+277 |     logged_at: Option<Instant>,
+    |     ^^^^^^^^^
+
+warning: `westplay-plugin` (lib) generated 14 warnings (run `cargo fix --lib -p westplay-plugin` to apply 3 suggestions)
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.24s
+   ok em 0 s
+
+== MaxDevMod Launcher
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.50s
+   ok em 1 s
+
+== Pronto
+westplay.dll                8,2 MB  12/12 08:33
+westplay.exe              120,6 MB  12/12 08:41
+maxdev-launcher.exe       104,5 MB  12/12 08:37
