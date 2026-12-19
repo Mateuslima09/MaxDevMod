@@ -407,6 +407,20 @@ pub const VIRTUAL_MIRRORS_NONE: u32 = 1;
 pub const VIRTUAL_MIRRORS_RIGHT: u32 = 2;
 pub const VIRTUAL_MIRRORS_LEFT: u32 = 3;
 pub const VIRTUAL_MIRRORS_BOTH: u32 = 4;
+/// Added to the choice (`HostBlock::virtual_mirrors`, the bridge left as it is): the virtual mirrors on all the time in
+/// the cab, the one chosen shown (owner 2026-12-19: the camera's option, off by default, as they cost frames: drawn,
+/// hidden or not); without it they're on only while reversing, for the reversing camera.
+pub const VIRTUAL_MIRRORS_ALWAYS: u32 = 0x100;
+
+/// The choice in `HostBlock::virtual_mirrors` (`VIRTUAL_MIRRORS_NONE`…), [`VIRTUAL_MIRRORS_ALWAYS`] left out.
+pub fn virtual_mirrors_choice(value: u32) -> u32 {
+    value & 0xff
+}
+
+/// Whether `HostBlock::virtual_mirrors` asks for the virtual mirrors on all the time in the cab.
+pub fn virtual_mirrors_always(value: u32) -> bool {
+    value & VIRTUAL_MIRRORS_ALWAYS != 0
+}
 
 /// Snapshot of the game state the UI needs. Plain data, published once per game frame.
 #[repr(C)]

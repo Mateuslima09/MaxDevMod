@@ -1051,7 +1051,10 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
             let character = config.settings.get().character;
             host.character_sensitivity.store(character.sensitivity.get(), Ordering::Release);
             host.character_enabled.store(u32::from(character.enabled), Ordering::Release);
-            host.character_key.store(character.key.get(), Ordering::Release);
+            host.character_key.store(
+                westplay_shared::pack_character_keys(character.key.get(), character.camera_key.get()),
+                Ordering::Release,
+            );
             host.character_person.store(character.person.get() + 1, Ordering::Release);
             host.character_hints.store(if character.hints.0 { 1 } else { 2 }, Ordering::Release);
             host.character_hints_key.store(character.hints_key.get(), Ordering::Release);
@@ -1061,7 +1064,9 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
             host.manual_refuel.store(switch(character.refuel), Ordering::Release);
             host.pay_attendant.store(switch(character.pay_attendant), Ordering::Release);
             host.cab_seats.store(character.cab_seats().pack(), Ordering::Release);
-            host.virtual_mirrors.store(config.settings.get().virtual_mirrors.bridge_value(), Ordering::Release);
+            let mirrors = config.settings.get();
+            let always = if mirrors.virtual_mirrors_always { westplay_shared::VIRTUAL_MIRRORS_ALWAYS } else { 0 };
+            host.virtual_mirrors.store(mirrors.virtual_mirrors.bridge_value() | always, Ordering::Release);
             cursor::set_size(config.settings.get().cursor_size.factor());
             let screen = config.settings.get().screen;
             let res_code = match screen.resolution {
@@ -2206,6 +2211,16 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                         config.settings.set(settings.clone());
                         (config.on_settings)(&settings);
                         log!("[handset] the virtual mirrors shown: {which:?}");
+                    }
+                }
+                // The virtual mirrors on all the time, or only while reversing (the reversing camera's option).
+                Some(PageMessage::VirtualMirrorsAlways { on }) => {
+                    let mut settings = config.settings.get();
+                    if settings.virtual_mirrors_always != on {
+                        settings.virtual_mirrors_always = on;
+                        config.settings.set(settings.clone());
+                        (config.on_settings)(&settings);
+                        log!("[handset] the virtual mirrors on {}", if on { "all the time" } else { "only reversing" });
                     }
                 }
                 Some(PageMessage::CharacterPerson { person }) => {
@@ -3733,8 +3748,13 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
 /// by updating `Documents\MaxDevMod\ets2\mangueira-ar.txt` (and `ats` if present), which the
 /// D3D11 plugin hot-reloads every ~150 ms.
 fn apply_air_hose_action(action: &str, value: Option<f64>) {
-    let Some(home) = std::env::var_os("USERPROFILE") else { return };
-    let root = PathBuf::from(home).join("Documents").join("MaxDevMod");
+    // The real Documents folder (OneDrive moves it), the one the plugin reads (`log::documents_dir`).
+    let Some(documents) = westplay_setup::places::documents()
+        .or_else(|| std::env::var_os("USERPROFILE").map(|home| PathBuf::from(home).join("Documents")))
+    else {
+        return;
+    };
+    let root = documents.join("MaxDevMod");
     let mut dirs = Vec::new();
     for sub in ["ets2", "ats"] {
         let d = root.join(sub);
@@ -3748,7 +3768,7 @@ fn apply_air_hose_action(action: &str, value: Option<f64>) {
         dirs.push(ets2);
     }
 
-    let mut on = true;
+    let mut on = false;
     let mut show_hud = true;
     let mut base = [0.34f32, -0.44, -0.52];
     let mut gun = [0.18f32, -0.34, -0.50];
@@ -4179,6 +4199,7 @@ mod tests {
                 "manualRefuel": true,
                 "payAttendant": true,
                 "virtualMirrors": "right",
+                "virtualMirrorsAlways": false,
                 "suspensionAutoReset": true,
                 "suspensionLowFront": "normal",
                 "suspensionDamping": "normal",

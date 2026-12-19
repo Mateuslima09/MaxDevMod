@@ -24,16 +24,15 @@ use windows::Win32::Graphics::Direct3D::{D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST, ID
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_BIND_CONSTANT_BUFFER, D3D11_BIND_DEPTH_STENCIL, D3D11_BIND_SHADER_RESOURCE, D3D11_BIND_VERTEX_BUFFER,
     D3D11_BLEND_DESC, D3D11_BUFFER_DESC, D3D11_CLEAR_DEPTH, D3D11_COLOR_WRITE_ENABLE_ALL,
-    D3D11_COMPARISON_LESS_EQUAL, D3D11_CPU_ACCESS_WRITE, D3D11_CREATE_DEVICE_SINGLETHREADED, D3D11_CULL_NONE,
+    D3D11_COMPARISON_LESS_EQUAL, D3D11_CPU_ACCESS_WRITE, D3D11_CULL_NONE,
     D3D11_DEPTH_STENCIL_DESC, D3D11_DEPTH_WRITE_MASK_ALL, D3D11_FILL_SOLID, D3D11_INPUT_ELEMENT_DESC,
     D3D11_INPUT_PER_VERTEX_DATA, D3D11_MAP_WRITE_DISCARD, D3D11_MAPPED_SUBRESOURCE, D3D11_RASTERIZER_DESC,
-    D3D11_RENDER_TARGET_BLEND_DESC, D3D11_SDK_VERSION, D3D11_SHADER_RESOURCE_VIEW_DESC,
+    D3D11_RENDER_TARGET_BLEND_DESC, D3D11_SHADER_RESOURCE_VIEW_DESC,
     D3D11_SHADER_RESOURCE_VIEW_DESC_0, D3D11_SUBRESOURCE_DATA, D3D11_TEX2D_SRV, D3D11_TEXTURE2D_DESC,
     D3D11_USAGE_DEFAULT, D3D11_USAGE_DYNAMIC, D3D11_USAGE_IMMUTABLE, D3D11_VIEWPORT, ID3D11BlendState, ID3D11Buffer,
-    ID3D11DepthStencilState, ID3D11DepthStencilView, ID3D11Device, ID3D11Device1, ID3D11DeviceContext,
+    ID3D11DepthStencilState, ID3D11DepthStencilView, ID3D11Device, ID3D11DeviceContext,
     ID3D11DeviceContext1, ID3D11InputLayout, ID3D11PixelShader, ID3D11RasterizerState, ID3D11RenderTargetView,
-    ID3D11ShaderResourceView, ID3D11Texture2D, ID3D11VertexShader, ID3DDeviceContextState,
-};
+    ID3D11ShaderResourceView, ID3D11Texture2D, ID3D11VertexShader, };
 use windows::Win32::Graphics::Direct3D::D3D_SRV_DIMENSION_TEXTURE2D;
 use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_FORMAT, DXGI_FORMAT_B8G8R8A8_TYPELESS, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_B8G8R8A8_UNORM_SRGB,
@@ -44,7 +43,7 @@ use windows::Win32::Graphics::Dxgi::Common::{
 };
 use windows::Win32::Graphics::Dxgi::IDXGISwapChain;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_RBUTTON};
-use windows::core::{Interface, PCSTR, s};
+use windows::core::{PCSTR, s};
 
 use crate::dirt_render::{M4, invert_m4};
 use crate::log;
@@ -745,7 +744,6 @@ fn make_torch_proj(aspect: f32) -> M4 {
 
 struct FlashlightRenderer {
     device: ID3D11Device,
-    ctx_state: Option<ID3DDeviceContextState>,
     light_vs: ID3D11VertexShader,
     light_ps: ID3D11PixelShader,
     light_cb: ID3D11Buffer,
@@ -907,26 +905,11 @@ impl FlashlightRenderer {
                 )
                 .map_err(|e| format!("Raster: {e}"))?;
 
-            let ctx_state = device.cast::<ID3D11Device1>().ok().and_then(|d1| {
-                let fl = [device.GetFeatureLevel()];
-                let mut st = None;
-                d1.CreateDeviceContextState(
-                    D3D11_CREATE_DEVICE_SINGLETHREADED.0,
-                    &fl,
-                    D3D11_SDK_VERSION,
-                    &ID3D11Device::IID,
-                    None,
-                    Some(&mut st),
-                )
-                .ok()?;
-                st
-            });
 
             let now = Instant::now();
             log!("flashlight: D3D11 deferred spotlight & sculpted 3D torch ready ({torch_vert_count} verts)");
             Ok(Self {
                 device: device.clone(),
-                ctx_state,
                 light_vs: light_vs.ok_or("null LightVS")?,
                 light_ps: light_ps.ok_or("null LightPS")?,
                 light_cb,
@@ -1475,6 +1458,7 @@ pub unsafe fn render_torch_on_present(swapchain: &IDXGISwapChain, frame: &Flashl
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows::Win32::Graphics::Direct3D11::D3D11_SDK_VERSION;
     use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_WARP;
     use windows::Win32::Graphics::Direct3D11::{
         D3D11_BIND_RENDER_TARGET, D3D11_CPU_ACCESS_READ, D3D11_MAP_READ, D3D11_USAGE_STAGING, D3D11CreateDevice,

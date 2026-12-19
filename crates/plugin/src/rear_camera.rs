@@ -24,9 +24,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
 
 use windows::Win32::Graphics::Direct3D11::{
-    D3D11_MAP_WRITE_NO_OVERWRITE, D3D11_MAPPED_SUBRESOURCE, ID3D11Buffer, ID3D11DeviceContext,
+    D3D11_MAP_WRITE_NO_OVERWRITE, D3D11_MAPPED_SUBRESOURCE,
 };
-use windows::core::Interface;
 
 use crate::log;
 
@@ -982,15 +981,15 @@ unsafe fn side_vote(
         return;
     }
     // SAFETY: the game's live context and buffer; the block is within the bound range (12 constants of it), only read.
+    // Straight to `d3d11.dll`'s Map/Unmap: through a proxy's wrapper (SnowyMoon) these 64 reads a frame cost ~5.7 ms
+    // of CPU in the cab and held the GPU at ~50% (owner + profiler, 2026-12-19: `rear=5.7`, 100% once out of the cab).
     unsafe {
-        let Some(context) = ID3D11DeviceContext::from_raw_borrowed(&context) else { return };
-        let Some(buffer) = ID3D11Buffer::from_raw_borrowed(&raw) else { return };
         let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
-        if context.Map(buffer, 0, D3D11_MAP_WRITE_NO_OVERWRITE, 0, Some(&mut mapped)).is_ok() {
+        if crate::d3d::call_real_map(context, raw, 0, D3D11_MAP_WRITE_NO_OVERWRITE, 0, &mut mapped).is_ok() {
             let block = (mapped.pData as *const f32).add(first as usize * 4);
             let mut numbers = [0f32; 48];
             std::ptr::copy_nonoverlapping(block, numbers.as_mut_ptr(), 48);
-            context.Unmap(buffer, 0);
+            crate::d3d::call_real_unmap(context, raw, 0);
             side_tally(texture, &numbers);
         }
     }
@@ -1000,6 +999,11 @@ unsafe fn side_vote(
 ///
 /// # Safety
 /// The game's live context and arguments: `count` buffers, and as many firsts and counts if not null.
+/// Fast lock-free check for `mirror_camera_probe::vs_cb1` so we skip `guarded()` outside mirror passes.
+pub fn wants_vs_cb1() -> bool {
+    (crate::mirror::drawing_ours() && ON.load(Ordering::Relaxed)) || crate::mirror::main_pass() != 0
+}
+
 pub unsafe fn on_vs_constant_buffers1(
     context: *mut c_void,
     start: u32,
@@ -1032,10 +1036,9 @@ pub unsafe fn on_vs_constant_buffers1(
     }
     // SAFETY: the game's live context and buffer; the block is within the bound range (12 constants of it).
     let outcome = unsafe {
-        let Some(context) = ID3D11DeviceContext::from_raw_borrowed(&context) else { return };
-        let Some(buffer) = ID3D11Buffer::from_raw_borrowed(&raw) else { return };
+        // `d3d11.dll`'s own Map/Unmap, not a proxy's wrapper (see `side_vote`).
         let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
-        match context.Map(buffer, 0, D3D11_MAP_WRITE_NO_OVERWRITE, 0, Some(&mut mapped)) {
+        match crate::d3d::call_real_map(context, raw, 0, D3D11_MAP_WRITE_NO_OVERWRITE, 0, &mut mapped).ok() {
             Ok(()) => {
                 let block = (mapped.pData as *mut f32).add(first as usize * 4);
                 let mut numbers = [0f32; 48];
@@ -1070,7 +1073,7 @@ pub unsafe fn on_vs_constant_buffers1(
                         seen
                     )
                 });
-                context.Unmap(buffer, 0);
+                crate::d3d::call_real_unmap(context, raw, 0);
                 if moved { 0 } else { 1 }
             }
             Err(e) => {

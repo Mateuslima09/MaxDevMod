@@ -16,7 +16,8 @@ use serde::{Deserialize, Deserializer, Serialize};
 use westplay_shared::dirt_rates;
 use westplay_shared::pad::PadButton;
 use westplay_shared::{
-    CHARACTER_KEY, CHARACTER_PEOPLE, CHARACTER_PERSON, CHARACTER_SENSITIVITY, KEYBIND_COUNT, Keybind, keybind_value,
+    CHARACTER_CAMERA_KEY, CHARACTER_KEY, CHARACTER_PEOPLE, CHARACTER_PERSON, CHARACTER_SENSITIVITY, KEYBIND_COUNT,
+    Keybind, keybind_value,
 };
 
 /// Version of the settings file format. Bump it, and teach [`migrate`] the step, when a setting's meaning
@@ -47,6 +48,10 @@ pub struct Settings {
     /// Which of the game's virtual mirrors show (the phone's Settings, owner 2026-11-18).
     #[serde(deserialize_with = "lenient")]
     pub virtual_mirrors: VirtualMirrors,
+    /// The virtual mirrors on all the time in the cab (the reversing camera's option, owner 2026-12-19): off at first,
+    /// as they cost frames on all the time (drawn, hidden or not); off, they're on only while reversing.
+    #[serde(deserialize_with = "lenient")]
+    pub virtual_mirrors_always: bool,
     /// Whether the game sets the suspension back by itself (the phone's Suspensão app, owner 2026-11-18): on, as
     /// the game has it, until the player turns it off. Kept in the games' own options with them closed.
     #[serde(deserialize_with = "lenient")]
@@ -631,6 +636,9 @@ pub struct CharacterSettings {
     pub sensitivity: CharacterSensitivity,
     #[serde(deserialize_with = "lenient")]
     pub key: CharacterKey,
+    /// The key switching 1st and 3rd person camera while walking (owner 2026-12-19): V by default.
+    #[serde(deserialize_with = "lenient")]
+    pub camera_key: CharacterCameraKey,
     #[serde(deserialize_with = "lenient")]
     pub person: CharacterPerson,
     /// The key hints bar over the game (shown at first), and the key showing and hiding it there (none at first).
@@ -763,6 +771,7 @@ impl Default for CharacterSettings {
             enabled: true,
             sensitivity: CharacterSensitivity::default(),
             key: CharacterKey::default(),
+            camera_key: CharacterCameraKey::default(),
             person: CharacterPerson::default(),
             hints: Shown::default(),
             hints_key: HintsKey::default(),
@@ -861,6 +870,39 @@ impl From<CharacterKey> for u32 {
 impl Default for CharacterKey {
     fn default() -> Self {
         Self(CHARACTER_KEY)
+    }
+}
+
+/// The key switching 1st and 3rd person camera on foot: a Windows virtual-key code (1 to 254), V if none or another.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "f64", into = "u32")]
+pub struct CharacterCameraKey(u32);
+
+impl CharacterCameraKey {
+    pub fn new(code: f64) -> Self {
+        if code.is_finite() && (1.0..=254.0).contains(&code) { Self(code as u32) } else { Self::default() }
+    }
+
+    pub fn get(self) -> u32 {
+        self.0
+    }
+}
+
+impl From<f64> for CharacterCameraKey {
+    fn from(value: f64) -> Self {
+        Self::new(value)
+    }
+}
+
+impl From<CharacterCameraKey> for u32 {
+    fn from(key: CharacterCameraKey) -> Self {
+        key.0
+    }
+}
+
+impl Default for CharacterCameraKey {
+    fn default() -> Self {
+        Self(CHARACTER_CAMERA_KEY)
     }
 }
 
@@ -1233,10 +1275,12 @@ pub struct HintsItems {
     pub backpack: Shown,
     #[serde(deserialize_with = "lenient")]
     pub hide_bar: Shown,
+    #[serde(deserialize_with = "lenient")]
+    pub camera: Shown,
 }
 
 impl HintsItems {
-    /// Packs the 6 HUD item switches into `HostBlock::hints_mask` (bit 31 = configured).
+    /// Packs the 7 HUD item switches into `HostBlock::hints_mask` (bit 31 = configured).
     pub fn mask(&self) -> u32 {
         (1u32 << 31)
             | u32::from(self.get_out.0)
@@ -1245,6 +1289,7 @@ impl HintsItems {
             | (u32::from(self.character.0) << 3)
             | (u32::from(self.backpack.0) << 4)
             | (u32::from(self.hide_bar.0) << 5)
+            | (u32::from(self.camera.0) << 6)
     }
 }
 
@@ -1521,6 +1566,7 @@ mod tests {
                 enabled: true,
                 sensitivity: CharacterSensitivity::new(70.0),
                 key: CharacterKey::new(0x75 as f64),
+                camera_key: CharacterCameraKey::new(0x43 as f64),
                 person: CharacterPerson::new(9.0),
                 hints: Shown(false),
                 hints_key: HintsKey::new(0x79 as f64),

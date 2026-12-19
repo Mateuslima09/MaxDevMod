@@ -213,6 +213,15 @@ document.addEventListener("click", async (ev) => {
     delete estado.cfgEdit.keybinds[alvo.dataset.atalho].pad;
     estado.cfgAviso = null;
     desenhar();
+  } else if (alvo.dataset.acao === "pluginNoJogo") {
+    const ativo = alvo.dataset.valor === "sim";
+    estado.pluginAviso = null;
+    try {
+      estado.situacao = await chamar("alternar_plugin_jogo", { ativo });
+    } catch (e) {
+      estado.pluginAviso = String(e);
+    }
+    desenhar();
   } else if (alvo.dataset.acao === "modo") {
     estado.cfgEdit.interaction.mode = alvo.dataset.valor;
     estado.cfgAviso = null;

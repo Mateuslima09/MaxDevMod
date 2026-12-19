@@ -159,8 +159,8 @@ pub struct HostBlock {
     pub character_enabled: AtomicU32,
     /// The mouse's speed while walking, in percent ([`crate::CHARACTER_SENSITIVITY`]); 0 until the app has set it.
     pub character_sensitivity: AtomicU32,
-    /// The key getting out of the truck and back in (a Windows virtual-key code); 0 until the app has set it
-    /// (F8 then).
+    /// The Modo Personagem's keys packed via [`crate::pack_character_keys`]: bits 0..8 = walk key (0 -> F8),
+    /// bits 8..16 = on-foot camera switch key (0 -> V).
     pub character_key: AtomicU32,
     /// The person walking: one more than its place in [`crate::CHARACTER_PEOPLE`]; 0 until the app has set it.
     pub character_person: AtomicU32,
@@ -296,7 +296,8 @@ pub struct HostBlock {
     /// Keybind for `Keybind::Backpack` (owner 2026-12-08).
     pub backpack_key: AtomicU32,
     /// Per-item visibility bitmask for the bottom key-hints HUD bar (owner 2026-12-08):
-    /// bit 31 = configured, bit 0 = GetOut, bit 1 = Screen, bit 2 = Phone, bit 3 = Character, bit 4 = Backpack, bit 5 = HideBar.
+    /// bit 31 = configured, bit 0 = GetOut, bit 1 = Screen, bit 2 = Phone, bit 3 = Character, bit 4 = Backpack,
+    /// bit 5 = HideBar, bit 6 = Camera.
     pub hints_mask: AtomicU32,
     /// Weigh-station / Police inspection system (owner 2026-12-08): 1 = on, 2 = off, 0 = default on.
     pub police_inspection: AtomicU32,

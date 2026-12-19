@@ -43,10 +43,10 @@ const LEANING_OUT_X: f32 = 1.22;
 use renderer::{DRAWING, Drawing, FAILURES, ParticleConstants, classify_depth_mode, depth_mode_name};
 use scene_capture::{
     ACTIVE, ACTIVE_GBUFFER_DSV, BOXES_SNAPSHOT, CAM_AT_GBUFFER, DIAG_START, FRAME_CAM_IMP, FRAME_VIEW_ROT,
-    GBUFFER_CAM_FROZEN, GBUFFER_POSES_REFRESHED, LAST_CAMERA, LAST_PHASE_DT, MAIN_GBUFFER_DSV_RAW, PENDING_DEPTH_COPY,
-    POSES_SNAPSHOT, PRESENTS, READS, SAVED_ALBEDO, SAVED_DEPTH, SAVED_GBUF_NORMAL, SAVED_GBUF_SPEC, SPEED_MPS,
-    SavedAlbedo, VEHICLE_VOTES, WHEELS_SNAPSHOT, WORLD_VOTES, clear_unit_mvs, deactivate, take_camera, take_unit_mvs,
-    update_vehicle_axes,
+    GBUFFER_CAM_FROZEN, GBUFFER_POSES_REFRESHED, LAST_CAMERA, LAST_PHASE_DT, MAIN_GBUFFER_DSV_RAW, NEEDS_VS_CB,
+    PENDING_DEPTH_COPY, POSES_SNAPSHOT, PRESENTS, READS, SAVED_ALBEDO, SAVED_DEPTH, SAVED_GBUF_NORMAL,
+    SAVED_GBUF_SPEC, SPEED_MPS, SavedAlbedo, VEHICLE_VOTES, WHEELS_SNAPSHOT, WORLD_VOTES, clear_unit_mvs, deactivate,
+    take_camera, take_unit_mvs, update_vehicle_axes,
 };
 use sim::{MAX_PARTICLES, SIM, collect_vehicles, project_particles};
 
@@ -188,6 +188,7 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
         && !leaning_out
         && (cab_drawn_now || cam_now.is_some_and(|c| camera_inside_cab(c, &truck)));
     if cab_view && !(dirt_active && DIRT_FROM_CAB) {
+        NEEDS_VS_CB.store(false, Ordering::Relaxed);
         drop(sim);
         if cab_light_on {
             // SAFETY: the game's live swap chain, on its render thread inside Present (this function's contract).
@@ -201,6 +202,7 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
         crate::dirt_render::end_frame();
         return;
     }
+    NEEDS_VS_CB.store(still_active, Ordering::Relaxed);
 
     let Some(pick) = take_camera(presents) else {
         drop(sim);

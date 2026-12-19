@@ -29,17 +29,14 @@ use windows::Win32::Graphics::Direct3D11::{
     D3D11_BIND_CONSTANT_BUFFER, D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_BLEND_DESC,
     D3D11_BLEND_INV_SRC_ALPHA, D3D11_BLEND_ONE, D3D11_BLEND_OP_ADD, D3D11_BLEND_SRC_ALPHA, D3D11_BOX,
     D3D11_BUFFER_DESC, D3D11_COLOR_WRITE_ENABLE_ALL, D3D11_COMPARISON_EQUAL, D3D11_COMPARISON_GREATER,
-    D3D11_COMPARISON_GREATER_EQUAL, D3D11_COMPARISON_LESS, D3D11_COMPARISON_LESS_EQUAL, D3D11_CREATE_DEVICE_SINGLETHREADED,
-    D3D11_CULL_NONE, D3D11_DEPTH_STENCIL_DESC, D3D11_DEPTH_WRITE_MASK_ZERO, D3D11_FILL_SOLID,
+    D3D11_COMPARISON_GREATER_EQUAL, D3D11_COMPARISON_LESS, D3D11_COMPARISON_LESS_EQUAL, D3D11_CULL_NONE, D3D11_DEPTH_STENCIL_DESC, D3D11_DEPTH_WRITE_MASK_ZERO, D3D11_FILL_SOLID,
     D3D11_CPU_ACCESS_READ, D3D11_FILTER_MIN_MAG_MIP_LINEAR, D3D11_MAP_FLAG_DO_NOT_WAIT, D3D11_MAP_READ,
     D3D11_MAP_WRITE_DISCARD, D3D11_USAGE_STAGING, D3D11_MAPPED_SUBRESOURCE, D3D11_RASTERIZER_DESC,
-    D3D11_RENDER_TARGET_BLEND_DESC, D3D11_SAMPLER_DESC, D3D11_SDK_VERSION, D3D11_TEXTURE_ADDRESS_CLAMP,
+    D3D11_RENDER_TARGET_BLEND_DESC, D3D11_SAMPLER_DESC, D3D11_TEXTURE_ADDRESS_CLAMP,
     D3D11_TEXTURE2D_DESC, D3D11_TEXTURE3D_DESC, D3D11_USAGE_DEFAULT, D3D11_USAGE_DYNAMIC, D3D11_VIEWPORT,
-    ID3D11BlendState, ID3D11Buffer, ID3D11DepthStencilState, ID3D11DepthStencilView, ID3D11Device, ID3D11Device1,
-    ID3D11DeviceContext, ID3D11DeviceContext1, ID3D11PixelShader, ID3D11RasterizerState, ID3D11RenderTargetView,
+    ID3D11BlendState, ID3D11Buffer, ID3D11DepthStencilState, ID3D11DepthStencilView, ID3D11Device, ID3D11DeviceContext, ID3D11DeviceContext1, ID3D11PixelShader, ID3D11RasterizerState, ID3D11RenderTargetView,
     ID3D11SamplerState, ID3D11ShaderResourceView, ID3D11Texture2D, ID3D11Texture3D, ID3D11VertexShader,
-    ID3DDeviceContextState,
-};
+    };
 use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_FORMAT_R8G8_UNORM, DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R32G32B32A32_FLOAT, DXGI_SAMPLE_DESC,
 };
@@ -415,7 +412,6 @@ struct Renderer {
     dirt_tex_srv: ID3D11ShaderResourceView,
     wrap_sampler: ID3D11SamplerState,
     wash_versions: [u64; MAX_UNITS],
-    ctx_state: Option<ID3DDeviceContextState>,
     // Ground colour read-back: a row of `GROUND_SAMPLES` pixels, copied to a ring of staging textures and read a
     // couple of reads later (never waiting for the GPU).
     ground_ps: ID3D11PixelShader,
@@ -2506,21 +2502,7 @@ impl Renderer {
             device.CreateSamplerState(&wrap_desc, Some(&mut wrap_sampler)).map_err(|e| format!("WrapSamp: {e}"))?;
             let wrap_sampler = wrap_sampler.ok_or("WrapSamp null")?;
 
-            let flags = if device.GetCreationFlags() & D3D11_CREATE_DEVICE_SINGLETHREADED.0 != 0 { 1 } else { 0 };
-            let ctx_state = device.cast::<ID3D11Device1>().ok().and_then(|d1| {
-                let mut state = None;
-                let levels = [device.GetFeatureLevel()];
-                let _ = d1.CreateDeviceContextState(
-                    flags,
-                    &levels,
-                    D3D11_SDK_VERSION,
-                    &ID3D11Device::IID,
-                    None,
-                    Some(&mut state),
-                );
-                state
-            });
-            log!("dirt_render: per-piece D3D11 pipeline ready (ctx_state={})", ctx_state.is_some());
+            log!("dirt_render: per-piece D3D11 pipeline ready");
 
             Ok(Self {
                 device: device.clone(),
@@ -2544,7 +2526,6 @@ impl Renderer {
                 dirt_tex_srv,
                 wrap_sampler,
                 wash_versions: [0; MAX_UNITS],
-                ctx_state,
                 ground_ps,
                 ground_tex,
                 ground_rtv,
@@ -2621,7 +2602,7 @@ impl Renderer {
 /// # Safety
 /// Must be called on the game's immediate render thread with a live `ID3D11DeviceContext`.
 pub unsafe fn begin_gbuffer_pass(context: &ID3D11DeviceContext, width: u32, height: u32) {
-    if !crate::dirt::has_visible_surface_fx() {
+    if !crate::dirt::has_visible_surface_fx() || !crate::brake_smoke::scene_capture::needs_vs_cb() {
         PASS_READY.store(false, Ordering::Release);
         return;
     }
@@ -2762,6 +2743,12 @@ unsafe fn tag_current_draw_inner(context_raw: *mut c_void, draw_fn: impl FnOnce(
         if context.GetType() != windows::Win32::Graphics::Direct3D11::D3D11_DEVICE_CONTEXT_IMMEDIATE {
             return None;
         }
+        // Every state read and write below goes straight to `d3d11.dll` (`d3d::real_ctx`), never half through a proxy's
+        // wrapped vtable (SnowyMoon): see that module for the crash the mix caused.
+        use crate::d3d::real_ctx;
+        if !real_ctx::ready() {
+            return None;
+        }
         // Not matched by geometry: tagged still when drawn with a truck body material, in view space (the composite
         // finds the unit). Identity "piece" transform: the tag keeps the view position.
         let mut material_wheel = false;
@@ -2771,8 +2758,7 @@ unsafe fn tag_current_draw_inner(context_raw: *mut c_void, draw_fn: impl FnOnce(
                 if !crate::dirt_probe::has_learned_materials() {
                     return Some(K::MatRefused);
                 }
-                let mut ps: Option<ID3D11PixelShader> = None;
-                context.PSGetShader(&mut ps, None, None);
+                let ps: Option<ID3D11PixelShader> = real_ctx::ps_get_shader(context_raw);
                 let raw = ps.as_ref().map_or(0, |p| p.as_raw() as usize);
                 let Some(wheel) = crate::dirt_probe::vehicle_material(raw) else { return Some(K::MatRefused) };
                 let Some(inv_proj) = *LAST_INV_PROJ.lock().unwrap_or_else(|e| e.into_inner()) else { return Some(K::NoProjection) };
@@ -2788,7 +2774,7 @@ unsafe fn tag_current_draw_inner(context_raw: *mut c_void, draw_fn: impl FnOnce(
         // Read the game's active viewport to match SV_Position -> NDC mapping identically.
         let mut vp_count = 1u32;
         let mut vp = D3D11_VIEWPORT::default();
-        context.RSGetViewports(&mut vp_count, Some(&mut vp));
+        real_ctx::rs_get_viewports(context_raw, &mut vp_count, &mut vp);
         if vp_count == 0 || vp.Width < 1.0 || vp.Height < 1.0 {
             return Some(K::BadViewport);
         }
@@ -2796,13 +2782,11 @@ unsafe fn tag_current_draw_inner(context_raw: *mut c_void, draw_fn: impl FnOnce(
         // Save the minimal game pipeline state we touch.
         let mut prev_rtvs: [Option<ID3D11RenderTargetView>; 8] = Default::default();
         let mut prev_dsv: Option<ID3D11DepthStencilView> = None;
-        context.OMGetRenderTargets(Some(&mut prev_rtvs), Some(&mut prev_dsv));
+        real_ctx::om_get_render_targets(context_raw, &mut prev_rtvs, &mut prev_dsv);
         if prev_dsv.is_none() {
             return Some(K::NoDepthBuffer);
         }
-        let mut prev_ds: Option<ID3D11DepthStencilState> = None;
-        let mut prev_stencil_ref = 0u32;
-        context.OMGetDepthStencilState(Some(&mut prev_ds), Some(&mut prev_stencil_ref));
+        let (prev_ds, prev_stencil_ref) = real_ctx::om_get_depth_stencil_state(context_raw);
         // Only skip draws that disable depth testing (UI/HUD/sky).
         // Because our tag pass uses `DepthFunc = EQUAL` (`depth_eq_ro`), true translucent draws that never wrote
         // depth (glass, dust particles, smoke) automatically fail hardware `EQUAL` (0 pixels tagged!).
@@ -2816,19 +2800,15 @@ unsafe fn tag_current_draw_inner(context_raw: *mut c_void, draw_fn: impl FnOnce(
             game_ds = Some(ds_desc);
         }
 
-        let mut prev_bs: Option<ID3D11BlendState> = None;
-        let mut prev_bf = [0.0f32; 4];
-        let mut prev_mask = 0xFFFF_FFFFu32;
-        context.OMGetBlendState(Some(&mut prev_bs), Some(&mut prev_bf), Some(&mut prev_mask));
+        let (prev_bs, prev_bf, prev_mask): (Option<ID3D11BlendState>, [f32; 4], u32) =
+            real_ctx::om_get_blend_state(context_raw);
 
-        let mut prev_ps: Option<ID3D11PixelShader> = None;
-        context.PSGetShader(&mut prev_ps, None, None);
+        let prev_ps: Option<ID3D11PixelShader> = real_ctx::ps_get_shader(context_raw);
         if !by_material {
             // Only geometry-matched draws teach the probe which materials are the truck's.
             crate::dirt_probe::on_vehicle_draw(context, prev_ps.as_ref(), usize::from(piece.unit_idx), piece.is_wheel, &prev_rtvs);
         }
-        let mut prev_cb0: [Option<ID3D11Buffer>; 1] = [None];
-        context.PSGetConstantBuffers(0, Some(&mut prev_cb0));
+        let prev_cb0: Option<ID3D11Buffer> = real_ctx::ps_get_constant_buffer0(context_raw);
 
         // Upload piece-local inverse transform (meta.x = 1..5 for body, 11..15 for wheel/tire).
         let tag_data = TagConstants {
@@ -2846,11 +2826,20 @@ unsafe fn tag_current_draw_inner(context_raw: *mut c_void, draw_fn: impl FnOnce(
             ],
         };
         let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
-        if context.Map(&r.tag_cb, 0, D3D11_MAP_WRITE_DISCARD, 0, Some(&mut mapped)).is_err() {
+        if crate::d3d::call_real_map(
+            context_raw,
+            r.tag_cb.as_raw(),
+            0,
+            D3D11_MAP_WRITE_DISCARD,
+            0,
+            &mut mapped,
+        )
+        .is_err()
+        {
             return Some(K::MapFailed);
         }
         std::ptr::copy_nonoverlapping(&tag_data, mapped.pData as *mut TagConstants, 1);
-        context.Unmap(&r.tag_cb, 0);
+        crate::d3d::call_real_unmap(context_raw, r.tag_cb.as_raw(), 0);
 
         IN_DRAW.store(true, Ordering::Release);
         let (pos_rtv, depth_rtv, own_dsv) = if by_material {
@@ -2879,8 +2868,12 @@ unsafe fn tag_current_draw_inner(context_raw: *mut c_void, draw_fn: impl FnOnce(
         // the body over them, changing as the camera turned) and EQUAL left holes; neither happens with its own.
         let own_depth = dir == 1;
         let tag_dsv = if own_depth { Some(own_dsv.clone()) } else { prev_dsv.clone() };
-        context.OMSetRenderTargets(Some(&[Some(pos_rtv.clone()), Some(depth_rtv.clone())]), tag_dsv.as_ref());
-        let prev_rs: Option<ID3D11RasterizerState> = context.RSGetState().ok();
+        let tag_rtv_ptrs = [pos_rtv.as_raw(), depth_rtv.as_raw()];
+        let tag_dsv_ptr = tag_dsv.as_ref().map_or(std::ptr::null_mut(), |d| d.as_raw());
+        // Call `d3d11.dll`'s real `OMSetRenderTargets` directly so proxy wrappers (SnowyMoon) never see this temporary
+        // mid-G-buffer target switch and never lose track of the main G-buffer / skybox pass.
+        crate::d3d::call_real_om_set_render_targets(context_raw, 2, tag_rtv_ptrs.as_ptr(), tag_dsv_ptr);
+        let prev_rs: Option<ID3D11RasterizerState> = real_ctx::rs_get_state(context_raw);
         let tag_rs = if dir == -1 { biased_raster(&r.device, prev_rs.as_ref(), dir) } else { None };
         if crate::dirt_trace::enabled() && !by_material {
             let mut rs_desc = D3D11_RASTERIZER_DESC::default();
@@ -2908,13 +2901,13 @@ unsafe fn tag_current_draw_inner(context_raw: *mut c_void, draw_fn: impl FnOnce(
             -1 => &r.depth_le_ro,
             _ => &r.depth_eq_ro,
         };
-        context.OMSetDepthStencilState(tag_ds, prev_stencil_ref);
+        real_ctx::om_set_depth_stencil_state(context_raw, Some(tag_ds), prev_stencil_ref);
         if let Some(rs) = tag_rs.as_ref() {
-            context.RSSetState(rs);
+            real_ctx::rs_set_state(context_raw, Some(rs));
         }
-        context.OMSetBlendState(&r.blend_opaque, None, 0xFFFF_FFFF);
-        context.PSSetShader(&r.tag_ps, None);
-        context.PSSetConstantBuffers(0, Some(&[Some(r.tag_cb.clone())]));
+        real_ctx::om_set_blend_state(context_raw, Some(&r.blend_opaque), None, 0xFFFF_FFFF);
+        real_ctx::ps_set_shader(context_raw, Some(&r.tag_ps));
+        real_ctx::ps_set_constant_buffer0(context_raw, Some(&r.tag_cb));
 
         let trace = crate::dirt_trace::enabled() && !by_material;
         if trace {
@@ -2929,15 +2922,18 @@ unsafe fn tag_current_draw_inner(context_raw: *mut c_void, draw_fn: impl FnOnce(
         }
         TAGGED_THIS_FRAME.fetch_add(1, Ordering::Relaxed);
 
-        // Restore the game's G-buffer pipeline state identically.
-        context.OMSetRenderTargets(Some(&prev_rtvs), prev_dsv.as_ref());
-        context.OMSetDepthStencilState(prev_ds.as_ref(), prev_stencil_ref);
+        // Restore the game's G-buffer pipeline state identically (via `d3d11.dll` directly to stay invisible to proxies).
+        let prev_rtv_ptrs: [*mut c_void; 8] =
+            std::array::from_fn(|i| prev_rtvs[i].as_ref().map_or(std::ptr::null_mut(), |r| r.as_raw()));
+        let prev_dsv_ptr = prev_dsv.as_ref().map_or(std::ptr::null_mut(), |d| d.as_raw());
+        crate::d3d::call_real_om_set_render_targets(context_raw, 8, prev_rtv_ptrs.as_ptr(), prev_dsv_ptr);
+        real_ctx::om_set_depth_stencil_state(context_raw, prev_ds.as_ref(), prev_stencil_ref);
         if tag_rs.is_some() {
-            context.RSSetState(prev_rs.as_ref());
+            real_ctx::rs_set_state(context_raw, prev_rs.as_ref());
         }
-        context.OMSetBlendState(prev_bs.as_ref(), Some(&prev_bf), prev_mask);
-        context.PSSetShader(prev_ps.as_ref(), None);
-        context.PSSetConstantBuffers(0, Some(&prev_cb0));
+        real_ctx::om_set_blend_state(context_raw, prev_bs.as_ref(), Some(&prev_bf), prev_mask);
+        real_ctx::ps_set_shader(context_raw, prev_ps.as_ref());
+        real_ctx::ps_set_constant_buffer0(context_raw, prev_cb0.as_ref());
         IN_DRAW.store(false, Ordering::Release);
         Some(match (by_material, material_wheel, MATERIAL_NEAR.load(Ordering::Acquire)) {
             (false, _, _) => K::Geometry,
@@ -3308,6 +3304,7 @@ pub fn invert_m4(m: &M4) -> Option<M4> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows::Win32::Graphics::Direct3D11::D3D11_SDK_VERSION;
 
     /// The dirt's shaders compile (they're compiled only in the game otherwise: a typo there is no dirt at all).
     #[test]

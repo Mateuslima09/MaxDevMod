@@ -63,7 +63,9 @@ fn side_of(address: usize) -> i32 {
 /// Whether a virtual mirror of this side is shown, as the player chose (the phone's Settings): the right one only
 /// until the app says. Not known: hidden (as all were before the choice).
 fn shown(side: i32) -> bool {
-    let chosen = crate::bridge::get().map_or(0, |bridge| bridge.host.virtual_mirrors.load(Ordering::Acquire));
+    let chosen = crate::bridge::get().map_or(0, |bridge| {
+        westplay_shared::virtual_mirrors_choice(bridge.host.virtual_mirrors.load(Ordering::Acquire))
+    });
     match chosen {
         westplay_shared::VIRTUAL_MIRRORS_NONE => false,
         westplay_shared::VIRTUAL_MIRRORS_LEFT => side < 0,
@@ -475,7 +477,9 @@ pub fn on_present() {
     if frame.is_multiple_of(300) {
         let seen = std::mem::take(&mut *SEEN.lock().unwrap_or_else(|e| e.into_inner()));
         if !seen.is_empty() && interface_probe() {
-            let chosen = crate::bridge::get().map_or(0, |bridge| bridge.host.virtual_mirrors.load(Ordering::Acquire));
+            let chosen = crate::bridge::get().map_or(0, |bridge| {
+        westplay_shared::virtual_mirrors_choice(bridge.host.virtual_mirrors.load(Ordering::Acquire))
+    });
             let what: Vec<String> = seen
                 .iter()
                 .map(|(address, side, hidden)| {

@@ -163,6 +163,8 @@ export type HostMessage =
       payAttendant?: boolean
       /** Which of the game's virtual mirrors show (the phones' Settings). */
       virtualMirrors?: VirtualMirrors
+      /** The virtual mirrors on all the time in the cab, or only while reversing (the reversing camera's option). */
+      virtualMirrorsAlways?: boolean
       /** Whether the game sets the suspension back by itself (the phone's Suspensão app). */
       suspensionAutoReset?: boolean
       /** The suspension by itself: lowered on the motorway, normal in town (the Suspensão app). */
@@ -512,6 +514,8 @@ export type PageMessage =
   | { type: 'payAttendant'; on: boolean }
   /** Which of the game's virtual mirrors show on the screen (a phone's Settings, owner 2026-11-18). */
   | { type: 'virtualMirrors'; which: VirtualMirrors }
+  /** The virtual mirrors on all the time in the cab (they cost frames), or only while reversing (the default). */
+  | { type: 'virtualMirrorsAlways'; on: boolean }
   /** Whether the game sets the suspension back by itself (the phone's Suspensão app). */
   | { type: 'suspensionAutoReset'; on: boolean }
   /** The suspension by itself, on or off (the Suspensão app, owner 2026-11-19). */

@@ -14,7 +14,14 @@ import {
   SCREEN_FIT_PRESETS,
   useScreenFits,
 } from '../../state/screenFit'
-import { BRIGHTNESS_LIMITS, DASHBOARD_WIDGETS, type DashboardWidget, useCabin, useLive } from '../../state/store'
+import {
+  BRIGHTNESS_LIMITS,
+  DASHBOARD_WIDGETS,
+  type DashboardWidget,
+  useCabin,
+  useCharacterSwitches,
+  useLive,
+} from '../../state/store'
 import { useText } from '../../state/text'
 import { TEXT_SIZES } from '../../state/textSize'
 import {
@@ -643,6 +650,7 @@ function ReversingPage() {
   const text = useText()
   const words = text.reversing
   const { camera, beeps, guides, set } = useReversingSettings()
+  const mirrorsAlways = useCharacterSwitches((s) => s.virtualMirrorsAlways)
   return (
     <Page title={words.title}>
       <Group footer={words.showCameraNote}>
@@ -652,6 +660,16 @@ function ReversingPage() {
         <SwitchRow label={words.beeps} on={beeps} onToggle={(on) => set({ beeps: on })} />
         {beeps && <BeepVolumeSlider />}
         <SwitchRow label={words.guides} on={guides} onToggle={(on) => set({ guides: on })} />
+      </Group>
+      <Group footer={words.mirrorsAlwaysNote}>
+        <SwitchRow
+          label={words.mirrorsAlways}
+          on={mirrorsAlways}
+          onToggle={(on) => {
+            useCharacterSwitches.setState({ virtualMirrorsAlways: on })
+            postToHost({ type: 'virtualMirrorsAlways', on })
+          }}
+        />
       </Group>
     </Page>
   )

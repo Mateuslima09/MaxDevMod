@@ -23,15 +23,14 @@ use windows::Win32::Graphics::Direct3D::{D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP, D
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_BIND_CONSTANT_BUFFER, D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_BLEND_DESC,
     D3D11_BLEND_INV_SRC_ALPHA, D3D11_BLEND_ONE, D3D11_BLEND_OP_ADD, D3D11_BUFFER_DESC, D3D11_COLOR_WRITE_ENABLE_ALL,
-    D3D11_CREATE_DEVICE_SINGLETHREADED, D3D11_CULL_NONE, D3D11_DEVICE_CONTEXT_IMMEDIATE, D3D11_FILL_SOLID,
+    D3D11_CULL_NONE, D3D11_DEVICE_CONTEXT_IMMEDIATE, D3D11_FILL_SOLID,
     D3D11_FILTER_MIN_MAG_MIP_LINEAR, D3D11_RASTERIZER_DESC, D3D11_RENDER_TARGET_BLEND_DESC,
     D3D11_RENDER_TARGET_VIEW_DESC, D3D11_RENDER_TARGET_VIEW_DESC_0, D3D11_RTV_DIMENSION_TEXTURE2D, D3D11_SAMPLER_DESC,
-    D3D11_SDK_VERSION, D3D11_SHADER_RESOURCE_VIEW_DESC, D3D11_SHADER_RESOURCE_VIEW_DESC_0, D3D11_TEX2D_RTV,
+    D3D11_SHADER_RESOURCE_VIEW_DESC, D3D11_SHADER_RESOURCE_VIEW_DESC_0, D3D11_TEX2D_RTV,
     D3D11_TEX2D_SRV, D3D11_TEXTURE_ADDRESS_CLAMP, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11_VIEWPORT,
-    ID3D11BlendState, ID3D11Buffer, ID3D11Device, ID3D11Device1, ID3D11DeviceContext, ID3D11DeviceContext1,
+    ID3D11BlendState, ID3D11Buffer, ID3D11Device, ID3D11DeviceContext, ID3D11DeviceContext1,
     ID3D11PixelShader, ID3D11RasterizerState, ID3D11RenderTargetView, ID3D11SamplerState, ID3D11ShaderResourceView,
-    ID3D11Texture2D, ID3D11VertexShader, ID3DDeviceContextState,
-};
+    ID3D11Texture2D, ID3D11VertexShader, };
 use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_FORMAT_B8G8R8A8_TYPELESS, DXGI_FORMAT_B8G8R8A8_UNORM_SRGB, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, DXGI_FORMAT_R11G11B10_FLOAT, DXGI_FORMAT_R16G16B16A16_FLOAT,
     DXGI_SAMPLE_DESC,
@@ -761,7 +760,6 @@ float4 ps(Vertex v) : SV_Target {
 /// mirrors, premultiplied for the app's frame over them), and the screen it makes.
 struct Drawing {
     device: ID3D11Device,
-    state: ID3DDeviceContextState,
     vertex: ID3D11VertexShader,
     pixel: ID3D11PixelShader,
     place: ID3D11Buffer,
@@ -783,17 +781,6 @@ impl Drawing {
         // our own.
         unsafe {
             let none = windows::core::Error::empty;
-            let device1: ID3D11Device1 = device.cast()?;
-            let flags = if device.GetCreationFlags() & D3D11_CREATE_DEVICE_SINGLETHREADED.0 != 0 { 1 } else { 0 };
-            let mut state = None;
-            device1.CreateDeviceContextState(
-                flags,
-                &[device.GetFeatureLevel()],
-                D3D11_SDK_VERSION,
-                &ID3D11Device::IID,
-                None,
-                Some(&mut state),
-            )?;
             let vertex_code = compile(s!("vs"), s!("vs_4_0"))?;
             let pixel_code = compile(s!("ps"), s!("ps_4_0"))?;
             let mut vertex = None;
@@ -882,7 +869,6 @@ impl Drawing {
             )?;
             Ok(Self {
                 device: device.clone(),
-                state: state.ok_or_else(none)?,
                 vertex: vertex.ok_or_else(none)?,
                 pixel: pixel.ok_or_else(none)?,
                 place: place.ok_or_else(none)?,

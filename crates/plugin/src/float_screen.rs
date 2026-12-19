@@ -31,16 +31,15 @@ use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
 use windows::Win32::Graphics::Direct3D::{D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP, D3D_SRV_DIMENSION_TEXTURE2D, ID3DBlob};
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_BIND_CONSTANT_BUFFER, D3D11_BLEND_DESC, D3D11_BLEND_INV_SRC_ALPHA, D3D11_BLEND_ONE, D3D11_BLEND_OP_ADD,
-    D3D11_BUFFER_DESC, D3D11_COLOR_WRITE_ENABLE_ALL, D3D11_CREATE_DEVICE_SINGLETHREADED, D3D11_CULL_NONE,
+    D3D11_BUFFER_DESC, D3D11_COLOR_WRITE_ENABLE_ALL, D3D11_CULL_NONE,
     D3D11_DEVICE_CONTEXT_IMMEDIATE, D3D11_FILL_SOLID, D3D11_FILTER_ANISOTROPIC, D3D11_MAP_WRITE_NO_OVERWRITE,
     D3D11_MAPPED_SUBRESOURCE, D3D11_RASTERIZER_DESC, D3D11_RENDER_TARGET_BLEND_DESC, D3D11_RENDER_TARGET_VIEW_DESC,
     D3D11_RENDER_TARGET_VIEW_DESC_0, D3D11_RTV_DIMENSION_TEXTURE2D, D3D11_TEX2D_RTV, D3D11_SAMPLER_DESC,
-    D3D11_SDK_VERSION, D3D11_SHADER_RESOURCE_VIEW_DESC, D3D11_SHADER_RESOURCE_VIEW_DESC_0, D3D11_TEX2D_SRV,
+    D3D11_SHADER_RESOURCE_VIEW_DESC, D3D11_SHADER_RESOURCE_VIEW_DESC_0, D3D11_TEX2D_SRV,
     D3D11_TEXTURE_ADDRESS_CLAMP, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11_VIEWPORT, ID3D11BlendState,
-    ID3D11Buffer, ID3D11Device, ID3D11Device1, ID3D11DeviceContext, ID3D11DeviceContext1, ID3D11PixelShader,
+    ID3D11Buffer, ID3D11Device, ID3D11DeviceContext, ID3D11DeviceContext1, ID3D11PixelShader,
     ID3D11RasterizerState, ID3D11RenderTargetView, ID3D11SamplerState, ID3D11ShaderResourceView, ID3D11Texture2D,
-    ID3D11VertexShader, ID3DDeviceContextState,
-};
+    ID3D11VertexShader, };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT;
 use windows::Win32::Graphics::Dxgi::IDXGISwapChain;
 use windows::core::{Interface, PCSTR, s};
@@ -96,16 +95,16 @@ const HOLD_FOR: u64 = 4;
 /// The blocks are read in a window of the frame's main-view blocks (by their order in it): the cab's come late, past
 /// the world's (owner 2026-11-20, first test: the first 600 only, the cab found in a few frames out of 600). Not found,
 /// the window moves on each frame, over the whole frame in a few; found, it's kept round where the cab's first came.
-const READS_PER_FRAME: u32 = 1500;
+const READS_PER_FRAME: u32 = 250;
 /// The window's size: round the cab when it was found last frame, and while it's looked for (owner 2026-11-20: back
 /// from the outside camera, with three times the blocks, the screen took long to come back: the window went on from
 /// where the cab had been, the cab behind it).
-const READS_FOUND: u32 = 900;
-const READS_LOOKING: u32 = 1500;
+const READS_FOUND: u32 = 200;
+const READS_LOOKING: u32 = 250;
 static BUDGET: AtomicU32 = AtomicU32::new(READS_LOOKING);
 static WAS_FOUND: AtomicBool = AtomicBool::new(false);
 /// How far before the cab's first block the window starts, found.
-const BEFORE_CAB: u32 = 300;
+const BEFORE_CAB: u32 = 30;
 /// One press: this far (metres) or turned this much (degrees); and the most either way.
 const MOVE_STEP: f32 = 0.02;
 const MOVE_MOST: f32 = 1.5;
@@ -160,6 +159,21 @@ static PRESENTS: AtomicU64 = AtomicU64::new(0);
 static FOUND_AT: AtomicU64 = AtomicU64::new(0);
 /// Blocks read this frame.
 static READS: AtomicU32 = AtomicU32::new(0);
+/// Set once this frame already has a solid cab match (`>= FAR_VOTES`, or `>= MIN_VOTES` near/following),
+/// avoiding hundreds of redundant `context.Map`/`Unmap` stalls per frame (critical with wrapper DLLs like SnowyMoon).
+static FRAME_DONE: AtomicBool = AtomicBool::new(false);
+/// Set once per frame in [`begin_present`] when the cab cannot be visible (menu/paused, on foot, or outside camera),
+/// skipping all `VSSetConstantBuffers1` inspection and `Map`/`Unmap` calls completely.
+static SKIP_FRAME: AtomicBool = AtomicBool::new(true);
+
+/// Fast lock-free check for `mirror_camera_probe::vs_cb1` to skip `guarded()` when nothing needs reading.
+pub fn wants_vs_cb1() -> bool {
+    !SKIP_FRAME.load(Ordering::Relaxed)
+        && !FRAME_DONE.load(Ordering::Relaxed)
+        && MAIN_VIEW.load(Ordering::Relaxed)
+        && !PROBING.load(Ordering::Relaxed)
+        || PROBING.load(Ordering::Relaxed)
+}
 /// The head's offset from its default place now (f32 bits; the cab's space).
 static HEAD_OFFSET: [AtomicU32; 3] = [const { AtomicU32::new(0) }; 3];
 /// How the cab was had, since the last log line: by its blocks, (unused), held.
@@ -467,7 +481,11 @@ pub unsafe fn on_vs_constant_buffers1(
         // SAFETY: as the caller says.
         unsafe { probe_block(context, start, count, buffers, firsts, counts) };
     }
-    if !finding() || !MAIN_VIEW.load(Ordering::Relaxed) {
+    if !finding()
+        || SKIP_FRAME.load(Ordering::Relaxed)
+        || !MAIN_VIEW.load(Ordering::Relaxed)
+        || FRAME_DONE.load(Ordering::Relaxed)
+    {
         return;
     }
     if start != 0 || count == 0 || buffers.is_null() || firsts.is_null() {
@@ -482,21 +500,23 @@ pub unsafe fn on_vs_constant_buffers1(
         STATS.lock().unwrap_or_else(|e| e.into_inner()).blocks += 1;
     }
     let order = ORDER.fetch_add(1, Ordering::Relaxed);
-    let (window, budget) = if gbuffer_only() { (0, READS_PER_FRAME) } else { (WINDOW.load(Ordering::Relaxed), BUDGET.load(Ordering::Relaxed)) };
+    let (window, budget) = if gbuffer_only() {
+        (if WAS_FOUND.load(Ordering::Relaxed) { WINDOW.load(Ordering::Relaxed) } else { 0 }, READS_PER_FRAME)
+    } else {
+        (WINDOW.load(Ordering::Relaxed), BUDGET.load(Ordering::Relaxed))
+    };
     if order < window || READS.fetch_add(1, Ordering::Relaxed) >= budget {
         return;
     }
     // SAFETY: the game's live context and buffer; the block is within the bound range (8 constants of it).
     let numbers = unsafe {
-        let Some(context) = ID3D11DeviceContext::from_raw_borrowed(&context) else { return };
-        let Some(buffer) = ID3D11Buffer::from_raw_borrowed(&raw) else { return };
         let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
-        if context.Map(buffer, 0, D3D11_MAP_WRITE_NO_OVERWRITE, 0, Some(&mut mapped)).is_err() {
+        if crate::d3d::call_real_map(context, raw, 0, D3D11_MAP_WRITE_NO_OVERWRITE, 0, &mut mapped).is_err() {
             return;
         }
         let mut numbers = [0f32; 32];
         std::ptr::copy_nonoverlapping((mapped.pData as *const f32).add(first as usize * 4), numbers.as_mut_ptr(), 32);
-        context.Unmap(buffer, 0);
+        crate::d3d::call_real_unmap(context, raw, 0);
         numbers
     };
     let miss = cab_miss(&numbers, [0.0; 3]);
@@ -525,11 +545,15 @@ pub unsafe fn on_vs_constant_buffers1(
         STATS.lock().unwrap_or_else(|e| e.into_inner()).cab += 1;
     }
     FIRST_CAB.fetch_min(order, Ordering::Relaxed);
-    let key: [i32; 12] = std::array::from_fn(|i| (numbers[i] * 100.0).round() as i32);
+    let key: [i32; 12] = std::array::from_fn(|i| (numbers[i] * 1000.0).round() as i32);
     let mut votes = VOTES.lock().unwrap_or_else(|e| e.into_inner());
     let entry = votes.entry(key).or_insert((0, numbers, false));
     entry.0 += 1;
     entry.2 |= follows;
+    // Once we have a confident cab match, stop mapping constant buffers for the rest of this frame.
+    if entry.0 >= FAR_VOTES || (entry.0 >= MIN_VOTES && (miss <= HEAD_NEAR || entry.2)) {
+        FRAME_DONE.store(true, Ordering::Relaxed);
+    }
 }
 
 /// Once a second while the cab is found (owner 2026-11-20, eighth test: the screen rose and fell as he aimed, and
@@ -675,6 +699,7 @@ fn take_cab() -> Option<(M4, M4)> {
     let best = best.map(|(_, numbers)| numbers);
     votes.clear();
     READS.store(0, Ordering::Relaxed);
+    FRAME_DONE.store(false, Ordering::Relaxed);
     // The next frame's window: round the cab's first block, or on past this one's.
     let total = ORDER.swap(0, Ordering::Relaxed);
     if total > 0 {
@@ -714,7 +739,17 @@ fn take_cab() -> Option<(M4, M4)> {
             if presents % 60 == 0 {
                 diagnose(&modelview, &near, presents);
             }
-            let projection = product(&rows(&numbers, 4), &affine_inverse(&modelview)?);
+            let mut projection = product(&rows(&numbers, 4), &affine_inverse(&modelview)?);
+            // Strip TAA sub-pixel Halton jitter from the G-buffer projection (owner 2026-12-19): the floating screen
+            // (and 3D air hose) draw on Present after TAA resolve, so leaving the sub-pixel offset in
+            // `projection[0][2]` / `projection[1][2]` makes them tremble by ~0.5-1 px every frame with TAA on.
+            // The 0.02 threshold preserves deliberate off-axis multimon frustums while removing sub-pixel jitter.
+            if projection[0][2].abs() < 0.02 {
+                projection[0][2] = 0.0;
+            }
+            if projection[1][2].abs() < 0.02 {
+                projection[1][2] = 0.0;
+            }
             Some((modelview, projection))
         }
         // The cab's parts aren't used to find it (owner 2026-11-20, seventh test: by them the screen went to the bed,
@@ -1001,7 +1036,6 @@ float4 ps(Vertex v) : SV_Target {
 struct Drawing {
     device: ID3D11Device,
     frames: FrameSource,
-    state: ID3DDeviceContextState,
     vertex: ID3D11VertexShader,
     pixel: ID3D11PixelShader,
     place: ID3D11Buffer,
@@ -1159,6 +1193,10 @@ pub fn begin_present() {
         slot.store((now[i] - head[i] + seat[i]).to_bits(), Ordering::Relaxed);
     }
     *FRAME_CAB.lock().unwrap_or_else(|e| e.into_inner()) = take_cab();
+    // Decide once per frame whether the next frame can possibly show the cab interior; skipping outside cameras,
+    // on-foot mode, and the pause/main menu eliminates 100% of constant-buffer `Map`/`Unmap` stalls there.
+    let skip = !finding() || crate::telemetry::paused() || crate::character::walking() || camera_outside_cab();
+    SKIP_FRAME.store(skip, Ordering::Relaxed);
 }
 
 pub unsafe fn on_present(swapchain: *mut c_void) {
@@ -1267,17 +1305,6 @@ impl Drawing {
     unsafe fn new(device: &ID3D11Device) -> windows::core::Result<Self> {
         // SAFETY: the game's live device (the caller's contract); every description is a local, the shaders our own.
         unsafe {
-            let device1: ID3D11Device1 = device.cast()?;
-            let flags = if device.GetCreationFlags() & D3D11_CREATE_DEVICE_SINGLETHREADED.0 != 0 { 1 } else { 0 };
-            let mut state = None;
-            device1.CreateDeviceContextState(
-                flags,
-                &[device.GetFeatureLevel()],
-                D3D11_SDK_VERSION,
-                &ID3D11Device::IID,
-                None,
-                Some(&mut state),
-            )?;
             let vertex_code = compile(s!("vs"), s!("vs_4_0"))?;
             let pixel_code = compile(s!("ps"), s!("ps_4_0"))?;
             let mut vertex = None;
@@ -1342,7 +1369,6 @@ impl Drawing {
             Ok(Self {
                 device: device.clone(),
                 frames: FrameSource::of(FrameKind::Screen),
-                state: state.ok_or_else(none)?,
                 vertex: vertex.ok_or_else(none)?,
                 pixel: pixel.ok_or_else(none)?,
                 place: place.ok_or_else(none)?,
@@ -1678,6 +1704,7 @@ fn blob_bytes(blob: &ID3DBlob) -> &[u8] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows::Win32::Graphics::Direct3D11::D3D11_SDK_VERSION;
 
     #[test]
     fn leaning_out_driver_window_marks_camera_outside_cab() {

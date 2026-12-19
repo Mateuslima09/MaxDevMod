@@ -935,6 +935,7 @@ function CameraApp({ words }: { words: Words }) {
     </div>
   )
   const rev = useReversingSettings()
+  const mirrorsAlways = useCharacterSwitches((s) => s.virtualMirrorsAlways)
   const beepPct = Math.round((BEEP_VOLUMES[rev.beepVolume] ?? 1) * 100)
   const stepBeep = (delta: number) => {
     const next = Math.max(0, Math.min(BEEP_VOLUMES.length - 1, rev.beepVolume + delta))
@@ -1008,12 +1009,37 @@ function CameraApp({ words }: { words: Words }) {
       />
     </List>
   )
+  // The game's virtual mirrors on all the time (owner 2026-12-19): off by default, it says plainly what on costs.
+  const mirrors = (
+    <List footer={words.cameraMirrorsAlwaysNote}>
+      <Row
+        label={
+          <span className="ios-alert-row">
+            <span>{words.cameraMirrorsAlways}</span>
+            <Segmented
+              options={[
+                ['on', words.on],
+                ['off', words.off],
+              ]}
+              chosen={mirrorsAlways ? 'on' : 'off'}
+              choose={(v) => {
+                const on = v === 'on'
+                useCharacterSwitches.setState({ virtualMirrorsAlways: on })
+                postToHost({ type: 'virtualMirrorsAlways', on })
+              }}
+            />
+          </span>
+        }
+      />
+    </List>
+  )
 
   if (tab === 'options') {
     return (
       <>
         {tabs}
         {controls}
+        {mirrors}
         {!t && <Empty>{words.noGame}</Empty>}
       </>
     )
@@ -1628,6 +1654,9 @@ const WORDS = {
     cameraBeeps: 'Sensor beeps',
     cameraBeepVolume: 'Beep volume',
     cameraGuides: 'Guide lines',
+    cameraMirrorsAlways: 'Virtual mirrors all the time',
+    cameraMirrorsAlwaysNote:
+      'Off (recommended): the game’s virtual mirrors come on only while reversing, for the camera. On: they stay on all the time in the cab and LOWER YOUR FPS, as the graphics card draws every mirror on every frame, even the hidden ones.',
     cameraPosition: 'Position',
     cameraForward: 'Forward',
     cameraBack: 'Back',
@@ -1838,6 +1867,9 @@ const WORDS = {
     cameraBeeps: 'Bip dos sensores',
     cameraBeepVolume: 'Volume do bip',
     cameraGuides: 'Linhas-guia',
+    cameraMirrorsAlways: 'Espelhos virtuais o tempo todo',
+    cameraMirrorsAlwaysNote:
+      'Desligado (recomendado): os espelhos virtuais do jogo só ligam na ré, para a câmera. Ligado: eles ficam ligados o tempo todo na cabine e DERRUBAM O SEU FPS, porque a placa de vídeo desenha todos os espelhos em todo quadro, até os escondidos.',
     cameraPosition: 'Posição',
     cameraForward: 'Para frente',
     cameraBack: 'Para trás',

@@ -3,8 +3,8 @@
 //! - A senha nunca fica escrita: só um hash PBKDF2-HMAC-SHA256 (600 mil iterações, sal aleatório) e a
 //!   comparação é em tempo constante. Quem tem o .exe não lê a senha; para trocar, gere outro sal e hash
 //!   (`docs/launcher/ADMIN.md`).
-//! - O save é editado como texto (`game.sii` decriptado, que o jogo lê do mesmo jeito), só com o jogo fechado, e
-//!   sempre com backup em `Documentos\MaxDevMod-backups\admin`. Saves binários (`BSII`) não são tocados.
+//! - O save é editado tanto em texto (`SiiN`) quanto em binário (`BSII`, formato padrão do jogo), só com o jogo
+//!   fechado e sempre com backup em `Documentos\MaxDevMod-backups\admin`.
 
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -440,10 +440,64 @@ pub fn resumo_do_texto(texto: &str) -> Result<Resumo, Falha> {
     })
 }
 
+fn resumo_das_unidades(units: &[westplay_mapdata::sii::Unit]) -> Result<Resumo, Falha> {
+    let eco = units.iter().find(|u| u.class == "economy").ok_or(Falha::SemUnidade("economy"))?;
+    let banco = units.iter().find(|u| u.class == "bank").ok_or(Falha::SemUnidade("bank"))?;
+    let num = |u: &westplay_mapdata::sii::Unit, k| u.get(k).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+    let xp = num(eco, "experience_points");
+    let h = Habilidades {
+        adr: num(eco, "adr").min(63) as u8,
+        long_dist: num(eco, "long_dist").min(6) as u8,
+        heavy: num(eco, "heavy").min(6) as u8,
+        fragile: num(eco, "fragile").min(6) as u8,
+        urgent: num(eco, "urgent").min(6) as u8,
+        mechanical: num(eco, "mechanical").min(6) as u8,
+    };
+    let n = nivel(xp);
+    let sede = units
+        .iter()
+        .find(|u| u.class == "player")
+        .and_then(|p| p.get("hq_city"))
+        .filter(|c| !c.is_empty() && *c != "null" && *c != "\"\"")
+        .map(str::to_owned);
+    let mut garagens = Vec::new();
+    for u in units.iter().filter(|u| u.class == "garage") {
+        let Some(cidade) = u.name.strip_prefix("garage.") else { continue };
+        let status = u.get("status").and_then(|v| v.parse().ok()).unwrap_or(0);
+        garagens.push(Garagem { cidade: cidade.trim().to_owned(), status, tamanho: tamanho(status) });
+    }
+    garagens.sort_by(|a, b| (a.status == 0).cmp(&(b.status == 0)).then(a.cidade.cmp(&b.cidade)));
+    Ok(Resumo {
+        dinheiro: banco.get("money_account").and_then(|v| v.parse().ok()).unwrap_or(0),
+        xp,
+        nivel: n,
+        pontos_gastos: h.gastos(),
+        pontos_livres: i64::from(n) - i64::from(h.gastos()),
+        habilidades: h,
+        sede,
+        garagens,
+    })
+}
+
+fn resumo_dos_bytes(bytes: &[u8]) -> Result<Resumo, Falha> {
+    let plano = save::plain(bytes).map_err(|e| Falha::Ilegivel(e.to_string()))?;
+    match plano.get(..4) {
+        Some(b"SiiN") => {
+            let texto = String::from_utf8(plano).map_err(|_| Falha::Ilegivel("não é UTF-8".into()))?;
+            resumo_do_texto(&texto)
+        }
+        Some(b"BSII") => {
+            let units = save::read(&plano).map_err(|e| Falha::Ilegivel(e.to_string()))?;
+            resumo_das_unidades(&units)
+        }
+        _ => Err(Falha::Ilegivel("formato desconhecido".into())),
+    }
+}
+
 pub fn resumo(caminho: &str) -> Result<Resumo, Falha> {
     let arquivo = save_conhecido(caminho).ok_or(Falha::SaveDesconhecido)?;
     let bytes = std::fs::read(&arquivo).map_err(|e| Falha::Ilegivel(e.to_string()))?;
-    resumo_do_texto(&texto_do_save(&bytes)?)
+    resumo_dos_bytes(&bytes)
 }
 
 // ---------------------------------------------------------------- alterações
@@ -537,12 +591,151 @@ pub fn alterar_texto(texto: &str, alt: &Alteracao) -> Result<(String, Option<u64
     Ok((doc.texto(), xp_novo))
 }
 
-/// O `profile.sii` com a experiência que a tela de perfis mostra igual à do save.
-fn perfil_com_xp(bytes: &[u8], xp: u64) -> Option<String> {
-    let texto = texto_do_save(bytes).ok()?;
-    let mut doc = Doc::ler(&texto);
-    let b = doc.bloco("user_profile", None)?;
-    doc.por(b, "cached_experience", &xp.to_string()).then(|| doc.texto())
+/// Aplica a alteração num save binário (`BSII` já decriptado), trocando apenas os bytes dos campos alterados.
+fn alterar_binario(plano: &[u8], alt: &Alteracao) -> Result<(Vec<u8>, Option<u64>), Falha> {
+    use save::{BinaryEdit, BinaryValue};
+    let units = save::read(plano).map_err(|e| Falha::Ilegivel(e.to_string()))?;
+    let mut xp_novo = None;
+    let mut edits: Vec<BinaryEdit<'_>> = Vec::new();
+    let nome_garagem: String;
+    match alt {
+        Alteracao::Dinheiro { valor } => {
+            let banco = units.iter().find(|u| u.class == "bank").ok_or(Falha::SemUnidade("bank"))?;
+            let agora: i64 = banco
+                .get("money_account")
+                .and_then(|v| v.parse().ok())
+                .ok_or(Falha::SemUnidade("money_account"))?;
+            let novo = agora.saturating_add(*valor).clamp(-2_000_000_000, 2_000_000_000);
+            edits.push(BinaryEdit { class: "bank", unit_name: None, field: "money_account", value: BinaryValue::Int(novo) });
+        }
+        Alteracao::Niveis { quantidade } => {
+            if *quantidade == 0 || *quantidade > 1000 {
+                return Err(Falha::Invalido("níveis de 1 a 1000".into()));
+            }
+            let eco = units.iter().find(|u| u.class == "economy").ok_or(Falha::SemUnidade("economy"))?;
+            let xp: u64 = eco.get("experience_points").and_then(|v| v.parse().ok()).unwrap_or(0);
+            let alvo = limiar(nivel(xp) + quantidade).max(xp + 1).min(u64::from(u32::MAX));
+            edits.push(BinaryEdit {
+                class: "economy",
+                unit_name: None,
+                field: "experience_points",
+                value: BinaryValue::Int(alvo as i64),
+            });
+            xp_novo = Some(alvo);
+        }
+        Alteracao::Habilidades { habilidades: h } => {
+            if h.adr > 63 || h.valores().iter().any(|&v| v > 6) {
+                return Err(Falha::Invalido("ADR de 0 a 63; as outras de 0 a 6".into()));
+            }
+            if !units.iter().any(|u| u.class == "economy") {
+                return Err(Falha::SemUnidade("economy"));
+            }
+            edits.push(BinaryEdit { class: "economy", unit_name: None, field: "adr", value: BinaryValue::Int(i64::from(h.adr)) });
+            for (campo, v) in CAMPOS_HAB.iter().zip(h.valores()) {
+                edits.push(BinaryEdit { class: "economy", unit_name: None, field: campo, value: BinaryValue::Int(i64::from(v)) });
+            }
+        }
+        Alteracao::ComprarGaragem { cidade, tamanho } => {
+            let (status, vagas) = status_de(tamanho).ok_or_else(|| Falha::Invalido(format!("tamanho {tamanho}")))?;
+            nome_garagem = format!("garage.{cidade}");
+            let g = units
+                .iter()
+                .find(|u| u.class == "garage" && u.name == nome_garagem)
+                .ok_or(Falha::SemUnidade("garage"))?;
+            if g.get("status") != Some("0") {
+                return Err(Falha::Invalido("essa garagem já é sua".into()));
+            }
+            edits.push(BinaryEdit {
+                class: "garage",
+                unit_name: Some(&nome_garagem),
+                field: "status",
+                value: BinaryValue::Int(i64::from(status)),
+            });
+            edits.push(BinaryEdit {
+                class: "garage",
+                unit_name: Some(&nome_garagem),
+                field: "vehicles",
+                value: BinaryValue::PadIdArray(vagas),
+            });
+            edits.push(BinaryEdit {
+                class: "garage",
+                unit_name: Some(&nome_garagem),
+                field: "drivers",
+                value: BinaryValue::PadIdArray(vagas),
+            });
+            if let Some(p) = units.iter().find(|u| u.class == "player") {
+                let sede = p.get("hq_city").unwrap_or("");
+                if sede.is_empty() || sede == "null" || sede == "\"\"" {
+                    edits.push(BinaryEdit {
+                        class: "player",
+                        unit_name: None,
+                        field: "hq_city",
+                        value: BinaryValue::Text(cidade.clone()),
+                    });
+                }
+            }
+        }
+        Alteracao::MelhorarGaragem { cidade } => {
+            nome_garagem = format!("garage.{cidade}");
+            let g = units
+                .iter()
+                .find(|u| u.class == "garage" && u.name == nome_garagem)
+                .ok_or(Falha::SemUnidade("garage"))?;
+            let status: u32 = g.get("status").and_then(|v| v.parse().ok()).unwrap_or(0);
+            let proximo = match status {
+                6 => "pequena",
+                2 => "grande",
+                0 => return Err(Falha::Invalido("compre a garagem primeiro".into())),
+                3 => return Err(Falha::Invalido("já é grande (o maior tamanho)".into())),
+                _ => return Err(Falha::Invalido(format!("tamanho desconhecido ({status})"))),
+            };
+            let (novo, vagas) = status_de(proximo).expect("tamanho conhecido");
+            edits.push(BinaryEdit {
+                class: "garage",
+                unit_name: Some(&nome_garagem),
+                field: "status",
+                value: BinaryValue::Int(i64::from(novo)),
+            });
+            edits.push(BinaryEdit {
+                class: "garage",
+                unit_name: Some(&nome_garagem),
+                field: "vehicles",
+                value: BinaryValue::PadIdArray(vagas),
+            });
+            edits.push(BinaryEdit {
+                class: "garage",
+                unit_name: Some(&nome_garagem),
+                field: "drivers",
+                value: BinaryValue::PadIdArray(vagas),
+            });
+        }
+    }
+    let novo = save::patch_binary(plano, &edits).map_err(|e| Falha::Ilegivel(e.to_string()))?;
+    Ok((novo, xp_novo))
+}
+
+/// O `profile.sii` com a experiência que a tela de perfis mostra igual à do save (texto ou binário).
+fn perfil_com_xp(bytes: &[u8], xp: u64) -> Option<Vec<u8>> {
+    let plano = save::plain(bytes).ok()?;
+    match plano.get(..4) {
+        Some(b"SiiN") => {
+            let texto = String::from_utf8(plano).ok()?;
+            let mut doc = Doc::ler(&texto);
+            let b = doc.bloco("user_profile", None)?;
+            doc.por(b, "cached_experience", &xp.to_string()).then(|| doc.texto().into_bytes())
+        }
+        Some(b"BSII") => save::patch_binary(
+            &plano,
+            &[save::BinaryEdit {
+                class: "user_profile",
+                unit_name: None,
+                field: "cached_experience",
+                value: save::BinaryValue::Int(xp as i64),
+            }],
+        )
+        .ok(),
+        _ => None,
+    }
 }
 
 fn backup(arquivos: &[&Path]) -> Result<PathBuf, Falha> {
@@ -568,7 +761,16 @@ pub fn aplicar(caminho: &str, alt: &Alteracao) -> Result<Resumo, Falha> {
     }
     let arquivo = save_conhecido(caminho).ok_or(Falha::SaveDesconhecido)?;
     let bytes = std::fs::read(&arquivo).map_err(|e| Falha::Ilegivel(e.to_string()))?;
-    let (novo, xp) = alterar_texto(&texto_do_save(&bytes)?, alt)?;
+    let plano = save::plain(&bytes).map_err(|e| Falha::Ilegivel(e.to_string()))?;
+    let (novo_bytes, xp) = match plano.get(..4) {
+        Some(b"SiiN") => {
+            let texto = String::from_utf8(plano).map_err(|_| Falha::Ilegivel("não é UTF-8".into()))?;
+            let (novo, xp) = alterar_texto(&texto, alt)?;
+            (novo.into_bytes(), xp)
+        }
+        Some(b"BSII") => alterar_binario(&plano, alt)?,
+        _ => return Err(Falha::Ilegivel("formato desconhecido".into())),
+    };
     let perfil = save::profile_of(&arquivo).filter(|p| p.is_file());
     let perfil_novo = match (xp, &perfil) {
         (Some(xp), Some(p)) => std::fs::read(p).ok().and_then(|b| perfil_com_xp(&b, xp)),
@@ -579,12 +781,12 @@ pub fn aplicar(caminho: &str, alt: &Alteracao) -> Result<Resumo, Falha> {
         copiar.push(p);
     }
     let onde = backup(&copiar)?;
-    std::fs::write(&arquivo, novo.as_bytes()).map_err(|e| Falha::Escrita(e.to_string()))?;
-    if let (Some(p), Some(t)) = (&perfil, perfil_novo) {
-        let _ = std::fs::write(p, t.as_bytes());
+    std::fs::write(&arquivo, &novo_bytes).map_err(|e| Falha::Escrita(e.to_string()))?;
+    if let (Some(p), Some(b)) = (&perfil, perfil_novo) {
+        let _ = std::fs::write(p, b);
     }
     crate::registro::linha(&format!("admin: {alt:?} em {} (backup {})", arquivo.display(), onde.display()));
-    resumo_do_texto(&novo)
+    resumo_dos_bytes(&novo_bytes)
 }
 
 #[cfg(test)]

@@ -94,6 +94,10 @@ unsafe extern "system" fn get_async_key_state(key: i32) -> i16 {
             if hidden(key as u32) {
                 state = 0;
             }
+            // A key the plugin presses for the game (`input::hold_key`): down, and pressed since the last call.
+            if held(key as u32) {
+                state = i16::MIN | 1;
+            }
         });
         state
     }
@@ -110,6 +114,9 @@ unsafe extern "system" fn get_key_state(key: i32) -> i16 {
             if hidden(key as u32) {
                 state = 0;
             }
+            if held(key as u32) {
+                state |= i16::MIN;
+            }
         });
         state
     }
@@ -122,6 +129,11 @@ fn hidden(key: u32) -> bool {
         || keybinds::taken(key)
         || crate::character::takes(key)
         || crate::speaker_place::takes(key)
+}
+
+/// Whether `key` (a virtual key) is the one the plugin holds down for the game now (`input::hold_key`).
+fn held(key: u32) -> bool {
+    crate::input::held_key().is_some_and(|(held, _)| held == key)
 }
 
 /// While the player types, takes every key's messages (but the game's own) away from the game, turning them

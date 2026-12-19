@@ -9,6 +9,7 @@ estado.cfg = null; // como está gravado
 estado.cfgEdit = null; // como está na tela
 estado.cfgAppAberto = false;
 estado.cfgAviso = null;
+estado.pluginAviso = null;
 estado.escutando = null; // caminho da tecla esperando o jogador apertar
 estado.escutandoBotao = null; // atalho esperando um botão do volante ou controle
 
@@ -46,6 +47,7 @@ const ITENS_HUD = [
   ["/hintsItems/character", "Personagem", "Mostra o atalho do app Personagem"],
   ["/hintsItems/backpack", "Mochila", "Mostra o atalho da mochila / porta-luvas"],
   ["/hintsItems/hideBar", "Ocultar HUD", "Mostra o atalho para esconder a barra de dicas"],
+  ["/hintsItems/camera", "Trocar câmera", "Mostra o atalho de 1ª / 3ª pessoa na barra ao andar a pé"],
 ];
 
 const ler = (obj, caminho) => caminho.split("/").slice(1).reduce((o, k) => o?.[k], obj);
@@ -180,6 +182,10 @@ function telaControles() {
   const resultado = aviso?.ok ? nota("info", "Configurações salvas", "Já valem na próxima vez que o MaxDevMod abrir.")
     : aviso?.erro === "appAberto" ? nota("aviso", "Feche o MaxDevMod para salvar", "Com ele aberto, ele regravaria as configurações dele por cima.")
     : aviso?.erro ? nota("erro", "Não deu para salvar", esc(aviso.erro)) : "";
+  const jogos = estado.situacao?.jogos ?? [];
+  const jogoAberto = Boolean(estado.situacao?.jogoAberto);
+  const pluginAtivo = jogos.some((j) => j.plugin === "igual" || j.plugin === "diferente" || j.plugin === "sem_referencia");
+  const temJogo = jogos.length > 0;
   return `<section class="tela">
     <div class="titulo-tela"><h1>Controles</h1><p>Deixe o MaxDevMod do seu jeito antes de entrar no jogo.</p></div>
     ${estado.cfgAppAberto ? nota("aviso", "O MaxDevMod está aberto", "Feche o MaxDevMod para mudar as configurações por aqui; aberto, use a janela dele.") : ""}
@@ -187,7 +193,19 @@ function telaControles() {
     <article class="cartao">
       <div class="cartao-topo"><h3>No jogo</h3></div>
       <div class="ajustes">
-        <div class="ajuste"><div><b>Abrir junto com o jogo</b><small>O MaxDevMod abre quando o ETS2/ATS abre e fecha quando o jogo fecha.</small></div>${chave("/launchWithGame", bloq)}</div>
+        <div class="ajuste">
+          <div>
+            <b>Iniciar plugin junto com o Euro Truck / ATS</b>
+            <small>Sim: o plugin (maxdevmod.dll) carrega quando o jogo abre. Não: o jogo abre limpo, sem o plugin do MaxDevMod.</small>
+            ${jogoAberto ? `<small class="aviso-tecla">Feche o jogo para mudar esta opção.</small>` : ""}
+            ${estado.pluginAviso ? `<small class="aviso-tecla">${esc(estado.pluginAviso)}</small>` : ""}
+          </div>
+          <div class="segmento">
+            <button type="button" data-acao="pluginNoJogo" data-valor="sim" class="${pluginAtivo ? "ativo" : ""}" ${jogoAberto || !temJogo ? "disabled" : ""}>Sim</button>
+            <button type="button" data-acao="pluginNoJogo" data-valor="nao" class="${!pluginAtivo ? "ativo" : ""}" ${jogoAberto || !temJogo ? "disabled" : ""}>Não</button>
+          </div>
+        </div>
+        <div class="ajuste"><div><b>Abrir o Launcher junto com o jogo</b><small>O MaxDevMod Launcher abre quando o ETS2/ATS abre e fecha quando o jogo fecha.</small></div>${chave("/launchWithGame", bloq)}</div>
       </div>
     </article>
     <article class="cartao">
@@ -215,6 +233,7 @@ function telaControles() {
       <div class="ajustes">
         <div class="ajuste"><div><b>Modo Personagem</b><small>Descer do caminhão e andar.</small></div>${chave("/character/enabled", bloq)}</div>
         <div class="ajuste"><div><b>Tecla para descer / subir</b></div>${botaoTecla("/character/key", c.character.key)}</div>
+        <div class="ajuste"><div><b>Tecla para trocar de câmera</b><small>Alterna entre 1ª e 3ª pessoa andando a pé.</small></div>${botaoTecla("/character/cameraKey", c.character.cameraKey ?? 0x56)}</div>
         <div class="ajuste"><div><b>Dicas na tela</b></div>${chave("/character/hints", bloq)}</div>
       </div>
     </article>

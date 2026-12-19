@@ -13,6 +13,9 @@ use tauri::{AppHandle, State};
 /// Erros seguidos antes de travar, e por quanto tempo trava.
 const TENTATIVAS: u32 = 5;
 const TRAVA: Duration = Duration::from_secs(120);
+/// Senha do modo administrador desabilitada temporariamente a pedido do dono (19/12/2026): a tela abre direto.
+/// Volte para `false` antes de publicar uma versão se quiser exigir senha novamente.
+const SENHA_DESABILITADA: bool = true;
 
 #[derive(Default)]
 pub struct Admin {
@@ -45,6 +48,10 @@ fn liberar(estado: &Admin, original: String) {
 /// Se está liberado. Com a senha desligada (e o dono não tendo saído nesta sessão), libera sozinho.
 #[tauri::command]
 pub async fn admin_estado(estado: State<'_, Admin>) -> Result<bool, String> {
+    if SENHA_DESABILITADA {
+        estado.liberado.store(true, Ordering::SeqCst);
+        return Ok(true);
+    }
     if estado.liberado.load(Ordering::SeqCst) {
         return Ok(true);
     }
@@ -125,6 +132,9 @@ pub fn admin_sair(estado: State<'_, Admin>) {
 #[tauri::command]
 pub fn admin_senha_situacao(estado: State<'_, Admin>) -> Result<Situacao, String> {
     exige(&estado)?;
+    if SENHA_DESABILITADA {
+        return Ok(Situacao { pede_senha: false, senha_propria: false });
+    }
     Ok(Arquivo::deste_pc().map(|a| a.situacao()).unwrap_or(Situacao { pede_senha: true, senha_propria: false }))
 }
 

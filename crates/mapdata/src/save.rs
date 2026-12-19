@@ -27,7 +27,7 @@ use aes::cipher::{BlockDecryptMut, KeyIvInit};
 
 use crate::reader::{OutOfBounds, Reader};
 use crate::sii::{self, Unit};
-use crate::token::token_to_string;
+use crate::token::{string_to_token, token_to_string};
 
 /// The key the game encrypts its saves (and other SII files) with.
 const KEY: [u8; 32] = [
@@ -420,6 +420,126 @@ pub fn without_mods(data: &[u8], drop: impl Fn(&str) -> bool) -> Result<Option<V
         Some(b"SiiN") => Ok(text_without_mods(&String::from_utf8_lossy(data), &drop).map(String::into_bytes)),
         _ => Err(SaveError::UnknownFormat),
     }
+}
+
+/// A replacement value for a field inside a binary (`BSII`) save, encoded to match the field's on-disk type.
+#[derive(Clone, Debug)]
+pub enum BinaryValue {
+    /// Integer scalar (`0x25` i32, `0x27`/`0x2F` u32, `0x2B` u16, `0x31` i64, `0x33` u64, `0x35` bool).
+    Int(i64),
+    /// String (`0x01`) or SCS token (`0x03`).
+    Text(String),
+    /// Grows an ID array (`0x3A`/`0x3C`) to at least `len`, keeping existing elements and appending `null` (`0x00`).
+    PadIdArray(usize),
+}
+
+/// One targeted edit inside a binary (`BSII`) save: matches the unit by `class` (and optional `unit_name`) and
+/// replaces `field` with `value` without touching any other byte of the file.
+#[derive(Clone, Debug)]
+pub struct BinaryEdit<'a> {
+    pub class: &'a str,
+    pub unit_name: Option<&'a str>,
+    pub field: &'a str,
+    pub value: BinaryValue,
+}
+
+/// Walks a plain binary (`BSII`) save and splices in every matching [`BinaryEdit`], returning the updated `BSII`
+/// bytes (which ETS2/ATS reads directly without re-encrypting).
+pub fn patch_binary(data: &[u8], edits: &[BinaryEdit<'_>]) -> Result<Vec<u8>, SaveError> {
+    if data.get(..4) != Some(b"BSII") {
+        return Err(SaveError::UnknownFormat);
+    }
+    let mut r = Reader::new(data);
+    r.skip(4)?;
+    let version = r.u32()?;
+    if !(1..=3).contains(&version) {
+        return Err(SaveError::UnsupportedVersion(version));
+    }
+    let mut structures: HashMap<u32, Structure> = HashMap::new();
+    let mut splices: Vec<(usize, usize, Vec<u8>)> = Vec::new();
+    loop {
+        let block = r.u32()?;
+        if block == 0 {
+            if r.u8()? == 0 {
+                break;
+            }
+            let struct_id = r.u32()?;
+            let name = string(&mut r)?;
+            let mut fields = Vec::new();
+            loop {
+                let kind = r.u32()?;
+                if kind == 0 {
+                    break;
+                }
+                let field = string(&mut r)?;
+                let mut ordinals = HashMap::new();
+                if kind == ORDINAL {
+                    for _ in 0..r.u32()? {
+                        let value = r.u32()?;
+                        ordinals.insert(value, string(&mut r)?);
+                    }
+                }
+                fields.push((kind, field, ordinals));
+            }
+            structures.insert(struct_id, Structure { name, fields });
+            continue;
+        }
+        let structure = structures.get(&block).ok_or(SaveError::UnknownStructure(block))?;
+        let unit_name = id(&mut r)?;
+        for (kind, field, ordinals) in &structure.fields {
+            let start = r.pos();
+            values(&mut r, *kind, version, ordinals)?;
+            let end = r.pos();
+            let Some(edit) = edits.iter().find(|e| {
+                e.class == structure.name
+                    && e.field == field
+                    && e.unit_name.is_none_or(|wanted| wanted == unit_name)
+            }) else {
+                continue;
+            };
+            let replacement = match (&edit.value, *kind) {
+                (BinaryValue::Int(v), 0x25) => (*v as i32).to_le_bytes().to_vec(),
+                (BinaryValue::Int(v), 0x27 | 0x2F) => (*v as u32).to_le_bytes().to_vec(),
+                (BinaryValue::Int(v), 0x2B) => (*v as u16).to_le_bytes().to_vec(),
+                (BinaryValue::Int(v), 0x31) => v.to_le_bytes().to_vec(),
+                (BinaryValue::Int(v), 0x33) => (*v as u64).to_le_bytes().to_vec(),
+                (BinaryValue::Int(v), 0x35) => vec![u8::from(*v != 0)],
+                (BinaryValue::Text(s), 0x01) => {
+                    let mut buf = Vec::with_capacity(4 + s.len());
+                    buf.extend_from_slice(&(s.len() as u32).to_le_bytes());
+                    buf.extend_from_slice(s.as_bytes());
+                    buf
+                }
+                (BinaryValue::Text(s), 0x03) => {
+                    let tok = string_to_token(s).ok_or(SaveError::UnknownFormat)?;
+                    tok.to_le_bytes().to_vec()
+                }
+                (BinaryValue::PadIdArray(target_len), 0x3A | 0x3C) => {
+                    let cur = u32::from_le_bytes(data[start..start + 4].try_into().map_err(|_| SaveError::UnknownFormat)?)
+                        as usize;
+                    if *target_len <= cur {
+                        continue;
+                    }
+                    let mut buf = Vec::with_capacity((end - start) + (*target_len - cur));
+                    buf.extend_from_slice(&(*target_len as u32).to_le_bytes());
+                    buf.extend_from_slice(&data[start + 4..end]);
+                    buf.resize(buf.len() + (*target_len - cur), 0u8);
+                    buf
+                }
+                _ => return Err(SaveError::UnknownValueType(*kind)),
+            };
+            splices.push((start, end, replacement));
+        }
+    }
+    let mut out = Vec::with_capacity(data.len() + 64);
+    let mut cursor = 0;
+    for (start, end, replacement) in splices {
+        out.extend_from_slice(&data[cursor..start]);
+        out.extend_from_slice(&replacement);
+        cursor = end;
+    }
+    out.extend_from_slice(&data[cursor..]);
+    Ok(out)
 }
 
 /// The binary profile's `user_profile` unit's `active_mods`, found by walking the file as [`binary`] does,

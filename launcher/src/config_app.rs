@@ -29,6 +29,7 @@ pub const PERMITIDAS: &[&str] = &[
     "/keybinds/backpack",
     "/character/enabled",
     "/character/key",
+    "/character/cameraKey",
     "/character/hints",
     "/character/seats",
     "/character/seatBubble",
@@ -51,6 +52,7 @@ pub const PERMITIDAS: &[&str] = &[
     "/hintsItems/character",
     "/hintsItems/backpack",
     "/hintsItems/hideBar",
+    "/hintsItems/camera",
     "/cabSpeakers",
 ];
 

@@ -83,6 +83,7 @@ const PAGE_MESSAGES: &[&str] = &[
     "manualRefuel",
     "payAttendant",
     "virtualMirrors",
+    "virtualMirrorsAlways",
     "suspensionAutoReset",
     "suspensionLowFront",
     "suspensionDamping",

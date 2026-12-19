@@ -33,8 +33,8 @@ use std::time::Instant;
 
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, MAPVK_VSC_TO_VK, MapVirtualKeyW, VIRTUAL_KEY, VK_CONTROL, VK_F8, VK_LCONTROL, VK_LSHIFT,
-    VK_OEM_MINUS, VK_OEM_PLUS, VK_RCONTROL, VK_RSHIFT, VK_SHIFT, VK_SPACE,
+    GetAsyncKeyState, MAPVK_VK_TO_VSC, MAPVK_VSC_TO_VK, MapVirtualKeyW, VIRTUAL_KEY, VK_CONTROL, VK_F8, VK_LCONTROL,
+    VK_LSHIFT, VK_OEM_MINUS, VK_OEM_PLUS, VK_RCONTROL, VK_RSHIFT, VK_SHIFT, VK_SPACE,
 };
 use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_KEYDOWN, WM_KEYUP};
 
@@ -342,6 +342,10 @@ const CAMERA_1: CameraKey = CameraKey(b'1' as u16, 0x02);
 
 impl CameraKey {
     fn send(self, down: bool) {
+        // Down for the game's own polls of the keyboard too, a moment (released by itself): a message alone isn't a press.
+        if down {
+            crate::input::hold_key(u32::from(self.0), self.1, std::time::Duration::from_millis(150));
+        }
         let Some(window) = crate::d3d::game_window() else {
             log!("character: the game's window isn't known yet: press {} yourself", self.0 as u8 as char);
             return;
@@ -379,10 +383,30 @@ fn change_sensitivity(faster: bool) {
     log!("character: mouse at {next}% while walking");
 }
 
-/// The key getting out of the truck and back in, as the app's Personagem page has it (F8 if none).
+/// The key getting out of the truck and back in, as the app's Controls page has it (F8 if none).
 fn walk_key() -> VIRTUAL_KEY {
-    let chosen = crate::bridge::get().map_or(0, |b| b.host.character_key.load(Ordering::Acquire));
+    let chosen = crate::bridge::get()
+        .map_or(0, |b| westplay_shared::character_walk_key(b.host.character_key.load(Ordering::Acquire)));
     if (1..=0xfe).contains(&chosen) { VIRTUAL_KEY(chosen as u16) } else { VK_F8 }
+}
+
+/// The key switching 1st and 3rd person camera on foot, as the app's Controls page has it (V if none).
+fn view_key() -> VIRTUAL_KEY {
+    let chosen = crate::bridge::get()
+        .map_or(0, |b| westplay_shared::character_camera_key(b.host.character_key.load(Ordering::Acquire)));
+    if (1..=0xfe).contains(&chosen) {
+        VIRTUAL_KEY(chosen as u16)
+    } else {
+        VIRTUAL_KEY(virtual_key(VIEW_KEY))
+    }
+}
+
+/// Scan code for [`view_key`], for DirectInput keyboard blocking while walking.
+fn view_scancode() -> u32 {
+    let vk = u32::from(view_key().0);
+    // SAFETY: a plain query, no pointers.
+    let sc = unsafe { MapVirtualKeyW(vk, MAPVK_VK_TO_VSC) };
+    if sc != 0 { sc } else { VIEW_KEY.1 }
 }
 
 /// Who walks, as the app's Personagem page has it: a place in `westplay_shared::CHARACTER_PEOPLE`.
@@ -417,10 +441,9 @@ pub fn takes(key: u32) -> bool {
     generic
         || CAMERA_KEYS.contains(&key)
         || (wash_active && u32::from(virtual_key(WASH_KEY)) == key)
-        || CONTROL_KEYS
-            .iter()
-            .chain([&VIEW_KEY, &FLASHLIGHT_KEY].into_iter().filter(|&&k| FLASHLIGHT_ON || k != FLASHLIGHT_KEY))
-            .any(|&control| u32::from(virtual_key(control)) == key)
+        || u32::from(view_key().0) == key
+        || (FLASHLIGHT_ON && u32::from(virtual_key(FLASHLIGHT_KEY)) == key)
+        || CONTROL_KEYS.iter().any(|&control| u32::from(virtual_key(control)) == key)
 }
 
 /// The game's camera keys (`cam1`..`cam8`, `camcycle`, `camdbg`: 1 to 9 and 0), kept from it while walking: another
@@ -448,10 +471,9 @@ pub fn takes_scancode(scancode: u32) -> bool {
         || WALKING.load(Ordering::Acquire)
             && (CAMERA_SCANCODES.contains(&scancode)
                 || (wash_active && scancode == WASH_KEY.1)
-                || CONTROL_KEYS
-                    .iter()
-                    .chain([&VIEW_KEY, &FLASHLIGHT_KEY].into_iter().filter(|&&k| FLASHLIGHT_ON || k != FLASHLIGHT_KEY))
-                    .any(|&(_, code)| code == scancode)
+                || scancode == view_scancode()
+                || (FLASHLIGHT_ON && scancode == FLASHLIGHT_KEY.1)
+                || CONTROL_KEYS.iter().any(|&(_, code)| code == scancode)
                 || RIGHT_MODIFIERS.contains(&scancode))
 }
 
@@ -478,7 +500,7 @@ pub fn on_frame_end() {
     let pressed = crate::input::newly_down(&WAS_DOWN, f8_down);
     let slower = crate::input::newly_down(&WAS_SLOWER, really_down(VK_OEM_MINUS)) && shown;
     let faster = crate::input::newly_down(&WAS_FASTER, really_down(VK_OEM_PLUS)) && shown;
-    let view_pressed = crate::input::newly_down(&WAS_VIEW, really_down(VIRTUAL_KEY(virtual_key(VIEW_KEY)))) && shown;
+    let view_pressed = crate::input::newly_down(&WAS_VIEW, really_down(view_key())) && shown;
     let flashlight_pressed =
         crate::input::newly_down(&WAS_FLASHLIGHT, really_down(VIRTUAL_KEY(virtual_key(FLASHLIGHT_KEY))))
             && shown

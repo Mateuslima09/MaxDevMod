@@ -24,23 +24,20 @@ use windows::Win32::Graphics::Direct3D11::{
     D3D11_BIND_CONSTANT_BUFFER, D3D11_BIND_DEPTH_STENCIL, D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE,
     D3D11_BIND_VERTEX_BUFFER, D3D11_BLEND_DESC, D3D11_BLEND_INV_SRC_ALPHA, D3D11_BLEND_ONE, D3D11_BLEND_OP_ADD,
     D3D11_BLEND_SRC_ALPHA, D3D11_BUFFER_DESC, D3D11_CLEAR_DEPTH, D3D11_COLOR_WRITE_ENABLE_ALL,
-    D3D11_COMPARISON_LESS_EQUAL, D3D11_CPU_ACCESS_READ, D3D11_CPU_ACCESS_WRITE, D3D11_CREATE_DEVICE_SINGLETHREADED,
-    D3D11_CULL_NONE, D3D11_DEPTH_STENCIL_DESC, D3D11_DEPTH_WRITE_MASK_ALL, D3D11_DEPTH_WRITE_MASK_ZERO,
+    D3D11_COMPARISON_LESS_EQUAL, D3D11_CPU_ACCESS_READ, D3D11_CPU_ACCESS_WRITE, D3D11_CULL_NONE, D3D11_DEPTH_STENCIL_DESC, D3D11_DEPTH_WRITE_MASK_ALL, D3D11_DEPTH_WRITE_MASK_ZERO,
     D3D11_FILL_SOLID, D3D11_INPUT_ELEMENT_DESC, D3D11_INPUT_PER_VERTEX_DATA, D3D11_MAP_FLAG_DO_NOT_WAIT,
     D3D11_MAP_READ, D3D11_MAP_WRITE_DISCARD, D3D11_MAPPED_SUBRESOURCE, D3D11_RASTERIZER_DESC,
-    D3D11_RENDER_TARGET_BLEND_DESC, D3D11_SDK_VERSION, D3D11_SUBRESOURCE_DATA, D3D11_TEXTURE2D_DESC,
+    D3D11_RENDER_TARGET_BLEND_DESC, D3D11_SUBRESOURCE_DATA, D3D11_TEXTURE2D_DESC,
     D3D11_USAGE_DEFAULT, D3D11_USAGE_DYNAMIC, D3D11_USAGE_IMMUTABLE, D3D11_USAGE_STAGING, D3D11_VIEWPORT,
-    ID3D11BlendState, ID3D11Buffer, ID3D11DepthStencilState, ID3D11DepthStencilView, ID3D11Device, ID3D11Device1,
-    ID3D11DeviceContext, ID3D11DeviceContext1, ID3D11InputLayout, ID3D11PixelShader, ID3D11RasterizerState,
-    ID3D11RenderTargetView, ID3D11ShaderResourceView, ID3D11Texture2D, ID3D11VertexShader, ID3DDeviceContextState,
-};
+    ID3D11BlendState, ID3D11Buffer, ID3D11DepthStencilState, ID3D11DepthStencilView, ID3D11Device, ID3D11DeviceContext, ID3D11DeviceContext1, ID3D11InputLayout, ID3D11PixelShader, ID3D11RasterizerState,
+    ID3D11RenderTargetView, ID3D11ShaderResourceView, ID3D11Texture2D, ID3D11VertexShader, };
 use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_FORMAT_D32_FLOAT, DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R32G32B32_FLOAT, DXGI_FORMAT_R32G32B32A32_FLOAT,
     DXGI_SAMPLE_DESC,
 };
 use windows::Win32::Graphics::Dxgi::IDXGISwapChain;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
-use windows::core::{Interface, PCSTR, s};
+use windows::core::{PCSTR, s};
 
 use crate::dirt_render::{M4, MAX_UNITS, invert_m4};
 use crate::log;
@@ -1123,7 +1120,6 @@ struct WapRenderer {
     blend_opaque: ID3D11BlendState,
     ds_off: ID3D11DepthStencilState,
     rs_none: ID3D11RasterizerState,
-    ctx_state: Option<ID3DDeviceContextState>,
     started: Instant,
     last_tick: Instant,
     trigger_smooth: f32,
@@ -1345,20 +1341,6 @@ impl WapRenderer {
             device.CreateRasterizerState(&rs_none_desc, Some(&mut rs_none)).map_err(|e| format!("RSN: {e}"))?;
             let rs_none = rs_none.ok_or("RSN null")?;
 
-            let flags = if device.GetCreationFlags() & D3D11_CREATE_DEVICE_SINGLETHREADED.0 != 0 { 1 } else { 0 };
-            let ctx_state = device.cast::<ID3D11Device1>().ok().and_then(|d1| {
-                let mut st = None;
-                let levels = [device.GetFeatureLevel()];
-                let _ = d1.CreateDeviceContextState(
-                    flags,
-                    &levels,
-                    D3D11_SDK_VERSION,
-                    &ID3D11Device::IID,
-                    None,
-                    Some(&mut st),
-                );
-                st
-            });
 
             let now = Instant::now();
             log!("wash_mode: sculpted 1st-person WAP D3D11 renderer ready ({} verts)", mesh.len());
@@ -1393,7 +1375,6 @@ impl WapRenderer {
                 blend_opaque,
                 ds_off,
                 rs_none,
-                ctx_state,
                 started: now,
                 last_tick: now,
                 trigger_smooth: 0.0,
@@ -1923,6 +1904,7 @@ pub unsafe fn render_on_present(swapchain: &IDXGISwapChain, frame: &WapRenderFra
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows::Win32::Graphics::Direct3D11::D3D11_SDK_VERSION;
 
     #[test]
     fn wap_renderer_compiles_all_shaders_and_mesh_on_warp() {

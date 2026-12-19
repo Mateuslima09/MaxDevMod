@@ -18,13 +18,12 @@ use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
 use windows::Win32::Graphics::Direct3D::{D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP, ID3DBlob};
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_BIND_CONSTANT_BUFFER, D3D11_BLEND_DESC, D3D11_BLEND_INV_SRC_ALPHA, D3D11_BLEND_ONE, D3D11_BLEND_OP_ADD,
-    D3D11_BUFFER_DESC, D3D11_COLOR_WRITE_ENABLE_ALL, D3D11_CREATE_DEVICE_SINGLETHREADED, D3D11_CULL_NONE,
+    D3D11_BUFFER_DESC, D3D11_COLOR_WRITE_ENABLE_ALL, D3D11_CULL_NONE,
     D3D11_FILL_SOLID, D3D11_FILTER_MIN_MAG_MIP_LINEAR, D3D11_RASTERIZER_DESC, D3D11_RENDER_TARGET_BLEND_DESC,
-    D3D11_SAMPLER_DESC, D3D11_SDK_VERSION, D3D11_TEXTURE_ADDRESS_CLAMP, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT,
-    D3D11_VIEWPORT, ID3D11BlendState, ID3D11Buffer, ID3D11Device, ID3D11Device1, ID3D11DeviceContext,
+    D3D11_SAMPLER_DESC, D3D11_TEXTURE_ADDRESS_CLAMP, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT,
+    D3D11_VIEWPORT, ID3D11BlendState, ID3D11Buffer, ID3D11Device, ID3D11DeviceContext,
     ID3D11DeviceContext1, ID3D11PixelShader, ID3D11RasterizerState, ID3D11SamplerState, ID3D11ShaderResourceView,
-    ID3D11Texture2D, ID3D11VertexShader, ID3DDeviceContextState,
-};
+    ID3D11Texture2D, ID3D11VertexShader, };
 use windows::Win32::Graphics::Dxgi::IDXGISwapChain;
 use windows::Win32::Graphics::Gdi::{
     ANTIALIASED_QUALITY, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CLIP_DEFAULT_PRECIS, CreateCompatibleDC,
@@ -33,7 +32,7 @@ use windows::Win32::Graphics::Gdi::{
     SetTextColor, TRANSPARENT, TextOutW,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
-use windows::core::{Interface, PCSTR, s, w};
+use windows::core::{PCSTR, s, w};
 
 use crate::hints::types::{Action, Hint};
 
@@ -256,7 +255,6 @@ float4 ps(Vertex v) : SV_Target {
 
 /// Dedicated D3D11 quad renderer for the HUD, keeping `handset::Quad` untouched.
 pub(crate) struct HudQuad {
-    state: ID3DDeviceContextState,
     vertex: ID3D11VertexShader,
     pixel: ID3D11PixelShader,
     constants: ID3D11Buffer,
@@ -271,17 +269,6 @@ impl HudQuad {
     pub unsafe fn new(device: &ID3D11Device) -> windows::core::Result<Self> {
         // SAFETY: `device` is live on the render thread; all descriptors and shader blobs are local.
         unsafe {
-            let device1: ID3D11Device1 = device.cast()?;
-            let flags = if device.GetCreationFlags() & D3D11_CREATE_DEVICE_SINGLETHREADED.0 != 0 { 1 } else { 0 };
-            let mut state = None;
-            device1.CreateDeviceContextState(
-                flags,
-                &[device.GetFeatureLevel()],
-                D3D11_SDK_VERSION,
-                &ID3D11Device::IID,
-                None,
-                Some(&mut state),
-            )?;
             let vs_blob = compile_shader(s!("vs"), s!("vs_4_0"))?;
             let ps_blob = compile_shader(s!("ps"), s!("ps_4_0"))?;
             let mut vertex = None;
@@ -336,7 +323,6 @@ impl HudQuad {
             )?;
             let empty = windows::core::Error::empty;
             Ok(Self {
-                state: state.ok_or_else(empty)?,
                 vertex: vertex.ok_or_else(empty)?,
                 pixel: pixel.ok_or_else(empty)?,
                 constants: constants.ok_or_else(empty)?,

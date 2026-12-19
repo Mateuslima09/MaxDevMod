@@ -487,6 +487,8 @@ export const useCharacterSwitches = create<{
   manualRefuel: boolean
   payAttendant: boolean
   virtualMirrors: VirtualMirrors
+  /** The virtual mirrors on all the time in the cab (they cost frames), or only while reversing. */
+  virtualMirrorsAlways: boolean
   suspensionAutoReset: boolean
   suspensionAuto: boolean
   suspensionAutoDelay: number
@@ -520,6 +522,7 @@ export const useCharacterSwitches = create<{
   manualRefuel: true,
   payAttendant: true,
   virtualMirrors: 'right',
+  virtualMirrorsAlways: false,
   suspensionAutoReset: true,
   suspensionAuto: false,
   suspensionAutoDelay: 3,
@@ -955,6 +958,7 @@ function receiveHostMessage(now: () => number): (message: HostMessage) => void {
           policeInspection: message.policeInspection ?? was.policeInspection,
           payAttendant: message.payAttendant ?? was.payAttendant,
           virtualMirrors: message.virtualMirrors ?? was.virtualMirrors,
+          virtualMirrorsAlways: message.virtualMirrorsAlways ?? was.virtualMirrorsAlways,
           suspensionAutoReset: message.suspensionAutoReset ?? was.suspensionAutoReset,
           suspensionAuto: message.suspensionAuto ?? was.suspensionAuto,
           suspensionAutoDelay:

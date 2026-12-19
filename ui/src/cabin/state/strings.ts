@@ -456,6 +456,9 @@ export interface Strings {
     beeps: string
     beepVolume: string
     guides: string
+    /** The game's virtual mirrors on all the time in the cab (owner 2026-12-19), and what it costs. */
+    mirrorsAlways: string
+    mirrorsAlwaysNote: string
     /** Moving the camera by hand, on its screen (owner 2026-11-20), kept for this truck or trailer. */
     adjust: string
     adjustBack: string
@@ -1027,6 +1030,9 @@ export const STRINGS: Record<Language, Strings> = {
       beeps: 'Sensors’ Beeps',
       beepVolume: 'Beep Volume',
       guides: 'Guide Lines',
+      mirrorsAlways: 'Virtual Mirrors All the Time',
+      mirrorsAlwaysNote:
+        'Off (recommended): the game’s virtual mirrors come on only while reversing, for the camera. On: they stay on all the time in the cab, the chosen one on the screen, and LOWER YOUR FPS: the graphics card draws every mirror on every frame, even the hidden ones.',
       adjust: 'Adjust the camera',
       adjustBack: 'Further back',
       adjustForward: 'Further forward',
@@ -1600,6 +1606,9 @@ export const STRINGS: Record<Language, Strings> = {
       beeps: 'Bipe dos Sensores',
       beepVolume: 'Volume do Bipe',
       guides: 'Linhas Guia',
+      mirrorsAlways: 'Espelhos Virtuais o Tempo Todo',
+      mirrorsAlwaysNote:
+        'Desligado (recomendado): os espelhos virtuais do jogo só ligam na ré, para a câmera. Ligado: eles ficam ligados o tempo todo na cabine, com o escolhido na tela, e DERRUBAM O SEU FPS: a placa de vídeo desenha todos os espelhos em todo quadro, até os escondidos.',
       adjust: 'Ajustar a câmera',
       adjustBack: 'Mais para trás',
       adjustForward: 'Mais para frente',
@@ -2174,6 +2183,9 @@ export const STRINGS: Record<Language, Strings> = {
       beeps: 'Sensör Sesleri',
       beepVolume: 'Sensör Ses Seviyesi',
       guides: 'Kılavuz Çizgiler',
+      mirrorsAlways: 'Sanal Aynalar Her Zaman Açık',
+      mirrorsAlwaysNote:
+        'Kapalı (önerilen): oyunun sanal aynaları yalnızca geri viteste, kamera için açılır. Açık: kabinde her zaman açık kalırlar, seçilen ekranda görünür ve FPS’İNİZİ DÜŞÜRÜR: ekran kartı gizli olanlar dahil her aynayı her karede çizer.',
       adjust: 'Kamerayı ayarla',
       adjustBack: 'Daha geri',
       adjustForward: 'Daha ileri',

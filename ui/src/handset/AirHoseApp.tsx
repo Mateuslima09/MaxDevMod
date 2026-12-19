@@ -63,7 +63,7 @@ function PairRow({
 
 export function AirHoseApp({ language }: { language: 'en' | 'pt' }) {
   const pt = language === 'pt'
-  const [on, setOn] = useState(true)
+  const [on, setOn] = useState(false)
   const [hud, setHud] = useState(true)
   const [grabVk, setGrabVk] = useState(0x45)
   const [blowVk, setBlowVk] = useState(0x01)

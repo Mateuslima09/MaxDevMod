@@ -18,8 +18,8 @@ use std::sync::{LazyLock, Mutex};
 use windows::Win32::Foundation::{HMODULE, HWND, RECT};
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
 use windows::Win32::Graphics::Direct3D11::{
-    D3D11_CREATE_DEVICE_FLAG, D3D11_SDK_VERSION, D3D11_SUBRESOURCE_DATA, D3D11_TEXTURE2D_DESC,
-    D3D11CreateDeviceAndSwapChain, ID3D11Device, ID3D11DeviceContext,
+    D3D11_CREATE_DEVICE_FLAG, D3D11_MAP, D3D11_MAPPED_SUBRESOURCE, D3D11_SDK_VERSION, D3D11_SUBRESOURCE_DATA,
+    D3D11_TEXTURE2D_DESC, D3D11CreateDeviceAndSwapChain, ID3D11Device, ID3D11DeviceContext,
 };
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_MODE_DESC, DXGI_SAMPLE_DESC};
 use windows::Win32::Graphics::Dxgi::{
@@ -42,6 +42,8 @@ const VTBL_DEVICE_CREATE_TEXTURE2D: usize = 5;
 const VTBL_DEVICE_CREATE_SHADER_RESOURCE_VIEW: usize = 7;
 const VTBL_DEVICE_CREATE_PIXEL_SHADER: usize = 15;
 const VTBL_CONTEXT_PS_SET_SHADER_RESOURCES: usize = 8;
+const VTBL_CONTEXT_MAP: usize = 14;
+const VTBL_CONTEXT_UNMAP: usize = 15;
 const VTBL_SWAPCHAIN_PRESENT: usize = 8;
 const VTBL_SWAPCHAIN1_PRESENT1: usize = 22;
 const VTBL_CONTEXT_OM_SET_RENDER_TARGETS: usize = 33;
@@ -58,6 +60,15 @@ type CreateShaderResourceViewFn =
 type CreatePixelShaderFn =
     unsafe extern "system" fn(*mut c_void, *const c_void, usize, *mut c_void, *mut *mut c_void) -> HRESULT;
 type PSSetShaderResourcesFn = unsafe extern "system" fn(*mut c_void, u32, u32, *const *mut c_void);
+type ContextMapFn = unsafe extern "system" fn(
+    *mut c_void,
+    *mut c_void,
+    u32,
+    D3D11_MAP,
+    u32,
+    *mut D3D11_MAPPED_SUBRESOURCE,
+) -> HRESULT;
+type ContextUnmapFn = unsafe extern "system" fn(*mut c_void, *mut c_void, u32);
 type PresentFn = unsafe extern "system" fn(*mut c_void, u32, u32) -> HRESULT;
 type Present1Fn = unsafe extern "system" fn(*mut c_void, u32, u32, *const DXGI_PRESENT_PARAMETERS) -> HRESULT;
 type OMSetRenderTargetsFn = unsafe extern "system" fn(*mut c_void, u32, *const *mut c_void, *mut c_void);
@@ -82,9 +93,272 @@ static PRESENT_SLOT: AtomicUsize = AtomicUsize::new(0);
 static PRESENT1_SLOT: AtomicUsize = AtomicUsize::new(0);
 static ORIG_OM_SET_RENDER_TARGETS: AtomicUsize = AtomicUsize::new(0);
 static ORIG_OM_SET_RENDER_TARGETS_AND_UAVS: AtomicUsize = AtomicUsize::new(0);
+static REAL_CONTEXT_MAP: AtomicUsize = AtomicUsize::new(0);
+static REAL_CONTEXT_UNMAP: AtomicUsize = AtomicUsize::new(0);
 
 static FRAME: AtomicU64 = AtomicU64::new(0);
 static FIRST_PRESENT_LOGGED: AtomicBool = AtomicBool::new(false);
+static OM_CALLS_WITHOUT_PRESENT: AtomicU64 = AtomicU64::new(0);
+static PRESENT_INLINE_UPGRADED: AtomicBool = AtomicBool::new(false);
+
+/// Calls `d3d11.dll`'s real `ID3D11DeviceContext::Map` directly, bypassing any vtable wrapper (e.g. SnowyMoon).
+///
+/// # Safety
+/// Live immediate `ID3D11DeviceContext` and `ID3D11Resource` on the render thread.
+pub unsafe fn call_real_map(
+    context: *mut c_void,
+    resource: *mut c_void,
+    subresource: u32,
+    map_type: D3D11_MAP,
+    map_flags: u32,
+    mapped: *mut D3D11_MAPPED_SUBRESOURCE,
+) -> HRESULT {
+    let addr = REAL_CONTEXT_MAP.load(Ordering::Acquire);
+    if addr != 0 {
+        // SAFETY: `addr` was read from `d3d11.dll`'s real `ID3D11DeviceContext` vtable slot 14.
+        let f: ContextMapFn = unsafe { std::mem::transmute(addr) };
+        return unsafe { f(context, resource, subresource, map_type, map_flags, mapped) };
+    }
+    unsafe {
+        if let Some(ctx) = ID3D11DeviceContext::from_raw_borrowed(&context)
+            && let Some(res) = windows::Win32::Graphics::Direct3D11::ID3D11Resource::from_raw_borrowed(&resource)
+        {
+            return ctx.Map(res, subresource, map_type, map_flags, Some(mapped)).into();
+        }
+    }
+    HRESULT(-1)
+}
+
+/// Calls `d3d11.dll`'s real `ID3D11DeviceContext::Unmap` directly, bypassing any vtable wrapper (e.g. SnowyMoon).
+///
+/// # Safety
+/// Live immediate `ID3D11DeviceContext` and `ID3D11Resource` previously mapped on the render thread.
+pub unsafe fn call_real_unmap(context: *mut c_void, resource: *mut c_void, subresource: u32) {
+    let addr = REAL_CONTEXT_UNMAP.load(Ordering::Acquire);
+    if addr != 0 {
+        // SAFETY: `addr` was read from `d3d11.dll`'s real `ID3D11DeviceContext` vtable slot 15.
+        let f: ContextUnmapFn = unsafe { std::mem::transmute(addr) };
+        unsafe { f(context, resource, subresource) };
+        return;
+    }
+    unsafe {
+        if let Some(ctx) = ID3D11DeviceContext::from_raw_borrowed(&context)
+            && let Some(res) = windows::Win32::Graphics::Direct3D11::ID3D11Resource::from_raw_borrowed(&resource)
+        {
+            ctx.Unmap(res, subresource);
+        }
+    }
+}
+
+/// Calls `d3d11.dll`'s real `ID3D11DeviceContext::OMSetRenderTargets` directly, bypassing any vtable wrapper
+/// (e.g. SnowyMoon) so mid-G-buffer private tagging never confuses external lighting/skybox pass trackers.
+///
+/// # Safety
+/// Live immediate `ID3D11DeviceContext`, valid RTV pointer array of length `count`, and optional DSV pointer.
+pub unsafe fn call_real_om_set_render_targets(
+    context: *mut c_void,
+    count: u32,
+    views: *const *mut c_void,
+    dsv: *mut c_void,
+) {
+    let addr = ORIG_OM_SET_RENDER_TARGETS.load(Ordering::Acquire);
+    if addr != 0 {
+        // SAFETY: trampoline to `d3d11.dll`'s real `OMSetRenderTargets` stored at `install`.
+        let f: OMSetRenderTargetsFn = unsafe { std::mem::transmute(addr) };
+        unsafe { f(context, count, views, dsv) };
+    }
+}
+
+/// `d3d11.dll`'s own `ID3D11DeviceContext` functions for the state calls the dirt tag pass makes, read from the
+/// throwaway context's vtable at [`install`] (none of these slots is hooked, so the addresses are the real bodies).
+///
+/// The tag pass must read *and* restore the game's pipeline state through one and the same path. Mixing the two
+/// (getters and some setters through a proxy's wrapped vtable such as SnowyMoon's, `OMSetRenderTargets` and the draw
+/// straight into `d3d11.dll`) crashed the game inside SnowyMoon's `dxgi.dll` on the first tagged draw (owner,
+/// 2026-12-19 14:04: ACCESS_VIOLATION in `d3d11.dll` called by `dxgi.dll` called by the plugin, as the truck appeared):
+/// the wrapper's view of the state and the real one drifted apart. Going through `d3d11.dll` for every call keeps the
+/// pass invisible to the proxy and costs nothing of its per-call overhead (the FPS / GPU-use drop).
+pub mod real_ctx {
+    use std::ffi::c_void;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use windows::Win32::Graphics::Direct3D11::{
+        D3D11_VIEWPORT, ID3D11BlendState, ID3D11Buffer, ID3D11DepthStencilState, ID3D11DepthStencilView,
+        ID3D11PixelShader, ID3D11RasterizerState, ID3D11RenderTargetView,
+    };
+    use windows::core::Interface;
+
+    pub(super) const PS_SET_SHADER: usize = 9;
+    pub(super) const PS_SET_CONSTANT_BUFFERS: usize = 16;
+    pub(super) const OM_SET_BLEND_STATE: usize = 35;
+    pub(super) const OM_SET_DEPTH_STENCIL_STATE: usize = 36;
+    pub(super) const RS_SET_STATE: usize = 43;
+    pub(super) const PS_GET_SHADER: usize = 74;
+    pub(super) const PS_GET_CONSTANT_BUFFERS: usize = 77;
+    pub(super) const OM_GET_RENDER_TARGETS: usize = 89;
+    pub(super) const OM_GET_BLEND_STATE: usize = 91;
+    pub(super) const OM_GET_DEPTH_STENCIL_STATE: usize = 92;
+    pub(super) const RS_GET_STATE: usize = 94;
+    pub(super) const RS_GET_VIEWPORTS: usize = 95;
+
+    pub(super) const SLOTS: [usize; 12] = [
+        PS_SET_SHADER,
+        PS_SET_CONSTANT_BUFFERS,
+        OM_SET_BLEND_STATE,
+        OM_SET_DEPTH_STENCIL_STATE,
+        RS_SET_STATE,
+        PS_GET_SHADER,
+        PS_GET_CONSTANT_BUFFERS,
+        OM_GET_RENDER_TARGETS,
+        OM_GET_BLEND_STATE,
+        OM_GET_DEPTH_STENCIL_STATE,
+        RS_GET_STATE,
+        RS_GET_VIEWPORTS,
+    ];
+
+    /// Indexed by vtable slot (only [`SLOTS`] are filled).
+    pub(super) static FNS: [AtomicUsize; 96] = [const { AtomicUsize::new(0) }; 96];
+
+    /// Whether every function was found (else the tag pass must not run on a proxied context).
+    pub fn ready() -> bool {
+        SLOTS.iter().all(|&s| FNS[s].load(Ordering::Acquire) != 0)
+    }
+
+    fn f(slot: usize) -> usize {
+        FNS[slot].load(Ordering::Acquire)
+    }
+
+    fn raw<T: Interface>(v: Option<&T>) -> *mut c_void {
+        v.map_or(std::ptr::null_mut(), |v| v.as_raw())
+    }
+
+    /// # Safety
+    /// For all below: `ctx` is the game's live immediate context, on the render thread, and [`ready`] is true.
+    pub unsafe fn rs_get_viewports(ctx: *mut c_void, count: &mut u32, vp: *mut D3D11_VIEWPORT) {
+        type F = unsafe extern "system" fn(*mut c_void, *mut u32, *mut D3D11_VIEWPORT);
+        unsafe { std::mem::transmute::<usize, F>(f(RS_GET_VIEWPORTS))(ctx, count, vp) }
+    }
+
+    /// # Safety
+    /// See [`rs_get_viewports`].
+    pub unsafe fn om_get_render_targets(
+        ctx: *mut c_void,
+        rtvs: &mut [Option<ID3D11RenderTargetView>; 8],
+        dsv: &mut Option<ID3D11DepthStencilView>,
+    ) {
+        type F = unsafe extern "system" fn(*mut c_void, u32, *mut *mut c_void, *mut *mut c_void);
+        let mut r = [std::ptr::null_mut(); 8];
+        let mut d = std::ptr::null_mut();
+        unsafe {
+            std::mem::transmute::<usize, F>(f(OM_GET_RENDER_TARGETS))(ctx, 8, r.as_mut_ptr(), &mut d);
+            for (out, p) in rtvs.iter_mut().zip(r) {
+                *out = (!p.is_null()).then(|| ID3D11RenderTargetView::from_raw(p));
+            }
+            *dsv = (!d.is_null()).then(|| ID3D11DepthStencilView::from_raw(d));
+        }
+    }
+
+    /// # Safety
+    /// See [`rs_get_viewports`].
+    pub unsafe fn om_get_depth_stencil_state(ctx: *mut c_void) -> (Option<ID3D11DepthStencilState>, u32) {
+        type F = unsafe extern "system" fn(*mut c_void, *mut *mut c_void, *mut u32);
+        let mut p = std::ptr::null_mut();
+        let mut stencil_ref = 0u32;
+        unsafe {
+            std::mem::transmute::<usize, F>(f(OM_GET_DEPTH_STENCIL_STATE))(ctx, &mut p, &mut stencil_ref);
+            ((!p.is_null()).then(|| ID3D11DepthStencilState::from_raw(p)), stencil_ref)
+        }
+    }
+
+    /// # Safety
+    /// See [`rs_get_viewports`].
+    pub unsafe fn om_get_blend_state(ctx: *mut c_void) -> (Option<ID3D11BlendState>, [f32; 4], u32) {
+        type F = unsafe extern "system" fn(*mut c_void, *mut *mut c_void, *mut f32, *mut u32);
+        let mut p = std::ptr::null_mut();
+        let mut factor = [0.0f32; 4];
+        let mut mask = 0xFFFF_FFFFu32;
+        unsafe {
+            std::mem::transmute::<usize, F>(f(OM_GET_BLEND_STATE))(ctx, &mut p, factor.as_mut_ptr(), &mut mask);
+            ((!p.is_null()).then(|| ID3D11BlendState::from_raw(p)), factor, mask)
+        }
+    }
+
+    /// # Safety
+    /// See [`rs_get_viewports`].
+    pub unsafe fn ps_get_shader(ctx: *mut c_void) -> Option<ID3D11PixelShader> {
+        type F = unsafe extern "system" fn(*mut c_void, *mut *mut c_void, *mut *mut c_void, *mut u32);
+        let mut p = std::ptr::null_mut();
+        let mut n = 0u32;
+        unsafe {
+            std::mem::transmute::<usize, F>(f(PS_GET_SHADER))(ctx, &mut p, std::ptr::null_mut(), &mut n);
+            (!p.is_null()).then(|| ID3D11PixelShader::from_raw(p))
+        }
+    }
+
+    /// # Safety
+    /// See [`rs_get_viewports`].
+    pub unsafe fn ps_get_constant_buffer0(ctx: *mut c_void) -> Option<ID3D11Buffer> {
+        type F = unsafe extern "system" fn(*mut c_void, u32, u32, *mut *mut c_void);
+        let mut p = std::ptr::null_mut();
+        unsafe {
+            std::mem::transmute::<usize, F>(f(PS_GET_CONSTANT_BUFFERS))(ctx, 0, 1, &mut p);
+            (!p.is_null()).then(|| ID3D11Buffer::from_raw(p))
+        }
+    }
+
+    /// # Safety
+    /// See [`rs_get_viewports`].
+    pub unsafe fn rs_get_state(ctx: *mut c_void) -> Option<ID3D11RasterizerState> {
+        type F = unsafe extern "system" fn(*mut c_void, *mut *mut c_void);
+        let mut p = std::ptr::null_mut();
+        unsafe {
+            std::mem::transmute::<usize, F>(f(RS_GET_STATE))(ctx, &mut p);
+            (!p.is_null()).then(|| ID3D11RasterizerState::from_raw(p))
+        }
+    }
+
+    /// # Safety
+    /// See [`rs_get_viewports`].
+    pub unsafe fn om_set_depth_stencil_state(ctx: *mut c_void, ds: Option<&ID3D11DepthStencilState>, stencil_ref: u32) {
+        type F = unsafe extern "system" fn(*mut c_void, *mut c_void, u32);
+        unsafe { std::mem::transmute::<usize, F>(f(OM_SET_DEPTH_STENCIL_STATE))(ctx, raw(ds), stencil_ref) }
+    }
+
+    /// # Safety
+    /// See [`rs_get_viewports`].
+    pub unsafe fn om_set_blend_state(ctx: *mut c_void, bs: Option<&ID3D11BlendState>, factor: Option<&[f32; 4]>, mask: u32) {
+        type F = unsafe extern "system" fn(*mut c_void, *mut c_void, *const f32, u32);
+        let factor = factor.map_or(std::ptr::null(), |f| f.as_ptr());
+        unsafe { std::mem::transmute::<usize, F>(f(OM_SET_BLEND_STATE))(ctx, raw(bs), factor, mask) }
+    }
+
+    /// # Safety
+    /// See [`rs_get_viewports`].
+    pub unsafe fn rs_set_state(ctx: *mut c_void, rs: Option<&ID3D11RasterizerState>) {
+        type F = unsafe extern "system" fn(*mut c_void, *mut c_void);
+        unsafe { std::mem::transmute::<usize, F>(f(RS_SET_STATE))(ctx, raw(rs)) }
+    }
+
+    /// # Safety
+    /// See [`rs_get_viewports`].
+    pub unsafe fn ps_set_shader(ctx: *mut c_void, ps: Option<&ID3D11PixelShader>) {
+        type F = unsafe extern "system" fn(*mut c_void, *mut c_void, *const *mut c_void, u32);
+        unsafe { std::mem::transmute::<usize, F>(f(PS_SET_SHADER))(ctx, raw(ps), std::ptr::null(), 0) }
+    }
+
+    /// # Safety
+    /// See [`rs_get_viewports`].
+    pub unsafe fn ps_set_constant_buffer0(ctx: *mut c_void, cb: Option<&ID3D11Buffer>) {
+        type F = unsafe extern "system" fn(*mut c_void, u32, u32, *const *mut c_void);
+        let p = raw(cb);
+        unsafe { std::mem::transmute::<usize, F>(f(PS_SET_CONSTANT_BUFFERS))(ctx, 0, 1, &p) }
+    }
+}
+
+/// Whether a proxy `dxgi.dll` (such as SnowyMoon Lighting v2) was detected bypassing the system swapchain vtable.
+pub fn has_proxy_dxgi() -> bool {
+    PRESENT_INLINE_UPGRADED.load(Ordering::Relaxed)
+}
 
 thread_local! {
     static IN_ORIGINAL_PRESENT: Cell<bool> = const { Cell::new(false) };
@@ -191,6 +465,11 @@ pub unsafe fn install() -> Result<(), String> {
             &PRESENT1_SLOT,
             "Present1",
         )?;
+        REAL_CONTEXT_MAP.store(*context_vtbl.add(VTBL_CONTEXT_MAP), Ordering::Release);
+        REAL_CONTEXT_UNMAP.store(*context_vtbl.add(VTBL_CONTEXT_UNMAP), Ordering::Release);
+        for slot in real_ctx::SLOTS {
+            real_ctx::FNS[slot].store(*context_vtbl.add(slot), Ordering::Release);
+        }
         hook(
             *context_vtbl.add(VTBL_CONTEXT_OM_SET_RENDER_TARGETS),
             om_set_render_targets_hook as *mut c_void,
@@ -441,7 +720,11 @@ unsafe extern "system" fn ps_set_shader_resources_hook(
     unsafe {
         let original: PSSetShaderResourcesFn =
             std::mem::transmute(ORIG_PS_SET_SHADER_RESOURCES.load(Ordering::Acquire));
-        if crate::hires::in_blit() || crate::dirt_render::in_draw() || in_original_present() {
+        if crate::hires::in_blit()
+            || crate::dirt_render::in_draw()
+            || in_original_present()
+            || crate::telemetry::paused()
+        {
             return original(this, start_slot, count, views);
         }
         let mut swapped = std::mem::MaybeUninit::<[*mut c_void; 128]>::uninit();
@@ -457,6 +740,43 @@ unsafe extern "system" fn ps_set_shader_resources_hook(
         });
         let bound = if replaced { swapped.as_ptr() as *const *mut c_void } else { views };
         original(this, start_slot, count, bound)
+    }
+}
+
+/// Fallback when a proxy `dxgi.dll` (such as SnowyMoon) bypasses the system `dxgi.dll` swapchain vtable by calling
+/// the saved `Present`/`Present1` function pointer directly: restores the vtable slots and installs inline MinHooks
+/// on the underlying `dxgi.dll` functions so our visual overlays (floating screen, phone, HUDs) still render.
+unsafe fn maybe_upgrade_present_to_inline() {
+    if FIRST_PRESENT_LOGGED.load(Ordering::Relaxed) || PRESENT_INLINE_UPGRADED.load(Ordering::Relaxed) {
+        return;
+    }
+    if OM_CALLS_WITHOUT_PRESENT.fetch_add(1, Ordering::Relaxed) < 200 {
+        return;
+    }
+    if PRESENT_INLINE_UPGRADED.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let orig_p = ORIG_PRESENT.load(Ordering::Acquire);
+    let orig_p1 = ORIG_PRESENT1.load(Ordering::Acquire);
+    // SAFETY: restoring the vtable slots we patched in `install`, then inline-hooking the original functions.
+    unsafe {
+        restore_vtable_slot(&PRESENT_SLOT, &ORIG_PRESENT);
+        restore_vtable_slot(&PRESENT1_SLOT, &ORIG_PRESENT1);
+        let mut ok = false;
+        if orig_p != 0 && hook(orig_p, present_hook as *mut c_void, &ORIG_PRESENT, "Present (inline)").is_ok() {
+            if crate::hooks::enable(orig_p).is_ok() {
+                ok = true;
+            }
+        }
+        if orig_p1 != 0 && hook(orig_p1, present1_hook as *mut c_void, &ORIG_PRESENT1, "Present1 (inline)").is_ok() {
+            if crate::hooks::enable(orig_p1).is_ok() {
+                ok = true;
+            }
+        }
+        log!(
+            "present: vtable hook bypassed (proxy dxgi.dll); inline fallback {}",
+            if ok { "active" } else { "failed" }
+        );
     }
 }
 
@@ -476,6 +796,7 @@ unsafe extern "system" fn om_set_render_targets_hook(
         if crate::hires::in_blit() || crate::dirt_render::in_draw() || in_original_present() {
             return original(this, count, views, depth_stencil);
         }
+        guarded(|| maybe_upgrade_present_to_inline());
         guarded(|| screens::on_set_render_targets(count, views));
         guarded(|| crate::mirror_probe::on_set_render_targets(this, count, views));
         guarded(|| crate::mirror::on_set_render_targets(this, count, views));

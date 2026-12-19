@@ -46,8 +46,8 @@ use windows::core::{Interface, PCSTR, s};
 use crate::dirt_render::{M4, invert_m4};
 use crate::log;
 
-/// Whether the 3D cabin air hose is visible/enabled.
-static ON: AtomicBool = AtomicBool::new(true);
+/// Whether the 3D cabin air hose is visible/enabled (off until the owner turns it on in the phone app: owner, 2026-12-19).
+static ON: AtomicBool = AtomicBool::new(false);
 /// Whether the air hose shortcut appears on the bottom HUD bar.
 static SHOW_HUD: AtomicBool = AtomicBool::new(true);
 /// Whether the player is currently holding the blow gun in hand.

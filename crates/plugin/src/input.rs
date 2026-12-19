@@ -25,7 +25,7 @@ use westplay_shared::{DEFAULT_INTERACTION_KEY, PointerBlock};
 use windows::Win32::Devices::HumanInterfaceDevice::{
     DI8DEVTYPE_KEYBOARD, DI8DEVTYPE_MOUSE, DIDEVCAPS, DIDEVICEINSTANCEA, DIDEVICEINSTANCEW, DIDEVICEOBJECTDATA,
     DIDEVICEOBJECTINSTANCEA, DIDEVICEOBJECTINSTANCEW, DIGDD_PEEK, DIPH_BYOFFSET, DIRECTINPUT_VERSION,
-    DirectInput8Create, GUID_Button, GUID_POV, GUID_SysMouse, GUID_XAxis, GUID_YAxis, GUID_ZAxis, IDirectInput8A,
+    DirectInput8Create, GUID_Button, GUID_POV, GUID_SysKeyboard, GUID_SysMouse, GUID_XAxis, GUID_YAxis, GUID_ZAxis, IDirectInput8A,
     IDirectInput8W, IDirectInputDevice8A, IDirectInputDevice8W,
 };
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW};
@@ -83,6 +83,11 @@ static ORIG_GET_DEVICE_STATE_W: AtomicUsize = AtomicUsize::new(0);
 static ORIG_GET_DEVICE_STATE_A: AtomicUsize = AtomicUsize::new(0);
 static ORIG_GET_DEVICE_DATA_W: AtomicUsize = AtomicUsize::new(0);
 static ORIG_GET_DEVICE_DATA_A: AtomicUsize = AtomicUsize::new(0);
+/// The keyboard's own, where its functions aren't the mouse's (`install`).
+static ORIG_KB_GET_DEVICE_STATE_W: AtomicUsize = AtomicUsize::new(0);
+static ORIG_KB_GET_DEVICE_STATE_A: AtomicUsize = AtomicUsize::new(0);
+static ORIG_KB_GET_DEVICE_DATA_W: AtomicUsize = AtomicUsize::new(0);
+static ORIG_KB_GET_DEVICE_DATA_A: AtomicUsize = AtomicUsize::new(0);
 static ORIG_XINPUT_GET_STATE: AtomicUsize = AtomicUsize::new(0);
 
 #[derive(Clone, Debug)]
@@ -392,6 +397,56 @@ pub unsafe fn install() -> Result<(), String> {
                 "IDirectInputDevice8A::GetDeviceData",
             )?;
         }
+        // The keyboard's functions too, where they aren't the mouse's (owner 2026-12-19, on a new Windows: the game's
+        // keyboard was never read through the mouse's, so the walking keys reached the truck).
+        let mut keyboard_w: Option<IDirectInputDevice8W> = None;
+        let mut keyboard_a: Option<IDirectInputDevice8A> = None;
+        let made_w = unicode.CreateDevice(&GUID_SysKeyboard, &mut keyboard_w, None);
+        let made_a = ansi.CreateDevice(&GUID_SysKeyboard, &mut keyboard_a, None);
+        let mut hooked = vec![state_w, state_a, data_w, data_a];
+        let mut keyboard_hooks = Vec::new();
+        if let (Ok(()), Some(keyboard)) = (made_w, keyboard_w.as_ref()) {
+            keyboard_hooks.push((
+                vtable_entry(keyboard.as_raw(), VTBL_GET_DEVICE_STATE),
+                kb_get_device_state_w as *mut c_void,
+                &ORIG_KB_GET_DEVICE_STATE_W,
+                "keyboard IDirectInputDevice8W::GetDeviceState",
+            ));
+            keyboard_hooks.push((
+                vtable_entry(keyboard.as_raw(), VTBL_GET_DEVICE_DATA),
+                kb_get_device_data_w as *mut c_void,
+                &ORIG_KB_GET_DEVICE_DATA_W,
+                "keyboard IDirectInputDevice8W::GetDeviceData",
+            ));
+        }
+        if let (Ok(()), Some(keyboard)) = (made_a, keyboard_a.as_ref()) {
+            keyboard_hooks.push((
+                vtable_entry(keyboard.as_raw(), VTBL_GET_DEVICE_STATE),
+                kb_get_device_state_a as *mut c_void,
+                &ORIG_KB_GET_DEVICE_STATE_A,
+                "keyboard IDirectInputDevice8A::GetDeviceState",
+            ));
+            keyboard_hooks.push((
+                vtable_entry(keyboard.as_raw(), VTBL_GET_DEVICE_DATA),
+                kb_get_device_data_a as *mut c_void,
+                &ORIG_KB_GET_DEVICE_DATA_A,
+                "keyboard IDirectInputDevice8A::GetDeviceData",
+            ));
+        }
+        let mut own = 0;
+        for (target, detour, original, name) in keyboard_hooks {
+            if hooked.contains(&target) {
+                continue;
+            }
+            match hook(target, detour, original, name) {
+                Ok(()) => {
+                    hooked.push(target);
+                    own += 1;
+                }
+                Err(err) => log!("dinput: {name} not hooked ({err})"),
+            }
+        }
+        log!("dinput: the keyboard's functions {}", if own == 0 { "are the mouse's".to_string() } else { format!("are its own ({own} hooked)") });
         install_xinput_hook();
         Ok(())
     }
@@ -497,6 +552,46 @@ unsafe extern "system" fn get_device_data_a(
 }
 
 /// # Safety
+/// Called in place of the keyboard's `IDirectInputDevice8W::GetDeviceState`, with its arguments.
+unsafe extern "system" fn kb_get_device_state_w(device: *mut c_void, size: u32, data: *mut c_void) -> HRESULT {
+    // SAFETY: as `get_device_state` asks: its own trampoline, and the game's arguments.
+    unsafe { get_device_state(&ORIG_KB_GET_DEVICE_STATE_W, device, size, data) }
+}
+
+/// # Safety
+/// Called in place of the keyboard's `IDirectInputDevice8A::GetDeviceState`, with its arguments.
+unsafe extern "system" fn kb_get_device_state_a(device: *mut c_void, size: u32, data: *mut c_void) -> HRESULT {
+    // SAFETY: as `get_device_state` asks: its own trampoline, and the game's arguments.
+    unsafe { get_device_state(&ORIG_KB_GET_DEVICE_STATE_A, device, size, data) }
+}
+
+/// # Safety
+/// Called in place of the keyboard's `IDirectInputDevice8W::GetDeviceData`, with its arguments.
+unsafe extern "system" fn kb_get_device_data_w(
+    device: *mut c_void,
+    object_size: u32,
+    data: *mut DIDEVICEOBJECTDATA,
+    count: *mut u32,
+    flags: u32,
+) -> HRESULT {
+    // SAFETY: as `get_device_data` asks: its own trampoline, and the game's arguments.
+    unsafe { get_device_data(&ORIG_KB_GET_DEVICE_DATA_W, device, object_size, data, count, flags) }
+}
+
+/// # Safety
+/// Called in place of the keyboard's `IDirectInputDevice8A::GetDeviceData`, with its arguments.
+unsafe extern "system" fn kb_get_device_data_a(
+    device: *mut c_void,
+    object_size: u32,
+    data: *mut DIDEVICEOBJECTDATA,
+    count: *mut u32,
+    flags: u32,
+) -> HRESULT {
+    // SAFETY: as `get_device_data` asks: its own trampoline, and the game's arguments.
+    unsafe { get_device_data(&ORIG_KB_GET_DEVICE_DATA_A, device, object_size, data, count, flags) }
+}
+
+/// # Safety
 /// `original` holds a `GetDeviceState` trampoline; the rest are the game's arguments to it.
 unsafe fn get_device_state(original: &AtomicUsize, device: *mut c_void, size: u32, data: *mut c_void) -> HRESULT {
     // SAFETY: the trampoline was stored before the hooks were switched on (`install`, then `enable_all`), so it's
@@ -537,6 +632,45 @@ unsafe fn get_device_data(
     }
 }
 
+/// A key the plugin holds down for the game (its virtual key and scan code), and until when.
+static HELD_KEY: Mutex<Option<(u32, u32, Instant)>> = Mutex::new(None);
+
+/// Holds a key down for the game for `time`, as a player's press: seen down by the game's polls of the keyboard
+/// (`GetAsyncKeyState`, `GetKeyState`: `keyboard`) and DirectInput's keyboard, not only sent to its window as a
+/// message (owner 2026-12-19: after the game's update, F8 sent camera 0's key to the window and the free camera never
+/// came; pressed by hand, it did).
+pub fn hold_key(virtual_key: u32, scancode: u32, time: Duration) {
+    let until = Instant::now() + time;
+    *HELD_KEY.lock().unwrap_or_else(|e| e.into_inner()) = Some((virtual_key, scancode, until));
+    *KEY_PRESS.lock().unwrap_or_else(|e| e.into_inner()) = Some(KeyPress { scancode, until, down_sent: false });
+}
+
+/// The same press, for the keyboard's buffered reads: its down and up events, each given once.
+struct KeyPress {
+    scancode: u32,
+    until: Instant,
+    down_sent: bool,
+}
+static KEY_PRESS: Mutex<Option<KeyPress>> = Mutex::new(None);
+
+/// The key held down now by [`hold_key`] (virtual key, scan code), if its time isn't up.
+pub fn held_key() -> Option<(u32, u32)> {
+    let mut held = HELD_KEY.lock().unwrap_or_else(|e| e.into_inner());
+    match *held {
+        Some((virtual_key, scancode, until)) if Instant::now() < until => Some((virtual_key, scancode)),
+        Some(_) => {
+            *held = None;
+            None
+        }
+        None => None,
+    }
+}
+
+/// The scan code of the key held down now by [`hold_key`].
+fn held_scancode() -> Option<u32> {
+    held_key().map(|(_, scancode)| scancode)
+}
+
 /// Immediate input: the device's whole current state.
 ///
 /// # Safety
@@ -551,6 +685,14 @@ unsafe fn on_device_state(device: *mut c_void, size: u32, state: *mut u8) {
             for scancode in (0..KEYBOARD_STATE_SIZE).filter(|&code| !typing::stays_the_games_scancode(code)) {
                 *state.add(scancode as usize) = 0;
             }
+        }
+        // A key the plugin presses for the game (`hold_scancode`: the camera keys), down in its keyboard's state.
+        if matches!(kind, DeviceKind::Keyboard)
+            && size == KEYBOARD_STATE_SIZE
+            && let Some(scancode) = held_scancode()
+            && scancode < KEYBOARD_STATE_SIZE
+        {
+            *state.add(scancode as usize) = 0x80;
         }
         // While walking (`character`), its keys are kept from the game.
         if matches!(kind, DeviceKind::Keyboard) && size == KEYBOARD_STATE_SIZE {
@@ -886,6 +1028,37 @@ unsafe fn on_device_data(
             }
             DeviceKind::Joy(_) | DeviceKind::Other => return,
         };
+        // A key the plugin presses for the game (`hold_key`), as the keyboard's buffer has a press: down once, then
+        // up once its time is up (a peek counted only at the real read).
+        if matches!(kind, DeviceKind::Keyboard) && !peek {
+            let mut press = KEY_PRESS.lock().unwrap_or_else(|e| e.into_inner());
+            let event = match *press {
+                Some(ref mut held) if !held.down_sent => {
+                    held.down_sent = true;
+                    Some((held.scancode, 0x80u32))
+                }
+                Some(ref held) if Instant::now() >= held.until => {
+                    let scancode = held.scancode;
+                    *press = None;
+                    Some((scancode, 0))
+                }
+                _ => None,
+            };
+            if let Some((scancode, value)) = event
+                && kept < capacity as usize
+            {
+                let size = object_size as usize;
+                let slot = (data as *mut u8).add(kept * size);
+                std::ptr::write_bytes(slot, 0, size);
+                std::ptr::copy_nonoverlapping(scancode.to_le_bytes().as_ptr(), slot, 4);
+                std::ptr::copy_nonoverlapping(value.to_le_bytes().as_ptr(), slot.add(4), 4);
+                if size >= 16 {
+                    let seq = SYNTH_SEQ.fetch_add(1, Ordering::Relaxed);
+                    std::ptr::copy_nonoverlapping(seq.to_le_bytes().as_ptr(), slot.add(12), 4);
+                }
+                kept += 1;
+            }
+        }
         // While walking (`character`), the mouse turns the plugin's view, none of it the game's (a peek counted
         // only at the real read).
         if let DeviceKind::Mouse(layout) = kind
@@ -1358,6 +1531,16 @@ unsafe fn device_kind(device: *mut c_void) -> DeviceKind {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_key_held_for_the_game_is_down_until_its_time_is_up() {
+        hold_key(0x30, 0x0b, Duration::from_millis(200));
+        assert_eq!(held_key(), Some((0x30, 0x0b)));
+        assert_eq!(held_scancode(), Some(0x0b));
+        hold_key(0x30, 0x0b, Duration::ZERO);
+        assert_eq!(held_scancode(), None);
+        assert_eq!(held_scancode(), None);
+    }
 
     /// The game's window sent a key up: up, whatever Windows says; it lost the keyboard: not known.
     #[test]

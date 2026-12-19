@@ -150,16 +150,23 @@ fn plugin_do_app() -> Option<PathBuf> {
     ao_lado.and_then(|dir| plugin_em(&dir)).or_else(|| plugin_em(&pasta_app()?))
 }
 
+/// Nome do arquivo do plugin quando o jogador escolhe não iniciá-lo junto com o jogo.
+pub const PLUGIN_DESATIVADO: &str = "maxdevmod.dll.desativado";
+
 pub fn jogo(game: &Game) -> Jogo {
+    let desativado = game.plugins_dir().join(PLUGIN_DESATIVADO).is_file();
     let estado_plugin = match plugin_do_app() {
         None => {
             if [plugin::FILE_NAME, plugin::OLD_FILE_NAME].iter().any(|n| game.plugins_dir().join(n).is_file()) {
                 "sem_referencia"
+            } else if desativado {
+                "desativado"
             } else {
                 "ausente"
             }
         }
         Some(nosso) => match plugin::state(game, &nosso) {
+            Ok(plugin::State::Missing) if desativado => "desativado",
             Ok(plugin::State::Missing) => "ausente",
             Ok(plugin::State::Current) => "igual",
             Ok(plugin::State::Different) => "diferente",
@@ -214,6 +221,60 @@ pub fn situacao() -> Situacao {
 /// A pasta escolhida pelo jogador, se for uma instalação do jogo.
 pub fn reconhecer(dir: &Path) -> Option<Jogo> {
     Game::recognise(dir).map(|game| jogo(&game))
+}
+
+/// Ativa ou desativa o plugin (`maxdevmod.dll`) na pasta de plugins dos jogos encontrados, para o jogador escolher
+/// explicitamente se o plugin inicia junto com o Euro Truck / ATS.
+pub fn alternar_plugin_jogo(ativo: bool) -> Result<(), String> {
+    if game::running_game().is_some() {
+        return Err("Feche o jogo antes de ativar ou desativar o plugin.".into());
+    }
+    let jogos = game::find();
+    if jogos.is_empty() {
+        return Err("Nenhum jogo (ETS2/ATS) encontrado.".into());
+    }
+    let referencia = plugin_do_app();
+    for g in &jogos {
+        let dir = g.plugins_dir();
+        let dll = dir.join(plugin::FILE_NAME);
+        let off = dir.join(PLUGIN_DESATIVADO);
+        let legado = dir.join(plugin::OLD_FILE_NAME);
+        if ativo {
+            if !dll.is_file() {
+                if off.is_file() {
+                    std::fs::rename(&off, &dll)
+                        .map_err(|e| format!("Não deu para reativar o plugin em {}: {e}", g.kind.name()))?;
+                } else if let Some(ref origem) = referencia {
+                    std::fs::create_dir_all(&dir)
+                        .map_err(|e| format!("Não deu para criar a pasta de plugins em {}: {e}", g.kind.name()))?;
+                    std::fs::copy(origem, &dll)
+                        .map_err(|e| format!("Não deu para copiar o plugin em {}: {e}", g.kind.name()))?;
+                } else {
+                    return Err("Não foi encontrado um arquivo do plugin para ativar.".into());
+                }
+            }
+        } else {
+            if dll.is_file() {
+                if off.is_file() {
+                    let _ = std::fs::remove_file(&off);
+                }
+                std::fs::rename(&dll, &off)
+                    .map_err(|e| format!("Não deu para desativar o plugin em {}: {e}", g.kind.name()))?;
+            }
+            if legado.is_file() {
+                let legado_off = dir.join("westplay.dll.desativado");
+                if legado_off.is_file() {
+                    let _ = std::fs::remove_file(&legado_off);
+                }
+                let _ = std::fs::rename(&legado, &legado_off);
+            }
+        }
+    }
+    crate::registro::linha(&format!(
+        "plugin no jogo: {}",
+        if ativo { "ativado (inicia com o jogo)" } else { "desativado (não inicia com o jogo)" }
+    ));
+    Ok(())
 }
 
 /// Se o MaxDevMod está aberto (o processo `westplay.exe`, de qualquer pasta).

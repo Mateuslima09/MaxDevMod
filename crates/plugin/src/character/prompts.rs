@@ -3,8 +3,8 @@
 use std::sync::atomic::Ordering;
 
 use super::{
-    CONTROL_KEYS, CROUCH_CONTROL, DOOR_REACH, FLASHLIGHT_KEY, FLASHLIGHT_ON, STOPPED, State, VIEW_KEY, WASH_KEY,
-    enabled, freight, from_door, language, refuel, virtual_key, walk_key,
+    CONTROL_KEYS, CROUCH_CONTROL, DOOR_REACH, FLASHLIGHT_KEY, FLASHLIGHT_ON, STOPPED, State, WASH_KEY, enabled,
+    freight, from_door, language, refuel, view_key, virtual_key, walk_key,
 };
 
 /// What the key hints bar shows now (`hints`): getting out (the truck stopped on its parking brake, the mode on,
@@ -79,8 +79,10 @@ pub(super) fn publish_hints(state: &State) {
                 }
             }
             // The camera: first or third person (locked to 1st person while holding the WAP washer or flashlight).
-            if !crate::wash_mode::is_active() && !crate::flashlight_mode::is_active() {
-                let view_vk = u32::from(virtual_key(VIEW_KEY));
+            let hints_mask = host.hints_mask.load(Ordering::Relaxed);
+            let show_camera_hint = hints_mask & (1 << 31) == 0 || hints_mask & (1 << 6) != 0;
+            if show_camera_hint && !crate::wash_mode::is_active() && !crate::flashlight_mode::is_active() {
+                let view_vk = u32::from(view_key().0);
                 hints.push(Hint::single(key_name(view_vk), view_vk, Action::Camera));
             }
             // Crouching (Ctrl).

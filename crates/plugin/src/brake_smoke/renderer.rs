@@ -9,17 +9,14 @@ use windows::Win32::Graphics::Direct3D::{D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP, I
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_BIND_CONSTANT_BUFFER, D3D11_BIND_RENDER_TARGET, D3D11_BLEND_DESC, D3D11_BLEND_INV_SRC_ALPHA,
     D3D11_BLEND_ONE, D3D11_BLEND_OP_ADD, D3D11_BUFFER_DESC, D3D11_COLOR_WRITE_ENABLE_ALL,
-    D3D11_COMPARISON_LESS_EQUAL, D3D11_CPU_ACCESS_READ, D3D11_CPU_ACCESS_WRITE, D3D11_CREATE_DEVICE_SINGLETHREADED,
-    D3D11_CULL_NONE, D3D11_DEPTH_STENCIL_DESC, D3D11_DEPTH_WRITE_MASK_ZERO, D3D11_FILL_SOLID, D3D11_MAP_READ,
+    D3D11_COMPARISON_LESS_EQUAL, D3D11_CPU_ACCESS_READ, D3D11_CPU_ACCESS_WRITE, D3D11_CULL_NONE, D3D11_DEPTH_STENCIL_DESC, D3D11_DEPTH_WRITE_MASK_ZERO, D3D11_FILL_SOLID, D3D11_MAP_READ,
     D3D11_MAP_WRITE_DISCARD, D3D11_MAPPED_SUBRESOURCE, D3D11_RASTERIZER_DESC, D3D11_RENDER_TARGET_BLEND_DESC,
-    D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11_USAGE_DYNAMIC, D3D11_USAGE_STAGING,
-    D3D11_VIEWPORT, ID3D11BlendState, ID3D11Buffer, ID3D11DepthStencilState, ID3D11Device, ID3D11Device1,
-    ID3D11DeviceContext, ID3D11DeviceContext1, ID3D11PixelShader, ID3D11RasterizerState, ID3D11RenderTargetView,
-    ID3D11ShaderResourceView, ID3D11Texture2D, ID3D11VertexShader, ID3DDeviceContextState,
-};
+    D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11_USAGE_DYNAMIC, D3D11_USAGE_STAGING,
+    D3D11_VIEWPORT, ID3D11BlendState, ID3D11Buffer, ID3D11DepthStencilState, ID3D11Device, ID3D11DeviceContext, ID3D11DeviceContext1, ID3D11PixelShader, ID3D11RasterizerState, ID3D11RenderTargetView,
+    ID3D11ShaderResourceView, ID3D11Texture2D, ID3D11VertexShader, };
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_R32_FLOAT, DXGI_SAMPLE_DESC};
 use windows::Win32::Graphics::Dxgi::IDXGISwapChain;
-use windows::core::{Interface, PCSTR, s};
+use windows::core::{PCSTR, s};
 
 use crate::log;
 
@@ -235,7 +232,6 @@ pub(super) struct ParticleConstants {
 
 pub(super) struct Drawing {
     pub(super) device: ID3D11Device,
-    state: ID3DDeviceContextState,
     vertex: ID3D11VertexShader,
     pixel: ID3D11PixelShader,
     probe_vs: ID3D11VertexShader,
@@ -266,17 +262,6 @@ impl Drawing {
     pub(super) unsafe fn new(device: &ID3D11Device) -> windows::core::Result<Self> {
         // SAFETY: local descriptors, static shader source, live device.
         unsafe {
-            let device1: ID3D11Device1 = device.cast()?;
-            let flags = if device.GetCreationFlags() & D3D11_CREATE_DEVICE_SINGLETHREADED.0 != 0 { 1 } else { 0 };
-            let mut state = None;
-            device1.CreateDeviceContextState(
-                flags,
-                &[device.GetFeatureLevel()],
-                D3D11_SDK_VERSION,
-                &ID3D11Device::IID,
-                None,
-                Some(&mut state),
-            )?;
             let vs_blob = compile_src(SHADERS, s!("vs"), s!("vs_4_0"))?;
             let ps_blob = compile_src(SHADERS, s!("ps"), s!("ps_4_0"))?;
             let pvs_blob = compile_src(PROBE_SHADER, s!("probe_vs"), s!("vs_4_0"))?;
@@ -396,7 +381,6 @@ impl Drawing {
             log!("brake smoke: ready to be drawn");
             Ok(Self {
                 device: device.clone(),
-                state: state.unwrap(),
                 vertex: vertex.unwrap(),
                 pixel: pixel.unwrap(),
                 probe_vs: probe_vs.unwrap(),

@@ -101,8 +101,11 @@ pub fn on_present(frame: u64) {
     // Both on all the time in the cab while one is chosen to be seen (owner 2026-11-18: "by default both on, the right
     // one shown, the left one hidden"; fewer presses of F2 than on and off at every reverse); none chosen to be seen,
     // only while reversing, as before (they cost frames).
-    let choice = bridge.host.virtual_mirrors.load(Ordering::Acquire);
-    let always = choice != westplay_shared::VIRTUAL_MIRRORS_NONE;
+    // Only with the reversing camera's option on (`VIRTUAL_MIRRORS_ALWAYS`, off by default, owner 2026-12-19: on all the
+    // time, the plugin's mirrors took the graphics card from 35% to 62%); without it, only while reversing.
+    let value = bridge.host.virtual_mirrors.load(Ordering::Acquire);
+    let always = westplay_shared::virtual_mirrors_always(value)
+        && westplay_shared::virtual_mirrors_choice(value) != westplay_shared::VIRTUAL_MIRRORS_NONE;
     let wanted = (reversing || always) && in_cab && !getting_out;
     // Settled: the count changed since the press (a moment for it to hold), or a while gone by.
     // While getting out of the truck, settle much faster (~0.5 s max, ~0.2 s on count change) so stepping out is snappy!

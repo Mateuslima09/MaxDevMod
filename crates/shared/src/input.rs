@@ -30,6 +30,25 @@ pub const CHARACTER_SENSITIVITY: (u32, u32, u32) = (10, 200, 50);
 /// The Modo Personagem's key getting out and back in, if the player chose none: F8.
 pub const CHARACTER_KEY: u32 = 0x77;
 
+/// The Modo Personagem's key switching 1st and 3rd person camera on foot, if the player chose none: V.
+pub const CHARACTER_CAMERA_KEY: u32 = 0x56;
+
+/// Packs the Modo Personagem's walk key (bits 0..8) and camera-switch key (bits 8..16) into `HostBlock::character_key`
+/// without changing the shared-memory layout.
+pub fn pack_character_keys(walk_key: u32, camera_key: u32) -> u32 {
+    (walk_key & 0xff) | ((camera_key & 0xff) << 8)
+}
+
+/// Extracts the walk key (F8 by default) from `HostBlock::character_key`.
+pub fn character_walk_key(packed: u32) -> u32 {
+    packed & 0xff
+}
+
+/// Extracts the on-foot camera-switch key (V by default) from `HostBlock::character_key`.
+pub fn character_camera_key(packed: u32) -> u32 {
+    (packed >> 8) & 0xff
+}
+
 /// The people the player can walk as: WestPlay's own (owner 2026-11-05: "the game's old ones can go"), each by the
 /// mover walking as them (`westplay_setup::own_character::PEOPLE`: the tattooed man, `wt_`, the woman, `wm_`, and the cowboy, `wc_`), in the
 /// order the companion shows their pictures, the first the default. In WestPlay's mod only when their files are on

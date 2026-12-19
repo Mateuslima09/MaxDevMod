@@ -449,6 +449,11 @@ unsafe fn immediate(context: *mut c_void, kind: &'static str) -> bool {
 // functions' originals, picked by the calling context's own function.
 
 /// One call hooked in up to four functions: each one's address and its original (the trampoline).
+///
+/// Each slot `0..4` gets its own monomorphised detour (`fn::<0>`..`fn::<3>`) so the detour knows *at compile time*
+/// which trampoline to call without inspecting `this`'s vtable. Inspecting the vtable breaks whenever a proxy DLL
+/// (such as SnowyMoon's `dxgi.dll`) wraps a context's vtable and forwards to the real `d3d11.dll` passing the same
+/// `this` pointer: the vtable still points to the wrapper, causing infinite recursion and a stack overflow.
 struct Twin {
     slot: usize,
     name: &'static str,
@@ -461,26 +466,16 @@ impl Twin {
         Twin { slot, name, targets: [const { AtomicUsize::new(0) }; 4], originals: [const { AtomicUsize::new(0) }; 4] }
     }
 
-    /// The original for `this` context's own function.
-    ///
-    /// # Safety
-    /// `this` is a live context whose vtable has the slot.
-    unsafe fn original(&self, this: *mut c_void) -> usize {
-        // SAFETY: as the caller says.
-        let target = unsafe { crate::hooks::vtable_entry(this, self.slot) };
-        for i in 0..4 {
-            if self.targets[i].load(Ordering::Acquire) == target {
-                return self.originals[i].load(Ordering::Acquire);
-            }
-        }
-        self.originals[0].load(Ordering::Acquire)
+    /// The original (trampoline) for slot `index`.
+    fn original(&self, index: usize) -> usize {
+        self.originals[index].load(Ordering::Acquire)
     }
 
-    /// Hooks `target` (if it isn't yet), switched on now if `now`.
+    /// Hooks `target` (if it isn't yet) with the detour dedicated to its slot, switched on now if `now`.
     ///
     /// # Safety
-    /// `target` is this call's function in d3d11.dll, `detour` of its signature.
-    unsafe fn hook(&self, target: usize, detour: *mut c_void, now: bool) {
+    /// `target` is this call's function in d3d11.dll (or a wrapper), `detours` of its signature.
+    unsafe fn hook(&self, target: usize, detours: [*mut c_void; 4], now: bool) {
         if (0..4).any(|i| self.targets[i].load(Ordering::Acquire) == target) {
             return;
         }
@@ -488,7 +483,7 @@ impl Twin {
             return log!("retrovisor: no room to hook {} again at {target:#x}", self.name);
         };
         // SAFETY: as the caller says; the original is stored before the hook is switched on.
-        let made = unsafe { crate::hooks::hook(target, detour, &self.originals[i], self.name) };
+        let made = unsafe { crate::hooks::hook(target, detours[i], &self.originals[i], self.name) };
         if let Err(e) = made {
             return log!("retrovisor: {} not hooked at {target:#x}: {e}", self.name);
         }
@@ -502,6 +497,33 @@ impl Twin {
     }
 }
 
+/// Thread-local re-entry guard so when a wrapper DLL (e.g. SnowyMoon) forwards a hooked D3D11 call to the real
+/// `d3d11.dll` (which is also hooked in another slot), we pass straight through without running plugin logic twice.
+struct ReentryGuard(&'static std::thread::LocalKey<std::cell::Cell<u32>>);
+
+impl ReentryGuard {
+    fn enter(depth: &'static std::thread::LocalKey<std::cell::Cell<u32>>) -> Option<Self> {
+        let prev = depth.get();
+        if prev > 0 {
+            return None;
+        }
+        depth.set(prev + 1);
+        Some(Self(depth))
+    }
+}
+
+impl Drop for ReentryGuard {
+    fn drop(&mut self) {
+        self.0.set(self.0.get().saturating_sub(1));
+    }
+}
+
+macro_rules! detours_for {
+    ($f:ident) => {
+        [$f::<0> as *mut c_void, $f::<1> as *mut c_void, $f::<2> as *mut c_void, $f::<3> as *mut c_void]
+    };
+}
+
 static VS_CB: Twin = Twin::new(7, "VSSetConstantBuffers");
 static DRAW_INDEXED: Twin = Twin::new(12, "DrawIndexed");
 static DRAW: Twin = Twin::new(13, "Draw");
@@ -513,18 +535,18 @@ static VIEWPORTS: Twin = Twin::new(44, "RSSetViewports");
 static EXECUTE: Twin = Twin::new(58, "ExecuteCommandList");
 static VS_CB1: Twin = Twin::new(119, "VSSetConstantBuffers1");
 
-fn hooks() -> [(&'static Twin, *mut c_void); 10] {
+fn hooks() -> [(&'static Twin, [*mut c_void; 4]); 10] {
     [
-        (&VS_CB, vs_cb as *mut c_void),
-        (&DRAW_INDEXED, draw_indexed as *mut c_void),
-        (&DRAW, draw as *mut c_void),
-        (&DRAW_INDEXED_INSTANCED, draw_indexed_instanced as *mut c_void),
-        (&DRAW_INSTANCED, draw_instanced as *mut c_void),
-        (&DRAW_INDEXED_INDIRECT, draw_indexed_indirect as *mut c_void),
-        (&DRAW_INSTANCED_INDIRECT, draw_instanced_indirect as *mut c_void),
-        (&VIEWPORTS, viewports as *mut c_void),
-        (&EXECUTE, execute as *mut c_void),
-        (&VS_CB1, vs_cb1 as *mut c_void),
+        (&VS_CB, detours_for!(vs_cb)),
+        (&DRAW_INDEXED, detours_for!(draw_indexed)),
+        (&DRAW, detours_for!(draw)),
+        (&DRAW_INDEXED_INSTANCED, detours_for!(draw_indexed_instanced)),
+        (&DRAW_INSTANCED, detours_for!(draw_instanced)),
+        (&DRAW_INDEXED_INDIRECT, detours_for!(draw_indexed_indirect)),
+        (&DRAW_INSTANCED_INDIRECT, detours_for!(draw_instanced_indirect)),
+        (&VIEWPORTS, detours_for!(viewports)),
+        (&EXECUTE, detours_for!(execute)),
+        (&VS_CB1, detours_for!(vs_cb1)),
     ]
 }
 
@@ -533,12 +555,12 @@ fn hooks() -> [(&'static Twin, *mut c_void); 10] {
 /// # Safety
 /// `vtable` is a live device context's vtable, before the hooks are switched on.
 pub unsafe fn install(vtable: *const usize, context1: bool) {
-    for (twin, detour) in hooks() {
+    for (twin, detours) in hooks() {
         if twin.slot >= 115 && !context1 {
             continue;
         }
         // SAFETY: the slot is within the vtable (ID3D11DeviceContext's 115, ID3D11DeviceContext1's past them).
-        unsafe { twin.hook(*vtable.add(twin.slot), detour, false) };
+        unsafe { twin.hook(*vtable.add(twin.slot), detours, false) };
     }
 }
 
@@ -563,7 +585,7 @@ pub unsafe fn hook_context(context: *mut c_void) {
             .is_some_and(|c| c.cast::<windows::Win32::Graphics::Direct3D11::ID3D11DeviceContext1>().is_ok())
     };
     let mut new = Vec::new();
-    for (twin, detour) in hooks() {
+    for (twin, detours) in hooks() {
         if twin.slot >= 115 && !context1 {
             continue;
         }
@@ -572,7 +594,7 @@ pub unsafe fn hook_context(context: *mut c_void) {
         if !(0..4).any(|i| twin.targets[i].load(Ordering::Acquire) == target) {
             new.push(twin.name);
             // SAFETY: that context's own function for the call.
-            unsafe { twin.hook(target, detour, true) };
+            unsafe { twin.hook(target, detours, true) };
         }
     }
     log!("retrovisor: a game context's functions (vtable {vtable:#x}): newly hooked {new:?}");
@@ -588,12 +610,29 @@ type IndirectFn = unsafe extern "system" fn(*mut c_void, *mut c_void, u32);
 type ViewportsFn = unsafe extern "system" fn(*mut c_void, u32, *const D3D11_VIEWPORT);
 type ExecuteFn = unsafe extern "system" fn(*mut c_void, *mut c_void, BOOL);
 
-// Each detour: looks (only while a capture is armed), then the original for the calling context's function, with
-// the game's arguments as they came.
+thread_local! {
+    static DEPTH_VS_CB: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    static DEPTH_VS_CB1: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    static DEPTH_DRAW: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    static DEPTH_VIEWPORTS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    static DEPTH_EXECUTE: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
 
-unsafe extern "system" fn vs_cb(this: *mut c_void, start: u32, count: u32, buffers: *const *mut c_void) {
+// Each detour: looks (only while a capture is armed and not re-entering via a wrapper DLL), then calls the exact
+// original for its own slot `I`, with the game's arguments as they came.
+
+unsafe extern "system" fn vs_cb<const I: usize>(
+    this: *mut c_void,
+    start: u32,
+    count: u32,
+    buffers: *const *mut c_void,
+) {
     // SAFETY: see above.
     unsafe {
+        let original: VsCb = std::mem::transmute(VS_CB.original(I));
+        let Some(_reentry) = ReentryGuard::enter(&DEPTH_VS_CB) else {
+            return original(this, start, count, buffers);
+        };
         crate::rear_camera::note_vs_cb(start, count);
         if armed() || crate::brake_smoke::scene_capture::wants_vs_cb() {
             guarded(|| {
@@ -611,12 +650,11 @@ unsafe extern "system" fn vs_cb(this: *mut c_void, start: u32, count: u32, buffe
                 );
             });
         }
-        let original: VsCb = std::mem::transmute(VS_CB.original(this));
         original(this, start, count, buffers)
     }
 }
 
-unsafe extern "system" fn vs_cb1(
+unsafe extern "system" fn vs_cb1<const I: usize>(
     this: *mut c_void,
     start: u32,
     count: u32,
@@ -626,17 +664,30 @@ unsafe extern "system" fn vs_cb1(
 ) {
     // SAFETY: see above.
     unsafe {
-        guarded(|| {
-            if armed() {
-                on_vs_constant_buffers(this, start, count, buffers, firsts, counts);
-            }
-            crate::rear_camera::on_vs_constant_buffers1(this, start, count, buffers, firsts, counts);
-            crate::float_screen::on_vs_constant_buffers1(this, start, count, buffers, firsts, counts);
-            if crate::brake_smoke::scene_capture::wants_vs_cb() {
-                crate::brake_smoke::on_vs_constant_buffers1(this, start, count, buffers, firsts, counts);
-            }
-        });
-        let original: VsCb1 = std::mem::transmute(VS_CB1.original(this));
+        let original: VsCb1 = std::mem::transmute(VS_CB1.original(I));
+        let Some(_reentry) = ReentryGuard::enter(&DEPTH_VS_CB1) else {
+            return original(this, start, count, buffers, firsts, counts);
+        };
+        let do_armed = armed();
+        let do_rear = crate::rear_camera::wants_vs_cb1();
+        let do_float = crate::float_screen::wants_vs_cb1();
+        let do_smoke = crate::brake_smoke::scene_capture::wants_vs_cb();
+        if do_armed || do_rear || do_float || do_smoke {
+            guarded(|| {
+                if do_armed {
+                    on_vs_constant_buffers(this, start, count, buffers, firsts, counts);
+                }
+                if do_rear {
+                    crate::rear_camera::on_vs_constant_buffers1(this, start, count, buffers, firsts, counts);
+                }
+                if do_float {
+                    crate::float_screen::on_vs_constant_buffers1(this, start, count, buffers, firsts, counts);
+                }
+                if do_smoke {
+                    crate::brake_smoke::on_vs_constant_buffers1(this, start, count, buffers, firsts, counts);
+                }
+            });
+        }
         original(this, start, count, buffers, firsts, counts)
     }
 }
@@ -656,10 +707,13 @@ unsafe fn sample_scene_draw(this: *mut c_void) {
     }
 }
 
-unsafe extern "system" fn draw_indexed(this: *mut c_void, count: u32, start: u32, base: i32) {
+unsafe extern "system" fn draw_indexed<const I: usize>(this: *mut c_void, count: u32, start: u32, base: i32) {
     // SAFETY: see above.
     unsafe {
-        let original: DrawIndexedFn = std::mem::transmute(DRAW_INDEXED.original(this));
+        let original: DrawIndexedFn = std::mem::transmute(DRAW_INDEXED.original(I));
+        let Some(_reentry) = ReentryGuard::enter(&DEPTH_DRAW) else {
+            return original(this, count, start, base);
+        };
         if crate::dirt_render::in_draw() || crate::d3d::in_original_present() {
             return original(this, count, start, base);
         }
@@ -681,15 +735,21 @@ unsafe extern "system" fn draw_indexed(this: *mut c_void, count: u32, start: u32
         if !crate::hooks::in_westplay()
             && (crate::dirt_render::has_active_piece() || crate::dirt_render::wants_material_tags())
         {
-            guarded(|| crate::dirt_render::tag_current_draw(this, || original(this, count, start, base)));
+            // Prefer slot 0 (`d3d11.dll`'s real `DrawIndexed`) so private dirt-tag draws bypass any wrapper (SnowyMoon).
+            let raw_orig = DRAW_INDEXED.original(0);
+            let tag_draw: DrawIndexedFn = if raw_orig != 0 { std::mem::transmute(raw_orig) } else { original };
+            guarded(|| crate::dirt_render::tag_current_draw(this, || tag_draw(this, count, start, base)));
         }
     }
 }
 
-unsafe extern "system" fn draw(this: *mut c_void, count: u32, start: u32) {
+unsafe extern "system" fn draw<const I: usize>(this: *mut c_void, count: u32, start: u32) {
     // SAFETY: see above.
     unsafe {
-        let original: DrawFn = std::mem::transmute(DRAW.original(this));
+        let original: DrawFn = std::mem::transmute(DRAW.original(I));
+        let Some(_reentry) = ReentryGuard::enter(&DEPTH_DRAW) else {
+            return original(this, count, start);
+        };
         if crate::d3d::in_original_present() {
             return original(this, count, start);
         }
@@ -706,7 +766,7 @@ unsafe extern "system" fn draw(this: *mut c_void, count: u32, start: u32) {
     }
 }
 
-unsafe extern "system" fn draw_indexed_instanced(
+unsafe extern "system" fn draw_indexed_instanced<const I: usize>(
     this: *mut c_void,
     count: u32,
     instances: u32,
@@ -716,7 +776,10 @@ unsafe extern "system" fn draw_indexed_instanced(
 ) {
     // SAFETY: see above.
     unsafe {
-        let original: DrawIndexedInstancedFn = std::mem::transmute(DRAW_INDEXED_INSTANCED.original(this));
+        let original: DrawIndexedInstancedFn = std::mem::transmute(DRAW_INDEXED_INSTANCED.original(I));
+        let Some(_reentry) = ReentryGuard::enter(&DEPTH_DRAW) else {
+            return original(this, count, instances, start, base, first_instance);
+        };
         if crate::dirt_render::in_draw() || crate::d3d::in_original_present() {
             return original(this, count, instances, start, base, first_instance);
         }
@@ -741,10 +804,13 @@ unsafe extern "system" fn draw_indexed_instanced(
         if !crate::hooks::in_westplay()
             && (crate::dirt_render::has_active_piece() || crate::dirt_render::wants_material_tags())
         {
+            // Prefer slot 0 (`d3d11.dll`'s real `DrawIndexedInstanced`) so private dirt-tag draws bypass wrappers.
+            let raw_orig = DRAW_INDEXED_INSTANCED.original(0);
+            let tag_draw: DrawIndexedInstancedFn = if raw_orig != 0 { std::mem::transmute(raw_orig) } else { original };
             crate::dirt_render::set_instanced_draw(instances > 1);
             guarded(|| {
                 crate::dirt_render::tag_current_draw(this, || {
-                    original(this, count, instances, start, base, first_instance)
+                    tag_draw(this, count, instances, start, base, first_instance)
                 })
             });
             crate::dirt_render::set_instanced_draw(false);
@@ -752,10 +818,19 @@ unsafe extern "system" fn draw_indexed_instanced(
     }
 }
 
-unsafe extern "system" fn draw_instanced(this: *mut c_void, count: u32, instances: u32, start: u32, first: u32) {
+unsafe extern "system" fn draw_instanced<const I: usize>(
+    this: *mut c_void,
+    count: u32,
+    instances: u32,
+    start: u32,
+    first: u32,
+) {
     // SAFETY: see above.
     unsafe {
-        let original: DrawInstancedFn = std::mem::transmute(DRAW_INSTANCED.original(this));
+        let original: DrawInstancedFn = std::mem::transmute(DRAW_INSTANCED.original(I));
+        let Some(_reentry) = ReentryGuard::enter(&DEPTH_DRAW) else {
+            return original(this, count, instances, start, first);
+        };
         if crate::d3d::in_original_present() {
             return original(this, count, instances, start, first);
         }
@@ -772,31 +847,41 @@ unsafe extern "system" fn draw_instanced(this: *mut c_void, count: u32, instance
     }
 }
 
-unsafe extern "system" fn draw_indexed_indirect(this: *mut c_void, args: *mut c_void, offset: u32) {
+unsafe extern "system" fn draw_indexed_indirect<const I: usize>(this: *mut c_void, args: *mut c_void, offset: u32) {
     // SAFETY: see above.
     unsafe {
+        let original: IndirectFn = std::mem::transmute(DRAW_INDEXED_INDIRECT.original(I));
+        let Some(_reentry) = ReentryGuard::enter(&DEPTH_DRAW) else {
+            return original(this, args, offset);
+        };
         if armed() {
             guarded(|| on_draw(this, "DrawIndexedInstancedIndirect", 0, 0, 0));
         }
-        let original: IndirectFn = std::mem::transmute(DRAW_INDEXED_INDIRECT.original(this));
         original(this, args, offset)
     }
 }
 
-unsafe extern "system" fn draw_instanced_indirect(this: *mut c_void, args: *mut c_void, offset: u32) {
+unsafe extern "system" fn draw_instanced_indirect<const I: usize>(this: *mut c_void, args: *mut c_void, offset: u32) {
     // SAFETY: see above.
     unsafe {
+        let original: IndirectFn = std::mem::transmute(DRAW_INSTANCED_INDIRECT.original(I));
+        let Some(_reentry) = ReentryGuard::enter(&DEPTH_DRAW) else {
+            return original(this, args, offset);
+        };
         if armed() {
             guarded(|| on_draw(this, "DrawInstancedIndirect", 0, 0, 0));
         }
-        let original: IndirectFn = std::mem::transmute(DRAW_INSTANCED_INDIRECT.original(this));
         original(this, args, offset)
     }
 }
 
-unsafe extern "system" fn viewports(this: *mut c_void, count: u32, list: *const D3D11_VIEWPORT) {
+unsafe extern "system" fn viewports<const I: usize>(this: *mut c_void, count: u32, list: *const D3D11_VIEWPORT) {
     // SAFETY: see above.
     unsafe {
+        let original: ViewportsFn = std::mem::transmute(VIEWPORTS.original(I));
+        let Some(_reentry) = ReentryGuard::enter(&DEPTH_VIEWPORTS) else {
+            return original(this, count, list);
+        };
         if armed() {
             guarded(|| {
                 if immediate(this, "RSSetViewports") {
@@ -804,20 +889,22 @@ unsafe extern "system" fn viewports(this: *mut c_void, count: u32, list: *const 
                 }
             });
         }
-        let original: ViewportsFn = std::mem::transmute(VIEWPORTS.original(this));
         original(this, count, list)
     }
 }
 
-unsafe extern "system" fn execute(this: *mut c_void, list: *mut c_void, restore: BOOL) {
+unsafe extern "system" fn execute<const I: usize>(this: *mut c_void, list: *mut c_void, restore: BOOL) {
     // SAFETY: see above.
     unsafe {
+        let original: ExecuteFn = std::mem::transmute(EXECUTE.original(I));
+        let Some(_reentry) = ReentryGuard::enter(&DEPTH_EXECUTE) else {
+            return original(this, list, restore);
+        };
         if armed() {
             guarded(|| {
                 *capture().0.calls.entry("ExecuteCommandList".into()).or_insert(0) += 1;
             });
         }
-        let original: ExecuteFn = std::mem::transmute(EXECUTE.original(this));
         original(this, list, restore)
     }
 }

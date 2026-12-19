@@ -242,6 +242,7 @@ pub(crate) fn settings_message(settings: &settings::Settings) -> String {
         "manualRefuel": settings.character.refuel.0,
         "payAttendant": settings.character.pay_attendant.0,
         "virtualMirrors": settings.virtual_mirrors,
+        "virtualMirrorsAlways": settings.virtual_mirrors_always,
         "suspensionAutoReset": settings.suspension_auto_reset.0,
         "suspensionLowFront": settings.suspension_low_front,
         "suspensionDamping": settings.suspension_damping,
@@ -384,6 +385,8 @@ pub(crate) enum PageMessage {
     PayAttendant { on: bool },
     /// Which of the game's virtual mirrors show (a phone's Settings): `none`, `right`, `left` or `both`.
     VirtualMirrors { which: String },
+    /// The virtual mirrors on all the time in the cab (`true`), or only while reversing (the reversing camera's option).
+    VirtualMirrorsAlways { on: bool },
     /// Whether the game sets the suspension back by itself (the phone's Suspensão app).
     SuspensionAutoReset { on: bool },
     /// How low the front may go (the Suspensão app): `normal`, `low` or `lowest`.

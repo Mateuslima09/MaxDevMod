@@ -48,6 +48,8 @@ const MIN_VIEW_VOTES: u32 = 3;
 
 /// Whether smoke is enabled and either emitting or still has live puffs (0% work when false).
 pub(super) static ACTIVE: AtomicBool = AtomicBool::new(false);
+/// Whether `VSSetConstantBuffers1` needs to inspect G-buffer draws this frame (`false` in cab view when dirt isn't drawn in cab).
+pub(super) static NEEDS_VS_CB: AtomicBool = AtomicBool::new(false);
 /// Re-entrancy guard lives in `renderer::IN_DRAW` (imported above).
 /// Whether the main 3D G-buffer pass is currently bound on the immediate context.
 pub(super) static IN_MAIN_GBUFFER: AtomicBool = AtomicBool::new(false);
@@ -824,7 +826,15 @@ pub unsafe fn after_set_render_targets(context: *mut c_void) {
 /// Fast atomic pre-check for `VSSetConstantBuffers*` hooks.
 #[inline]
 pub fn wants_vs_cb() -> bool {
-    ACTIVE.load(Ordering::Relaxed) && IN_MAIN_GBUFFER.load(Ordering::Relaxed)
+    ACTIVE.load(Ordering::Relaxed)
+        && NEEDS_VS_CB.load(Ordering::Relaxed)
+        && IN_MAIN_GBUFFER.load(Ordering::Relaxed)
+}
+
+/// Whether exterior 3D scene capture (`VSSetConstantBuffers1` / dirt tagging) is active this frame.
+#[inline]
+pub fn needs_vs_cb() -> bool {
+    NEEDS_VS_CB.load(Ordering::Relaxed)
 }
 
 pub unsafe fn on_vs_constant_buffers1(
@@ -835,7 +845,10 @@ pub unsafe fn on_vs_constant_buffers1(
     firsts: *const u32,
     counts: *const u32,
 ) {
-    if !ACTIVE.load(Ordering::Relaxed) || !IN_MAIN_GBUFFER.load(Ordering::Relaxed) {
+    if !ACTIVE.load(Ordering::Relaxed)
+        || !NEEDS_VS_CB.load(Ordering::Relaxed)
+        || !IN_MAIN_GBUFFER.load(Ordering::Relaxed)
+    {
         return;
     }
     if start != 0 || count == 0 || buffers.is_null() {
@@ -874,19 +887,18 @@ pub unsafe fn on_vs_constant_buffers1(
     }
     // SAFETY: live context and buffer, bound range >= 8 constants (32 floats).
     let numbers = unsafe {
-        let Some(context) = ID3D11DeviceContext::from_raw_borrowed(&context) else { return };
-        if context.GetType() != D3D11_DEVICE_CONTEXT_IMMEDIATE {
+        let Some(ctx_ref) = ID3D11DeviceContext::from_raw_borrowed(&context) else { return };
+        if ctx_ref.GetType() != D3D11_DEVICE_CONTEXT_IMMEDIATE {
             return;
         }
-        let Some(buffer) = ID3D11Buffer::from_raw_borrowed(&raw) else { return };
         let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
-        if context.Map(buffer, 0, D3D11_MAP_WRITE_NO_OVERWRITE, 0, Some(&mut mapped)).is_err() {
+        if crate::d3d::call_real_map(context, raw, 0, D3D11_MAP_WRITE_NO_OVERWRITE, 0, &mut mapped).is_err() {
             crate::dirt_render::set_current_piece(None);
             return;
         }
         let mut numbers = [0f32; 32];
         std::ptr::copy_nonoverlapping((mapped.pData as *const f32).add(first as usize * 4), numbers.as_mut_ptr(), 32);
-        context.Unmap(buffer, 0);
+        crate::d3d::call_real_unmap(context, raw, 0);
         numbers
     };
     let Some((rot, proj, is_unit_scale)) = extract_view_and_proj(&numbers) else {
@@ -1820,6 +1832,7 @@ pub(super) fn clear_unit_mvs() {
 
 pub(super) fn deactivate() {
     ACTIVE.store(false, Ordering::Relaxed);
+    NEEDS_VS_CB.store(false, Ordering::Relaxed);
     GBUFFER_POSES_REFRESHED.store(false, Ordering::Release);
     GBUFFER_CAM_FROZEN.store(false, Ordering::Release);
     LAST_PHASE_DT.store(0, Ordering::Relaxed);

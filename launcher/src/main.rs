@@ -68,6 +68,14 @@ async fn situacao(app: AppHandle) -> deteccao::Situacao {
 }
 
 #[tauri::command]
+async fn alternar_plugin_jogo(app: AppHandle, ativo: bool) -> Result<deteccao::Situacao, String> {
+    tauri::async_runtime::spawn_blocking(move || deteccao::alternar_plugin_jogo(ativo))
+        .await
+        .map_err(|e| e.to_string())??;
+    Ok(situacao(app).await)
+}
+
+#[tauri::command]
 async fn procurar_atualizacao(estado: State<'_, Atualizador>) -> Result<Busca, FalhaParaTela> {
     let _livre = ocupar(&estado)?;
     let instalada = versao_instalada();
@@ -545,6 +553,7 @@ fn main() {
         .register_asynchronous_uri_scheme_protocol(maxdev_motor::maps::CUSTOMIZE_SCHEME, maxdev_motor::maps::serve_customize)
         .invoke_handler(tauri::generate_handler![
             situacao,
+            alternar_plugin_jogo,
             estado_dados,
             procurar_atualizacao,
             instalar_atualizacao,
