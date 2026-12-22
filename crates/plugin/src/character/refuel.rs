@@ -622,7 +622,7 @@ pub(super) unsafe fn frame(state: &mut State) {
     }
     let truck = crate::telemetry::truck();
     let fuel = crate::telemetry::fuel();
-    if truck.multiplayer || crate::telemetry::paused() {
+    if crate::telemetry::paused() {
         // The game's menu: nothing kept from it, the pump let go.
         rest(state);
         if let Some(refuel) = state.refuel.as_mut() {

@@ -96,6 +96,9 @@ static DRAWN_TOO: AtomicUsize = AtomicUsize::new(0);
 static DRAWN_BEFORE: AtomicUsize = AtomicUsize::new(0);
 /// Someone else drawn too, the player on foot or not (the clerk by the trailer: `freight`), 0: none.
 static DRAWN_OTHER: AtomicUsize = AtomicUsize::new(0);
+/// The other players' people in the Convoy's multiplayer (`remote`), each in a slot of its own, 0: none.
+pub(super) const REMOTE_SLOTS: usize = westplay_shared::MOST_TALKERS;
+static DRAWN_REMOTE: [AtomicUsize; REMOTE_SLOTS] = [const { AtomicUsize::new(0) }; REMOTE_SLOTS];
 const OVERLAP: u8 = 2;
 static DRAW: AtomicUsize = AtomicUsize::new(0);
 static GATHER_ORIGINAL: AtomicUsize = AtomicUsize::new(0);
@@ -119,7 +122,8 @@ unsafe extern "system" fn gather(this: *mut u8, context: *mut u8) -> usize {
     let instance = DRAWN.load(Ordering::Acquire);
     let too = DRAWN_TOO.load(Ordering::Acquire);
     let other = DRAWN_OTHER.load(Ordering::Acquire);
-    if instance == 0 && too == 0 && other == 0 {
+    let remote = DRAWN_REMOTE.each_ref().map(|slot| slot.load(Ordering::Acquire));
+    if instance == 0 && too == 0 && other == 0 && remote.iter().all(|&r| r == 0) {
         return result;
     }
     // SAFETY: a plain query.
@@ -137,7 +141,7 @@ unsafe extern "system" fn gather(this: *mut u8, context: *mut u8) -> usize {
             if read::<u32>(context as usize + 0x18).is_some_and(|passes| passes & 0xf != 0) {
                 let draw = std::mem::transmute::<usize, Draw>(DRAW.load(Ordering::Acquire));
                 let before = DRAWN_BEFORE.load(Ordering::Acquire);
-                for drawn in [before, instance, too, other].into_iter().filter(|&i| i != 0) {
+                for drawn in [before, instance, too, other].into_iter().chain(remote).filter(|&i| i != 0) {
                     draw(drawn as *mut u8, context);
                 }
             }
@@ -1252,6 +1256,51 @@ pub(super) unsafe fn hide_other(game: &Game, other: Person) {
     unsafe { hide_one(game, other) };
 }
 
+/// Makes one of another player's people (the Convoy's multiplayer: `remote`, walking or standing) at
+/// `placement`, the first of `names` the game has; drawn once [`draw_remote`] says so.
+///
+/// # Safety
+/// As `show`.
+pub(super) unsafe fn show_remote(game: &Game, placement: &Placement, names: &[&str]) -> Result<Person, &'static str> {
+    let models: Vec<Vec<u8>> = names.iter().map(|name| unit_name(name)).collect();
+    // SAFETY: as `show_one` (the caller's contract).
+    unsafe {
+        let mut other = show_one(game, placement, &models)?;
+        other.probe = None;
+        Ok(other)
+    }
+}
+
+/// Puts them at `placement`, their animation `seconds` on.
+///
+/// # Safety
+/// As `place`, `other` as `show_remote` made them.
+pub(super) unsafe fn place_remote(game: &Game, other: &mut Person, placement: &Placement, seconds: f32) {
+    // SAFETY: as `place_one` (the caller's contract).
+    unsafe { place_one(game, other, placement, seconds) };
+}
+
+/// The one drawn in `slot` (below [`REMOTE_SLOTS`]): `other`, or none.
+pub(super) fn draw_remote(game: &Game, slot: usize, other: Option<&mut Person>) {
+    DRAWN_REMOTE[slot].store(other.map_or(0, |other| other.instance(game)), Ordering::Release);
+}
+
+/// Lets them go (not drawn: [`draw_remote`] told so first).
+///
+/// # Safety
+/// As `hide`, `other` as `show_remote` made them.
+pub(super) unsafe fn hide_remote(game: &Game, other: Person) {
+    // SAFETY: as `hide_one` (the caller's contract).
+    unsafe { hide_one(game, other) };
+}
+
+/// The game's own standing people for its walking man (`STANDING`), and WestPlay's own person's standing one:
+/// what the walking `walking` (a `CHARACTER_PEOPLE` name) stands as, best first.
+pub(super) fn standing_of(walking: &str) -> Vec<String> {
+    let own = walking.strip_suffix("_walk").map(|prefix| format!("{prefix}_idle"));
+    own.into_iter().chain(STANDING.iter().flat_map(|(_, idle)| idle.iter().map(|s| (*s).to_owned()))).collect()
+}
+
 /// Lets the person go.
 ///
 /// # Safety
@@ -1339,6 +1388,14 @@ unsafe fn drop_owner(game: &Game, person: &mut Person) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_walker_stands_as_its_own_idle_then_as_the_games_man() {
+        let standing = standing_of("wt_walk");
+        assert_eq!(standing.first().map(String::as_str), Some("wt_idle"));
+        assert!(standing.iter().any(|s| s == "m_idle01"));
+        assert_eq!(standing_of("m_walk_06").first().map(String::as_str), Some("m_idle01"));
+    }
 
     #[test]
     fn patterns_read_as_written() {

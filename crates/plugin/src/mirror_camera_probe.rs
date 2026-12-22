@@ -720,6 +720,7 @@ unsafe extern "system" fn draw_indexed<const I: usize>(this: *mut c_void, count:
         if crate::hide_virtual::skip_draw("DrawIndexed", count, start) || crate::rear_camera::skip_draw("DrawIndexed", count) {
             return;
         }
+        crate::game_menu::on_draw(count);
         if armed() {
             guarded(|| on_draw(this, "DrawIndexed", count, start, base));
         }
@@ -756,6 +757,7 @@ unsafe extern "system" fn draw<const I: usize>(this: *mut c_void, count: u32, st
         if crate::hide_virtual::skip_draw("Draw", count, start) || crate::rear_camera::skip_draw("Draw", count) {
             return;
         }
+        crate::game_menu::on_draw(count);
         if armed() {
             guarded(|| on_draw(this, "Draw", count, start, 0));
         }

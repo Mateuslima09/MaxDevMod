@@ -275,7 +275,7 @@ fn fov_of(config: &str) -> Option<f64> {
 }
 
 /// The cab camera's vertical field of view (radians), the game's (read again every few seconds).
-fn fov_y() -> f64 {
+pub(crate) fn fov_y() -> f64 {
     static READ: std::sync::Mutex<Option<(std::time::Instant, f64)>> = std::sync::Mutex::new(None);
     let mut read = READ.lock().unwrap_or_else(|e| e.into_inner());
     let now = std::time::Instant::now();
@@ -298,7 +298,7 @@ fn project(at: [f64; 3], dir: [f64; 3], width: f32, height: f32) -> Option<(f32,
     project_with(at, dir, width, height, fov_y())
 }
 
-fn project_with(at: [f64; 3], dir: [f64; 3], width: f32, height: f32, fov_y: f64) -> Option<(f32, f32)> {
+pub(crate) fn project_with(at: [f64; 3], dir: [f64; 3], width: f32, height: f32, fov_y: f64) -> Option<(f32, f32)> {
     let right = {
         let r = [-dir[2], 0.0, dir[0]];
         let len = (r[0] * r[0] + r[2] * r[2]).sqrt();

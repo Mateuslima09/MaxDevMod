@@ -159,6 +159,82 @@ pub struct Settings {
     /// `westplay_shared::probes`'s bits. 0 by default: none runs in the player's game.
     #[serde(deserialize_with = "lenient")]
     pub probes: u32,
+    /// Talking in the Convoy's multiplayer (owner 2026-12-21: the Launcher's Multijogador).
+    #[serde(deserialize_with = "lenient")]
+    pub voice: VoiceSettings,
+    /// The Convoy's multiplayer itself (owner 2026-12-21: the Launcher's Multijogador screen).
+    #[serde(deserialize_with = "lenient")]
+    pub multiplayer: MultiplayerSettings,
+}
+
+/// The Convoy's multiplayer (`docs/multiplayer/ESTUDO.md`): off by default (owner 2026-12-20: "uma opçãozinha que a
+/// gente ativa"); how loud the others' voices play (percent of the usual, 25 to 200); whether the card of who's
+/// speaking shows in the game.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct MultiplayerSettings {
+    #[serde(deserialize_with = "lenient")]
+    pub enabled: bool,
+    #[serde(deserialize_with = "lenient")]
+    pub voice_volume: u16,
+    #[serde(deserialize_with = "lenient")]
+    pub voice_card: bool,
+    /// The players' names over their heads (owner 2026-12-21: "a opção de ligar e desligar o nome também").
+    #[serde(deserialize_with = "lenient")]
+    pub name_tags: bool,
+    /// The private room's code (owner 2026-12-21: "criar a sala... o amigo envia o código"); empty: the automatic
+    /// way, everyone in the same Convoy session.
+    #[serde(deserialize_with = "lenient")]
+    pub room: String,
+    /// The room's password, if it has one.
+    #[serde(deserialize_with = "lenient")]
+    pub room_password: String,
+    /// How many players are heard and shown, the nearest: 5, 10, 15 or 20 (owner 2026-12-21, beta).
+    #[serde(deserialize_with = "lenient")]
+    pub nearest: u16,
+}
+
+impl Default for MultiplayerSettings {
+    fn default() -> Self {
+        Self { enabled: false, voice_volume: 100, voice_card: true, name_tags: true, room: String::new(), room_password: String::new(), nearest: 10 }
+    }
+}
+
+impl MultiplayerSettings {
+    /// The voices' volume, within what's offered.
+    pub fn volume(&self) -> u16 {
+        self.voice_volume.clamp(25, 200)
+    }
+
+    /// How many players, one of those offered (else 10).
+    pub fn players(&self) -> usize {
+        if [5, 10, 15, 20].contains(&self.nearest) { usize::from(self.nearest) } else { 10 }
+    }
+
+    /// The private room, if in one: its code (letters and digits only, in capitals) and password.
+    pub fn private_room(&self) -> Option<crate::mp::PrivateRoom> {
+        let code: String =
+            self.room.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_uppercase()).collect();
+        (!code.is_empty()).then(|| crate::mp::PrivateRoom { code, password: self.room_password.trim().to_owned() })
+    }
+}
+
+/// How the microphone opens in the Convoy's multiplayer: by itself when the player speaks (the default), or, with
+/// `push_to_talk`, only while `key` is held (owner 2026-12-21: "configurasse um botão lá no launch").
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct VoiceSettings {
+    #[serde(deserialize_with = "lenient")]
+    pub push_to_talk: bool,
+    #[serde(deserialize_with = "lenient")]
+    pub key: KeyCode,
+}
+
+impl Default for VoiceSettings {
+    /// Caps Lock: free in the game's default controls, near the left hand, and the key many games talk on.
+    fn default() -> Self {
+        Self { push_to_talk: false, key: KeyCode(0x14) }
+    }
 }
 
 /// The dirt's pace per situation, as Personalizado keeps it (`westplay_shared::dirt_rates`: 0 the Realistic pace, every

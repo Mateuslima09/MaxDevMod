@@ -3,7 +3,7 @@
 
 "use strict";
 
-const TELAS = { admin: telaAdmin, visao: telaVisao, instalacao: telaInstalacao, atualizacoes: telaAtualizacoes, contas: telaContas, multimidia: telaMultimidia, controles: telaControles, reparar: telaReparar, historico: telaHistorico, config: telaConfig, desinstalar: telaDesinstalar, tela: telaTela, mapas: telaMapas, personagem: telaPersonagem, celular: telaCelular };
+const TELAS = { admin: telaAdmin, visao: telaVisao, instalacao: telaInstalacao, atualizacoes: telaAtualizacoes, contas: telaContas, multimidia: telaMultimidia, controles: telaControles, multijogador: (...a) => telaMultijogador(...a), reparar: telaReparar, historico: telaHistorico, config: telaConfig, desinstalar: telaDesinstalar, tela: telaTela, mapas: telaMapas, personagem: telaPersonagem, celular: telaCelular };
 
 let desenho = 0;
 async function desenhar() {
@@ -129,7 +129,8 @@ document.addEventListener("click", async (ev) => {
     if (estado.tela === "admin") { estado.adm.erro = null; estado.adm.aviso = null; carregarAdmin(); }
     if (["tela", "mapas", "personagem", "celular"].includes(estado.tela)) { estado.motorAviso = null; carregarMotor(); }
     if (estado.tela === "instalacao") { estado.noJogo = { fase: "parado", relatorio: null, erro: null }; carregarSetup(); }
-    if (estado.tela === "controles" && !mudou()) { estado.cfgEdit = null; estado.cfgAviso = null; estado.escutando = null; carregarConfigApp(); }
+    if (["controles", "multijogador"].includes(estado.tela) && !mudou()) { estado.cfgEdit = null; estado.cfgAviso = null; estado.escutando = null; carregarConfigApp(); }
+    if (estado.tela === "multijogador") carregarConvoy();
     marcarMenu();
     await desenhar();
     document.getElementById("conteudo").scrollTop = 0;
@@ -230,6 +231,10 @@ document.addEventListener("click", async (ev) => {
     estado.cfgEdit = copia(estado.cfg);
     estado.cfgAviso = null;
     desenhar();
+  } else if (alvo.dataset.acao?.startsWith("sala")) {
+    acaoSala(alvo.dataset.acao);
+  } else if (alvo.dataset.acao === "convoyTamanho") {
+    definirConvoy(Number(alvo.dataset.valor));
   } else if (alvo.dataset.acao === "salvarConfig") {
     try {
       const salvo = await chamar("salvar_config_app", { mudancas: estado.cfgEdit });

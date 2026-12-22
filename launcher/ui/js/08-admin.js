@@ -29,6 +29,9 @@ const SONDAS = [
   [10, "Tela flutuante", "A procura da cabine, no log a cada 10 segundos.", "baixo"],
   [11, "Texturas", "Todo tipo de textura que o jogo cria, num arquivo regravado a cada 5 segundos.", "baixo"],
   [12, "Mapa Vivo", "O relatório do que foi achado na memória (mapa-vivo-sonda-5.txt). O mapa em si é lido sempre, mesmo desligada.", "baixo"],
+  [13, "Multijogador (Convoy)", "Quem está na sessão de Convoy, lido do registro do jogo (game.log.txt). No Convoy, entra na sala dos jogadores com MaxDevMod (rede do BitTorrent, sem servidor) e escreve no log quem achou. Não precisa dela para jogar: a chave da tela Multijogador já liga tudo, e basta uma das duas.", "baixo"],
+  [14, "Jogador de teste", "Um jogador falso na sala do multijogador, no próprio Launcher, com o nome de um jogador de verdade da sessão: aparece como uma pessoa andando em círculo, de 8 metros, onde você desceu do caminhão. Quando você fala no microfone, ele repete o que você disse, do lugar dele. Precisa do multijogador ligado (na tela Multijogador).", "baixo"],
+  [15, "Menu do jogo (Convoy)", "Anota no registro do plugin o que muda no mouse (cursor, se fica preso na janela) quando os menus do jogo abrem e fecham. No Convoy o jogo não pausa no menu: é para achar como esconder o plugin nele.", "baixo"],
 ];
 
 async function carregarSondas() {

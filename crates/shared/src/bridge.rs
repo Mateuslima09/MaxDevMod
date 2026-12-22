@@ -11,7 +11,7 @@ use windows::core::HSTRING;
 use crate::cab_speakers::SpeakerDots;
 use crate::economy::{BankBlock, FleetBlock, FuelBill, JobMarketBlock, MoneyEvents, RouteBlock};
 use crate::input::{KEYBIND_COUNT, Keybind, PointerBlock, TypingBlock};
-use crate::seqlock::SeqLock;
+use crate::seqlock::{Plain, SeqLock};
 use crate::telemetry::{JobInfo, Nearby, Telemetry, TruckInfo};
 
 /// The bridge's name: its version in it, so an app and a plugin of different versions never share one (a
@@ -21,7 +21,7 @@ pub fn bridge_name() -> String {
     format!("Local\\MaxDevMod.Bridge.v{BRIDGE_VERSION}")
 }
 pub const BRIDGE_MAGIC: u32 = u32::from_le_bytes(*b"WPB7");
-pub const BRIDGE_VERSION: u32 = 74;
+pub const BRIDGE_VERSION: u32 = 78;
 
 #[repr(C)]
 pub struct Bridge {
@@ -113,7 +113,25 @@ pub struct PluginBlock {
     /// "when I get out of the truck the sound doesn't follow the side the music comes from relative to the
     /// camera"). Only read with `on_foot` 1.
     pub look_heading: AtomicU32,
+    /// The player on foot as the others in the Convoy's multiplayer see them (owner 2026-12-21): [`Walker`].
+    pub walker: SeqLock<Walker>,
 }
+
+/// The player on foot (the plugin's, [`PluginBlock::walker`]): `on_foot` 1 while walking, the feet's world place
+/// (metres), the body's heading (radians, the game's way: 0 north, to the left as it grows) and the person chosen
+/// (`CHARACTER_PEOPLE`'s place).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Walker {
+    pub on_foot: u32,
+    pub person: u32,
+    pub feet: [f64; 3],
+    pub yaw: f32,
+    pub spare: u32,
+}
+
+// SAFETY: integers and floats in a `#[repr(C)]` struct (`Plain`'s contract).
+unsafe impl Plain for Walker {}
 
 impl PluginBlock {
     pub fn keybind_press_slot(&self, keybind: Keybind) -> &AtomicU32 {
@@ -251,7 +269,8 @@ pub struct HostBlock {
     pub phone_height: AtomicU32,
     /// Live 3D dirt config: bits 0..2 intensity (0=off,1=light,2=realistic,3=intense,4=test), bit 3 = simulate
     /// station wash (1=yes, 0=wash anywhere), bit 4 = at a map wash site, bits 8..16 road wetness pct (0..100),
-    /// bit 16 = configured, bit 17 = raining now (the sky's, not just a wet road).
+    /// bit 16 = configured, bit 17 = raining now (the sky's, not just a wet road), bit 18 = the dirt's pieces shown,
+    /// bit 19 = at a company of the played map (its scale isn't the PRF's weigh station; `westplay_host::pumps`).
     pub dirt_config: AtomicU32,
     /// Incremented by the host whenever the player taps Wash on the phone.
     pub dirt_wash_seq: AtomicU32,
@@ -315,7 +334,117 @@ pub struct HostBlock {
     /// Where the cab's camera sits on the driver's seat, the passenger's and the bed (owner 2026-12-12, the phone's
     /// Personagem app): [`crate::SeatNudge::pack`] each, 0 until said (none).
     pub seat_nudges: [AtomicU32; 3],
+    /// Who's speaking in the Convoy's multiplayer (owner 2026-12-21), for the plugin's voice card: [`Talkers`].
+    pub talkers: SeqLock<Talkers>,
+    /// The other players on foot near the player, for the plugin to put their people in the game: [`Avatars`].
+    pub avatars: SeqLock<Avatars>,
 }
+
+/// Another player on foot (the app's, [`HostBlock::avatars`]): who (a number of their own, the same while they
+/// stay), their feet's world place, their body's heading and their person, as their own plugin said
+/// ([`Walker`]).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Avatar {
+    pub id: u64,
+    pub feet: [f64; 3],
+    pub yaw: f32,
+    pub person: u32,
+    /// Their name for over their head (UTF-8, cut to fit, zeros after; none: the names turned off).
+    pub name: [u8; 32],
+    /// Speaking now (1).
+    pub talking: u32,
+    pub spare: u32,
+}
+
+impl Avatar {
+    pub fn name(&self) -> String {
+        read_name(&self.name)
+    }
+}
+
+/// A name as the bridge carries it: cut to whole characters that fit, zeros after.
+pub fn name_bytes(name: &str) -> [u8; 32] {
+    let mut bytes = [0u8; 32];
+    let mut end = name.len().min(bytes.len());
+    while !name.is_char_boundary(end) {
+        end -= 1;
+    }
+    bytes[..end].copy_from_slice(&name.as_bytes()[..end]);
+    bytes
+}
+
+fn read_name(bytes: &[u8; 32]) -> String {
+    let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+    String::from_utf8_lossy(&bytes[..end]).into_owned()
+}
+
+/// In [`Avatar::person`]: the test's fake player, who knows no ground of its own (it walks a level circle): the plugin
+/// puts its feet on the game's. A real player's feet are where their own game has them.
+pub const AVATAR_FINDS_GROUND: u32 = 0x80;
+
+/// The other players on foot, the nearest first, `count` of `list`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Avatars {
+    pub count: u32,
+    pub spare: u32,
+    pub list: [Avatar; MOST_TALKERS],
+}
+
+impl Avatars {
+    pub fn all(&self) -> &[Avatar] {
+        &self.list[..(self.count as usize).min(MOST_TALKERS)]
+    }
+}
+
+// SAFETY: integers and floats in `#[repr(C)]` structs (`Plain`'s contract).
+unsafe impl Plain for Avatars {}
+
+/// The most players the multiplayer can hear and show, the nearest: the player chooses up to it (5, 10, 15 or 20,
+/// owner 2026-12-21; 10 at first).
+pub const MOST_TALKERS: usize = 20;
+
+/// A player heard in the Convoy's multiplayer: their name (UTF-8, cut to fit, zeros after), whether they're
+/// speaking now (1) and how far they are (metres).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Talker {
+    pub name: [u8; 32],
+    pub talking: u32,
+    pub metres: f32,
+}
+
+impl Talker {
+    pub fn new(name: &str, talking: bool, metres: f32) -> Self {
+        Self { name: name_bytes(name), talking: u32::from(talking), metres }
+    }
+
+    pub fn name(&self) -> String {
+        read_name(&self.name)
+    }
+}
+
+/// Who's speaking (the app's, [`HostBlock::talkers`]): the player themself (`me_talking` 1) and the nearest
+/// players heard, `count` of `talkers`, nearest first.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Talkers {
+    pub me_talking: u32,
+    pub count: u32,
+    pub talkers: [Talker; MOST_TALKERS],
+}
+
+impl Talkers {
+    /// The players heard, as many as there are.
+    pub fn heard(&self) -> &[Talker] {
+        &self.talkers[..(self.count as usize).min(MOST_TALKERS)]
+    }
+}
+
+// SAFETY: integers, floats and bytes in `#[repr(C)]` structs: any mix of two values' bytes is a value (`Plain`'s
+// contract); a mixed one is thrown away by the lock anyway.
+unsafe impl Plain for Talkers {}
 
 impl HostBlock {
     pub fn keybind_slot(&self, keybind: Keybind) -> &AtomicU32 {

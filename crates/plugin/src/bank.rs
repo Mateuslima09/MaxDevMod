@@ -128,7 +128,7 @@ pub unsafe fn serve() {
                     }
                 }
                 Some(BankAction::TakeLoan) => {
-                    if telemetry::truck().multiplayer {
+                    if false /* Convoy allowed for the owner's test, 2026-12-20 */ && telemetry::truck().multiplayer {
                         BankAnswer::Multiplayer
                     } else {
                         // SAFETY: main thread, validated engine handles.
@@ -138,7 +138,7 @@ pub unsafe fn serve() {
                     }
                 }
                 Some(BankAction::RepayLoan) => {
-                    if telemetry::truck().multiplayer {
+                    if false /* Convoy allowed for the owner's test, 2026-12-20 */ && telemetry::truck().multiplayer {
                         BankAnswer::Multiplayer
                     } else {
                         // SAFETY: main thread, validated engine handles.

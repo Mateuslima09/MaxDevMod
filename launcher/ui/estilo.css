@@ -655,3 +655,9 @@ main.sem-transicao *, main.sem-transicao *::before, main.sem-transicao *::after 
 .som-c-cama { fill: #232933; stroke: #3d4553; stroke-width: 1.5; }
 .som-c-porta { fill: none; stroke: #4a5361; stroke-width: 2; stroke-dasharray: 5 4; }
 .som-c-nome { fill: #5f6876; font-size: 9px; font-weight: 700; letter-spacing: 0.08em; text-anchor: middle; pointer-events: none; }
+
+/* Multijogador: a sala privada. */
+.sala-codigo { font-size: 24px; letter-spacing: 0.12em; user-select: text; }
+.ajuste > div:first-child b.sala-senha { display: inline; user-select: text; }
+.sala-campo { width: 150px; }
+.selo-beta { margin-left: 6px; padding: 1px 7px; border-radius: 99px; background: var(--vermelho-fundo); color: var(--vermelho-forte); font-size: 11px; }

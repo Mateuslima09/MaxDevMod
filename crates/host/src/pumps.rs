@@ -45,6 +45,37 @@ pub fn load_wash_sites(maps: &Path, folder: &str) -> Vec<[f32; 2]> {
     sites
 }
 
+/// How near a company's place (metres along the ground) the truck is at the company, for the PRF's inspection: a
+/// scale there is the company's, not the road's weigh station (owner 2026-12-20: "a distance from the company's icon
+/// to the scale's; very near, the officer is ignored"). Measured on the maps played: the scales of the Minas Gerais
+/// map's companies (silos, farms, CSN) 60 to 160 m from their company, its road weigh stations 1.5 km and more, the
+/// base game's 1.3 km and more.
+const COMPANY_REACH: f64 = 300.0;
+
+/// The companies of the map in `folder` (its `places.json`), each as the game's x and z (metres).
+pub fn load_companies(maps: &Path, folder: &str) -> Vec<[f32; 2]> {
+    let map = maps.join(folder);
+    let read = || -> Option<Vec<serde_json::Value>> {
+        let manifest: serde_json::Value = serde_json::from_slice(&std::fs::read(map.join("map.json")).ok()?).ok()?;
+        serde_json::from_slice(&std::fs::read(map.join(manifest["places"].as_str()?)).ok()?).ok()
+    };
+    read()
+        .unwrap_or_default()
+        .iter()
+        .filter(|entry| entry["kind"].as_str() == Some("company"))
+        .filter_map(|entry| {
+            let at = entry["at"].as_array()?;
+            let (lng, lat) = (at.first()?.as_f64()?, at.get(1)?.as_f64()?);
+            Some([(lng * METRES_PER_DEGREE) as f32, (-lat * METRES_PER_DEGREE) as f32])
+        })
+        .collect()
+}
+
+/// Whether `truck` (`[x, z]` in game metres) is at one of `companies`.
+pub fn near_company(companies: &[[f32; 2]], truck: [f64; 2]) -> bool {
+    companies.iter().any(|p| (f64::from(p[0]) - truck[0]).hypot(f64::from(p[1]) - truck[1]) <= COMPANY_REACH)
+}
+
 /// Whether `truck` (`[x, z]` in game metres) is parked at a gas station, garage, or workshop.
 pub fn at_wash_site(sites: &[[f32; 2]], truck: [f64; 2]) -> bool {
     sites
@@ -93,6 +124,27 @@ mod tests {
         std::fs::write(maps.join("europe-1").join("map.json"), "{}").unwrap();
         assert_eq!(load(&maps, "europe-1"), None);
         assert_eq!(load(&maps, "none"), None);
+        let _ = std::fs::remove_dir_all(&maps);
+    }
+
+    #[test]
+    fn a_company_and_its_scale_are_near_a_road_weigh_station_isnt() {
+        let maps = std::env::temp_dir().join(format!("westplay-companies-{}", std::process::id()));
+        let tiles = maps.join("mg").join("tiles-1");
+        std::fs::create_dir_all(&tiles).unwrap();
+        std::fs::write(maps.join("mg").join("map.json"), r#"{"places":"tiles-1/places.json"}"#).unwrap();
+        // A company at (1113.2, -2226.4) m, and a fuel station that isn't one.
+        std::fs::write(
+            tiles.join("places.json"),
+            r#"[{"at":[0.01,0.02],"kind":"company"},{"at":[0.5,0.5],"kind":"fuel"},{"at":[0.01,"x"],"kind":"company"}]"#,
+        )
+        .unwrap();
+        let companies = load_companies(&maps, "mg");
+        assert_eq!(companies.len(), 1);
+        // Its scale, 120 m off: at the company. A road weigh station 1.5 km off: not.
+        assert!(near_company(&companies, [1113.2 + 120.0, -2226.4]));
+        assert!(!near_company(&companies, [1113.2 + 1500.0, -2226.4]));
+        assert!(load_companies(&maps, "none").is_empty());
         let _ = std::fs::remove_dir_all(&maps);
     }
 }

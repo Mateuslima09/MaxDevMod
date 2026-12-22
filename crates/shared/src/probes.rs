@@ -37,10 +37,18 @@ pub enum Probe {
     Textures = 11,
     /// Mapa Vivo's probe: the game's memory read for its map, once a session (it was a file in Documents before).
     MapaVivo = 12,
+    /// Multiplayer: who is in the Convoy session, read from the game's log, in the host's log when it changes.
+    Multiplayer = 13,
+    /// A fake player in the multiplayer's room, in the Launcher itself, named after a real player of the session: to
+    /// test alone (the owner has no second PC).
+    FakePlayer = 14,
+    /// What Windows shows of the mouse (cursor, its clip, raw input) as the game's menus open and close in a
+    /// Convoy, where the game doesn't pause: to find the menus there.
+    GameMenu = 15,
 }
 
 impl Probe {
-    pub const ALL: [Probe; 13] = [
+    pub const ALL: [Probe; 16] = [
         Probe::Seat,
         Probe::Animation,
         Probe::Measure,
@@ -54,6 +62,9 @@ impl Probe {
         Probe::FloatScreen,
         Probe::Textures,
         Probe::MapaVivo,
+        Probe::Multiplayer,
+        Probe::FakePlayer,
+        Probe::GameMenu,
     ];
 
     pub const fn bit(self) -> u32 {
@@ -76,6 +87,9 @@ impl Probe {
             Probe::FloatScreen => "floating screen",
             Probe::Textures => "textures",
             Probe::MapaVivo => "mapa vivo",
+            Probe::Multiplayer => "multiplayer",
+            Probe::FakePlayer => "fake player",
+            Probe::GameMenu => "game menu",
         }
     }
 }

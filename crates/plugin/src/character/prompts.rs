@@ -93,7 +93,6 @@ pub(super) fn publish_hints(state: &State) {
             let can_get_out = enabled()
                 && truck.speed.abs() <= STOPPED
                 && truck.parking_brake
-                && !truck.multiplayer
                 && !crate::truckersmp::loaded();
             let hints_mask = host.hints_mask.load(Ordering::Relaxed);
             let show_hint = |bit: u32| hints_mask & (1 << 31) == 0 || hints_mask & (1 << bit) != 0;

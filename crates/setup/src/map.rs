@@ -164,6 +164,9 @@ pub fn with_live(mut source: serde_json::Value, folder: &Path) -> serde_json::Va
     let chosen = chosen_source(folder);
     if chosen != MapSource::Auto {
         source["fonte"] = json!(chosen.name());
+    } else if live.exists() {
+        // Automático now prefers the Mapa Vivo (owner 2026-12-20): the maps built from the files before, built again.
+        source["autoVivo"] = json!(true);
     }
     source
 }
@@ -321,7 +324,9 @@ pub fn build(
         source: Some(with_live(source(game, profile, language), &out)),
         stop,
         live: Some(out.join(LIVE_FILE)).filter(|live| live.exists() && chosen_source(&out) != MapSource::Files),
-        live_always: chosen_source(&out) == MapSource::Live,
+        // Automático prefers the Mapa Vivo whenever there is one (owner 2026-12-20), not only on protected maps:
+        // it is the map the game loaded, its mods in their order. Only "jogo" keeps the game's files.
+        live_always: chosen_source(&out) != MapSource::Files,
     };
     let mut skipped: Vec<PathBuf> = Vec::new();
     let mut left_out: Vec<LeftOut> = Vec::new();

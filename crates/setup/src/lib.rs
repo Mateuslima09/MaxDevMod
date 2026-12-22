@@ -6,6 +6,7 @@
 pub use westplay_shared::names;
 pub mod cab_mark;
 pub mod clerk;
+pub mod convoy_size;
 pub mod developer;
 pub mod dlc;
 pub mod flashlight;

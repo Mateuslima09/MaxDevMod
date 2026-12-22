@@ -152,7 +152,7 @@ pub unsafe fn serve() {
     let offer_ptr = block.offer_ptr.load(Ordering::Acquire) as usize;
 
     let answer = hooks::contained("job_market::serve", JobMarketAnswer::Failed, || {
-        if telemetry::truck().multiplayer {
+        if false /* Convoy allowed for the owner's test, 2026-12-20 */ && telemetry::truck().multiplayer {
             return JobMarketAnswer::Multiplayer;
         }
         // SAFETY: we are in the game process on the main thread.

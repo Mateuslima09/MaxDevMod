@@ -53,6 +53,7 @@ mod meter;
 mod notice;
 pub(crate) mod person;
 mod probe;
+mod remote;
 mod seat_probe;
 pub(crate) mod refuel;
 pub(crate) mod seats;
@@ -531,6 +532,9 @@ pub fn on_frame_end() {
     // Weigh-station / Police Officer (Guardinha PRF) inspection system.
     // SAFETY: on the game's main thread, at the end of a frame.
     unsafe { inspection::frame(state) };
+    // The other players on foot in the Convoy's multiplayer, as the game's own people.
+    // SAFETY: on the game's main thread, at the end of a frame.
+    unsafe { remote::frame(state) };
     // SAFETY: on the game's main thread, at the end of a frame.
     unsafe { seat_probe_frame(state, paused) };
     // Changing seats in the cab (the cab camera's place, the seat looked at, its key and balloon).
@@ -542,6 +546,25 @@ pub fn on_frame_end() {
             bridge.plugin.look_heading.store(walking.look_yaw.to_bits(), Ordering::Release);
         }
         bridge.plugin.on_foot.store(u32::from(state.walking.is_some()), Ordering::Release);
+        // Where the player's feet are, for the others in the Convoy's multiplayer (`PluginBlock::walker`).
+        let eyes = *PLAYER_WORLD_POS.lock().unwrap_or_else(|e| e.into_inner());
+        let walker = match (&state.walking, eyes) {
+            (Some(walking), Some([x, y, z])) => {
+                let person = chosen_person();
+                let under = person::eye_height(CHARACTER_PEOPLE.get(person).copied().unwrap_or_default());
+                westplay_shared::Walker {
+                    on_foot: 1,
+                    person: person as u32,
+                    feet: [x, y - under, z],
+                    yaw: walking.body_yaw,
+                    spare: 0,
+                }
+            }
+            _ => westplay_shared::Walker::default(),
+        };
+        if bridge.plugin.walker.read() != Some(walker) {
+            bridge.plugin.walker.write(&walker);
+        }
     }
     if state.walking.is_none() {
         *PLAYER_WORLD_POS.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -856,6 +879,7 @@ pub fn shutdown() {
     freight::shutdown(&mut state);
     refuel::shutdown(&mut state);
     inspection::shutdown(&mut state);
+    remote::shutdown(&mut state);
     if state.walking.is_some() {
         stop(&mut state, "the plugin is unloaded", false);
     }
@@ -929,10 +953,8 @@ fn try_start_with_mirrors(state: &mut State, wait_mirrors: bool) -> Result<(), &
     if crate::truckersmp::loaded() || under_truckersmp() {
         return Err(TRUCKERSMP);
     }
+    // Convoy (SCS's own multiplayer) is allowed (owner 2026-12-20): only TruckersMP stays refused, above.
     let truck = crate::telemetry::truck();
-    if truck.multiplayer {
-        return Err(MULTIPLAYER);
-    }
     if crate::telemetry::paused() {
         return Err("the game is paused");
     }
@@ -1586,6 +1608,7 @@ unsafe fn step(state: &mut State) -> Result<(), &'static str> {
         // radians 0..2π), so it keeps the plugin's.
         (walking.debug.add(CAMERA_ANGLES) as *mut [f32; 2])
             .write_unaligned([cam_yaw, cam_pitch.rem_euclid(std::f32::consts::TAU)]);
+        crate::name_tags::camera_on_foot(drawn_from.world(), cam_yaw, cam_pitch);
         // Update floating 3D speech bubble above the police officer (PRF), fuel attendant, or freight clerk.
         if let Some((world, detail_text, in_range, distance_m)) =
             inspection::bubble_target(state.inspection.as_ref(), placement.world())

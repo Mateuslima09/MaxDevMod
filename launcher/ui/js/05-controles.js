@@ -74,7 +74,7 @@ function nomeTecla(k) {
   if (k >= 0x60 && k <= 0x69) return "Num " + (k - 0x60);
   if (!previa && !NOMES_TECLA.has(k)) {
     NOMES_TECLA.set(k, null);
-    chamar("nome_tecla", { tecla: k }).then((n) => { if (n) { NOMES_TECLA.set(k, n); if (estado.tela === "controles") desenhar(); } }).catch(() => {});
+    chamar("nome_tecla", { tecla: k }).then((n) => { if (n) { NOMES_TECLA.set(k, n); if (["controles", "multijogador"].includes(estado.tela)) desenhar(); } }).catch(() => {});
   }
   return "0x" + k.toString(16).toUpperCase().padStart(2, "0");
 }
@@ -87,7 +87,7 @@ function nomeBotao(p) {
   if (NOMES_BOTAO.has(k)) return NOMES_BOTAO.get(k);
   NOMES_BOTAO.set(k, null);
   chamar("nome_botao", { button: p.button, device: p.device })
-    .then((b) => { NOMES_BOTAO.set(k, b); if (estado.tela === "controles") desenhar(); })
+    .then((b) => { NOMES_BOTAO.set(k, b); if (["controles", "multijogador"].includes(estado.tela)) desenhar(); })
     .catch(() => {});
   return null;
 }
@@ -139,7 +139,7 @@ async function carregarConfigApp() {
     estado.cfgAviso = { erro: String(e) };
     estado.cfg = estado.cfgEdit = null;
   }
-  if (estado.tela === "controles") desenhar();
+  if (["controles", "multijogador"].includes(estado.tela)) desenhar();
 }
 
 const mudou = () => estado.cfg && JSON.stringify(estado.cfg) !== JSON.stringify(estado.cfgEdit);

@@ -250,14 +250,34 @@ impl WheelLayout {
 
     /// As [`Self::from_wheels`], each wheel raised by its live lift (`lift[i]`, metres; missing: 0).
     pub fn from_lifted_wheels(at: &[[f32; 3]], radius: &[f32], lift: &[f32]) -> Option<Self> {
-        let lifted: Vec<[f32; 3]> = at
-            .iter()
-            .enumerate()
-            .filter(|(_, w)| w.iter().any(|v| v.abs() > 1e-3))
-            .map(|(i, w)| [w[0], w[1] + lift.get(i).copied().filter(|l| l.is_finite()).unwrap_or(0.0), w[2]])
-            .collect();
-        let wheels: Vec<[f32; 3]> = at.iter().copied().filter(|w| w.iter().any(|v| v.abs() > 1e-3)).collect();
-        if wheels.is_empty() {
+        Self::from_live_wheels(at, radius, lift, &[])
+    }
+
+    /// As [`Self::from_lifted_wheels`], also accounting for live air-suspension spring compression (`deflection[i]`,
+    /// positive = chassis lowered / hub higher in chassis space) so ground rejection and wheel circles stay glued to
+    /// the real asphalt when the truck is lowered or raised.
+    pub fn from_live_wheels(at: &[[f32; 3]], radius: &[f32], lift: &[f32], deflection: &[f32]) -> Option<Self> {
+        let mut lifted: Vec<[f32; 3]> = Vec::new();
+        let mut grounded_hub_sum = 0.0f32;
+        let mut grounded_count = 0usize;
+        let mut all_hub_sum = 0.0f32;
+        let mut half_track = 0.0f32;
+        for (i, w) in at.iter().enumerate() {
+            if !w.iter().any(|v| v.abs() > 1e-3) {
+                continue;
+            }
+            let lift_y = lift.get(i).copied().filter(|v| v.is_finite()).unwrap_or(0.0).clamp(0.0, 0.50);
+            let defl_y = deflection.get(i).copied().filter(|v| v.is_finite()).unwrap_or(0.0).clamp(-0.30, 0.30);
+            let y_live = w[1] + lift_y + defl_y;
+            lifted.push([w[0], y_live, w[2]]);
+            half_track = half_track.max(w[0].abs());
+            all_hub_sum += w[1] + defl_y;
+            if lift_y < 0.02 {
+                grounded_hub_sum += w[1] + defl_y;
+                grounded_count += 1;
+            }
+        }
+        if lifted.is_empty() {
             return None;
         }
         let mut by_z: Vec<[f32; 3]> = lifted.clone();
@@ -283,8 +303,12 @@ impl WheelLayout {
         }
         let said: Vec<f32> = radius.iter().copied().filter(|r| *r > 0.05).collect();
         let radius = if said.is_empty() { 0.5 } else { said.iter().sum::<f32>() / said.len() as f32 };
-        let half_track = wheels.iter().map(|w| w[0].abs()).fold(0.0, f32::max).max(0.5);
-        let hub_y = wheels.iter().map(|w| w[1]).sum::<f32>() / wheels.len() as f32;
+        let half_track = half_track.max(0.5);
+        let hub_y = if grounded_count > 0 {
+            grounded_hub_sum / grounded_count as f32
+        } else {
+            all_hub_sum / lifted.len() as f32
+        };
         Some(Self { axles, count, radius, half_track, hub_y, axle_y })
     }
 
@@ -313,16 +337,18 @@ impl WheelLayout {
         let vehicles = crate::reversing::VEHICLES.lock().unwrap_or_else(|e| e.into_inner());
         let mut out = [None; MAX_UNITS];
         let n = vehicles.truck_wheels.min(crate::reversing::MOST_WHEELS);
-        out[0] = Self::from_lifted_wheels(
+        out[0] = Self::from_live_wheels(
             &vehicles.truck_wheel_at[..n],
             &vehicles.truck_wheel_radius[..n],
             &vehicles.truck_wheel_lift[..n],
+            &vehicles.deflection[..n],
         );
         let n = vehicles.trailer_wheels.min(crate::reversing::MOST_WHEELS);
-        out[1] = Self::from_lifted_wheels(
+        out[1] = Self::from_live_wheels(
             &vehicles.trailer_wheel_at[..n],
             &vehicles.trailer_wheel_radius[..n],
             &vehicles.trailer_wheel_lift[..n],
+            &vehicles.trailer_deflection[..n],
         );
         let trailer_r = out[1].map_or(0.5, |l| l.radius);
         drop(vehicles);
@@ -330,11 +356,15 @@ impl WheelLayout {
             let n = extra.wheel_count.min(crate::reversing::MOST_WHEELS);
             *slot = Self::from_wheels(&extra.wheel_at[..n], &[trailer_r]);
         }
-        // Logged when they change: the tyre circles the composite trusts (`onTyre`) come from these.
-        static LOGGED: Mutex<[Option<WheelLayout>; MAX_UNITS]> = Mutex::new([None; MAX_UNITS]);
+        // Logged when static wheel layout (count/radius/track/axles) changes — ignore tiny live suspension jitter.
+        let sig = |l: &Option<WheelLayout>| {
+            l.map(|w| (w.count, (w.radius * 100.0).round() as i32, (w.half_track * 100.0).round() as i32, w.axles.map(|z| (z * 20.0).round() as i32)))
+        };
+        static LOGGED: Mutex<[Option<(usize, i32, i32, [i32; 8])>; MAX_UNITS]> = Mutex::new([None; MAX_UNITS]);
+        let current_sig: [_; MAX_UNITS] = std::array::from_fn(|i| sig(&out[i]));
         let mut logged = LOGGED.lock().unwrap_or_else(|e| e.into_inner());
-        if *logged != out {
-            *logged = out;
+        if *logged != current_sig {
+            *logged = current_sig;
             for (u, l) in out.iter().enumerate() {
                 if let Some(l) = l {
                     log!(
@@ -872,9 +902,12 @@ bool outsideTyres(uint u, float3 p) {
     if (w.x < 0.2) return true;
     float4 za4 = gUnitAxlesA[u];
     float4 zb4 = gUnitAxlesB[u];
+    float4 ya4 = gUnitAxleYA[u];
+    float4 yb4 = gUnitAxleYB[u];
     float axleZ[8] = { za4.x, za4.y, za4.z, za4.w, zb4.x, zb4.y, zb4.z, zb4.w };
+    float axleY[8] = { ya4.x, ya4.y, ya4.z, ya4.w, yb4.x, yb4.y, yb4.z, yb4.w };
     float best = 999.0;
-    [unroll] for (int i = 0; i < 8; i++) best = min(best, length(float2(p.y - w.z, p.z - axleZ[i])));
+    [unroll] for (int i = 0; i < 8; i++) best = min(best, length(float2(p.y - axleY[i], p.z - axleZ[i])));
     return best > w.x - 0.08;
 }
 
@@ -910,11 +943,10 @@ int tyreAxle(uint u, float3 p) {
     float axleY[8] = { ya4.x, ya4.y, ya4.z, ya4.w, yb4.x, yb4.y, yb4.z, yb4.w };
     int hit = -1;
     [unroll] for (int i = 0; i < 8; i++) {
-        // Each axle by its own hub height (a lifted or lower axle, owner's video 2026-12-05: the tractor's middle
-        // tyre's rubber pink and orange), a few cm of give for the suspension; never its very bottom, the road.
+        // Each axle by its own hub height (lifted axle + live air suspension deflection), never its very bottom (the road).
         float dy = p.y - axleY[i];
         float vy = max(abs(dy) - 0.03, 0.0);
-        if (dy > -(w.x - 0.06) && length(float2(vy, p.z - axleZ[i])) <= w.x + 0.04) hit = i;
+        if (dy > -(w.x - 0.08) && length(float2(vy, p.z - axleZ[i])) <= w.x + 0.04) hit = i;
     }
     return hit;
 }
@@ -1254,7 +1286,10 @@ float4 CompPS(VSOut inp) : SV_Target {
                         // wheel (its pivot near a hub) skipped the test above. A tyre has no flat face lying that low
                         // (its contact patch is hidden under it), so the ground is refused for wheels too: up to just
                         // above where the tyre meets the road (its hub less its radius, when the SDK said them).
-                        && !(isWheel && abs(nrm.y) > 0.80 && chassisPos.y < groundY + 0.60
+                        // Never paint flat asphalt within 16 cm of the live ground (even inside a tyre's side projection;
+                        // rim inner barrels sit >= ~22 cm above ground and remain unaffected).
+                        && !(isWheel && abs(nrm.y) > 0.72 && chassisPos.y < groundY + 0.16)
+                        && !(isWheel && abs(nrm.y) > 0.78 && chassisPos.y < groundY + 0.60
                             && outsideTyres(unitIdx, chassisPos))
                         && chassisPos.x >= uBounds.x && chassisPos.x <= uBounds.y
                         && chassisPos.z >= uBounds.z && chassisPos.z <= uBounds.w
@@ -1336,6 +1371,14 @@ float4 CompPS(VSOut inp) : SV_Target {
             }
         }
         computeEdgeSafeBasis(dPx, maxD, rawD, viewPos, gInvUnitMV[unitIdx], zSpan, nrm, meterPerPx);
+        // Never let the untagged tyre-circle fallback bleed onto flat asphalt beside/under a wheel
+        // (e.g. when air suspension is lowered or on uneven pavement).
+        if (tyreByCircle && abs(nrm.y) > 0.72 && chassisPos.y < gUnitMeta[unitIdx].x + 0.30) {
+            tyreByCircle = false;
+            unitIdx = 0u;
+            chassisPos = mul(gInvUnitMV[0], float4(viewPos, 1.0)).xyz;
+            computeEdgeSafeBasis(dPx, maxD, rawD, viewPos, gInvUnitMV[0], zSpan, nrm, meterPerPx);
+        }
         if (!tyreByCircle && hiddenTrailerTag && gRainExtra.z > 0.5) return float4(0.35, 0.35, 0.35, 0.70);
         if (tyreByCircle) {
             isWheel = true;

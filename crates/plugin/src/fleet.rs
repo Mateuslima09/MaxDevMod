@@ -154,7 +154,7 @@ pub unsafe fn serve() {
                 ans
             }
             Some(FleetAction::DriveTruck) => {
-                if telemetry::truck().multiplayer {
+                if false /* Convoy allowed for the owner's test, 2026-12-20 */ && telemetry::truck().multiplayer {
                     return FleetAnswer::Multiplayer;
                 }
                 // SAFETY: main thread, re-validated pointers.
@@ -166,7 +166,7 @@ pub unsafe fn serve() {
                 ans
             }
             Some(FleetAction::UseTrailer) => {
-                if telemetry::truck().multiplayer {
+                if false /* Convoy allowed for the owner's test, 2026-12-20 */ && telemetry::truck().multiplayer {
                     return FleetAnswer::Multiplayer;
                 }
                 // SAFETY: main thread, re-validated pointers.
@@ -178,7 +178,7 @@ pub unsafe fn serve() {
                 ans
             }
             Some(FleetAction::StoreTrailer) => {
-                if telemetry::truck().multiplayer {
+                if false /* Convoy allowed for the owner's test, 2026-12-20 */ && telemetry::truck().multiplayer {
                     return FleetAnswer::Multiplayer;
                 }
                 // SAFETY: main thread, validated handles.
@@ -190,7 +190,7 @@ pub unsafe fn serve() {
                 ans
             }
             Some(FleetAction::UpgradeGarage) => {
-                if telemetry::truck().multiplayer {
+                if false /* Convoy allowed for the owner's test, 2026-12-20 */ && telemetry::truck().multiplayer {
                     return FleetAnswer::Multiplayer;
                 }
                 // SAFETY: main thread, re-validated pointers.

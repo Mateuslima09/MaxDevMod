@@ -104,26 +104,38 @@ impl Camera {
         self.outside
     }
 
-    /// Whether the camera's known world position is farther than [`OUTSIDE_DISTANCE_M`] from the driver's head.
-    pub fn is_far_from_head(telemetry: &westplay_shared::Telemetry) -> bool {
+    /// Whether the camera's known world position is farther than [`OUTSIDE_DISTANCE_M`] from the head on the seat sat
+    /// on: the driver's, moved by `seat` (metres, cab space, `PluginBlock::seat_offset`: 0 at the wheel). Measured
+    /// from the driver's head alone, the passenger's seat in a wide cab (some 1.5 m across) counted as outside, the
+    /// cab's music muffled there (owner 2026-12-20). A `seat` that isn't of a cab's size is left out.
+    pub fn is_far_from_head(telemetry: &westplay_shared::Telemetry, seat: [f32; 3]) -> bool {
         if !telemetry.camera_known || (telemetry.x == 0.0 && telemetry.y == 0.0 && telemetry.z == 0.0) {
             return false;
         }
-        Self::distance(telemetry, true).is_some_and(|d| d > OUTSIDE_DISTANCE_M)
+        let seat = if seat.iter().all(|v| v.is_finite() && v.abs() <= 3.0) { seat } else { [0.0; 3] };
+        Self::distance_from(telemetry, seat).is_some_and(|d| d > OUTSIDE_DISTANCE_M)
     }
 
     /// With the camera outside, how far it is from the driver's head (metres); `None` with it inside, or the
     /// camera not known (the plugin couldn't find it in the game).
     pub fn distance(telemetry: &westplay_shared::Telemetry, outside: bool) -> Option<f64> {
-        if !outside || !telemetry.camera_known {
+        if !outside {
+            return None;
+        }
+        Self::distance_from(telemetry, [0.0; 3])
+    }
+
+    /// The camera's distance from the driver's head moved by `seat` (metres, cab space), if the camera is known.
+    fn distance_from(telemetry: &westplay_shared::Telemetry, seat: [f32; 3]) -> Option<f64> {
+        if !telemetry.camera_known {
             return None;
         }
         let truck = Pose::of(telemetry);
         let camera = [telemetry.camera_x as f64, telemetry.camera_y as f64, telemetry.camera_z as f64];
         let head = [
-            telemetry.cabin_x as f64 + telemetry.head_x as f64,
-            telemetry.cabin_y as f64 + telemetry.head_y as f64,
-            telemetry.cabin_z as f64 + telemetry.head_z as f64,
+            telemetry.cabin_x as f64 + telemetry.head_x as f64 + seat[0] as f64,
+            telemetry.cabin_y as f64 + telemetry.head_y as f64 + seat[1] as f64,
+            telemetry.cabin_z as f64 + telemetry.head_z as f64 + seat[2] as f64,
         ];
         let seat = truck.to_world(head);
         Some(camera.iter().zip(seat).map(|(c, s)| (c - s).powi(2)).sum::<f64>().sqrt())
@@ -345,6 +357,46 @@ mod tests {
         assert!(at.iter().zip([-3.0, 0.7, 1.5]).all(|(a, b)| (a - b).abs() < 1e-4), "{at:?}");
         telemetry.camera_known = false;
         assert_eq!(Camera::in_cab(&telemetry), None);
+    }
+
+    #[test]
+    fn the_passengers_seat_of_a_wide_cab_is_in_the_cab_from_either_side() {
+        // A wide cab (owner 2026-12-20: on the passenger's seat the music came as from outside): the driver's head
+        // 0.8 m left of the middle, the passenger's 0.8 m right, 1.6 m across.
+        for driver_x in [-0.8f32, 0.8] {
+            let mut telemetry = westplay_shared::Telemetry {
+                x: 1000.0,
+                z: 2000.0,
+                heading: 0.31,
+                camera_known: true,
+                cabin_y: 1.02,
+                cabin_z: -2.59,
+                head_x: driver_x,
+                head_y: 1.66,
+                head_z: 0.78,
+                ..Default::default()
+            };
+            let place = |telemetry: &mut westplay_shared::Telemetry, cab: [f64; 3]| {
+                let truck = [cab[0], cab[1] + 1.02, cab[2] - 2.59];
+                let world = Pose::of(telemetry).to_world(truck).map(|v| v as f32);
+                [telemetry.camera_x, telemetry.camera_y, telemetry.camera_z] = world;
+            };
+            let passenger = [-2.0 * driver_x, 0.0, 0.0];
+            place(&mut telemetry, [-driver_x as f64, 1.66, 0.78]);
+            // Measured from the wheel it's too far: from the seat sat on, it's in.
+            assert!(Camera::is_far_from_head(&telemetry, [0.0; 3]));
+            assert!(!Camera::is_far_from_head(&telemetry, passenger));
+            // At the wheel, nothing changes.
+            place(&mut telemetry, [driver_x as f64, 1.66, 0.78]);
+            assert!(!Camera::is_far_from_head(&telemetry, [0.0; 3]));
+            // A camera really outside is still out, whichever seat was sat on; a seat not of a cab's size is the
+            // wheel's.
+            place(&mut telemetry, [-driver_x as f64 * 3.0, 1.66, 4.0]);
+            assert!(Camera::is_far_from_head(&telemetry, passenger));
+            place(&mut telemetry, [-driver_x as f64, 1.66, 0.78]);
+            assert!(Camera::is_far_from_head(&telemetry, [f32::NAN, 0.0, 0.0]));
+            assert!(Camera::is_far_from_head(&telemetry, [50.0, 0.0, 0.0]));
+        }
     }
 
     #[test]

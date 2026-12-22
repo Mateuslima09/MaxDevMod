@@ -10,7 +10,7 @@ estado.mapas = { lista: null, erro: null, aberto: null, previas: {}, carregando:
 const previasVistas = new Set();
 
 const FONTES = {
-  auto: { titulo: "Automático", texto: "O mapa do jogo; o Mapa Vivo onde o mapa é protegido." },
+  auto: { titulo: "Automático", texto: "O Mapa Vivo quando já houver leitura; até lá, o mapa do jogo." },
   jogo: { titulo: "Mapa do jogo", texto: "Lido dos arquivos do jogo e dos mods." },
   vivo: { titulo: "Mapa Vivo", texto: "Lido da memória do jogo pelo plugin, enquanto você joga." },
 };
@@ -281,7 +281,7 @@ function cardVivo(m) {
 
 function cardFonte(fonte, m, c) {
   // No automático, o card que vale para este mapa fica marcado, mais leve que um escolhido à mão.
-  const efetivo = m.fonte === "auto" && (protegido(m) ? "vivo" : "jogo") === fonte;
+  const efetivo = m.fonte === "auto" && (m.vivo ? "vivo" : "jogo") === fonte;
   const classes = ["card-fonte", c.escolhido ? "escolhido" : "", efetivo ? "efetivo" : "", c.emUso ? "em-uso" : "", c.vivo ? "vivo" : ""].filter(Boolean).join(" ");
   return `<button type="button" class="${classes}" data-acao="mapaFonte" data-fonte="${fonte}" data-pasta="${esc(m.pasta)}" aria-pressed="${c.escolhido}">
     <div class="card-fonte-topo">
@@ -308,7 +308,7 @@ function seletorAuto(m) {
 function faixaStatus(m) {
   const s = statusDoMapa(m);
   const jogoAberto = !!estado.motor?.gameConnected;
-  const escolha = m.fonte === "auto" ? (protegido(m) ? "vivo" : "jogo") : m.fonte;
+  const escolha = m.fonte === "auto" ? (m.vivo ? "vivo" : "jogo") : m.fonte;
   const pendente = m.montado && fonteEmUso(m) !== escolha && !(escolha === "vivo" && !m.vivo);
   if (s?.state === "building") {
     const p = Math.max(0, Math.min(1, s.done ?? 0));

@@ -23,7 +23,9 @@ const STANDING: f32 = 0.6;
 const OFFICER_REACH: f64 = 2.8;
 const OFFICER_WALK_SPEED: f64 = 1.25;
 const OFFICER_LEAVES_FOR: Duration = Duration::from_secs(6);
-const COOLDOWN: Duration = Duration::from_secs(75);
+/// Once released, the truck isn't stopped again until it has gone this far (metres) from where it was released: with
+/// a time instead (75 s), staying on the weigh station's icon called the officer again (owner 2026-12-20).
+const RELEASED_UNTIL_AWAY: f64 = 40.0;
 const NOTICE_EVERY: Duration = Duration::from_secs(6);
 const SCAN_EVERY_FRAMES: u32 = 20;
 
@@ -33,6 +35,13 @@ const WEIGH_WORDS: [&str; 10] = ["weigh", "balan", "pesag", "pesar", "scale", "w
 /// Texts that are never the game's weigh prompt: refuelling, sleeping, the papers, and the PRF's own notices.
 const NOT_WEIGH: [&str; 10] =
     ["fuel", "abastec", "sleep", "dorm", "nota fiscal", "invoice", "prf", "polic", "officer", "oficial"];
+/// A company's prompts (the job's delivery or pickup, its parking): never the road's weigh station, even with a scale
+/// there (owner 2026-12-20: "only at the weigh icon, not near a company, where I deliver or where I pick up").
+const AT_COMPANY: [&str; 7] = ["@@job_", "@@cargo_", "@@trailer_", "deliver", "entreg", "pickup", "carregar"];
+/// `HostBlock::dirt_config`'s bit for the truck at a company of the played map.
+const AT_COMPANY_BIT: u32 = 1 << 19;
+/// The game's own weigh-station prompt, as its text comes before it's translated.
+const WEIGH_TOKEN: &str = "@@stop_to_weigh@@";
 
 static IMPOUNDED: AtomicBool = AtomicBool::new(false);
 static BLOCK_ACTIVATE: AtomicBool = AtomicBool::new(false);
@@ -52,7 +61,6 @@ pub(super) struct Inspection {
     active: bool,
     paper_open: bool,
     officer: Option<Officer>,
-    last_cleared_at: Option<Instant>,
     last_cleared_pos: Option<[f64; 3]>,
     last_notice_at: Option<Instant>,
     scan_tick: u32,
@@ -67,7 +75,6 @@ impl Default for Inspection {
             active: false,
             paper_open: false,
             officer: None,
-            last_cleared_at: None,
             last_cleared_pos: None,
             last_notice_at: None,
             scan_tick: 0,
@@ -98,8 +105,47 @@ fn enabled() -> bool {
     bridge.host.police_inspection.load(Ordering::Acquire) != 2
 }
 
+/// The text without the game's markup (`<color …>`, `<font … xscale=0.60 …>`): its words only. The font's `xscale`
+/// read as "scale", and the job's delivery prompt called the officer (owner 2026-12-20, the log: "@@job_delivery@@
+/// … <font face=… xscale=0.60 …>").
+fn words_of(text: &str) -> String {
+    let mut words = String::with_capacity(text.len());
+    let mut in_tag = false;
+    for c in text.chars() {
+        match c {
+            '<' => in_tag = true,
+            '>' => {
+                in_tag = false;
+                words.push(' ');
+            }
+            _ if !in_tag => words.extend(c.to_lowercase()),
+            _ => {}
+        }
+    }
+    words
+}
+
+/// Whether the game's notices now (`texts`) have its weigh-station prompt, and none of a company's (a company's own
+/// scale, where the job's cargo is picked up or delivered, isn't the road's weigh station). Said in the log when so.
+fn weigh_station_among<'a>(texts: impl Iterator<Item = &'a str> + Clone) -> bool {
+    if texts.clone().any(|t| AT_COMPANY.iter().any(|w| words_of(t).contains(w))) {
+        return false;
+    }
+    let found = texts.into_iter().find(|t| says_weigh_station(t));
+    if let Some(text) = found {
+        log!("inspection: the game's weigh prompt: {text:?}");
+    }
+    found.is_some()
+}
+
 fn says_weigh_station(text: &str) -> bool {
-    let lower = text.to_lowercase();
+    let lower = words_of(text);
+    if AT_COMPANY.iter().any(|w| lower.contains(w)) {
+        return false;
+    }
+    if text.to_lowercase().contains(WEIGH_TOKEN) {
+        return true;
+    }
     if NOT_WEIGH.iter().any(|w| lower.contains(w)) {
         return false;
     }
@@ -238,11 +284,14 @@ pub(super) unsafe fn frame(state: &mut State) {
         } else if manual_trigger {
             true
         } else if !paused && truck.speed.abs() < STANDING {
-            let in_cooldown = insp.last_cleared_at.is_some_and(|t| t.elapsed() < COOLDOWN)
-                && insp
-                    .last_cleared_pos
-                    .is_some_and(|pos| apart(truck.position, pos) < 40.0);
-            if in_cooldown {
+            // Released here: not again until the truck has left (then the next weigh station counts).
+            if insp.last_cleared_pos.is_some_and(|pos| apart(truck.position, pos) >= RELEASED_UNTIL_AWAY) {
+                insp.last_cleared_pos = None;
+            }
+            // At a company of the map (the Launcher's, `HostBlock::dirt_config` bit 19): its scale isn't the road's
+            // weigh station (owner 2026-12-20).
+            let at_company = bridge.is_some_and(|b| b.host.dirt_config.load(Ordering::Acquire) & AT_COMPANY_BIT != 0);
+            if insp.last_cleared_pos.is_some() || at_company {
                 false
             } else {
                 insp.scan_tick = insp.scan_tick.wrapping_add(1);
@@ -253,7 +302,7 @@ pub(super) unsafe fn frame(state: &mut State) {
                         .and_then(|g| g.as_ref())
                         .and_then(|g| g.notices.as_ref())
                         .map(|n| unsafe { n.texts() })
-                        .is_some_and(|texts| texts.iter().any(|t| says_weigh_station(t)))
+                        .is_some_and(|texts| weigh_station_among(texts.iter().map(String::as_str)))
                 } else {
                     false
                 }
@@ -393,7 +442,6 @@ pub(super) unsafe fn frame(state: &mut State) {
                 // Released (either clean pass or fined & released): swap officer to walking animation and walk away!
                 log!("inspection: truck released — officer walks away!");
                 insp.active = false;
-                insp.last_cleared_at = Some(Instant::now());
                 insp.last_cleared_pos = Some(truck.position);
                 IMPOUNDED.store(false, Ordering::Release);
                 BLOCK_ACTIVATE.store(false, Ordering::Release);
@@ -464,5 +512,24 @@ mod tests {
         assert!(!says_weigh_station("Caminhão bloqueado na balança! Desça do caminhão (F8) e fale com o policial."));
         assert!(!says_weigh_station("Peso da carga: 24 t"));
         assert!(!says_weigh_station("Inspeção concluída, pressione Enter"));
+        // The game's own token, as its text comes untranslated.
+        assert!(says_weigh_station(
+            "@@stop_to_weigh@@ <color value=@@clr_sel@@>Enter<color value=@@clr_txt@@> @@or@@ <color value=@@clr_sel@@>@@joy@@ 2"
+        ));
+    }
+
+    #[test]
+    fn a_companys_prompt_never_calls_the_police() {
+        // The job's delivery prompt as the game had it (owner 2026-12-20): its font's "xscale" isn't a scale.
+        let delivery = "@@job_delivery@@ <color value=@@clr_sel@@>Enter<color value=@@clr_txt@@> @@or@@ \
+            <color value=@@clr_sel@@>@@joy@@ 2 <color value=@@clr_white@@><font face=/font/glyphs_shared.font \
+            xscale=0.60 yscale=0.60>\u{e800}</font></color><color value=@@clr_txt@@>";
+        assert!(!says_weigh_station(delivery));
+        assert!(!weigh_station_among([delivery, "/material/ui/hud/announcement_notification_generic.mat"].into_iter()));
+        // A scale at a company, its prompt with the job's: not the road's weigh station.
+        assert!(!weigh_station_among(["@@stop_to_weigh@@ Enter", "@@job_pickup@@ Enter"].into_iter()));
+        assert!(!says_weigh_station("Pressione Enter para pesar a carga a entregar"));
+        // On the road, alone: it is.
+        assert!(weigh_station_among(["@@stop_to_weigh@@ Enter", "/material/ui/hud/x.mat"].into_iter()));
     }
 }

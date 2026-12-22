@@ -1343,7 +1343,7 @@ pub(super) unsafe fn frame(state: &mut State) {
     // SAFETY: the code is the game's, read as it lies.
     state.game.get_or_insert_with(|| unsafe { super::locate() });
     let truck = crate::telemetry::truck();
-    if truck.multiplayer || crate::telemetry::paused() {
+    if crate::telemetry::paused() {
         // The game's menu: nothing kept from it, the paper put down.
         if let Some(freight) = state.freight.as_mut() {
             freight.was_paused = true;

@@ -412,6 +412,7 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
         let dirt_units = crate::dirt::all_units();
         let rain_state = crate::dirt::rain_drops_state();
         let rain_on = rain_state.is_visible();
+        let layouts = crate::dirt_render::WheelLayout::of_units();
         let mut units: [Option<crate::dirt_render::DirtUnitInfo>; crate::dirt_render::MAX_UNITS] =
             [None; crate::dirt_render::MAX_UNITS];
         let mut any_unit = false;
@@ -427,9 +428,11 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
             let Some(mv) = mv else { continue };
             let z_min = body.min[2] - 1.20;
             let z_max = if idx == 0 { body.max[2] + 0.80 } else { body.max[2] + 1.20 };
+            // Track live ground height in chassis space using grounded wheel hubs + live air-suspension deflection.
+            let ground_y = layouts[idx].map_or(body.min[1] - 0.35, |l| l.hub_y - l.radius);
             units[idx] = Some(crate::dirt_render::DirtUnitInfo {
                 mv,
-                ground_y: body.min[1] - 0.35,
+                ground_y,
                 bounds: [body.min[0] - 0.85, body.max[0] + 0.85, z_min, z_max],
                 dirt,
             });
@@ -466,7 +469,7 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
                         in_cab,
                         cab_inv: cab_inv_matrix(cab_pivot, cab_off, cab_rot),
                         units,
-                        layouts: crate::dirt_render::WheelLayout::of_units(),
+                        layouts,
                         parked_trailer: parked_trailer_frame(poses[0]),
                         albedo: SAVED_ALBEDO
                             .lock()

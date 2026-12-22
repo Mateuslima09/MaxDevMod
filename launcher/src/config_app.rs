@@ -54,6 +54,15 @@ pub const PERMITIDAS: &[&str] = &[
     "/hintsItems/hideBar",
     "/hintsItems/camera",
     "/cabSpeakers",
+    "/voice/pushToTalk",
+    "/voice/key",
+    "/multiplayer/enabled",
+    "/multiplayer/voiceVolume",
+    "/multiplayer/voiceCard",
+    "/multiplayer/nameTags",
+    "/multiplayer/nearest",
+    "/multiplayer/room",
+    "/multiplayer/roomPassword",
 ];
 
 /// O que só o modo administrador muda (comando `admin_sondas`, com a senha conferida no Rust): as chaves das sondas e

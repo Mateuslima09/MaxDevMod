@@ -951,6 +951,8 @@ unsafe fn on_present(swapchain: *mut c_void) {
         let iso = RTSS_ISOLATE.load(Ordering::Relaxed);
         // The probes' switches first: everything below asks them.
         crate::probes::refresh();
+        crate::game_menu::on_present();
+        crate::menu_probe::on_frame();
         screens::on_frame(frame);
         // The interaction key's toggle, then the keybinds (which may need it).
         crate::input::on_frame();
@@ -966,6 +968,10 @@ unsafe fn on_present(swapchain: *mut c_void) {
             if let Some(sc) = IDXGISwapChain::from_raw_borrowed(&swapchain) {
                 crate::photo_camera::on_present(sc);
             }
+            // The other players' names, under everything else MaxDevMod draws.
+            if iso != 2 {
+                crate::name_tags::on_present(swapchain);
+            }
             // The floating screen under the phone and the hints (they're over the cab, it's in it).
             if iso != 4 {
                 crate::float_screen::on_present(swapchain);
@@ -977,6 +983,7 @@ unsafe fn on_present(swapchain: *mut c_void) {
                 crate::fuel_meter::on_present(swapchain);
                 crate::fuel_bubble::on_present(swapchain);
                 crate::seat_bubble::on_present(swapchain);
+                crate::voice_hud::on_present(swapchain);
                 crate::brake_hud::on_present(swapchain);
                 crate::gear_hud::on_present(swapchain);
                 crate::speaker_place::on_present(swapchain);

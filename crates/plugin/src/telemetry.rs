@@ -24,8 +24,14 @@ use crate::{bridge, log};
 /// it says it runs.
 static PAUSED: AtomicBool = AtomicBool::new(true);
 
-/// Whether the game is paused (any thread).
+/// Whether the game is paused (any thread), or one of its menus is open in a Convoy, where it doesn't pause
+/// (`game_menu`): MaxDevMod hides and keeps still alike in both.
 pub fn paused() -> bool {
+    PAUSED.load(Ordering::Acquire) || crate::game_menu::open()
+}
+
+/// Whether the game itself says it's paused (its SDK's events).
+pub fn sdk_paused() -> bool {
     PAUSED.load(Ordering::Acquire)
 }
 

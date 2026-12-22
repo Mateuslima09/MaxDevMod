@@ -60,6 +60,12 @@ async function chamar(comando, args) {
   await new Promise((r) => setTimeout(r, 350));
   const escolhido = SIMULADOS[document.getElementById("previa-estado").value];
   switch (comando) {
+    case "sala_situacao":
+      return { fase: "naSala", pessoas: ["Tr Pereira", "MarcosAP"] };
+    case "convoy_tamanho":
+      return 128;
+    case "definir_convoy_tamanho":
+      return args.tamanho;
     case "situacao":
       if (escolhido === "erro") throw "falhaSimulada";
       if (escolhido === "carregando") return new Promise(() => {});
@@ -285,6 +291,8 @@ let previaConfig = {
     roughRoad: { key: 55, withInteractionKey: true }, backpack: { key: 73, withInteractionKey: false },
   },
   character: { enabled: true, key: 119, cameraKey: 86, hints: true, seats: true, seatKey: 69, seatBubble: true, bed: true, passengerDoor: true, seatsWhileMoving: false },
+  voice: { pushToTalk: false, key: 20 },
+  multiplayer: { enabled: false, voiceVolume: 100, voiceCard: true, nameTags: true, nearest: 10, room: "", roomPassword: "" },
   cursorSize: "small", brakeFade: true, brakeSmoke: true, brakeHud: true, policeInspection: true, rainDropsDryS: 0, gearHud: { enabled: true }, suspensionAuto: true,
   hintsItems: { getOut: true, screen: true, phone: true, character: true, backpack: true, hideBar: true, camera: true },
 };

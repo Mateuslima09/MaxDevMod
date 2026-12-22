@@ -584,3 +584,21 @@ cada pedaço na cena do Blender, sem mudar nada):
 troca na hora para o andar em pé, sem transição. O plugin não tem como fazer essa passagem sem uma animação "levantar
 andando". E a causa do adiantamento não está confirmada: as sondas de animação (`probe:`) nunca foram ligadas. Com a
 sonda Animation ligada, o log agora diz qual pedaço cada parada tocou e o relógio da pessoa (`settling piece …`).
+
+
+## 12. A parada que teleportava: animações antigas com o plugin novo (2026-12-21)
+
+O dono: "como se estivesse parando aquelas paradas secas, teleportando a animação". Depois da formatação do PC (19/12) a
+pasta `%LOCALAPPDATA%\WestPlay\personagem` ficou com o `settle` antigo do Tatuado (80 quadros), e o plugin já contava
+os tempos do novo (32 pedaços de 44 quadros, 1408): cada parada ia para um ponto que não existe no arquivo, e aparecia
+uma pose qualquer. O mesmo no `csettle` (80 no lugar de 272). Também estavam antigos `crouch`, `cstart`, `cwalk` e `work`.
+
+- Os personagens vão **embutidos no Launcher** (`crates/motor/build.rs` empacota essa pasta ao compilar, e `people.rs`
+  regrava ao abrir todo arquivo de tamanho diferente). Trocar só a pasta não basta: **compile o Launcher de novo**.
+  Mudando uma animação, atualize também `personagem_scs\convertido`.
+- Trava nova (`own_character.rs`, `TATTOOED_PIECES`): `settle` ou `csettle` do Tatuado com outro número de quadros fica fora
+  do mod, e ele para sem a transição, em vez de teleportar. Mudando `WT_SETTLE` no plugin, mude lá também.
+- A cena certa do Blender e os `.pia` voltaram do `Backup_MaxDevMod_2026-12-14`; os antigos estão em
+  `personagem_scs\backup-instalado-2026-12-21`. Medido de novo na cena certa: fim da parada x parado 0,00 cm, pé no
+  chão escorregando no máximo 4,8 cm.
+- Só o Tatuado tem a parada nova; os outros seguem com a de 0,3 s.

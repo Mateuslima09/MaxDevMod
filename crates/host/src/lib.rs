@@ -47,6 +47,10 @@ mod truck_commands;
 mod auto_lights;
 mod auto_suspension;
 mod brake_fade;
+mod convoy;
+mod mic;
+mod mp;
+mod voice;
 pub mod cab_layout;
 mod cab_placing;
 mod typing;
@@ -70,6 +74,7 @@ use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 
 use capture::{Capture, Published};
 use gpu::SharedFrame;
+pub use mp::room_status;
 pub use process::{BrowserGone, Instance, tell_already_running};
 pub(crate) use process::pump_messages;
 #[cfg(test)]
@@ -446,6 +451,8 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
     let mut map_shown: (Option<String>, Option<u64>) = (None, None);
     let mut map_pumps: Option<Vec<[f32; 2]>> = None;
     let mut map_wash_sites: Vec<[f32; 2]> = Vec::new();
+    // The map's companies: at one, its scale isn't the PRF's weigh station (`HostBlock::dirt_config` bit 19).
+    let mut map_companies: Vec<[f32; 2]> = Vec::new();
     let mut status = Status {
         webview_version: webview.version.clone(),
         cab_adapter: cab_gpu.and_then(|luid| graphics::name_of(luid, &adapters)),
@@ -468,6 +475,17 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
     // frame they're from, and when that was last sent.
     let mut nearby_sent: Option<u64> = None;
     let mut last_nearby_post = Instant::now();
+    // Who is in the Convoy session, from the game's log (first step of the multiplayer: only its probe uses it).
+    let mut convoy = convoy::Follower::ets2();
+    // The multiplayer's network (its thread idles until the probe and a session want it).
+    let net = mp::Net::start(true);
+    // The multiplayer switched on in the Launcher's Multijogador screen (read each loop with the settings).
+    let mut multiplayer_on = false;
+    let mut multiplayer_was = false;
+    // The private room chosen there, the session as last read, and when the network was last told what's wanted.
+    let mut multiplayer_room: Option<mp::PrivateRoom> = None;
+    let mut session = convoy::Roster::default();
+    let mut last_wanted = Instant::now();
     let mut last_telemetry: Option<Telemetry> = None;
     let mut last_truck: Option<TruckInfo> = None;
     let mut last_job: Option<JobInfo> = None;
@@ -1180,6 +1198,17 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
             );
             // The probes' switches (the Launcher's admin screen): off unless set there.
             host.probes.store(fade_settings.probes & westplay_shared::probes::KNOWN, Ordering::Release);
+            // How the multiplayer's microphone opens (the Launcher's Controles).
+            net.voice(
+                fade_settings.voice.push_to_talk,
+                fade_settings.voice.key.virtual_key(),
+                fade_settings.multiplayer.volume(),
+                fade_settings.multiplayer.voice_card,
+                fade_settings.multiplayer.name_tags,
+            );
+            net.nearest(fade_settings.multiplayer.players());
+            multiplayer_on = fade_settings.multiplayer.enabled;
+            multiplayer_room = fade_settings.multiplayer.private_room();
             host.hints_mask.store(fade_settings.hints_items.mask(), Ordering::Release);
             // The phone told once as the brake weakens and once as it's gone (owner 2026-11-21), again only once
             // it has all come back.
@@ -1453,10 +1482,16 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                     .as_deref()
                     .map(|folder| pumps::load_wash_sites(&maps_dir, folder))
                     .unwrap_or_default();
+                map_companies = map_shown
+                    .0
+                    .as_deref()
+                    .map(|folder| pumps::load_companies(&maps_dir, folder))
+                    .unwrap_or_default();
                 log!(
-                    "[pumps] {} of the map shown ({} wash sites: fuel/garage/service)",
+                    "[pumps] {} of the map shown ({} wash sites: fuel/garage/service; {} companies)",
                     map_pumps.as_ref().map_or("none known".to_owned(), |p| p.len().to_string()),
-                    map_wash_sites.len()
+                    map_wash_sites.len(),
+                    map_companies.len()
                 );
                 (config.on_status)(&status);
             }
@@ -1964,9 +1999,12 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                         pumps::told(map_pumps.as_deref(), [t.x, t.z]) == 1
                             || pumps::at_wash_site(&map_wash_sites, [t.x, t.z])
                     });
+                    let at_company =
+                        last_telemetry.as_ref().is_some_and(|t| pumps::near_company(&map_companies, [t.x, t.z]));
                     let cfg = (dirt_intensity & 0x7)
                         | (u32::from(dirt_simulate_station) << 3)
                 | (u32::from(dirt_show_pieces) << 18)
+                        | (u32::from(at_company) << 19)
                         | (u32::from(at_wash_site) << 4)
                         | ((rain_pct & 0xFF) << 8)
                         | (u32::from(last_weather.as_ref().is_some_and(|w| w.now == weather::Sky::Rain)) << 17)
@@ -3384,7 +3422,9 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                     );
                 }
             }
-            let far_from_head = camera::Camera::is_far_from_head(telemetry);
+            // From the seat sat on (the passenger's, in a wide cab, is further than that from the wheel).
+            let seat = plugin.seat_offset.each_ref().map(|v| f32::from_bits(v.load(Ordering::Acquire)));
+            let far_from_head = camera::Camera::is_far_from_head(telemetry, seat);
             let outside =
                 camera.outside_or_far(truck.id.as_str(), cab_drawn, game_frame, effective_electrics, paused, far_from_head)
                     || on_foot;
@@ -3411,7 +3451,6 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
             };
             let turn = game_settings.camera().steering_turn(telemetry.steering);
             // Heard from the seat sat on (another seat moves the eyes and ears: owner 2026-12-11).
-            let seat = plugin.seat_offset.each_ref().map(|v| f32::from_bits(v.load(Ordering::Acquire)));
             let in_seat = speakers::Head::of(telemetry).turned(turn).moved(seat);
             // Outside, heard from the camera, facing where the player looks on foot (the plugin's, a world heading
             // in radians), or else the truck: the music from the cab's side as the camera turns.
@@ -3473,10 +3512,15 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                 placed_speakers = Some((generation, truck_id.to_owned(), placed));
             }
             let placing_now = placing.as_ref().map(|p| cab_layout::to_speakers(&p.list));
+            // None known (a truck just bought isn't in the save until the game saves it, so its parts' speakers
+            // aren't found; a truck no speakers are known for): a pair and a sub around the head, as placing starts
+            // with, not the page's plain stereo (owner 2026-12-20: in a new truck the music came "as if on the
+            // iPad", back only after opening the speakers' placing).
+            let starter = own_speakers.is_none().then(|| cab_layout::to_speakers(&cab_layout::starter(truck.head)));
             let truck_speakers = match (&placing_now, &placed_speakers) {
                 (Some(now), _) => Some(now.as_slice()),
                 (None, Some((_, _, Some(placed)))) => Some(placed.as_slice()),
-                _ => own_speakers,
+                _ => own_speakers.or(starter.as_deref()),
             };
             // What the Launcher's "Som da cabine" shows, twice a second at most.
             if now.saturating_duration_since(cab_told) >= Duration::from_millis(500) {
@@ -3522,6 +3566,75 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
 
         // TruckersMP's players around the player, as the plugin last wrote them: to the page as they change (each
         // game frame's), at most 30 times a second; none when the game isn't under TruckersMP.
+        let probes = westplay_shared::probes::effective(bridge.bridge().host.probes.load(Ordering::Acquire));
+        // On in the Launcher's Multijogador screen, or by the admin's probe.
+        // Only with the game running and not under TruckersMP: a game that closed badly leaves "in a session" as the
+        // last word of its log, and the search would go on without it.
+        let multiplayer = (multiplayer_on || probes & westplay_shared::probes::Probe::Multiplayer.bit() != 0)
+            && game_running
+            && !truckersmp;
+        if multiplayer && !multiplayer_was {
+            // On again: the session read anew (the follower tells only what changes).
+            convoy = convoy::Follower::ets2();
+            session = convoy::Roster::default();
+        }
+        multiplayer_was = multiplayer;
+        if multiplayer {
+            // Where the player is for the others (and hears them from): the camera, else the truck; facing as the
+            // camera does on foot, else as the truck and the head in it.
+            let plugin = &bridge.bridge().plugin;
+            net.here(last_telemetry.as_ref().map(|t| {
+                let pos = if t.camera_known {
+                    [f64::from(t.camera_x), f64::from(t.camera_y), f64::from(t.camera_z)]
+                } else {
+                    [t.x, t.y, t.z]
+                };
+                let heading = if plugin.on_foot.load(Ordering::Acquire) == 1 {
+                    f64::from(f32::from_bits(plugin.look_heading.load(Ordering::Acquire)))
+                } else {
+                    f64::from(t.heading + t.head_heading) * std::f64::consts::TAU
+                };
+                let walker = plugin.walker.read().filter(|w| w.on_foot == 1);
+                let ground = walker.map_or([t.x, t.y, t.z], |w| w.feet);
+                mp::Here { pos, heading, ground, walker }
+            }));
+        } else {
+            net.want(mp::Wanted::default());
+        }
+        // Who's speaking, for the plugin's voice card (none while the multiplayer is off).
+        let talkers = if multiplayer { net.talkers() } else { westplay_shared::Talkers::default() };
+        if host.talkers.read() != Some(talkers) {
+            host.talkers.write(&talkers);
+        }
+        // The other players on foot, for the plugin to put their people in the game.
+        let avatars = if multiplayer { net.avatars() } else { westplay_shared::Avatars::default() };
+        if host.avatars.read() != Some(avatars) {
+            host.avatars.write(&avatars);
+        }
+        if multiplayer
+            && let Some(roster) = convoy.as_mut().and_then(convoy::Follower::poll)
+        {
+            session = roster.clone();
+            let names: Vec<String> = roster.players.iter().map(|(id, name)| format!("{id} {name}")).collect();
+            log!(
+                "multijogador: na sessão={}, eu={:?} (meu número: {:?}), {} jogador(es): {}",
+                roster.joined,
+                roster.me,
+                roster.my_id(),
+                names.len(),
+                names.join(" | ")
+            );
+        }
+        if multiplayer && last_wanted.elapsed() >= Duration::from_millis(500) {
+            last_wanted = Instant::now();
+            let fake = probes & westplay_shared::probes::Probe::FakePlayer.bit() != 0;
+            net.want(mp::Wanted {
+                me: session.me.clone().filter(|_| session.joined),
+                fake: session.players.values().next().cloned().filter(|_| fake && session.joined),
+                session: session.players.values().cloned().collect(),
+                room: multiplayer_room.clone(),
+            });
+        }
         if last_nearby_post.elapsed() >= NEARBY_POST_EVERY {
             last_nearby_post = Instant::now();
             let nearby = if truckersmp { bridge.bridge().plugin.nearby.read() } else { None };
@@ -3543,10 +3656,12 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
             let plugin = &bridge.bridge().plugin;
             // Whether the truck stands at a fuel pump (refuelling by hand) or at a gas station / garage / workshop (WAP wash).
             let mut at_wash_site = false;
+            let mut at_company = false;
             if let Some(telemetry) = plugin.telemetry.read() {
                 let at = pumps::told(map_pumps.as_deref(), [telemetry.x, telemetry.z]);
                 bridge.bridge().host.at_pump.store(at, Ordering::Release);
                 at_wash_site = at == 1 || pumps::at_wash_site(&map_wash_sites, [telemetry.x, telemetry.z]);
+                at_company = pumps::near_company(&map_companies, [telemetry.x, telemetry.z]);
             }
             // Keep 3D dirt & bodywork rain-drops config synced to plugin, and forward live state to phone/iPad.
             let rain_pct = last_weather.as_ref().and_then(|w| w.wetness).map_or(0, u32::from).min(100);
@@ -3557,6 +3672,7 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
             let dirt_cfg = (dirt_intensity & 0x7)
                 | (u32::from(dirt_simulate_station) << 3)
                 | (u32::from(dirt_show_pieces) << 18)
+                | (u32::from(at_company) << 19)
                 | (u32::from(at_wash_site) << 4)
                 | ((rain_pct & 0xFF) << 8)
                 | (u32::from(last_weather.as_ref().is_some_and(|w| w.now == weather::Sky::Rain)) << 17)

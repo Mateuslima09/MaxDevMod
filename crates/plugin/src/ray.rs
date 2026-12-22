@@ -518,6 +518,49 @@ unsafe fn cast_camera(state: &State, world: usize, original: Casing) {
     camera.answer = Some((frame, hit));
 }
 
+/// The ground under the multiplayer's test player (owner 2026-12-21: "não está identificando no chão"): what
+/// `character::remote` asks, and the last answer (the ground's height), with the frame it was for. Cast as the
+/// camera's, in a checked world, and only once the guard is confirmed (the camera's rays went without trouble).
+struct GroundRay {
+    ask: Option<Ray>,
+    answer: Option<(u64, f64)>,
+}
+
+static GROUND: Mutex<GroundRay> = Mutex::new(GroundRay { ask: None, answer: None });
+/// From this far over the feet, this far down.
+const GROUND_FROM: f64 = 2.0;
+const GROUND_DOWN: f64 = 7.0;
+
+/// Asks for the ground's height under `feet` (world metres).
+pub fn ground_ask(feet: [f64; 3]) {
+    if let Ok(mut ground) = GROUND.lock() {
+        let from = [feet[0], feet[1] + GROUND_FROM, feet[2]];
+        ground.ask = Some(Ray { from, along: [0.0, -1.0, 0.0], length: GROUND_DOWN });
+    }
+}
+
+/// The ground's height last found, if fresh.
+pub fn ground_answer() -> Option<f64> {
+    let (frame, height) = GROUND.lock().ok()?.answer?;
+    (FRAME.load(Ordering::Relaxed).saturating_sub(frame) <= CAMERA_FRESH).then_some(height)
+}
+
+/// The test player's ground ray, if asked, in `world` if it's a checked one.
+///
+/// # Safety
+/// As [`after_game_ray`].
+unsafe fn cast_ground(state: &State, world: usize, original: Casing) {
+    if !state.worlds.iter().any(|(w, ground)| *w == world && ground.is_some()) {
+        return;
+    }
+    let Ok(mut ground) = GROUND.try_lock() else { return };
+    let Some(ray) = ground.ask.take() else { return };
+    // SAFETY: as this function's contract says.
+    if let Some((d, _)) = unsafe { cast(original, world, ray, FIXED_WORLD) } {
+        ground.answer = Some((FRAME.load(Ordering::Relaxed), ray.from[1] - f64::from(d)));
+    }
+}
+
 /// The game's casing, hooked: the game's own ray, then the plugin's (if a frame asked), from inside it.
 unsafe extern "system" fn casing_detour(
     world: *mut u8,
@@ -570,6 +613,16 @@ unsafe fn after_game_ray(world: usize, original: Casing) {
             state.guard = Guard::Confirmed;
             log!("ray: {CAMERA_CONFIRM} camera rays cast without trouble: the guard says ok");
         }
+    }
+    // SAFETY: reads guarded.
+    if state.guard == Guard::Confirmed
+        && GROUND.try_lock().is_ok_and(|g| g.ask.is_some())
+        && unsafe { scene_is_known(&state, world) }
+    {
+        CASTING.with(|c| c.set(true));
+        // SAFETY: as this function's contract says.
+        unsafe { cast_ground(&state, world, original) };
+        CASTING.with(|c| c.set(false));
     }
     if state.request.is_none() {
         return;

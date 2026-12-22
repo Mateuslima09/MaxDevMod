@@ -170,7 +170,10 @@ fn files_in(dir: &Path) -> Vec<(String, Vec<u8>)> {
     for person in present {
         for name in ANIMATIONS
             .into_iter()
-            .filter(|name| dir.join(person.dir).join("anim").join(format!("{name}.pma")).is_file())
+            .filter(|name| {
+                let file = dir.join(person.dir).join("anim").join(format!("{name}.pma"));
+                file.is_file() && plays(person, name, &file)
+            })
         {
             // The phone's animations with the phone in the hand, if that model is there.
             let there = |model: &str| dir.join(person.dir).join(model).is_file();
@@ -193,6 +196,22 @@ fn files_in(dir: &Path) -> Vec<(String, Vec<u8>)> {
     // The game reads the `mover.*.sii` of `/def/world/` (the flashlight's is `mover.westplay.sii`).
     files.push(("def/world/mover.westplay_player.sii".into(), (text + "}\n").into_bytes()));
     files
+}
+
+/// The tattooed man's animations in pieces, the plugin seeking into each (`character/animation.rs`: `WT_SETTLE`,
+/// `WT_CROUCH_WALKING`), and the frames it counts on in them.
+const TATTOOED_PIECES: [(&str, u32); 2] = [("settle", 32 * 44), ("csettle", 8 * 34)];
+
+/// Whether the plugin can play this animation: an older file of the pieces' has fewer frames, and the plugin seeking
+/// past its end showed any pose at all, a teleport at each stop (owner 2026-12-21: the files from before 2026-12-11
+/// had come back with the PC's formatting). Such a file gets no mover: the person stops without it.
+fn plays(person: &Person, name: &str, file: &Path) -> bool {
+    let Some(&(_, frames)) = TATTOOED_PIECES.iter().find(|(piece, _)| person.prefix == "wt" && *piece == name) else {
+        return true;
+    };
+    // A `.pma`: its version, then its frames (u32 each).
+    let has = std::fs::read(file).ok().and_then(|b| Some(u32::from_le_bytes(b.get(4..8)?.try_into().ok()?)));
+    has == Some(frames)
 }
 
 /// Every file under `at`, by its path from `root` (with `/`).
@@ -305,6 +324,22 @@ mod tests {
             ) && movers.contains("model_desc: \"/model/westplay/tatuado/wt_body.pmd\"")
         );
         assert!(!movers.contains("mover.wmf_"));
+    }
+
+    #[test]
+    fn an_old_file_of_the_pieces_is_not_played() {
+        let dir = std::env::temp_dir().join("westplay_own_character_old");
+        let _ = std::fs::remove_dir_all(&dir);
+        let man = &PEOPLE[0];
+        std::fs::create_dir_all(dir.join(man.dir).join("anim")).unwrap();
+        std::fs::write(dir.join(man.dir).join(man.model), b"pmd").unwrap();
+        let movers = |frames: u32| {
+            let bytes = [5u32.to_le_bytes(), frames.to_le_bytes()].concat();
+            std::fs::write(dir.join(man.dir).join("anim/settle.pma"), bytes).unwrap();
+            String::from_utf8(files_in(&dir).last().unwrap().1.clone()).unwrap()
+        };
+        assert!(!movers(80).contains("wt_settle"));
+        assert!(movers(1408).contains("wt_settle"));
     }
 
     #[test]

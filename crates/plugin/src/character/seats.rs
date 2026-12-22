@@ -589,7 +589,8 @@ fn publish(s: &Seats, truck: &Truck) {
 pub(super) fn frame(state: &mut State, shown: bool, paused: bool) {
     let truck = crate::telemetry::truck();
     let cfg = config();
-    let blocked = truck.multiplayer || crate::truckersmp::loaded() || under_truckersmp();
+    // Convoy allowed (owner 2026-12-20); TruckersMP still refused.
+    let blocked = crate::truckersmp::loaded() || under_truckersmp();
     let on = cfg.is_some_and(|c| c.enabled) && !blocked;
     let cfg = cfg.unwrap_or_default();
     let out_of_cab = state.walking.is_some() || state.switching.is_some();
@@ -728,6 +729,10 @@ pub(super) fn frame(state: &mut State, shown: bool, paused: bool) {
     let eye = add(add(lay.driver, s.offset), sub(truck.head.map(f64::from), lay.driver));
     let (heading, pitch) = crate::telemetry::head_look();
     let dir = look_dir(heading, pitch);
+    // The other players' names seen from the cab.
+    if in_cab && let Some(at) = drawn {
+        crate::name_tags::camera(at, turned(&truck, dir), crate::seat_bubble::fov_y());
+    }
     let looked = if can { looked_at(&lay, eye, dir, s.seat, s.looked) } else { None };
     s.looked = looked.map(|(seat, _)| seat);
     let key = cfg.key;

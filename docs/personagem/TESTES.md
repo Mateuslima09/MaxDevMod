@@ -7,7 +7,10 @@ Marque cada item e anote o que achou; a versão anterior de cada mudança está 
 Instalado em 2026-11-05 (app, página do app e plugin, ETS2 e ATS). Nada foi para o GitHub.
 
 
-## Tatuado: parar e agachar sem o "recomeço" no fim (11/12, noite; compilado, **ainda não instalado**)
+## Tatuado: parar e agachar sem o "recomeço" no fim (11/12, noite; instalado em 21/12)
+
+A correção de 11/12 nunca tinha chegado ao jogo: com a formatação do PC voltaram as animações antigas, e a parada
+dava um teleporte (`TRANSICOES.md` §12). **Reinicie o jogo** antes de testar.
 
 - [ ] Andando, solte o W várias vezes seguidas (umas 20): ele freia e fica parado, **sem** voltar a dar um passo
   no finalzinho e sem o "pulinho" para a frente no começo.

@@ -355,6 +355,28 @@ pub fn gravar_config(app: &AppHandle, mudancas: &serde_json::Value, caminhos: &[
     Ok(salvo)
 }
 
+/// Quantos jogadores um Convoy da lista do jogo pode ter (`uset g_max_convoy_size` no `config.cfg` do ETS2): a tela
+/// Multijogador.
+#[tauri::command]
+pub fn convoy_tamanho() -> Option<u32> {
+    westplay_setup::convoy_size::read()
+}
+
+/// Como está a sala do multijogador agora, para a tela: `fora`, `procurando` ou `naSala`, e quem está ligado.
+#[tauri::command]
+pub fn sala_situacao() -> serde_json::Value {
+    let (fase, pessoas) = westplay_host::room_status();
+    serde_json::json!({ "fase": fase, "pessoas": pessoas })
+}
+
+/// Grava o tamanho do Convoy (8 ou 128) com o jogo fechado; o tamanho que ficou.
+#[tauri::command]
+pub fn definir_convoy_tamanho(tamanho: u32) -> Result<Option<u32>, String> {
+    let mudados = westplay_setup::convoy_size::set(tamanho).map_err(str::to_owned)?;
+    registro::linha(&format!("tamanho do Convoy: {tamanho} ({} arquivo(s) mudado(s))", mudados.len()));
+    Ok(westplay_setup::convoy_size::read())
+}
+
 /// O nome de uma tecla no teclado do jogador ("F8", "Alt esq."), pelo mesmo código do app.
 #[tauri::command]
 pub fn nome_tecla(tecla: u32) -> Option<String> {
