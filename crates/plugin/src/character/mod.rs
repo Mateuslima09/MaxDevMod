@@ -2328,7 +2328,14 @@ unsafe fn nozzle_frame(
         // In the tank too, the hand holds it.
         (_, Some([x, y, z, dx, dy, dz])) => {
             let turned = walking.body_yaw;
-            (place(stands, turned, [x, y, z]), way(turned, [dx, dy, dz]), None)
+            let joint = place(stands, turned, [x, y, z]);
+            // In the hand of one whose model has none (owner 2026-12-27): turned as the hand is, its joint there.
+            let in_model = walking.person.as_ref().is_some_and(person::Body::has_nozzle);
+            let loose = (!in_model).then(|| {
+                let turned = turned + dx.atan2(dz);
+                (place(joint, turned, NOZZLE_JOINT.map(|v| -v)), turned)
+            });
+            (joint, way(turned, [dx, dy, dz]), loose)
         }
         (inserted, None) => {
             let (at, turned) =

@@ -224,9 +224,10 @@ fn people_in(dir: &Path) -> Option<People> {
                     if there(person.phone) { person.phone } else { person.model },
                     if there(person.phone_body) { person.phone_body } else { person.body },
                 ),
-                // The nozzle in the hand: seen by others too where that model was made (`wb`, owner 2026-12-26).
-                false if ["fuel", "nzwalk"].contains(&name) && there(person.nozzle_body) => {
-                    (if there(&nozzle) { &nozzle } else { person.model }, person.nozzle_body)
+                // The nozzle in the hand: in the model where that was made (`wb`, owner 2026-12-26); the others' hand is
+                // where the plugin puts the one on its own (`hose_end`, owner 2026-12-27), their old models not used.
+                false if ["fuel", "nzwalk"].contains(&name) && there(&nozzle) && there(person.nozzle_body) => {
+                    (nozzle.as_str(), person.nozzle_body)
                 }
                 false => (person.model, person.body),
             };

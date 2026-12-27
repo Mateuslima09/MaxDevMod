@@ -1,0 +1,3 @@
+# PASTA: a pasta de trabalho (cenas e bico); PERSONAGENS: o clone de personagem_scs.
+S="${PASTA:?}"; P="$(cygpath -m "$TEMP/anim/pacote")/model/westplay"; R="$(cygpath -m "$PWD")"; BASE="${PERSONAGENS:-$R/../personagem_scs}/base/model/westplay"
+for x in ${@:-chapeu:wh cowboy:wc gordinho:wg maxdevmod:wx obra:wo tatuado:wt woman:wm}; do d=${x%:*}; echo "== $d"; D="$S/base/bico/antes/$d"; mkdir -p "$D"; [ -f "$D/fuel.pma" ] || cp "$P/$d/anim/"{fuel,walk}.pma "$D/"; "$LOCALAPPDATA/Programs/Blender 3.6/blender.exe" --factory-startup -t 2 -b --python "$R/tools/personagem/base/bico/outros.py" -- "$BASE/$d/${x#*:}_player.pis" "$D" "$S/base/bico/outros/$d" "$R/crates/plugin/src/character/hose_end.rs" 2>&1 | grep -E "^Q|Error|line [0-9]"; done

@@ -161,6 +161,7 @@ mod passou a ser este. Fonte: `personagem_scs/fonte/modelo-dono-2026-12-25/`; pa
 - Modelo próprio feito pelas fotos do dono, com a marca MAX DEV; scripts em `tools/personagem/base/bico/`.
 - `wb_nozzle` (corpo com cabeça) e `wb_nzbody` (primeira pessoa) seguram o bico; animações `fuel` (parado) e `nzwalk` (andando).
 - `tabela.py` calcula onde a mangueira sai do bico em cada quadro: o resultado está em `crates/plugin/src/character/hose_end.rs`. Mudou o bico ou uma das duas animações, refaça a tabela.
+- **Os outros sete personagens (27/12/2026)** seguram o bico solto (`mover.wp_nozzle`), que o plugin põe na mão pela mesma tabela de `hose_end.rs`. `outros.py` faz o `fuel` e o `nzwalk` de cada um, com a mão direita levada até esse ponto; `outros.sh` roda os sete e `ve_outros.py` tira as fotos. Os `xx_nzbody` antigos não são mais usados. Mudou a tabela, refaça os sete. Cópias em `personagem_scs/fonte/bico-outros-2026-12-27`.
 - `bico_bin.py` gera `crates/setup/assets/nozzle.bin`, o bico solto (no tanque).
 - O jogo só desenha a frente de cada face: uma peça com o lado de fora virado para dentro some no jogo, embora apareça no Blender. Confira com `use_backface_culling` nos materiais. No moletom, `vira.py` virou a barra, os punhos, a bandeira e o capuz abaixado; `avesso.py` deu avesso preto ao capuz e aos punhos.
 - Textura `.tga` sem compressão tem o tipo 2 no byte 2 do cabeçalho; com 10 (RLE) e dados crus o conversor embaralha tudo.

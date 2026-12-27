@@ -298,6 +298,8 @@ pub(super) struct Body {
     /// The pump's nozzle in the hand (`super::refuel`, owner 2026-12-26): its people's movers (standing, walking), and
     /// they, made at a pump and let go away from it, with how many frames they've been.
     nozzle_models: Option<[Vec<u8>; 2]>,
+    /// Whether those models have the nozzle in them (`wb`'s); else the one on its own goes in the hand.
+    nozzle_in_model: bool,
     holding: Option<(Person, Person, u8)>,
     text: Option<(f32, bool)>,
     stop: Option<(f32, bool)>,
@@ -368,6 +370,11 @@ impl Body {
             }
             _ => None,
         }
+    }
+
+    /// Whether the nozzle it holds is part of it ([`Self::nozzle_end`]); else it's put in its hand.
+    pub(super) fn has_nozzle(&self) -> bool {
+        self.nozzle_in_model
     }
 
     /// Whether it runs with a running animation of its own (else the walking one, played faster).
@@ -687,7 +694,6 @@ unsafe fn show_as(game: &Game, placement: &Placement, walking: &str, first: bool
             phoning.as_ref().and_then(|(text, _, phone)| phone_person(text).map(|p| (p, *phone)));
         let txwalking = phoning.as_ref().and_then(|(_, walk, _)| phone_person(walk));
         let nozzle_models = own
-            .filter(|person| person.prefix == "wb")
             .and_then(|_| Some([mover(&named("fuel")?), mover(&named("nzwalk")?)]));
         let stopping = stopping_name.and_then(|(name, stop)| {
             show_one(game, placement, &[mover(&name)])
@@ -885,6 +891,7 @@ unsafe fn show_as(game: &Game, placement: &Placement, walking: &str, first: bool
             texting,
             txwalking,
             nozzle_models,
+            nozzle_in_model: own.is_some_and(|person| person.prefix == "wb"),
             holding: None,
             text: None,
             was_moving: false,

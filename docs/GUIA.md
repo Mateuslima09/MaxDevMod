@@ -65,7 +65,7 @@ Site de download: **maxdevmod.com.br** (pasta `site/`, hospedado no Vercel). Rep
 | Páginas dentro do jogo | **React 19 + TypeScript + Vite** (`ui/`), Zustand, MapLibre; desenhadas por **WebView2 offscreen** |
 | Interface do Launcher | **HTML, CSS e JavaScript puros**, sem dependências nem build (`launcher/ui/`) |
 | Testes | `cargo test` (Rust), **Vitest** (`ui/`), `tsc` para tipos, **clippy** |
-| Personagens 3D | Blender 3.6 portátil + SCS Blender Tools 2.4.1 (repositório privado separado `Mateuslima09/WestPlay-personagem`, clonado em `C:\Users\User\MaxDevMod-personagens`: cenas, texturas e convertidos; mudou um personagem, salve lá também) |
+| Personagens 3D | Blender 3.6 portátil + SCS Blender Tools 2.4.1 (repositório privado separado `Mateuslima09/WestPlay-personagem`, clonado em `Documentos\personagem_scs`, que ainda tem arquivos sem enviar; o personagem novo está em `novo/` no GitHub: cenas, texturas e convertidos; mudou um personagem, salve lá também) |
 | Site | HTML/CSS/JS estáticos no **Vercel** |
 | Conferência automática | GitHub Actions (`.github/workflows/conferir.yml` a cada push; `build.yml` em tags `v*`) |
 
@@ -293,7 +293,7 @@ essencial, entra no **roteiro rápido** de `docs/TESTES.md`. Diga ao dono, em um
 **Tamanho**: arquivo novo passou de ~1.000 linhas, divida por assunto.
 
 **Git**
-- Branch de trabalho: **`mapa/vivo-rapido`**, na pasta `etapa7` (06/12/2026). Ele contém todo o `main` e está à frente dele; o `main` só alcança quando o dono pedir (última vez: 0.5.7, 26/12/2026). Não comece trabalho a partir do `main` nem da pasta `codigo`.
+- Branch de trabalho: **`mapa/vivo-rapido`**, na pasta `etapa7` (06/12/2026). Ele contém todo o `main` e está à frente dele; o `main` só alcança quando o dono pedir (última vez: 0.5.8, 27/12/2026). Não comece trabalho a partir do `main` nem da pasta `codigo`.
 - Mensagens em português com prefixo: `feat(área):`, `fix:`, `docs:`, `style:`, `refactor:`, `chore:`, `ci:`.
 - Um assunto por commit. Commite só o que é seu. Push só com o dono de acordo; tag/release só quando ele pedir.
 

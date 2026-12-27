@@ -360,3 +360,11 @@ O pagamento no frentista agora usa a **maquininha MaxDevMod Pay** com cartão Nu
 - [ ] **Maquininha MaxDevMod Pay:** ao apertar **E** no frentista com cartão criado, abre a maquininha com logo MaxDevMod; escolher **Débito** ou **Crédito** → clicar no cartão para **inserir** (com som) → digitar a **senha de 4 dígitos** (no teclado da maquininha ou do PC) e confirmar.
 - [ ] **Senha errada:** digitar senha incorreta toca som de erro e avisa "Senha incorreta", deixando tentar de novo.
 - [ ] **Aprovação e cupom:** senha correta toca som de aprovação e pergunta se deseja imprimir o cupom; clicar em **Sim** toca som de impressora térmica e mostra o cupom realista (Via do Cliente, Posto, Diesel, litros, total, Débito/Crédito, cartão, AUT/NSU/DOC, código de barras); clicar em **Guardar cupom e concluir** (ou **Não · Concluir**) finaliza o pagamento e registra no extrato do Nupay.
+
+## Os outros personagens seguram o bico (27/12/2026, falta ver no jogo)
+
+O braço ficava caído e o bico flutuava ao lado. Cada um ganhou a pose parado e andando; vale para os sete.
+
+- [ ] Pegar a mangueira com cada personagem: a mão fecha no cabo do bico, parado e andando.
+- [ ] Mirar, encaixar no tanque e abastecer: a mão continua no bico.
+- [ ] Em primeira pessoa: o braço aparece com um bico só.

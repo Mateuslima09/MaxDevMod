@@ -2,7 +2,7 @@
 
 O MaxDevMod coloca música, vídeo, GPS e um celular na cabine do **Euro Truck Simulator 2** e do **American Truck Simulator**. Ele também deixa você descer do caminhão e andar a pé. Quem instala, atualiza e liga tudo é o **MaxDevMod Launcher**.
 
-Este manual vale para a versão **0.5.7**. O que tem a marca **(em teste)** é novo e pode falhar.
+Este manual vale para a versão **0.5.8**. O que tem a marca **(em teste)** é novo e pode falhar.
 
 ## 1. Começar
 
