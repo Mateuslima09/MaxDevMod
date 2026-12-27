@@ -19,6 +19,7 @@ import {
 import type { MediaSource } from '../../../shared/media'
 import type { Language } from '../../state/text'
 import { createAsking } from '../asking'
+import { chosenVolume } from '../fade'
 import { positionOf, type Timed } from '../music/time'
 import { keptAccount } from '../youtube/account'
 import type { Hole } from '../youtube/youtube'
@@ -654,7 +655,7 @@ export function receivePlayback(playback: YouTubeMusicPlayback | null): void {
       duration: playback.duration || playback.track.duration,
       shuffle: playback.shuffle,
       repeat: playback.repeat,
-      volume: playback.volume,
+      volume: chosenVolume('youtube music', playback.volume, was?.volume),
       video: playback.video,
       queue: playback.queue,
       start: playback.start,

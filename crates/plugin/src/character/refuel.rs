@@ -46,8 +46,57 @@ const KEY_LATELY: Duration = Duration::from_millis(400);
 /// Filling: given up if no fuel came in this long; done once none has come for this long.
 const NO_FUEL_AFTER: Duration = Duration::from_millis(3000);
 const DONE_AFTER: Duration = Duration::from_millis(1200);
-/// Realistic heavy-duty truck diesel pump flow rate (litres per second: 2.5 L/s = 150 L/min).
-const PUMP_RATE_LPS: f32 = 2.5;
+/// Slower than the game fills (owner 2026-12-26: "make the filling slower"; the game has no setting for it): this part
+/// of its own pace, and no more nor less than this (litres a second). A real lorry pump gives about 2.
+const PACE_OF_GAMES: f32 = 0.35;
+const PACE: std::ops::RangeInclusive<f32> = 0.8..=3.0;
+
+/// The fuel let in at that pace, the game's key held and let go by turns: the litres owed by the clock against those gone
+/// in, the game's own pace measured while the key's held.
+#[derive(Clone, Copy, Default)]
+struct Flow {
+    owed: f32,
+    gone_in: f32,
+    held_for: f32,
+    resting: bool,
+    /// As the panel says it: going up evenly.
+    shown: f32,
+}
+
+impl Flow {
+    fn pace(&self) -> f32 {
+        if self.held_for < 0.25 {
+            return *PACE.end();
+        }
+        (self.gone_in / self.held_for * PACE_OF_GAMES).clamp(*PACE.start(), *PACE.end())
+    }
+
+    /// `dt` seconds on, `risen` litres gone in: whether the key is held now.
+    fn step(&mut self, dt: f32, risen: f32) -> bool {
+        self.gone_in += risen.max(0.0);
+        if self.gone_in <= 0.0 {
+            return true;
+        }
+        if !self.resting {
+            self.held_for += dt;
+        }
+        let pace = self.pace();
+        self.owed += pace * dt;
+        // Turns of half a second or so, not frame by frame.
+        let ahead = self.gone_in - self.owed;
+        if self.held_for >= 0.25 {
+            self.resting = if self.resting { ahead > -0.2 * pace } else { ahead > 0.2 * pace };
+        }
+        !self.resting
+    }
+
+    /// What the panel says, of `really` litres gone in.
+    fn show(&mut self, dt: f32, really: f32, pumping: bool) -> f32 {
+        let most = self.pace() * if pumping { 1.05 } else { 6.0 };
+        self.shown = really.min(self.shown + most * dt);
+        self.shown
+    }
+}
 /// The same notice again no sooner than this.
 const NOTICE_AGAIN: Duration = Duration::from_millis(2500);
 /// Beside the tank, in the truck's own space (metres): how far out to either side, and from how far behind the
@@ -111,9 +160,9 @@ pub(super) fn pump_panel(text: &str) -> bool {
 /// What the pump's panel says instead, filling by hand (its Enter fills no more).
 fn panel_words(language: &str) -> &'static str {
     match language {
-        "pt" => "Abasteça a pé: desça e aperte E ao lado do tanque",
-        "es" => "Reposta a pie: baja y pulsa E junto al depósito",
-        _ => "Refuel on foot: get out and press E by the tank",
+        "pt" => "Abasteça a pé: desça e pegue a mangueira na bomba",
+        "es" => "Reposta a pie: baja y toma la manguera del surtidor",
+        _ => "Refuel on foot: get out and take the hose from the pump",
     }
 }
 
@@ -128,8 +177,16 @@ const METER_AFTER: Duration = Duration::from_secs(6);
 enum Say {
     /// The `activate` key in the cab, at the pump.
     GetOut,
-    /// By the tank at a pump: press E to enter refuelling mode.
-    PressToEnter,
+    /// By the tank at a pump without the hose: it's taken at the pump.
+    TakeTheHose,
+    /// Filled, the hose still in the hand: back to the pump with it, then the attendant comes.
+    PutItBack,
+    /// The hose in the hand: to the tank with it.
+    ToTheTank,
+    /// The crosshair on: aim, and the right button.
+    AimIt,
+    /// Too far from the pump: the hose gone back to it.
+    TooFar,
     /// Entered refuelling mode: hold Enter to pump, press E to exit.
     EnteredMode,
     /// E by the tank, the engine running.
@@ -155,7 +212,7 @@ enum Say {
 impl Say {
     fn icon(self) -> i32 {
         match self {
-            Say::EnteredMode | Say::Filled(_) | Say::Full(_) | Say::Paid(_) | Say::PressToEnter => {
+            Say::EnteredMode | Say::Filled(_) | Say::Full(_) | Say::Paid(_) | Say::TakeTheHose | Say::PutItBack | Say::ToTheTank | Say::AimIt => {
                 notice::ANNOUNCEMENT
             }
             _ => notice::ALERT,
@@ -194,40 +251,52 @@ impl Say {
             ("pt", Say::StillOwed(total)) => format!("Você ainda não pagou o frentista: {}", money(total)),
             ("es", Say::StillOwed(total)) => format!("Aún no pagaste al empleado: {}", money(total)),
             (_, Say::StillOwed(total)) => format!("You haven't paid the attendant yet: {}", money(total)),
-            ("pt", Say::PressToEnter) => "Aperte E ao lado do tanque para entrar no modo abastecimento".to_owned(),
-            ("es", Say::PressToEnter) => "Pulsa E junto al depósito para entrar en modo repostaje".to_owned(),
-            (_, Say::PressToEnter) => "Press E by the tank to enter refuelling mode".to_owned(),
+            ("pt", Say::TakeTheHose) => "Pegue a mangueira na bomba: aperte Enter perto dela".to_owned(),
+            ("es", Say::TakeTheHose) => "Toma la manguera del surtidor: pulsa Enter junto a él".to_owned(),
+            (_, Say::TakeTheHose) => "Take the hose from the pump: press Enter by it".to_owned(),
+            ("pt", Say::PutItBack) => "Devolva a mangueira: aperte Enter perto da bomba".to_owned(),
+            ("es", Say::PutItBack) => "Devuelve la manguera: pulsa Enter junto al surtidor".to_owned(),
+            (_, Say::PutItBack) => "Put the hose back: press Enter by the pump".to_owned(),
+            ("pt", Say::ToTheTank) => "Leve a mangueira até o tanque e aperte E para mirar".to_owned(),
+            ("es", Say::ToTheTank) => "Lleva la manguera al depósito y pulsa E para apuntar".to_owned(),
+            (_, Say::ToTheTank) => "Take the hose to the tank and press E to aim".to_owned(),
+            ("pt", Say::AimIt) => "Mire no tanque e clique com o botão direito para encaixar o bico".to_owned(),
+            ("es", Say::AimIt) => "Apunta al depósito y haz clic derecho para meter la boquilla".to_owned(),
+            (_, Say::AimIt) => "Aim at the tank and right-click to put the nozzle in".to_owned(),
+            ("pt", Say::TooFar) => "A mangueira não chega até aí: voltou para a bomba".to_owned(),
+            ("es", Say::TooFar) => "La manguera no llega hasta ahí: volvió al surtidor".to_owned(),
+            (_, Say::TooFar) => "The hose doesn't reach that far: it's back at the pump".to_owned(),
             ("pt", Say::EnteredMode) => {
-                "Modo abastecimento: segure o botão esquerdo do mouse para abastecer · aperte E para sair".to_owned()
+                "Bico encaixado: segure o botão esquerdo do mouse para abastecer · aperte E para tirar".to_owned()
             }
             ("es", Say::EnteredMode) => {
-                "Modo repostaje: mantén el botón izquierdo del ratón para repostar · pulsa E para salir".to_owned()
+                "Boquilla puesta: mantén el botón izquierdo del ratón para repostar · pulsa E para sacarla".to_owned()
             }
-            (_, Say::EnteredMode) => "Refuelling mode: hold Left Mouse Button to pump · press E to exit".to_owned(),
+            (_, Say::EnteredMode) => "Nozzle in: hold the left mouse button to pump · press E to take it out".to_owned(),
             ("pt", Say::Paid(total)) => format!("Pago: {}", money(total)),
             ("es", Say::Paid(total)) => format!("Pagado: {}", money(total)),
             (_, Say::Paid(total)) => format!("Paid: {}", money(total)),
             ("pt", Say::LeftUnpaid) => "Você saiu sem pagar o abastecimento!".to_owned(),
             ("es", Say::LeftUnpaid) => "¡Te fuiste sin pagar el combustible!".to_owned(),
             (_, Say::LeftUnpaid) => "You left without paying for the fuel!".to_owned(),
-            ("pt", Say::GetOut) => "Des\u{e7}a do caminh\u{e3}o e abaste\u{e7}a pelo tanque".to_owned(),
+            ("pt", Say::GetOut) => "Desça do caminhão e pegue a mangueira na bomba".to_owned(),
             ("pt", Say::EngineOff) => "Desligue o motor para abastecer".to_owned(),
             ("es", Say::EngineOff) => "Apaga el motor para repostar".to_owned(),
             (_, Say::EngineOff) => "Turn the engine off to refuel".to_owned(),
             ("pt", Say::AlreadyFull) => "O tanque já está cheio".to_owned(),
             ("es", Say::AlreadyFull) => "El depósito ya está lleno".to_owned(),
             (_, Say::AlreadyFull) => "The tank is already full".to_owned(),
-            ("pt", Say::NoFuel) => "A bomba n\u{e3}o abasteceu: pare o caminh\u{e3}o no lugar de abastecer".to_owned(),
+            ("pt", Say::NoFuel) => "A bomba n\u{e3}o abasteceu: ande um pouco com o caminh\u{e3}o e pare de novo nela".to_owned(),
             ("pt", Say::Filled(litres)) => format!("Abastecido: {}", amount(litres)),
             ("pt", Say::Full(litres)) => format!("Tanque cheio: {}", amount(litres)),
-            ("es", Say::GetOut) => "Baja del cami\u{f3}n y reposta por el dep\u{f3}sito".to_owned(),
+            ("es", Say::GetOut) => "Baja del camión y toma la manguera del surtidor".to_owned(),
             ("es", Say::NoFuel) => {
                 "El surtidor no repost\u{f3}: para el cami\u{f3}n en el lugar de repostar".to_owned()
             }
             ("es", Say::Filled(litres)) => format!("Repostado: {}", amount(litres)),
             ("es", Say::Full(litres)) => format!("Dep\u{f3}sito lleno: {}", amount(litres)),
-            (_, Say::GetOut) => "Get out and refuel at the truck's tank".to_owned(),
-            (_, Say::NoFuel) => "The pump gave no fuel: stop the truck where it refuels".to_owned(),
+            (_, Say::GetOut) => "Get out and take the hose from the pump".to_owned(),
+            (_, Say::NoFuel) => "The pump gave no fuel: move the truck a little and stop by it again".to_owned(),
             (_, Say::Filled(litres)) => format!("Refuelled: {}", amount(litres)),
             (_, Say::Full(litres)) => format!("Tank full: {}", amount(litres)),
         };
@@ -263,8 +332,9 @@ struct RefuelSession {
     ever_rose: bool,
     /// When the current continuous pump hold began (for `NO_FUEL_AFTER` and rate limiting).
     pump_started: Option<Instant>,
-    /// Fuel level (litres) when the current continuous pump hold began.
-    pump_hold_fuel: f32,
+    /// How the fuel's let in, and when the panel was last told.
+    flow: Flow,
+    shown_at: Instant,
     /// Whether `ACTIVATE` is currently being held to the game for rate-limited pulsing.
     activate_sent: bool,
     /// Accumulated time spent actively demanding fuel (`activate_sent`) without fuel rising.
@@ -289,8 +359,22 @@ pub(super) struct Refuel {
     /// When the player's `activate` key was last down.
     key_down: Option<Instant>,
     session: Option<RefuelSession>,
-    /// What E does now, on foot (the key hints bar's).
+    /// What E does now, on foot (the key hints bar's), and Enter by the pump.
     offer: Option<Action>,
+    offer_pump: Option<Action>,
+    /// Where the pump is, since when it's been looked for, and whether its hose can be taken now.
+    spot: Option<Spot>,
+    looking: Option<Instant>,
+    /// The rays' pump, till one is seen; since when the player's been by it with none seen; the one seen last look.
+    guess: Option<Spot>,
+    /// Whether the rays did meet something there.
+    guess_met: bool,
+    by_guess: Option<Instant>,
+    seen_once: Option<[f64; 2]>,
+    pump_offered: bool,
+    /// The hose, taken.
+    carry: Option<Carry>,
+    was_right: AtomicBool,
     was_use: AtomicBool,
     was_activate: AtomicBool,
     said: Option<(Say, Instant)>,
@@ -311,6 +395,10 @@ pub(super) struct Refuel {
     /// The fuel filled, still to pay at the pump's attendant (owner 2026-11-12: "go to the attendant and pay, on
     /// the phone").
     bill: Option<Bill>,
+    /// Filled with the hose not back at the pump yet (litres): billed once it is (owner 2026-12-26: "the attendant
+    /// already came and the balloon to give it back was gone"), and when to say to take it back.
+    unbilled: f32,
+    say_back_at: Option<Instant>,
     /// The last bill's number.
     bills: u32,
     /// The attendant walking away once paid (owner 2026-11-12: "they just vanish; a little walk away"): where,
@@ -492,50 +580,242 @@ pub(super) fn fills(player: [f64; 3], truck: &Truck) -> bool {
     CAN_FILL.load(Ordering::Acquire) && by_tank(player, truck)
 }
 
-/// While in refuelling mode on foot: the heading toward the truck from where the player stands (radians, as
-/// `super::heading_of`), how far ahead of their eyes the nozzle's grip goes (metres), and whether fuel is actively
-/// pumping (trigger squeezed); yaw is NaN when not in refuelling mode.
-static NOZZLE_YAW: AtomicU32 = AtomicU32::new(0x7fc0_0000);
-static NOZZLE_AHEAD: AtomicU32 = AtomicU32::new(0);
-static NOZZLE_PUMPING: AtomicBool = AtomicBool::new(false);
-/// The tank's side, out from the truck's middle (metres): the nozzle's grip held this far out, its spout in the
-/// tank (owner 2026-11-12: "not the tank's mouth itself, more or less that way").
-const GRIP_OUT: f64 = 1.6;
-/// How far ahead of the eyes the grip may go (metres): the arm's reach.
-const GRIP_AHEAD: std::ops::RangeInclusive<f64> = 0.32..=0.6;
+/// Whether the player has the pump's hose (in the hand or in the tank), whether in the hand, and whether they may take
+/// it soon (on foot at a pump: the person holding it made ready, `person`).
+static HANDS_FULL: AtomicBool = AtomicBool::new(false);
+static IN_HAND: AtomicBool = AtomicBool::new(false);
+static HOSE_SOON: AtomicBool = AtomicBool::new(false);
 
-/// While in refuelling mode on foot: `(yaw, ahead, pumping)` for the first-person view (`super::nozzle_frame`).
-pub(super) fn nozzle() -> Option<(f32, f64, bool)> {
-    let yaw = f32::from_bits(NOZZLE_YAW.load(Ordering::Acquire));
-    (!yaw.is_nan()).then(|| {
-        (
-            yaw,
-            f64::from(f32::from_bits(NOZZLE_AHEAD.load(Ordering::Acquire))),
-            NOZZLE_PUMPING.load(Ordering::Acquire),
-        )
+pub(super) fn hands_full() -> bool {
+    HANDS_FULL.load(Ordering::Acquire)
+}
+pub(super) fn in_hand() -> bool {
+    IN_HAND.load(Ordering::Acquire)
+}
+pub(super) fn hose_soon() -> bool {
+    HOSE_SOON.load(Ordering::Acquire)
+}
+
+fn say_hands(refuel: Option<&Refuel>, soon: bool) {
+    let carry = refuel.and_then(|refuel| refuel.carry.as_ref());
+    HANDS_FULL.store(carry.is_some(), Ordering::Release);
+    // In the tank as well: the hand stays on it (owner 2026-12-26).
+    IN_HAND.store(carry.is_some(), Ordering::Release);
+    let stand = carry.and_then(|carry| carry.inserted).map(|(at, yaw)| stand_for(at, yaw));
+    *super::TANK_STAND.lock().unwrap_or_else(|e| e.into_inner()) = stand;
+    HOSE_SOON.store(carry.is_some() || soon, Ordering::Release);
+}
+
+/// The spout's end in the space of the person who holds it standing (right, up, back: `hose_end::STANDING`'s nozzle).
+const HELD_TIP: [f64; 3] = [0.224, 0.971, -0.508];
+
+/// Where the person stands for the spout in their hand to be at `at`, facing `yaw`.
+fn stand_for(at: [f64; 3], yaw: f32) -> super::TankStand {
+    let (s, c) = f64::from(yaw).sin_cos();
+    let [right, _, back] = HELD_TIP;
+    super::TankStand { feet: [at[0] - right * c - back * s, at[2] - back * c + right * s], yaw }
+}
+
+/// Where the pump is (owner 2026-12-26: "not exactly the right place of the pump, but that way"), found by rays out from
+/// the truck's sides: its face, on the ground, and the way from it to the truck.
+struct Spot {
+    truck: [f64; 3],
+    at: [f64; 3],
+    out: f32,
+    /// A place on the truck's side that faces it.
+    side: [f64; 3],
+    /// How high the ground is from it to the truck, every `pump_eye::RISE_STEP` (none seen: level).
+    rise: std::sync::Arc<Vec<f32>>,
+    /// Seen in the picture, not only guessed.
+    seen: bool,
+}
+
+/// The place of a pump whose island ends `out` to the truck's `side`, `back` behind the truck's place.
+fn spot_at(truck: &Truck, side: f64, out: f64, back: f64) -> Spot {
+    let place = |x: f64| super::freight::from_vehicle(truck.position, truck.heading, [side * x, back]);
+    let ([x, _, z], [tx, _, tz]) = (place(out + PUMP_INSIDE), place(0.0));
+    let at = [x, super::freight::truck_ground(truck), z];
+    Spot {
+        truck: truck.position,
+        at,
+        out: super::heading_of(tx - x, tz - z),
+        side: place(TRUCK_SIDE),
+        rise: Default::default(),
+        seen: false,
+    }
+}
+
+/// The game's wall round a pump is its island's edge, all along (the owner's photos, 2026-12-26: the hose came out at
+/// the edge, by a low box): the pump stands this far in from it. And the truck's side, with its wheels.
+const PUMP_INSIDE: f64 = 0.45;
+const TRUCK_SIDE: f64 = 1.28;
+/// The pump the player's at, among those seen (`pump_eye`, in the truck's space): the nearest one; once one is known,
+/// another only when the player has plainly gone over to it, so it and its balloon keep still.
+fn seen_pump(found: &[[f32; 2]], player: [f64; 2], known: Option<[f64; 2]>) -> Option<[f64; 2]> {
+    let far = |p: [f64; 2]| (p[0] - player[0]).hypot(p[1] - player[1]);
+    let nearest = found.iter().map(|p| p.map(f64::from)).min_by(|a, b| far(*a).total_cmp(&far(*b)))?;
+    let better = match known {
+        Some(known) => {
+            let apart = (nearest[0] - known[0]).hypot(nearest[1] - known[1]);
+            apart > 1.2 && far(nearest) < 3.0 && far(nearest) < far(known) - 0.8
+        }
+        None => far(nearest) < SEEN_WITHIN,
+    };
+    better.then_some(nearest)
+}
+/// A pump seen this near the player is taken for the one; none seen for this long beside the one guessed, that one.
+const SEEN_WITHIN: f64 = 9.0;
+const GUESS_AFTER: Duration = Duration::from_secs(4);
+/// (the rays having met something there: the pump may be out of sight, behind the truck)
+const MET_AFTER: Duration = Duration::from_secs(2);
+/// Seen this near where the rays met something, it's that, island or not.
+const NEAR_THE_RAYS: f64 = 1.2;
+
+/// The rays: from this far out from the truck's middle, this far, this high over the ground, so many along each side.
+const PUMP_FROM: f64 = 1.7;
+const PUMP_TO: f64 = 6.5;
+/// (low, and over the low things by a pump)
+const PUMP_HIGH: [f64; 2] = [1.0, 1.75];
+const PUMP_ALONG: usize = 7;
+/// None met: the pump taken to be this far out, by the driver.
+const PUMP_GUESS: f64 = 3.2;
+/// No answer from the rays after this long: the guess.
+const PUMP_WAIT: Duration = Duration::from_secs(2);
+
+/// Each ray's side of the truck and how far behind its place it goes.
+fn pump_lanes(truck: &Truck) -> Vec<[f64; 2]> {
+    let from = f64::from(truck.head[2]) + TANK_FROM_HEAD;
+    let to = super::freight::hook_back(truck) + 0.5;
+    let lane = |k: usize| from + (to - from) * k as f64 / (PUMP_ALONG - 1) as f64;
+    // The driver's side first.
+    let driver = if truck.head[0] > 0.0 { 1.0 } else { -1.0 };
+    [driver, -driver].into_iter().flat_map(|side| (0..PUMP_ALONG).map(move |k| [side, lane(k)])).collect()
+}
+
+fn pump_rays(truck: &Truck) -> Vec<([f64; 3], [f64; 3])> {
+    let ground = super::freight::truck_ground(truck);
+    let at = |high: f64, side: f64, out: f64, back: f64| {
+        let [x, _, z] = super::freight::from_vehicle(truck.position, truck.heading, [side * out, back]);
+        [x, ground + high, z]
+    };
+    let lanes = pump_lanes(truck);
+    let rays = |high: f64| {
+        let ray = move |&[side, back]: &[f64; 2]| (at(high, side, PUMP_FROM, back), at(high, side, PUMP_TO, back));
+        lanes.iter().map(ray).collect::<Vec<_>>()
+    };
+    PUMP_HIGH.into_iter().flat_map(rays).collect()
+}
+
+/// The pump from the rays' answer: the nearest thing met, a tall one if there's any, its middle; none, the guess.
+fn pump_spot(truck: &Truck, hits: &[Option<f32>]) -> (Spot, bool) {
+    let lanes = pump_lanes(truck);
+    let middle = |hits: &[Option<f32>]| {
+        let met = lanes.iter().zip(hits);
+        let met: Vec<_> = met.filter_map(|(l, d)| d.filter(|d| *d > 0.1).map(|d| (*l, f64::from(d)))).collect();
+        let nearest = met.iter().copied().min_by(|a, b| a.1.total_cmp(&b.1))?;
+        // As near as it, on its side: one long thing, or several in a row.
+        let row: Vec<_> = met.into_iter().filter(|(l, d)| l[0] == nearest.0[0] && d - nearest.1 < 0.3).collect();
+        Some(row[row.len() / 2])
+    };
+    let (low, tall) = hits.split_at(lanes.len().min(hits.len()));
+    let met = middle(tall).or_else(|| middle(low));
+    let ([side, back], out) = match met {
+        Some((lane, d)) => (lane, PUMP_FROM + d),
+        None => ([lanes[0][0], f64::from(truck.head[2]) + 1.0], PUMP_GUESS - PUMP_INSIDE),
+    };
+    (spot_at(truck, side, out, back), met.is_some())
+}
+
+/// The hose taken from the pump: whether the crosshair is on, where it points on the tank, and the nozzle in it there.
+#[derive(Default)]
+struct Carry {
+    aiming: bool,
+    aimed: Option<([f64; 3], f32)>,
+    inserted: Option<([f64; 3], f32)>,
+    /// Fuel going in now.
+    pumping: bool,
+}
+
+/// Enter takes the hose within this of the pump (metres along the ground), its balloon seen from this far.
+const TAKE_WITHIN: f64 = 2.5;
+const BALLOON_WITHIN: f64 = 20.0;
+/// The hose lets the player go no farther than this from the pump: past it, it's back there.
+const HOSE_REACH: f64 = 10.2;
+/// The tank's side, out from the truck's middle, how high over the ground it can be filled, and the arm's reach (metres).
+const TANK_FACE: f64 = 1.18;
+const TANK_HIGH: std::ops::RangeInclusive<f64> = 0.35..=1.45;
+const ARM: f64 = 1.75;
+/// The spout's end in it, out from the truck's middle.
+const TANK_IN: f64 = 1.06;
+
+/// Where the player's look (from `eye`, along `look`) meets the tank's side: the place, and the way into it; none off it or
+/// out of reach.
+fn aimed_at(player: [f64; 3], (eye, look): ([f64; 3], [f64; 3]), truck: &Truck) -> Option<([f64; 3], f32)> {
+    let [player_side, player_back] = in_vehicle(truck.position, truck.heading, player);
+    let side = player_side.signum();
+    let [x, z] = in_vehicle(truck.position, truck.heading, eye);
+    let [dx, dz] = in_vehicle([0.0; 3], truck.heading, look);
+    if dx * side > -0.05 {
+        return None;
+    }
+    let far = (side * TANK_FACE - x) / dx;
+    let (back, high) = (z + dz * far, eye[1] + look[1] * far);
+    let from = f64::from(truck.head[2]) + TANK_FROM_HEAD;
+    let to = super::freight::hook_back(truck) - super::freight::BEFORE_HOOK;
+    let on_it = far > 0.0
+        && (from..to).contains(&back)
+        && TANK_HIGH.contains(&(high - super::freight::truck_ground(truck)))
+        && (player_side.abs() - TANK_FACE).hypot(back - player_back) <= ARM;
+    on_it.then(|| {
+        // As high as the hand holds it: the look says where along the tank.
+        let [wx, _, wz] = super::freight::from_vehicle(truck.position, truck.heading, [side * TANK_IN, back]);
+        ([wx, super::freight::truck_ground(truck) + HELD_TIP[1], wz], toward_truck(side, truck))
     })
 }
 
-fn set_nozzle(at: Option<(f32, f64)>, pumping: bool) {
-    let (yaw, ahead) = at.unwrap_or((f32::NAN, 0.0));
-    NOZZLE_PUMPING.store(at.is_some() && pumping, Ordering::Release);
-    NOZZLE_AHEAD.store((ahead as f32).to_bits(), Ordering::Release);
-    NOZZLE_YAW.store(yaw.to_bits(), Ordering::Release);
-}
-
-fn set_nozzle_pumping(pumping: bool) {
-    NOZZLE_PUMPING.store(pumping, Ordering::Release);
-}
-
-/// Toward the truck from `player` (a place in the world), square to it (the way to its tank), and how far ahead
-/// of them the nozzle's grip goes (`GRIP_OUT` from the truck's middle, within reach).
-fn toward_tank(player: [f64; 3], truck: &Truck) -> (f32, f64) {
-    let [side, _] = in_vehicle(truck.position, truck.heading, player);
-    // The truck's own side in the world (`in_vehicle`'s first axis), toward its middle.
+/// Square into the truck from its `side`.
+fn toward_truck(side: f64, truck: &Truck) -> f32 {
     let turn = f64::from(truck.heading) * std::f64::consts::TAU;
-    let inward = -side.signum();
-    let yaw = super::heading_of(turn.cos() * inward, -turn.sin() * inward);
-    (yaw, (side.abs() - GRIP_OUT).clamp(*GRIP_AHEAD.start(), *GRIP_AHEAD.end()))
+    super::heading_of(-turn.cos() * side, turn.sin() * side)
+}
+
+/// The hose for this frame's picture (`super::nozzle_frame`): the pump's place on the ground, the way out of it, and the
+/// nozzle in the tank (its place, the way it points) if it is.
+pub(super) struct HoseNow {
+    pub(super) pump: [f64; 3],
+    pub(super) out: f32,
+    pub(super) truck_side: [f64; 3],
+    pub(super) rise: std::sync::Arc<Vec<f32>>,
+    pub(super) inserted: Option<([f64; 3], f32)>,
+    pub(super) pumping: bool,
+}
+
+pub(super) fn hose(refuel: Option<&Refuel>) -> Option<HoseNow> {
+    let refuel = refuel?;
+    let (carry, spot) = (refuel.carry.as_ref()?, refuel.spot.as_ref()?);
+    Some(HoseNow { pump: spot.at, out: spot.out, truck_side: spot.side, rise: spot.rise.clone(), inserted: carry.inserted, pumping: carry.pumping })
+}
+
+/// The balloon over the pump: its place, whether the hose goes back (else it's taken), Enter in reach, how far.
+pub(super) fn pump_bubble(refuel: Option<&Refuel>, player: [f64; 3]) -> Option<([f64; 3], bool, bool, f32)> {
+    let refuel = refuel?;
+    let spot = refuel.spot.as_ref().filter(|_| refuel.session.is_none())?;
+    let far = apart(player, spot.at);
+    let near = far < TAKE_WITHIN;
+    match &refuel.carry {
+        // (Filled, it's looked for: seen from farther.)
+        Some(_) => (near || (refuel.unbilled > 0.0 && far < BALLOON_WITHIN)).then_some((spot.at, true, near, far as f32)),
+        None => (refuel.pump_offered && far < BALLOON_WITHIN).then_some((spot.at, false, near, far as f32)),
+    }
+}
+
+/// What Enter does by the pump, for the key hints bar; and whether the crosshair is on the tank.
+pub(super) fn offer_at_pump(state: &State) -> Option<Action> {
+    state.refuel.as_ref().and_then(|refuel| refuel.offer_pump)
+}
+pub(super) fn aim_is_on_tank(state: &State) -> bool {
+    let carry = state.refuel.as_ref().and_then(|refuel| refuel.carry.as_ref());
+    carry.is_some_and(|carry| carry.aiming && carry.aimed.is_some())
 }
 
 /// What E does now on foot, for the key hints bar.
@@ -562,7 +842,8 @@ pub(super) fn activate_vk(state: &State) -> u32 {
 /// `(attendant_world_pos, total_amount, gallons, in_range, distance_m)`.
 pub(super) fn bubble_target(refuel: Option<&Refuel>, player_pos: [f64; 3]) -> Option<([f64; 3], f32, bool, bool, f32)> {
     let refuel = refuel?;
-    if refuel.session.is_some() {
+    // (With the hose in the hand the pump's own balloon is the one: it goes back first.)
+    if refuel.session.is_some() || refuel.carry.is_some() {
         return None;
     }
     let bill = refuel.bill.as_ref()?;
@@ -574,6 +855,11 @@ pub(super) fn bubble_target(refuel: Option<&Refuel>, player_pos: [f64; 3]) -> Op
     let dist = apart(player_pos, anchor);
     let within = if bill.attendant.is_some() { PAY_WITHIN } else { PAY_WITHOUT_ATTENDANT };
     Some((bill.attendant_at, bill.total, gallons, dist < within, dist as f32))
+}
+
+/// What to bill now of what was filled: all of it, once the hose isn't in the hand.
+fn to_bill(unbilled: &mut f32, in_hand: bool) -> Option<f32> {
+    (!in_hand && *unbilled > 0.0).then(|| std::mem::take(unbilled))
 }
 
 fn on() -> bool {
@@ -588,8 +874,9 @@ fn rest(state: &mut State) {
     USE_KEPT.store(false, Ordering::Release);
     CAN_FILL.store(false, Ordering::Release);
     notice::hide_pump_panel(false);
-    crate::commands::hold(crate::commands::ACTIVATE, false);
-    set_nozzle(None, false);
+    super::station::hold(false);
+    crate::pump_sound::pumping(false);
+    crate::hose_draw::aim(crate::hose_draw::Aim::Off);
     crate::fuel_meter::set(None);
     crate::fuel_bubble::set(None);
     if let Some(refuel) = state.refuel.as_mut() {
@@ -597,12 +884,22 @@ fn rest(state: &mut State) {
             super::HELD_STILL.store(false, Ordering::Release);
         }
         refuel.offer = None;
+        refuel.offer_pump = None;
+        // The hose stays in the hand through the game's menu; out of the tank.
+        if let Some(carry) = refuel.carry.as_mut() {
+            *carry = Carry::default();
+        }
     }
+    say_hands(state.refuel.as_ref(), false);
 }
 
 /// When the plugin is unloaded.
 pub(super) fn shutdown(state: &mut State) {
     let_go(state);
+    if let Some(refuel) = state.refuel.as_mut() {
+        refuel.carry = None;
+    }
+    crate::hose_draw::set(None);
     rest(state);
 }
 
@@ -614,8 +911,7 @@ pub(super) fn shutdown(state: &mut State) {
 pub(super) unsafe fn frame(state: &mut State) {
     if !on() {
         if state.refuel.is_some() {
-            let_go(state);
-            rest(state);
+            shutdown(state);
             state.refuel = None;
         }
         return;
@@ -644,6 +940,16 @@ pub(super) unsafe fn frame(state: &mut State) {
         key_down: None,
         session: None,
         offer: None,
+        offer_pump: None,
+        spot: None,
+        looking: None,
+        guess: None,
+        guess_met: false,
+        by_guess: None,
+        seen_once: None,
+        pump_offered: false,
+        carry: None,
+        was_right: AtomicBool::new(false),
         was_use: AtomicBool::new(false),
         was_activate: AtomicBool::new(false),
         said: None,
@@ -656,6 +962,8 @@ pub(super) unsafe fn frame(state: &mut State) {
         panel_reworded: false,
         meter_until: None,
         bill: None,
+        unbilled: 0.0,
+        say_back_at: None,
         bills: 0,
         leaving: None,
         say_pay_at: None,
@@ -666,6 +974,7 @@ pub(super) unsafe fn frame(state: &mut State) {
     notice::hide_pump_panel(crate::commands::registered());
     let capacity = crate::telemetry::fuel_capacity();
     let rising = pumped(refuel.last_fuel, fuel);
+    let risen = if rising { fuel - refuel.last_fuel } else { 0.0 };
     refuel.last_fuel = fuel;
     let is_full = full(fuel, capacity);
     let standing = truck.speed.abs() < STANDING;
@@ -678,6 +987,8 @@ pub(super) unsafe fn frame(state: &mut State) {
     let activate_pressed = crate::input::newly_down(&refuel.was_activate, activate_down);
     let use_down = shown && really_down(VIRTUAL_KEY(super::virtual_key(USE_KEY)));
     let use_pressed = crate::input::newly_down(&refuel.was_use, use_down) && on_foot.is_some();
+    let right_down = shown && really_down(VIRTUAL_KEY(0x02));
+    let right_pressed = crate::input::newly_down(&refuel.was_right, right_down) && on_foot.is_some();
     let mut to_say = None;
 
     // The pump: known once the player's own key fills the tank in the cab; forgotten as the truck leaves it.
@@ -763,23 +1074,147 @@ pub(super) unsafe fn frame(state: &mut State) {
         standing && (at_pump || refuel.game_says_fuel || refuel.game_says_wash || refuel.wash_site_pos.is_some()),
         Ordering::Release,
     );
-    keep(&refuel.keys.clone(), blocked || refuel.session.is_some());
+    let hose_here = offered || refuel.carry.is_some();
+    keep(&refuel.keys.clone(), blocked || refuel.session.is_some() || (on_foot.is_some() && hose_here));
     USE_KEPT.store(on_foot.is_some(), Ordering::Release);
     if activate_pressed && blocked && refuel.session.is_none() && on_foot.is_none() && to_say.is_none() {
         to_say = Some(Say::GetOut);
     }
 
     // 2-stage Refuelling Mode on foot beside the tank:
-    //   1. Tap E to enter Refuelling Mode (nozzle inserted, camera smoothly focuses tank).
-    //   2. Hold Enter (`activate`) as long as you want to pump; release Enter to pause while staying in mode.
-    //   3. Tap E again to exit Refuelling Mode (nozzle holstered, camera eases back, attendant bill spawned).
+    //   1. The hose taken at the pump (Enter), E by the tank for the crosshair, the right button puts the nozzle in.
+    //   2. The left button held pumps; let go, it pauses.
+    //   3. E takes the nozzle out (the attendant's bill comes), Enter at the pump puts the hose back.
     refuel.offer = None;
     let at_tank = !freights && standing && player.is_some_and(|player| by_tank(player, &truck));
     // Coming by the tank or leaving it, at a pump: in the log, with the fuel (to tell why E is offered or not).
     let by_it = player.is_some_and(|player| by_tank(player, &truck));
-    // Come by the tank at a pump, the tank not full: tell how to enter refuelling mode.
-    if by_it && !refuel.was_by_tank && offered && !is_full && refuel.session.is_none() && !freights {
-        to_say = Some(Say::PressToEnter);
+    // Come by the tank at a pump without the hose, the tank not full: where it's taken.
+    if by_it && !refuel.was_by_tank && offered && !is_full && refuel.carry.is_none() && !freights {
+        to_say = Some(Say::TakeTheHose);
+    }
+    // The pump's place, looked for once the truck stands at it.
+    if refuel.spot.as_ref().is_some_and(|spot| apart(spot.truck, truck.position) > 1.0) {
+        refuel.spot = None;
+        refuel.looking = None;
+        refuel.guess = None;
+        refuel.by_guess = None;
+        refuel.seen_once = None;
+        if refuel.carry.take().is_some() {
+            log!("refuel: the truck moved, the hose let go");
+        }
+    }
+    if offered && refuel.spot.is_none() && refuel.guess.is_none() {
+        let since = *refuel.looking.get_or_insert_with(|| {
+            // An answer to another place's rays isn't this one's.
+            crate::ray::pump_answer();
+            Instant::now()
+        });
+        let hits = crate::ray::pump_answer().or_else(|| (since.elapsed() > PUMP_WAIT).then(Vec::new));
+        match hits {
+            Some(hits) => {
+                let (spot, met) = pump_spot(&truck, &hits);
+                let [side, back] = in_vehicle(truck.position, truck.heading, spot.at);
+                log!(
+                    "refuel: the pump {} {side:.2} m to the side, {back:.2} m back (rays: {hits:.1?})",
+                    if met { "met" } else { "not met by the rays, taken to be" }
+                );
+                refuel.guess = Some(spot);
+                refuel.guess_met = met;
+            }
+            None => crate::ray::pump_ask(&pump_rays(&truck)),
+        }
+    }
+    // Where it really is, seen in the picture: kept once known, not moving as the player looks about.
+    if offered
+        && refuel.carry.is_none()
+        && let Some(player) = player
+    {
+        crate::pump_eye::look(crate::pump_eye::Area {
+            truck: truck.position,
+            heading: truck.heading,
+            ground: super::freight::truck_ground(&truck),
+        });
+        let stands = in_vehicle(truck.position, truck.heading, player);
+        if let Some(cloud) = crate::pump_eye::take() {
+            let near = stands.map(|v| v as f32);
+            let found = crate::pump_eye::pumps(&cloud, near);
+            let known = refuel
+                .spot
+                .as_ref()
+                .filter(|spot| spot.seen)
+                .map(|spot| in_vehicle(truck.position, truck.heading, spot.at));
+            let rays = refuel.guess.as_ref().filter(|_| refuel.guess_met);
+            let rays = rays.map(|guess| in_vehicle(truck.position, truck.heading, guess.at));
+            // Only what stands on an island, or where the rays met something too: not a lorry or a car beside.
+            let found: Vec<_> = found
+                .into_iter()
+                .filter(|at| {
+                    crate::pump_eye::on_island(&cloud, *at, near)
+                        || rays.is_some_and(|r| (r[0] - f64::from(at[0])).hypot(r[1] - f64::from(at[1])) < NEAR_THE_RAYS)
+                })
+                .collect();
+            let now = seen_pump(&found, stands, known);
+            // Two looks running that agree.
+            let sure = now.zip(refuel.seen_once).filter(|(a, b)| (a[0] - b[0]).hypot(a[1] - b[1]) < 0.35);
+            refuel.seen_once = now;
+            if let Some((at, _)) = sure {
+                let mut spot = spot_at(&truck, at[0].signum(), at[0].abs() - PUMP_INSIDE, at[1]);
+                spot.seen = true;
+                spot.rise = std::sync::Arc::new(crate::pump_eye::rise(&cloud, at.map(|v| v as f32), near));
+                log!(
+                    "refuel: the pump seen {:.2} m to the side, {:.2} m back, of {found:.1?}; the ground from it {:.2?}",
+                    at[0],
+                    at[1],
+                    spot.rise.iter().step_by(3).collect::<Vec<_>>()
+                );
+                refuel.spot = Some(spot);
+            }
+        }
+        // None seen for a while: the one the rays met; or, with none met either, the one guessed once the player waits by
+        // it, so the tank can be filled all the same.
+        let by = refuel.guess.as_ref().is_some_and(|guess| refuel.guess_met || apart(player, guess.at) < TAKE_WITHIN);
+        if refuel.spot.is_some() || !by {
+            refuel.by_guess = None;
+        } else if refuel.by_guess.get_or_insert_with(Instant::now).elapsed()
+            > if refuel.guess_met { MET_AFTER } else { GUESS_AFTER }
+        {
+            log!("refuel: no pump seen, the one guessed taken");
+            refuel.spot = refuel.guess.take();
+        }
+    }
+    // The hose: Enter by the pump takes it, and puts it back.    // The hose: Enter by the pump takes it, and puts it back.
+    refuel.pump_offered = offered && on_foot.is_some() && refuel.spot.is_some();
+    refuel.offer_pump = None;
+    let from_pump = refuel.spot.as_ref().zip(player).map(|(spot, player)| apart(player, spot.at));
+    if on_foot.is_none() {
+        if refuel.carry.take().is_some() {
+            log!("refuel: in the cab, the hose let go");
+        }
+    } else if refuel.session.is_none()
+        && let Some(far) = from_pump
+    {
+        let enter = activate_pressed && !crate::typing::typing();
+        if refuel.carry.is_some() && far > HOSE_REACH {
+            refuel.carry = None;
+            to_say = Some(Say::TooFar);
+        } else if far < TAKE_WITHIN && (refuel.carry.is_some() || refuel.pump_offered) {
+            let has_it = refuel.carry.is_some();
+            refuel.offer_pump = Some(if has_it { Action::PutHose } else { Action::TakeHose });
+            if enter && has_it {
+                refuel.carry = None;
+                super::steps::door(super::steps::Door::Shut, 0.0);
+                log!("refuel: the hose put back");
+            } else if enter && is_full {
+                to_say = Some(Say::AlreadyFull);
+            } else if enter {
+                refuel.carry = Some(Carry::default());
+                super::steps::door(super::steps::Door::Open, 0.0);
+                let at = refuel.spot.as_ref().map(|spot| in_vehicle(truck.position, truck.heading, spot.at));
+                log!("refuel: the hose taken, {far:.2} m from the pump, the pump at {at:.2?} of the truck");
+                to_say = Some(Say::ToTheTank);
+            }
+        }
     }
     if by_it != refuel.was_by_tank && (offered || at_pump || refuel.game_says_fuel) {
         log!(
@@ -808,9 +1243,26 @@ pub(super) unsafe fn frame(state: &mut State) {
         if use_pressed || on_foot.is_none() {
             exit_mode = true;
         }
-    } else if at_tank && offered {
-        refuel.offer = Some(Action::Refuel);
+    } else if at_tank && offered && refuel.carry.is_none() {
         if use_pressed {
+            to_say = Some(if is_full { Say::AlreadyFull } else { Say::TakeTheHose });
+        }
+    } else if at_tank
+        && let Some(carry) = refuel.carry.as_mut()
+        && let Some(player) = player
+    {
+        // With the hose by the tank: E for the crosshair, the right button puts the nozzle in where it points.
+        refuel.offer = (!carry.aiming).then_some(Action::AimNozzle);
+        if use_pressed {
+            carry.aiming = !carry.aiming;
+            if carry.aiming {
+                to_say = Some(Say::AimIt);
+            }
+        }
+        carry.aimed = crate::name_tags::looking()
+            .filter(|_| carry.aiming)
+            .and_then(|looking| aimed_at(player, looking, &truck));
+        if right_pressed && let Some(there) = carry.aimed {
             if is_full {
                 to_say = Some(Say::AlreadyFull);
             } else if crate::telemetry::engine_on() {
@@ -820,14 +1272,15 @@ pub(super) unsafe fn frame(state: &mut State) {
                 let needs_probe = !notice::pump_price_fresh();
                 let price_probe_until = needs_probe.then(|| Instant::now() + Duration::from_millis(280));
                 if needs_probe {
-                    crate::commands::hold(crate::commands::ACTIVATE, true);
+                    super::station::hold(true);
                 }
                 refuel.session = Some(RefuelSession {
                     start_fuel: fuel,
                     pumping: false,
                     ever_rose: false,
                     pump_started: None,
-                    pump_hold_fuel: fuel,
+                    flow: Flow::default(),
+                    shown_at: Instant::now(),
                     activate_sent: false,
                     no_rise_for: Duration::ZERO,
                     last_tick: Instant::now(),
@@ -839,10 +1292,17 @@ pub(super) unsafe fn frame(state: &mut State) {
                 // Nozzle inserted into the tank.
                 super::steps::door(super::steps::Door::Shut, 0.0);
                 log!("refuel: entered refuelling mode at {fuel:.1} l of {capacity:.0} (price_probe={needs_probe})");
-                set_nozzle(player.map(|player| toward_tank(player, &truck)), false);
+                let [side, back] = in_vehicle(truck.position, truck.heading, there.0);
+                log!(
+                    "refuel: the nozzle in at {side:.2} m to the side, {back:.2} m back, {:.2} m high",
+                    there.0[1] - super::freight::truck_ground(&truck)
+                );
+                *carry = Carry { inserted: Some(there), ..Carry::default() };
                 to_say = Some(Say::EnteredMode);
             }
         }
+    } else if let Some(carry) = refuel.carry.as_mut() {
+        (carry.aiming, carry.aimed) = (false, None);
     }
     // Active Refuelling Mode: keep player standing by the tank; hold Enter to pump, release Enter to pause.
     if !exit_mode
@@ -855,7 +1315,7 @@ pub(super) unsafe fn frame(state: &mut State) {
             if notice::pump_price_fresh() || Instant::now() >= until || pump_down {
                 session.price_probe_until = None;
                 if !pump_down {
-                    crate::commands::hold(crate::commands::ACTIVATE, false);
+                    super::station::hold(false);
                     session.start_fuel = fuel;
                 }
                 log!(
@@ -873,8 +1333,7 @@ pub(super) unsafe fn frame(state: &mut State) {
                 session.pump_rose = None;
                 session.activate_sent = false;
                 session.no_rise_for = Duration::ZERO;
-                crate::commands::hold(crate::commands::ACTIVATE, false);
-                set_nozzle_pumping(false);
+                super::station::hold(false);
                 super::steps::door(super::steps::Door::Shut, 0.0);
             }
             let litres = (fuel - session.start_fuel).max(0.0);
@@ -889,13 +1348,12 @@ pub(super) unsafe fn frame(state: &mut State) {
                 let now = Instant::now();
                 session.pumping = true;
                 session.pump_started = Some(now);
-                session.pump_hold_fuel = fuel;
+                session.flow = Flow { shown: session.flow.shown, ..Flow::default() };
                 session.pump_rose = None;
                 session.no_rise_for = Duration::ZERO;
                 session.last_tick = now;
                 session.activate_sent = true;
-                crate::commands::hold(crate::commands::ACTIVATE, true);
-                set_nozzle_pumping(true);
+                super::station::hold(true);
             } else if !wants_pump && session.pumping {
                 // Player released Left Mouse Button: pause pumping, stay smoothly in Refuelling Mode!
                 session.pumping = false;
@@ -903,17 +1361,16 @@ pub(super) unsafe fn frame(state: &mut State) {
                 session.pump_rose = None;
                 session.activate_sent = false;
                 session.no_rise_for = Duration::ZERO;
-                crate::commands::hold(crate::commands::ACTIVATE, false);
-                set_nozzle_pumping(false);
+                super::station::hold(false);
             }
             if session.pumping {
                 let now = Instant::now();
                 let dt = now.saturating_duration_since(session.last_tick).min(Duration::from_millis(100));
                 session.last_tick = now;
-                // Keep ACTIVATE continuously held (no rate-limit pulsing) so the game's refuel sound stays linear.
-                if !session.activate_sent {
-                    session.activate_sent = true;
-                    crate::commands::hold(crate::commands::ACTIVATE, true);
+                let holds = session.flow.step(dt.as_secs_f32(), risen);
+                if holds != session.activate_sent {
+                    session.activate_sent = holds;
+                    super::station::hold(holds);
                 }
                 if rising {
                     session.ever_rose = true;
@@ -933,19 +1390,18 @@ pub(super) unsafe fn frame(state: &mut State) {
                         session.pump_started = None;
                         session.activate_sent = false;
                         session.no_rise_for = Duration::ZERO;
-                        crate::commands::hold(crate::commands::ACTIVATE, false);
-                        set_nozzle_pumping(false);
+                        super::station::hold(false);
                         to_say = Some(Say::NoFuel);
                     }
-                    Some(_) if session.no_rise_for >= DONE_AFTER => {
+                    // (Let in by turns, the game may take a moment to start again: longer, the tank not full.)
+                    Some(_) if session.no_rise_for >= if is_full { DONE_AFTER } else { NO_FUEL_AFTER } => {
                         session.pumping = false;
                         session.pump_started = None;
                         session.pump_rose = None;
                         session.activate_sent = false;
                         session.no_rise_for = Duration::ZERO;
                         session.full_reached = true;
-                        crate::commands::hold(crate::commands::ACTIVATE, false);
-                        set_nozzle_pumping(false);
+                        super::station::hold(false);
                         super::steps::door(super::steps::Door::Shut, 0.0);
                         let litres = (fuel - session.start_fuel).max(0.0);
                         to_say = Some(if is_full { Say::Full(litres) } else { Say::Filled(litres) });
@@ -958,9 +1414,12 @@ pub(super) unsafe fn frame(state: &mut State) {
     if exit_mode
         && let Some(session) = refuel.session.take()
     {
-        crate::commands::hold(crate::commands::ACTIVATE, false);
+        super::station::hold(false);
         super::HELD_STILL.store(false, Ordering::Release);
-        set_nozzle(None, false);
+        // Out of the tank, back in the hand.
+        if let Some(carry) = refuel.carry.as_mut() {
+            *carry = Carry::default();
+        }
         super::steps::door(super::steps::Door::Shut, 0.0);
         let litres = (fuel - session.start_fuel).max(0.0);
         log!(
@@ -974,6 +1433,19 @@ pub(super) unsafe fn frame(state: &mut State) {
         }
     }
 
+    let pumping = refuel.session.as_ref().is_some_and(|session| session.pumping);
+    // The pump heard all along, though the game's key is let go by turns.
+    crate::pump_sound::pumping(pumping);
+    if let Some(carry) = refuel.carry.as_mut() {
+        carry.pumping = pumping;
+    }
+    crate::hose_draw::aim(match refuel.carry.as_ref().filter(|carry| carry.aiming) {
+        Some(Carry { aimed: Some(_), .. }) => crate::hose_draw::Aim::OnTank,
+        Some(_) => crate::hose_draw::Aim::Away,
+        None => crate::hose_draw::Aim::Off,
+    });
+    say_hands(Some(refuel), refuel.pump_offered);
+
     let gallons = crate::log::game_dir().to_string_lossy().contains("American");
     let unit = |litres: f32| if gallons { litres / LITRES_A_GALLON } else { litres };
 
@@ -984,6 +1456,19 @@ pub(super) unsafe fn frame(state: &mut State) {
         crate::bridge::get().is_none_or(|bridge| bridge.host.pay_attendant.load(Ordering::Acquire) != 2);
     if let Some(filled) = filled_now
         && pay_attendant
+    {
+        refuel.unbilled += filled;
+        refuel.say_back_at = Some(Instant::now() + SAY_PAY_AFTER);
+    }
+    // Only once the hose is back at the pump (put back, or let go: too far, the truck moved, in the cab).
+    let filled = to_bill(&mut refuel.unbilled, refuel.carry.is_some());
+    if refuel.unbilled <= 0.0 {
+        refuel.say_back_at = None;
+    } else if refuel.session.is_none() && refuel.say_back_at.is_some_and(|at| Instant::now() >= at) && to_say.is_none() {
+        to_say = Some(Say::PutItBack);
+        refuel.say_back_at = Some(Instant::now() + SAY_PAY_AGAIN);
+    }
+    if let Some(filled) = filled
         && filled >= BILL_LEAST
         && let Some(price) = notice::pump_price()
     {
@@ -997,9 +1482,14 @@ pub(super) unsafe fn frame(state: &mut State) {
         let total = unit(litres) * price;
         // Where they stand: out from where the player filled, a little ahead along the truck, facing them.
         let physics = state.game.as_ref().and_then(|game| game.as_ref()).and_then(|game| game.physics.as_ref());
-        let spot = on_foot.zip(player).map(|(walking, eyes)| {
+        let stands = on_foot.zip(player).map(|(walking, eyes)| {
             // SAFETY: the walking camera is held; `physics` as `locate` found it.
-            let ground = eyes[1] - unsafe { super::feet_under(walking, physics) };
+            (eyes, eyes[1] - unsafe { super::feet_under(walking, physics) })
+        });
+        // (Already in the cab: on the pump's side all the same.)
+        let stands = stands
+            .or_else(|| refuel.spot.as_ref().map(|spot| (spot.at, f64::from(super::freight::truck_ground(&truck)))));
+        let spot = stands.map(|(eyes, ground)| {
             // In front of the truck, on the pump's side (the player's), as the cargo's clerk stands (owner
             // 2026-11-12: by the tank, E was the tank's and the clerk's both; "in front of the truck it's safer").
             let [side, _] = in_vehicle(truck.position, truck.heading, eyes);
@@ -1097,7 +1587,7 @@ pub(super) unsafe fn frame(state: &mut State) {
             let from = if bill.attendant.is_some() { bill.attendant_at } else { bill.truck_at };
             apart(player, from) < within
         });
-        if near && !bill.asked && !at_tank {
+        if near && !bill.asked && !at_tank && refuel.carry.is_none() {
             refuel.offer = Some(Action::PayFuel);
             if use_pressed {
                 bill.asked = true;
@@ -1183,7 +1673,7 @@ pub(super) unsafe fn frame(state: &mut State) {
     // The pump's meter (owner 2026-11-12: "the litres and the price, going up as it fills"): while in refuelling
     // mode (ready / pumping / full), a moment after, and while a bill is owed to the attendant.
     let tank_fill = if capacity > 0.0 { (fuel / capacity).clamp(0.0, 1.0) } else { -1.0 };
-    let reading = match (&refuel.session, refuel.meter_until, &refuel.bill) {
+    let reading = match (&mut refuel.session, refuel.meter_until, &refuel.bill) {
         (Some(session), _, _) => {
             let mode = if session.full_reached || is_full {
                 crate::fuel_meter::MeterMode::Full
@@ -1192,8 +1682,9 @@ pub(super) unsafe fn frame(state: &mut State) {
             } else {
                 crate::fuel_meter::MeterMode::Ready
             };
-            let shown_fuel = fuel;
-            Some(((shown_fuel - session.start_fuel).max(0.0), mode))
+            let dt = session.shown_at.elapsed().as_secs_f32().min(0.1);
+            session.shown_at = Instant::now();
+            Some((session.flow.show(dt, (fuel - session.start_fuel).max(0.0), session.pumping), mode))
         }
         (None, _, Some(bill)) => Some((bill.litres, crate::fuel_meter::MeterMode::Owed)),
         (None, Some((until, litres)), None) if Instant::now() < until => {
@@ -1247,6 +1738,38 @@ mod tests {
     }
 
     /// A pump's rise is a little each frame: not the channel's noise, not a tank changed whole.
+    /// The game letting `game` litres a second in while its key's held, `late` seconds after it's pressed.
+    fn filled(game: f32, late: f32) -> (f32, u32, f32) {
+        let (mut flow, mut held, mut since, mut litres, mut turns, mut most) = (Flow::default(), false, 0.0, 0.0, 0, 0.0f32);
+        let dt = 1.0 / 60.0;
+        for _ in 0..60 * 30 {
+            since += dt;
+            let risen = if held && since > late { game * dt } else { 0.0 };
+            litres += risen;
+            let now = flow.step(dt, risen);
+            if now != held {
+                (held, since) = (now, 0.0);
+                turns += 1;
+            }
+            let was = flow.shown;
+            let shown = flow.show(dt, litres, true);
+            assert!(shown >= was && shown <= litres + 1e-3);
+            most = most.max(litres - shown);
+        }
+        (litres / 30.0, turns, most)
+    }
+
+    #[test]
+    fn the_fuel_goes_in_slower_than_the_game_lets_it() {
+        for (game, late) in [(4.0, 0.0), (8.0, 0.0), (8.0, 0.2), (25.0, 0.1), (60.0, 0.1)] {
+            let (pace, turns, behind) = filled(game, late);
+            assert!((0.7..=3.6).contains(&pace), "{game} l/s: {pace} l/s");
+            assert!(pace < game * 0.5, "{game} l/s: {pace} l/s");
+            assert!(turns < 30 * 5, "{game} l/s: {turns} turns");
+            assert!(behind < 16.0, "{game} l/s: {behind} l behind");
+        }
+    }
+
     #[test]
     fn a_pump_fills_a_little_each_frame() {
         assert!(pumped(100.0, 100.5));
@@ -1256,20 +1779,81 @@ mod tests {
         assert!(!pumped(0.0, 300.0), "no truck before");
     }
 
-    /// Filling, the view turns square to the truck, toward it, from either side; the nozzle within reach.
+    /// The look on the tank's side from beside it: the place there, square into the truck; off it, none.
     #[test]
-    fn the_nozzle_goes_toward_the_tank() {
+    fn the_crosshair_finds_the_tanks_side() {
+        for heading in [0.0f32, 0.3] {
+            let truck = Truck { heading, ..truck() };
+            let ground = super::super::freight::truck_ground(&truck);
+            for side in [-1.0f64, 1.0] {
+                let world = |x: f64, y: f64, z: f64| {
+                    let [wx, _, wz] = super::super::freight::from_vehicle(truck.position, heading, [side * x, z]);
+                    [wx, ground + y, wz]
+                };
+                let eye = world(1.9, 1.7, 0.6);
+                let look = |to: [f64; 3]| {
+                    let d: [f64; 3] = std::array::from_fn(|i| to[i] - eye[i]);
+                    let long = d.iter().map(|v| v * v).sum::<f64>().sqrt();
+                    d.map(|v| v / long)
+                };
+                let want = world(TANK_IN, HELD_TIP[1], 0.8);
+                let (at, yaw) = aimed_at(eye, (eye, look(world(TANK_FACE, 0.8, 0.8))), &truck).expect("on the tank");
+                // The person stands beside it, the spout in their hand there.
+                let stand = stand_for(at, yaw);
+                let [x, _] = in_vehicle(truck.position, heading, [stand.feet[0], 0.0, stand.feet[1]]);
+                assert!((x * side - TANK_IN + HELD_TIP[2]).abs() < 1e-6, "beside the truck: {x}");
+                assert!((0..3).all(|i| (at[i] - want[i]).abs() < 1e-6), "{at:?} {want:?}");
+                let into = [-f64::from(yaw).sin(), -f64::from(yaw).cos()];
+                let middle = world(0.0, 0.8, 0.8);
+                assert!(into[0] * (middle[0] - at[0]) + into[1] * (middle[2] - at[2]) > TANK_IN - 0.01, "into the truck");
+                assert!(aimed_at(eye, (eye, look(world(TANK_FACE, 2.6, 0.8))), &truck).is_none(), "over it");
+                assert!(aimed_at(eye, (eye, look(world(4.0, 0.8, 0.8))), &truck).is_none(), "away from the truck");
+                assert!(aimed_at(eye, (eye, look(world(TANK_FACE, 0.8, 2.9))), &truck).is_none(), "out of reach");
+            }
+        }
+    }
+
+    /// The nearest thing met is the pump, facing the truck; nothing met, by the driver.
+    #[test]
+    fn the_attendant_comes_once_the_hose_is_back() {
+        let mut unbilled = 0.0;
+        assert_eq!(to_bill(&mut unbilled, false), None);
+        // Filled twice with the hose in the hand: nothing yet; back at the pump, one bill of both.
+        unbilled += 9.0;
+        assert_eq!(to_bill(&mut unbilled, true), None);
+        unbilled += 4.0;
+        assert_eq!(to_bill(&mut unbilled, true), None);
+        assert_eq!(to_bill(&mut unbilled, false), Some(13.0));
+        assert_eq!(to_bill(&mut unbilled, false), None);
+    }
+
+    #[test]
+    fn the_pump_is_the_nearest_thing_beside_the_truck() {
         let truck = truck();
-        // Heading 0: the truck's right is the world's +x; a heading of θ looks along (-sin θ, -cos θ).
-        let (yaw, ahead) = toward_tank([100.0 + 2.0, 0.0, 201.0], &truck);
-        let look = [-f64::from(yaw).sin(), -f64::from(yaw).cos()];
-        assert!(look[0] < -0.99 && look[1].abs() < 0.01, "from its right, looking left: {look:?}");
-        assert!((ahead - 0.4).abs() < 1e-6);
-        let (yaw, ahead) = toward_tank([100.0 - 1.2, 0.0, 201.0], &truck);
-        let look = [-f64::from(yaw).sin(), -f64::from(yaw).cos()];
-        assert!(look[0] > 0.99, "from its left, looking right: {look:?}");
-        assert_eq!(ahead, *GRIP_AHEAD.start(), "close by: the least reach");
-        assert_eq!(nozzle(), None, "not filling");
+        assert_eq!(pump_rays(&truck).len(), PUMP_ALONG * 4);
+        let mut hits = vec![None; PUMP_ALONG * 4];
+        hits[2] = Some(3.0);
+        hits[PUMP_ALONG + 3] = Some(0.9);
+        let (spot, met) = pump_spot(&truck, &hits);
+        assert!(met && (spot.at[0] - (100.0 + PUMP_FROM + 0.9 + PUMP_INSIDE)).abs() < 1e-6, "{:?}", spot.at);
+        assert!(f64::from(spot.out).sin() > 0.99, "its face to the truck, the world's -x");
+        // Something tall is it, though a low box is nearer; a long wall, its middle.
+        hits[PUMP_ALONG * 2 + 4] = Some(2.0);
+        let (spot, _) = pump_spot(&truck, &hits);
+        assert!((spot.at[0] - (100.0 - PUMP_FROM - 2.0 - PUMP_INSIDE)).abs() < 1e-6, "{:?}", spot.at);
+        let mut wall = vec![None; PUMP_ALONG * 4];
+        wall[..PUMP_ALONG].fill(Some(1.4));
+        let (spot, _) = pump_spot(&truck, &wall);
+        assert!((spot.at[2] - 200.0 - pump_lanes(&truck)[PUMP_ALONG / 2][1]).abs() < 1e-6, "{:?}", spot.at);
+        // Close by, where the player looks.
+        // Seen: the nearest; kept as the player looks about, another only once they're over by it.
+        let two = [[-3.4, 1.0], [-3.4, -5.0]];
+        assert_eq!(seen_pump(&two, [-2.2, 0.0], None).map(|p| p[1].round()), Some(1.0));
+        assert_eq!(seen_pump(&two, [-2.2, -1.0], Some([-3.4, 1.1])), None);
+        assert_eq!(seen_pump(&two, [-2.2, -4.5], Some([-3.4, 1.1])).map(|p| p[1].round()), Some(-5.0));
+        assert_eq!(seen_pump(&[[-3.4, 1.0]], [-2.2, 15.0], None), None, "too far away");
+        let (spot, met) = pump_spot(&truck, &[]);
+        assert!(!met && (spot.at[0] - (100.0 - PUMP_GUESS)).abs() < 1e-6, "the driver's side");
     }
 
     #[test]
@@ -1349,7 +1933,11 @@ mod tests {
             Say::EngineOff,
             Say::NoFuel,
             Say::AlreadyFull,
-            Say::PressToEnter,
+            Say::TakeTheHose,
+            Say::PutItBack,
+            Say::ToTheTank,
+            Say::AimIt,
+            Say::TooFar,
             Say::EnteredMode,
             Say::Filled(10.0),
             Say::Full(10.0),

@@ -45,10 +45,20 @@ pub enum Probe {
     /// What Windows shows of the mouse (cursor, its clip, raw input) as the game's menus open and close in a
     /// Convoy, where the game doesn't pause: to find the menus there.
     GameMenu = 15,
+    /// The PX radio's test (`radio_px/echo.rs`): what's said with its talk key held comes back as over the radio,
+    /// with the beep.
+    RadioEcho = 16,
+    /// The cab's depth written to files, four times (`depth_probe`), and hiding by it on meanwhile (`cab_depth`).
+    CabDepth = 17,
+    /// Multiplayer: players also find each other over HTTPS (`host/web_find.rs`), for a network that blocks UDP; only
+    /// their characters go that way.
+    WebPath = 18,
+    /// The trailer's legs of the game's own moved as the player cranks them (`character/legs.rs`).
+    TrailerLegs = 19,
 }
 
 impl Probe {
-    pub const ALL: [Probe; 16] = [
+    pub const ALL: [Probe; 20] = [
         Probe::Seat,
         Probe::Animation,
         Probe::Measure,
@@ -65,6 +75,10 @@ impl Probe {
         Probe::Multiplayer,
         Probe::FakePlayer,
         Probe::GameMenu,
+        Probe::RadioEcho,
+        Probe::CabDepth,
+        Probe::WebPath,
+        Probe::TrailerLegs,
     ];
 
     pub const fn bit(self) -> u32 {
@@ -90,6 +104,10 @@ impl Probe {
             Probe::Multiplayer => "multiplayer",
             Probe::FakePlayer => "fake player",
             Probe::GameMenu => "game menu",
+            Probe::RadioEcho => "radio echo",
+            Probe::CabDepth => "cab depth",
+            Probe::WebPath => "web path",
+            Probe::TrailerLegs => "trailer legs",
         }
     }
 }

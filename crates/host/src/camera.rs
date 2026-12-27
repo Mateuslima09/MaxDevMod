@@ -24,6 +24,12 @@ pub const OUTSIDE_AFTER_FRAMES: u64 = 4;
 /// a screen or floating screen drew a frame (e.g. seen through the cab windows or an outside-camera false positive).
 pub const OUTSIDE_DISTANCE_M: f64 = 1.4;
 
+/// How long one sign alone of the camera outside (the cab undrawn, or the camera far from the head) must last to count,
+/// when the other says it's in. As the game hitches, the truck's place and the camera's are read a frame or more
+/// apart (over a metre, driving) or the cab goes a few frames undrawn: the camera was out and back in dozens of times
+/// in seconds, and the music fell at once and rose slowly each time (owner 2026-12-25: "ele dá uma baixada").
+pub const ONE_SIGN_LASTS: std::time::Duration = std::time::Duration::from_millis(600);
+
 /// How long the cab's screen goes undrawn, the game running, before WestPlay's screen counts as out of view
 /// ([`Unseen`]).
 pub const UNSEEN_AFTER: std::time::Duration = std::time::Duration::from_secs(1);
@@ -60,6 +66,8 @@ pub struct Camera {
     seen: bool,
     /// The answer last given: kept while the game is paused.
     outside: bool,
+    /// Since when one sign alone says it's outside ([`ONE_SIGN_LASTS`]).
+    one_sign_since: Option<std::time::Instant>,
 }
 
 impl Camera {
@@ -72,12 +80,13 @@ impl Camera {
     /// game paused (owner 2026-10-26: outside, the music came clear as it paused) until the game runs again.
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn outside(&mut self, truck: &str, screen_frame: u64, game_frame: u64, electrics: bool, paused: bool) -> bool {
-        self.outside_or_far(truck, screen_frame, game_frame, electrics, paused, false)
+        self.outside_or_far(truck, screen_frame, game_frame, electrics, paused, None, std::time::Instant::now())
     }
 
     /// Same as [`Self::outside`], also treating the camera as outside when `far_from_head` is true (camera world
-    /// position farther than [`OUTSIDE_DISTANCE_M`] from the driver's head), while still preserving the pre-pause
-    /// state while `paused` is true.
+    /// position farther than [`OUTSIDE_DISTANCE_M`] from the driver's head; `None`: not known), while still preserving
+    /// the pre-pause state while `paused` is true. Out at once when both signs say so (or the camera's place isn't
+    /// known); by one alone, once it has lasted [`ONE_SIGN_LASTS`]. In at once.
     pub fn outside_or_far(
         &mut self,
         truck: &str,
@@ -85,13 +94,15 @@ impl Camera {
         game_frame: u64,
         electrics: bool,
         paused: bool,
-        far_from_head: bool,
+        far_from_head: Option<bool>,
+        now: std::time::Instant,
     ) -> bool {
         if self.truck != truck {
             self.truck = truck.to_owned();
             self.seen = false;
             self.frame = screen_frame;
             self.outside = false;
+            self.one_sign_since = None;
         }
         if screen_frame != self.frame {
             self.frame = screen_frame;
@@ -99,7 +110,16 @@ impl Camera {
         }
         let undrawn = game_frame.saturating_sub(screen_frame) > OUTSIDE_AFTER_FRAMES;
         if !paused {
-            self.outside = (self.seen && electrics && undrawn) || far_from_head;
+            let undrawn = self.seen && electrics && undrawn;
+            let one_sign = far_from_head.is_some_and(|far| far != undrawn);
+            self.outside = if one_sign && !self.outside {
+                now.duration_since(*self.one_sign_since.get_or_insert(now)) >= ONE_SIGN_LASTS
+            } else {
+                undrawn || far_from_head == Some(true)
+            };
+            if !one_sign {
+                self.one_sign_since = None;
+            }
         }
         self.outside
     }
@@ -539,14 +559,41 @@ mod tests {
     #[test]
     fn stays_outside_when_camera_is_far_from_head_even_if_cab_frame_bumps() {
         let mut camera = Camera::default();
+        let start = std::time::Instant::now();
         // Inside the cab: not far, cab drawn -> inside.
-        assert!(!camera.outside_or_far(S, 10, 10, true, false, false));
-        // Outside camera: far from driver's head, even if floating screen or through-window draw bumps screen_frame -> still outside.
-        assert!(camera.outside_or_far(S, 11, 11, true, false, true));
+        assert!(!camera.outside_or_far(S, 9, 9, true, false, Some(false), start));
+        assert!(!camera.outside_or_far(S, 10, 10, true, false, Some(false), start));
+        // Outside camera: far from the head and the cab undrawn -> outside at once.
+        assert!(camera.outside_or_far(S, 10, 20, true, false, Some(true), start));
+        // A floating screen or a draw through the window bumps screen_frame -> still outside.
+        assert!(camera.outside_or_far(S, 21, 21, true, false, Some(true), start));
         // Back inside the cab: near head, cab drawn -> inside again.
-        assert!(!camera.outside_or_far(S, 12, 12, true, false, false));
+        assert!(!camera.outside_or_far(S, 22, 22, true, false, Some(false), start));
         // Paused while inside: stays inside even if pause menu moves the camera far away.
-        assert!(!camera.outside_or_far(S, 12, 50, true, true, true));
+        assert!(!camera.outside_or_far(S, 22, 50, true, true, Some(true), start));
+    }
+
+    #[test]
+    fn a_hitch_of_the_games_is_not_leaving_the_cab_but_one_sign_that_lasts_is() {
+        let mut camera = Camera::default();
+        let start = std::time::Instant::now();
+        let at = |ms: u64| start + std::time::Duration::from_millis(ms);
+        // Driving at 25 fps, the camera's place read late now and then (owner's log, 2026-12-25: out and in for
+        // 50 to 300 ms, dozens of times): never out.
+        for (frame, ms) in (0..200u64).map(|i| (i + 10, i * 40)) {
+            let far = frame % 10 < 7;
+            assert!(!camera.outside_or_far(S, frame, frame, true, false, Some(far), at(ms)), "at {ms} ms");
+        }
+        // Undrawn for a moment, the camera at the head: in.
+        assert!(!camera.outside_or_far(S, 209, 220, true, false, Some(false), at(8000)));
+        assert!(!camera.outside_or_far(S, 209, 224, true, false, Some(false), at(8300)));
+        assert!(!camera.outside_or_far(S, 225, 225, true, false, Some(false), at(8340)));
+        // Far for good, the cab still drawn (seen through its windows): out once it has lasted.
+        assert!(!camera.outside_or_far(S, 226, 226, true, false, Some(true), at(9000)));
+        assert!(camera.outside_or_far(S, 240, 240, true, false, Some(true), at(9000) + ONE_SIGN_LASTS));
+        assert!(!camera.outside_or_far(S, 241, 241, true, false, Some(false), at(9700)));
+        // The camera's place not known: by the cab undrawn alone, at once.
+        assert!(camera.outside_or_far(S, 241, 250, true, false, None, at(9800)));
     }
 
     #[test]

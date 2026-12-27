@@ -215,6 +215,7 @@ export type FloatScreenAction =
   | 'reset'
   | 'bigger'
   | 'smaller'
+  | 'panel'
   | CabLightAction
 
 /** The cab's ceiling light (crates/plugin cab_light.rs), through the floating screen's presses (the Faróis app). */

@@ -128,6 +128,7 @@ export const words: CompanionWords = {
       stout: 'Stevige',
       builder: 'Ingenieur',
       maxdevmod: 'MaxDevMod',
+      base: 'New (test)',
     },
     personNote: 'Geldt vanaf de volgende keer dat je uitstapt.',
     restartNote: 'Het spel is open: start het opnieuw om de wissel van personage toe te passen.',

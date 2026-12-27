@@ -126,6 +126,7 @@ export const words: CompanionWords = {
       stout: 'Resnītis',
       builder: 'Inženiere',
       maxdevmod: 'MaxDevMod',
+      base: 'New (test)',
     },
     personNote: 'Darbojas nākamajā izkāpšanas reizē.',
     restartNote: 'Spēle ir atvērta: restartējiet to, lai tēla maiņa stātos spēkā.',

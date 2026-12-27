@@ -9,6 +9,10 @@
 //!   they are (10 times a second) and their sound (`voice.rs`: as loud as they are near, from their side, only
 //!   the nearest: 5 to 20, the player's choice).
 //!
+//! - **PX radio** (owner 2026-12-22): with the radio's talk key held, the voice goes over it instead, to every linked
+//!   player whatever the distance, with its channel; only who has the radio on that channel plays it (`Heard`). One
+//!   speaks at a time: while someone does, the others' presses wait for the channel (`Air`).
+//!
 //! - **Private rooms** (owner 2026-12-21): with a code (and a password, if they want one) the players join a room of
 //!   their own instead, whose topic and secret come from both: without them no one finds it, and only its players are
 //!   seen and heard. There the names needn't match the session's list, but a player who is plainly in another
@@ -16,7 +20,8 @@
 //!
 //! For now only behind the probes (the Launcher's admin screen, off by default): "Multijogador (Convoy)" joins the
 //! room; "Jogador de teste" adds a fake player in this same Launcher, named after a real player of the session,
-//! that walks around the player and says back what they say, so the owner can test alone (he has no second PC).
+//! that walks around the player and says back what they say, so the owner can test alone (he has no second PC); it
+//! leaves by itself while a real player is linked, and no other Launcher in the room minds it.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
@@ -28,8 +33,10 @@ use iroh::EndpointId;
 use iroh::endpoint::Connection;
 use iroh_gossip::Event;
 
-use crate::mic::{Mic, Said};
+use crate::mic::{Mic, Said, Talk};
 use crate::voice::{self, Mixer};
+use westplay_shared::radio::link::{Link, Radio, Watch};
+use westplay_shared::radio::voice::{farther, hiss_amount, hiss_of};
 
 /// The room every MaxDevMod player in a Convoy of ETS2 joins (the session itself is checked by name afterwards).
 const ROOM: &str = "maxdevmod-convoy-ets2-v1";
@@ -40,6 +47,9 @@ const ALPN: &[u8] = b"maxdevmod/mp/1";
 /// How often a node says hello, and sends where it is.
 const HELLO_EVERY: Duration = Duration::from_secs(3);
 const PLACE_EVERY: Duration = Duration::from_millis(100);
+/// Over HTTPS (`web_find`): how often a node leaves its note again, and reads those of the players not linked yet.
+const NOTE_EVERY: Duration = Duration::from_secs(120);
+const NOTES_READ_EVERY: Duration = Duration::from_secs(5);
 /// The player's voice goes to those within this (metres): past 45 m it isn't heard (`voice::gain_at`), and one copy
 /// goes to each, so with many players this keeps the upload to who hears it. A margin for where they were last said to be.
 const VOICE_WITHIN: f64 = 70.0;
@@ -48,6 +58,15 @@ const FAKE_RADIUS: f64 = 8.0;
 const FAKE_TURN: f64 = 0.2;
 /// How far the player may go from the fake player's spot before it moves to them (metres).
 const FAKE_MOVES_PAST: f64 = 300.0;
+
+/// The channel the fake player's PX radio is on (the radio's own first one): on another, no one answers.
+const FAKE_CHANNEL: u8 = 19;
+/// The PX radio at its volume's most against a voice nearby at its loudest.
+const RADIO_LOUD: f32 = 0.5;
+/// The end of a stretch on the radio is said this many times (a datagram may be lost).
+const END_TIMES: usize = 3;
+/// The frames that still go over the radio after its key's let go: the end of the word.
+const RADIO_TAIL: u32 = 5;
 
 /// Counts since the Launcher started (the network test below waits on them).
 pub static FOUND: AtomicUsize = AtomicUsize::new(0);
@@ -112,19 +131,34 @@ fn another_session(mine: &[u32], theirs: &[u32]) -> bool {
     mine.len() >= SESSION_TELLS && theirs.len() >= SESSION_TELLS && !theirs.iter().any(|h| mine.contains(h))
 }
 
+/// A player linked with this one, for the Launcher's list of who's in the room.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RoomPlayer {
+    pub name: String,
+    /// How far, in metres, once both places are known.
+    pub metres: Option<f64>,
+    pub on_foot: bool,
+}
+
 /// How the room is, for the Launcher's screen ([`room_status`]).
 struct Status {
     wanted: bool,
     /// When the player's node last was in a room, and who it's linked with there.
     inside: Option<Instant>,
-    people: Vec<String>,
+    people: Vec<RoomPlayer>,
+    /// The players of the private room heard in another Convoy session, and when last.
+    elsewhere: Vec<(String, Instant)>,
 }
 
-static STATUS: Mutex<Status> = Mutex::new(Status { wanted: false, inside: None, people: Vec::new() });
+/// One heard in another session counts as there this long (hellos come every 3 s).
+const ELSEWHERE_FOR: Duration = Duration::from_secs(12);
+
+static STATUS: Mutex<Status> =
+    Mutex::new(Status { wanted: false, inside: None, people: Vec::new(), elsewhere: Vec::new() });
 
 /// The room now: `("fora", [])` not looking (no game, no Convoy session, or off), `"procurando"` no one in it yet,
 /// `"naSala"` with the players linked.
-pub fn room_status() -> (&'static str, Vec<String>) {
+pub fn room_status() -> (&'static str, Vec<RoomPlayer>) {
     let status = STATUS.lock().unwrap_or_else(|e| e.into_inner());
     if !status.wanted {
         ("fora", Vec::new())
@@ -132,6 +166,35 @@ pub fn room_status() -> (&'static str, Vec<String>) {
         ("naSala", status.people.clone())
     } else {
         ("procurando", Vec::new())
+    }
+}
+
+/// How many times the player asked to look again ([`search_again`]).
+pub static AGAIN: AtomicUsize = AtomicUsize::new(0);
+
+/// Looks for the others from the start (the Launcher's button, owner 2026-12-24), when no one is linked.
+pub fn search_again() {
+    if room_status().1.is_empty() {
+        AGAIN.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// The players of the private room who are in another Convoy session (they don't see nor hear the player).
+pub fn room_elsewhere() -> Vec<String> {
+    let status = STATUS.lock().unwrap_or_else(|e| e.into_inner());
+    if !status.wanted {
+        return Vec::new();
+    }
+    status.elsewhere.iter().filter(|(_, at)| at.elapsed() < ELSEWHERE_FOR).map(|(name, _)| name.clone()).collect()
+}
+
+/// Keeps `list` with `name` heard now in another session, or no longer.
+fn note_elsewhere(list: &mut Vec<(String, Instant)>, name: &str, there: bool) {
+    list.retain(|(n, at)| n != name && at.elapsed() < ELSEWHERE_FOR);
+    if there {
+        list.push((name.to_owned(), Instant::now()));
+        list.sort_by(|a, b| a.0.cmp(&b.0));
+        list.truncate(westplay_shared::MOST_TALKERS);
     }
 }
 
@@ -146,6 +209,8 @@ pub struct Wanted {
     pub session: BTreeSet<String>,
     /// The private room to be in, instead of everyone's.
     pub room: Option<PrivateRoom>,
+    /// Look for the others over HTTPS too (`Probe::WebPath`).
+    pub web: bool,
 }
 
 /// Where the player is (world, metres: the camera's, else the truck's) and which way they face (radians, the
@@ -167,10 +232,16 @@ struct Shared {
     /// Whether the voices are played (not in the tests).
     sound: bool,
     mixer: OnceLock<Arc<Mixer>>,
-    /// The push-to-talk key (0: the microphone opens by itself), as [`Net::voice`] last said.
-    talk_key: Arc<AtomicU32>,
+    /// What opens the microphone, as [`Net::talk`] last said.
+    talk: Arc<Talk>,
+    /// The player's PX radio, as the plugin last said (off without the game).
+    radio: Mutex<Radio>,
+    /// Whether the player's voice is going over the radio now (its key may be held, waiting for the channel).
+    on_air: AtomicBool,
     /// Whether the player is speaking now (the microphone's gate open).
     talking: AtomicBool,
+    /// Whether a real player is linked: the fake one leaves the room meanwhile (it would answer on the radio, over them).
+    real: AtomicBool,
     /// The voices' volume (percent) and whether the card of who's speaking shows, as [`Net::voice`] last said.
     volume: AtomicU32,
     card: AtomicBool,
@@ -182,6 +253,26 @@ struct Shared {
     talkers: Mutex<westplay_shared::Talkers>,
     /// The other players on foot, for the plugin to put their people in the game ([`Net::avatars`]).
     avatars: Mutex<westplay_shared::Avatars>,
+    #[cfg(test)]
+    linked_places: AtomicUsize,
+    #[cfg(test)]
+    linked_people: Mutex<Vec<String>>,
+    /// The last character heard, and how many times.
+    #[cfg(test)]
+    linked_body: Mutex<(usize, Option<Body>)>,
+}
+
+impl Shared {
+    #[cfg(test)]
+    fn people(&self) -> Vec<String> {
+        self.linked_people.lock().unwrap().clone()
+    }
+
+    /// The player's radio, `talking` only while their voice is really going out: waiting for the channel, they hear it.
+    fn radio(&self) -> Radio {
+        let radio = self.radio.lock().map(|r| *r).unwrap_or_default();
+        Radio { talking: self.on_air.load(Ordering::Relaxed), ..radio }
+    }
 }
 
 /// The network's thread, told what's wanted by [`Net::want`] and where the player is by [`Net::here`].
@@ -197,14 +288,23 @@ impl Net {
             here: Mutex::new(None),
             sound,
             mixer: OnceLock::new(),
-            talk_key: Arc::new(AtomicU32::new(0)),
+            talk: Arc::new(Talk::default()),
+            radio: Mutex::new(Radio::default()),
+            on_air: AtomicBool::new(false),
             talking: AtomicBool::new(false),
+            real: AtomicBool::new(false),
             volume: AtomicU32::new(100),
             card: AtomicBool::new(true),
             names: AtomicBool::new(true),
             nearest: AtomicUsize::new(10),
             talkers: Mutex::new(westplay_shared::Talkers::default()),
             avatars: Mutex::new(westplay_shared::Avatars::default()),
+            #[cfg(test)]
+            linked_places: AtomicUsize::new(0),
+            #[cfg(test)]
+            linked_people: Mutex::new(Vec::new()),
+            #[cfg(test)]
+            linked_body: Mutex::new((0, None)),
         });
         let thread = shared.clone();
         let _ = std::thread::Builder::new().name("multijogador".into()).spawn(move || {
@@ -234,10 +334,13 @@ impl Net {
         self.shared.nearest.store(players.clamp(1, westplay_shared::MOST_TALKERS), Ordering::Relaxed);
     }
 
-    /// How the microphone opens (by itself, or only while `key`, a virtual-key code, is held), how loud the others
-    /// play (percent) and whether the card of who's speaking shows.
-    pub fn voice(&self, push_to_talk: bool, key: u32, volume: u16, card: bool, names: bool) {
-        self.shared.talk_key.store(if push_to_talk { key } else { 0 }, Ordering::Relaxed);
+    /// How the microphone opens: by itself, or only while `key` (a virtual-key code) or `pad` is held.
+    pub fn talk(&self, push_to_talk: bool, key: u32, pad: Option<westplay_shared::pad::PadButton>) {
+        self.shared.talk.set(push_to_talk, key, pad);
+    }
+
+    /// How loud the others play (percent), whether the card of who's speaking shows, and the names over their heads.
+    pub fn voice(&self, volume: u16, card: bool, names: bool) {
         self.shared.volume.store(u32::from(volume), Ordering::Relaxed);
         self.shared.card.store(card, Ordering::Relaxed);
         self.shared.names.store(names, Ordering::Relaxed);
@@ -267,16 +370,29 @@ impl Net {
 async fn run(shared: Arc<Shared>) {
     let mut me: Option<Running> = None;
     let mut fake: Option<Running> = None;
+    let mut again = AGAIN.load(Ordering::Relaxed);
     loop {
+        let asked = AGAIN.load(Ordering::Relaxed);
+        if again != asked {
+            again = asked;
+            crate::log!("multijogador: procurar de novo");
+            // Stopped here, and started again just below.
+            keep(&mut me, None, &None, &shared, false, false);
+        }
         let now = shared.wanted.lock().map(|w| w.clone()).unwrap_or_default();
-        keep(&mut me, now.me.clone(), &now.room, &shared, false);
-        keep(&mut fake, now.fake.clone(), &now.room, &shared, true);
+        keep(&mut me, now.me.clone(), &now.room, &shared, false, now.web);
+        let alone = !shared.real.load(Ordering::Relaxed);
+        keep(&mut fake, now.fake.clone().filter(|_| alone), &now.room, &shared, true, false);
         tokio::time::sleep(Duration::from_secs(1)).await;
     }
 }
 
-/// A node under way: its name, its room and its task.
-type Running = (String, Option<PrivateRoom>, tokio::task::JoinHandle<()>);
+/// A node under way: its name, its room, its task, when it began and whether it looks over HTTPS too.
+type Running = (String, Option<PrivateRoom>, tokio::task::JoinHandle<()>, Instant, bool);
+
+/// A node that ended by itself (no internet as it joined, the room's network lost) is started again this long after it
+/// began: it stayed out until the game's session changed.
+const AGAIN_AFTER: Duration = Duration::from_secs(15);
 
 fn keep(
     slot: &mut Option<Running>,
@@ -284,12 +400,20 @@ fn keep(
     room: &Option<PrivateRoom>,
     shared: &Arc<Shared>,
     fake: bool,
+    web: bool,
 ) {
-    if slot.as_ref().map(|(n, _, _)| n) == name.as_ref() && slot.as_ref().is_none_or(|(_, r, _)| r == room) {
+    let ended = slot.as_ref().is_some_and(|(_, _, task, began, _)| task.is_finished() && began.elapsed() > AGAIN_AFTER);
+    if !ended
+        && slot.as_ref().map(|(n, ..)| n) == name.as_ref()
+        && slot.as_ref().is_none_or(|(_, r, .., w)| r == room && *w == web)
+    {
         return;
     }
-    if let Some((old, _, task)) = slot.take() {
+    if let Some((old, _, task, ..)) = slot.take() {
         task.abort();
+        if !fake {
+            STATUS.lock().unwrap_or_else(|e| e.into_inner()).elsewhere.clear();
+        }
         crate::log!("multijogador: {} saiu da sala", label(&old, fake));
     }
     if let Some(name) = name {
@@ -297,11 +421,11 @@ fn keep(
         // player) starts meanwhile.
         let (who, shared, private) = (name.clone(), shared.clone(), room.clone());
         let task = tokio::spawn(async move {
-            if let Err(e) = node(who.clone(), shared, fake, private).await {
+            if let Err(e) = node(who.clone(), shared, fake, private, web).await {
                 crate::log!("multijogador: {} não entrou na sala ({e:#})", label(&who, fake));
             }
         });
-        *slot = Some((name, room.clone(), task));
+        *slot = Some((name, room.clone(), task, Instant::now(), web));
     }
 }
 
@@ -320,7 +444,11 @@ struct Room {
     endpoint: iroh::Endpoint,
     /// The nodes heard to be of the same session, by name.
     allowed: Mutex<HashMap<EndpointId, String>>,
+    /// Those of them that are this Launcher's fake player.
+    fakes: Mutex<HashSet<EndpointId>>,
     links: Mutex<HashMap<EndpointId, Connection>>,
+    /// Found only over HTTPS so far: their character comes and goes, not the voice (a test, `web_find`).
+    by_web: Mutex<HashSet<EndpointId>>,
     dialing: Mutex<HashSet<EndpointId>>,
     /// Where each linked player last said they were.
     places: Mutex<HashMap<EndpointId, [f64; 3]>>,
@@ -330,11 +458,16 @@ struct Room {
     echo: Mutex<Echo>,
     /// When each linked player's voice was last heard.
     spoke: Mutex<HashMap<EndpointId, Instant>>,
+    /// Who has the PX radio's channel.
+    air: Mutex<Air>,
+    /// Who was last heard on the PX radio, when and on which channel.
+    on_radio: Mutex<HashMap<EndpointId, (Instant, u8)>>,
     /// Each linked player on foot, as they last said (`A`), and when.
     bodies: Mutex<HashMap<EndpointId, (Body, Instant)>>,
 }
 
-/// A player on foot as they say it: their feet, their body's heading (radians, the game's way) and their person.
+/// A player on foot as they say it: their feet, their body's heading (radians, the game's way) and their person (what
+/// they wear: `westplay_shared::person_word`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Body {
     feet: [f64; 3],
@@ -343,17 +476,19 @@ struct Body {
 }
 
 impl Body {
-    /// As a datagram: `A`, 1 on foot (0: in the cab, nothing after), the person, the feet (3 f64), the heading.
+    /// As a datagram: `A`, 1 on foot (0: in the cab, nothing after), the person, the feet (3 f64), the heading, what
+    /// they wear (3 bytes: an older version leaves them out, and doesn't read them).
     fn datagram(body: Option<Body>) -> Vec<u8> {
-        let mut datagram = Vec::with_capacity(31);
+        let mut datagram = Vec::with_capacity(34);
         datagram.push(b'A');
         datagram.push(u8::from(body.is_some()));
         if let Some(body) = body {
-            datagram.push(body.person.min(255) as u8);
+            datagram.push(body.person as u8);
             for v in body.feet {
                 datagram.extend_from_slice(&v.to_le_bytes());
             }
             datagram.extend_from_slice(&body.yaw.to_le_bytes());
+            datagram.extend_from_slice(&body.person.to_le_bytes()[1..]);
         }
         datagram
     }
@@ -366,8 +501,12 @@ impl Body {
                 let f = |i: usize| f64::from_le_bytes(rest[i * 8..i * 8 + 8].try_into().unwrap_or_default());
                 let feet = [f(0), f(1), f(2)];
                 let yaw = f32::from_le_bytes(rest[24..28].try_into().unwrap_or_default());
-                (feet.iter().all(|v| v.is_finite()) && yaw.is_finite())
-                    .then_some(Some(Body { feet, yaw, person: u32::from(*person) }))
+                let outfit = rest.get(28..31).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], 0]));
+                (feet.iter().all(|v| v.is_finite()) && yaw.is_finite()).then_some(Some(Body {
+                    feet,
+                    yaw,
+                    person: u32::from(*person) | outfit << 8,
+                }))
             }
             _ => None,
         }
@@ -383,13 +522,134 @@ const FAKE_EYES: f64 = 1.6;
 /// stop, sent back from where the fake player is.
 #[derive(Default)]
 struct Echo {
-    heard: Vec<Vec<u8>>,
+    heard: Vec<Heard>,
     last_heard: Option<Instant>,
-    playing: std::collections::VecDeque<Vec<u8>>,
+    playing: std::collections::VecDeque<Heard>,
+}
+
+/// A piece of a player's voice as it goes between them.
+#[derive(Clone, Debug, PartialEq)]
+enum Heard {
+    /// Nearby: `O`, a frame number, the Opus frame.
+    Near(Vec<u8>),
+    /// Over the PX radio: `R`, a frame number, the channel, the mode, the Opus frame.
+    Radio { channel: u8, mode: u8, frame: Vec<u8> },
+    /// The radio's talk key let go: `r`, the number after the last frame's, the channel, the beep.
+    End { channel: u8, beep: u8 },
+}
+
+impl Heard {
+    fn datagram(&self, n: u32) -> Vec<u8> {
+        let (head, mid, frame): (u8, &[u8], &[u8]) = match self {
+            Heard::Near(frame) => (b'O', &[], frame),
+            Heard::Radio { channel, mode, frame } => (b'R', &[*channel, *mode], frame),
+            Heard::End { channel, beep } => (b'r', &[*channel, *beep], &[]),
+        };
+        let mut datagram = Vec::with_capacity(5 + mid.len() + frame.len());
+        datagram.push(head);
+        datagram.extend_from_slice(&n.to_le_bytes());
+        datagram.extend_from_slice(mid);
+        datagram.extend_from_slice(frame);
+        datagram
+    }
+
+    fn read(datagram: &[u8]) -> Option<(u32, Heard)> {
+        let (head, rest) = datagram.split_first()?;
+        let (n, rest) = rest.split_first_chunk::<4>()?;
+        let heard = match (head, rest) {
+            (b'O', [_, ..]) => Heard::Near(rest.to_vec()),
+            (b'R', [channel, mode, frame @ ..]) if !frame.is_empty() => {
+                Heard::Radio { channel: *channel, mode: *mode, frame: frame.to_vec() }
+            }
+            (b'r', [channel, beep, ..]) => Heard::End { channel: *channel, beep: *beep },
+            _ => return None,
+        };
+        Some((u32::from_le_bytes(*n), heard))
+    }
+}
+
+/// Who's speaking on a channel of the PX radio: one at a time (owner 2026-12-22), the first to come. Everyone keeps it
+/// for themselves, by the voices that reach them.
+#[derive(Default)]
+struct Air {
+    /// Each speaker, their channel, and when their last frame came.
+    speakers: HashMap<u8, (EndpointId, Instant)>,
+}
+
+impl Air {
+    /// A frame of `id`'s on `channel`: whether it's theirs to speak. `mine`: the player's own key, if they're speaking
+    /// there too (both pressed at once, before hearing each other): the lower key goes on, the other stops.
+    fn take(&mut self, id: EndpointId, channel: u8, mine: Option<EndpointId>) -> bool {
+        if mine.is_some_and(|me| me.as_bytes() < id.as_bytes()) {
+            return false;
+        }
+        if self.speaker(channel).is_some_and(|other| other != id) {
+            return false;
+        }
+        self.speakers.insert(channel, (id, Instant::now()));
+        true
+    }
+
+    fn end(&mut self, id: EndpointId, channel: u8) {
+        if self.speakers.get(&channel).is_some_and(|(speaker, _)| *speaker == id) {
+            self.speakers.remove(&channel);
+        }
+    }
+
+    /// Who's speaking there now (gone quiet without an end: let go).
+    fn speaker(&self, channel: u8) -> Option<EndpointId> {
+        self.speakers.get(&channel).filter(|(_, when)| when.elapsed() < TALKING_FOR).map(|(id, _)| *id)
+    }
+}
+
+/// A player's number for the mixer on the PX radio (apart from their voice nearby).
+fn radio_key(id: &EndpointId) -> u64 {
+    key(id) ^ 0x5058_5241_4449_4f21
 }
 
 /// The most of the player's voice the fake player keeps to say back (10 s).
 const ECHO_MOST: usize = 500;
+impl Echo {
+    /// A piece of the player's voice kept; over the radio, only what comes on the fake player's channel.
+    fn keep(&mut self, heard: Heard) {
+        if let Heard::Radio { channel, .. } | Heard::End { channel, .. } = heard
+            && channel != FAKE_CHANNEL
+        {
+            return;
+        }
+        // The end is said more than once; one with nothing before it is a repeat too.
+        let end = matches!(heard, Heard::End { .. });
+        if end && matches!(self.heard.last(), None | Some(Heard::End { .. })) || !end && self.heard.len() >= ECHO_MOST {
+            return;
+        }
+        self.heard.push(heard);
+        self.last_heard = Some(Instant::now());
+    }
+}
+
+/// The microphone let go of the radio's key, and the radio off, once the node ends.
+struct RadioQuiet(Arc<Shared>);
+
+impl Drop for RadioQuiet {
+    fn drop(&mut self) {
+        self.0.talk.radio.store(false, Ordering::Relaxed);
+        self.0.on_air.store(false, Ordering::Relaxed);
+        if let Ok(mut radio) = self.0.radio.lock() {
+            *radio = Radio::default();
+        }
+    }
+}
+
+/// Whether the next frame goes over the radio: from its key pressed, on the channel it had then, to a few frames after
+/// it's let go (what's left; 0: the last).
+fn next_on_air(on_air: Option<(u8, u8, u32)>, radio: Radio) -> Option<(u8, u8, u32)> {
+    match on_air {
+        Some((channel, mode, _)) if radio.talking => Some((channel, mode, RADIO_TAIL)),
+        Some((channel, mode, left)) => Some((channel, mode, left.saturating_sub(1))),
+        None => radio.talking.then_some((radio.channel, radio.mode, RADIO_TAIL)),
+    }
+}
+
 /// The player is done speaking after this much quiet, and the fake player says it back.
 const ECHO_AFTER: Duration = Duration::from_millis(700);
 
@@ -405,16 +665,27 @@ impl Room {
     /// A linked player, until the link drops.
     async fn serve(self: Arc<Self>, connection: Connection) {
         let id = connection.remote_id();
-        if let Ok(mut links) = self.links.lock() {
-            links.insert(id, connection.clone());
+        // The newest link stands: one that dropped on their side only may still look alive here.
+        let old = self.links.lock().ok().and_then(|mut links| links.insert(id, connection.clone()));
+        if let Some(old) = old {
+            old.close(0u32.into(), b"linked again");
         }
         LINKED.fetch_add(1, Ordering::Relaxed);
         crate::log!("multijogador: {} ligado direto com \"{}\"", self.label(), self.name_of(&id));
         while let Ok(datagram) = connection.read_datagram().await {
             self.take(&id, &datagram);
         }
-        if let Ok(mut links) = self.links.lock() {
-            links.remove(&id);
+        // Linked again meanwhile: the new link, and all that's known by it, stays (taken off here, they went on sending
+        // and this side no longer did: heard one way only).
+        let stands = self.links.lock().is_ok_and(|mut links| {
+            let ours = links.get(&id).is_some_and(|now| now.stable_id() == connection.stable_id());
+            if ours {
+                links.remove(&id);
+            }
+            !ours && links.contains_key(&id)
+        });
+        if stands {
+            return;
         }
         if let Ok(mut places) = self.places.lock() {
             places.remove(&id);
@@ -424,12 +695,13 @@ impl Room {
         }
         if let Some(mixer) = self.shared.mixer.get() {
             mixer.forget(key(&id));
+            mixer.forget(radio_key(&id));
         }
         crate::log!("multijogador: {} perdeu a ligação com \"{}\"", self.label(), self.name_of(&id));
     }
 
-    /// A datagram from a linked player: where they are (`P`, then x, y, z as f64) or their sound (`V`, then a
-    /// frame number and the µ-law samples).
+    /// A datagram from a linked player: where they are (`P`, then x, y, z as f64) or their sound (`O`, then a
+    /// frame number and the Opus frame).
     fn take(&self, id: &EndpointId, datagram: &[u8]) {
         match datagram.first() {
             Some(b'P') if datagram.len() >= 25 => {
@@ -443,10 +715,16 @@ impl Room {
                     && let Ok(mut places) = self.places.lock()
                 {
                     places.insert(*id, place);
+                    #[cfg(test)]
+                    self.shared.linked_places.fetch_add(1, Ordering::Relaxed);
                     PLACES_HEARD.fetch_add(1, Ordering::Relaxed);
                 }
             }
             Some(b'A') => {
+                #[cfg(test)]
+                if let (Some(body), Ok(mut last)) = (Body::read(datagram), self.shared.linked_body.lock()) {
+                    *last = (last.0 + 1, body);
+                }
                 if let Some(body) = Body::read(datagram)
                     && let Ok(mut bodies) = self.bodies.lock()
                 {
@@ -460,23 +738,78 @@ impl Room {
                     }
                 }
             }
-            Some(b'V') if datagram.len() > 5 && self.fake => {
-                if let Ok(mut echo) = self.echo.lock()
-                    && echo.heard.len() < ECHO_MOST
-                {
-                    echo.heard.push(datagram[5..].to_vec());
-                    echo.last_heard = Some(Instant::now());
-                }
-            }
-            Some(b'V') if datagram.len() > 5 => {
-                if let Ok(mut spoke) = self.spoke.lock() {
-                    spoke.insert(*id, Instant::now());
-                }
-                if let Some(mixer) = self.shared.mixer.get() {
-                    mixer.push(key(id), &datagram[5..]);
+            Some(b'O' | b'R' | b'r') if !self.only_web(id) => {
+                if let Some((n, heard)) = Heard::read(datagram) {
+                    self.take_voice(id, n, heard);
                 }
             }
             _ => {}
+        }
+    }
+
+    fn take_voice(&self, id: &EndpointId, n: u32, heard: Heard) {
+        if self.fake {
+            if let Ok(mut echo) = self.echo.lock() {
+                echo.keep(heard);
+            }
+            return;
+        }
+        let mixer = self.shared.mixer.get();
+        let radio = self.shared.radio();
+        // Whether it's this player's turn on the channel.
+        let turn = match &heard {
+            Heard::Radio { channel, .. } => {
+                let mine = (radio.talking && radio.channel == *channel).then_some(self.me);
+                self.air.lock().is_ok_and(|mut air| air.take(*id, *channel, mine))
+            }
+            Heard::End { channel, .. } => {
+                if let Ok(mut air) = self.air.lock() {
+                    air.end(*id, *channel);
+                }
+                true
+            }
+            Heard::Near(_) => true,
+        };
+        match heard {
+            Heard::Near(frame) => {
+                if let Ok(mut spoke) = self.spoke.lock() {
+                    spoke.insert(*id, Instant::now());
+                }
+                if let Some(mixer) = mixer {
+                    mixer.push(key(id), n, &frame);
+                }
+            }
+            // Another channel, the radio off, sending, or someone else speaking there: nothing's heard.
+            Heard::Radio { channel, mode, frame } if turn && radio.hears(channel) => {
+                if let Ok(mut on_radio) = self.on_radio.lock() {
+                    on_radio.insert(*id, (Instant::now(), channel));
+                }
+                let here = self.shared.here.lock().ok().and_then(|h| *h);
+                let there = self.places.lock().ok().and_then(|p| p.get(id).copied());
+                let metres = here.zip(there).map_or(0.0, |(here, there)| {
+                    here.pos.iter().zip(there).map(|(a, b)| (a - b).powi(2)).sum::<f64>().sqrt()
+                });
+                if let Some(mixer) = mixer {
+                    mixer.push_radio(
+                        radio_key(id),
+                        n,
+                        &frame,
+                        hiss_of(mode) * hiss_amount(radio.hiss) * farther(metres),
+                    );
+                    mixer.place(radio_key(id), radio_gain(radio, channel), 0.0);
+                }
+                if let Some(link) = Link::get().filter(|_| self.shared.sound) {
+                    link.note_heard();
+                }
+            }
+            Heard::Radio { .. } => {}
+            Heard::End { channel, beep } => {
+                if radio.hears(channel)
+                    && let Some(mixer) = mixer
+                {
+                    mixer.end_radio(radio_key(id), n, beep);
+                }
+            }
         }
     }
 
@@ -486,8 +819,28 @@ impl Room {
             return;
         }
         let links: Vec<EndpointId> = self.links.lock().map(|l| l.keys().copied().collect()).unwrap_or_default();
-        let mut people: Vec<String> = links.iter().map(|id| self.name_of(id)).collect();
-        people.sort();
+        let fakes = self.fakes.lock().map(|f| f.clone()).unwrap_or_default();
+        self.shared.real.store(links.iter().any(|id| !fakes.contains(id)), Ordering::Relaxed);
+        let here = self.shared.here.lock().ok().and_then(|h| *h).map(|h| h.pos);
+        let places = self.places.lock().map(|p| p.clone()).unwrap_or_default();
+        let on_foot: HashSet<EndpointId> = self
+            .bodies
+            .lock()
+            .map(|b| b.iter().filter(|(_, (_, when))| when.elapsed() < BODY_FOR).map(|(id, _)| *id).collect())
+            .unwrap_or_default();
+        let mut people: Vec<RoomPlayer> = links
+            .iter()
+            .map(|id| RoomPlayer {
+                name: self.name_of(id),
+                metres: here.zip(places.get(id)).map(|(a, b)| metres_between(a, *b)),
+                on_foot: on_foot.contains(id),
+            })
+            .collect();
+        people.sort_by(|a, b| a.name.cmp(&b.name));
+        #[cfg(test)]
+        {
+            *self.shared.linked_people.lock().unwrap() = people.iter().map(|p| p.name.clone()).collect();
+        }
         let mut status = STATUS.lock().unwrap_or_else(|e| e.into_inner());
         status.inside = Some(Instant::now());
         status.people = people;
@@ -507,13 +860,26 @@ impl Room {
             }
             Err(_) => false,
         };
+        if self.private && !self.fake {
+            note_elsewhere(&mut STATUS.lock().unwrap_or_else(|e| e.into_inner()).elsewhere, name, !same);
+        }
         if !self.fake && told.get(name) != Some(&same) {
             told.insert(name.to_owned(), same);
             if same {
                 FOUND.fetch_add(1, Ordering::Relaxed);
-                crate::log!("multijogador: achou \"{name}\"{}", if self.private { " na sala privada" } else { ", que está na mesma sessão" });
+                crate::log!(
+                    "multijogador: achou \"{name}\"{}",
+                    if self.private { " na sala privada" } else { ", que está na mesma sessão" }
+                );
             } else {
-                crate::log!("multijogador: achou \"{name}\", que não está na lista desta sessão: ignorado");
+                crate::log!(
+                    "multijogador: achou \"{name}\", que {}: ignorado",
+                    if self.private {
+                        "tem o código da sala, mas está em outro servidor"
+                    } else {
+                        "não está na lista desta sessão"
+                    }
+                );
             }
         }
         if !same {
@@ -528,6 +894,7 @@ impl Room {
         if let Ok(mut allowed) = self.allowed.lock() {
             allowed.insert(id, name.to_owned());
         }
+        self.gone_before(id, name);
         let linked = self.links.lock().is_ok_and(|l| l.contains_key(&id));
         if linked || self.me.as_bytes() > id.as_bytes() {
             return;
@@ -553,11 +920,49 @@ impl Room {
         }
     }
 
-    /// Sends a datagram to every linked player.
+    /// Someone back with a new key (their game or Launcher started again): the link with their old one closed at once,
+    /// not half a minute later, seen and listed twice meanwhile.
+    fn gone_before(&self, id: EndpointId, name: &str) {
+        let fakes = self.fakes.lock().map(|f| f.clone()).unwrap_or_default();
+        if fakes.contains(&id) {
+            return;
+        }
+        let Ok(mut allowed) = self.allowed.lock() else { return };
+        let old: Vec<EndpointId> =
+            allowed.iter().filter(|(o, n)| **o != id && *n == name && !fakes.contains(*o)).map(|(o, _)| *o).collect();
+        for old in old {
+            allowed.remove(&old);
+            if let Some(link) = self.links.lock().ok().and_then(|l| l.get(&old).cloned()) {
+                link.close(0u32.into(), b"back with a new key");
+            }
+        }
+    }
+
+    /// Whether a player called `name` is linked.
+    fn linked_by_name(&self, name: &str) -> bool {
+        let ids: Vec<EndpointId> = self
+            .allowed
+            .lock()
+            .map(|a| a.iter().filter(|(_, n)| *n == name).map(|(id, _)| *id).collect())
+            .unwrap_or_default();
+        self.links.lock().is_ok_and(|l| ids.iter().any(|id| l.contains_key(id)))
+    }
+
+    /// Whether a player was found only over HTTPS so far.
+    fn only_web(&self, id: &EndpointId) -> bool {
+        self.by_web.lock().is_ok_and(|w| w.contains(id))
+    }
+
+    /// Sends a datagram to every linked player (the voice, not to those found only over HTTPS).
     fn send(&self, datagram: Vec<u8>) {
+        let voice = !matches!(datagram.first(), Some(b'P' | b'A'));
         let datagram = bytes::Bytes::from(datagram);
-        let links: Vec<Connection> = self.links.lock().map(|l| l.values().cloned().collect()).unwrap_or_default();
-        for link in links {
+        let links: Vec<(EndpointId, Connection)> =
+            self.links.lock().map(|l| l.iter().map(|(id, link)| (*id, link.clone())).collect()).unwrap_or_default();
+        for (id, link) in links {
+            if voice && self.only_web(&id) {
+                continue;
+            }
             let _ = link.send_datagram(datagram.clone());
         }
     }
@@ -570,7 +975,7 @@ impl Room {
             self.links.lock().map(|l| l.iter().map(|(id, link)| (*id, link.clone())).collect()).unwrap_or_default();
         let datagram = bytes::Bytes::from(datagram);
         for (id, link) in links {
-            if places.get(&id).is_none_or(|at| hears(here.pos, *at)) {
+            if !self.only_web(&id) && places.get(&id).is_none_or(|at| hears(here.pos, *at)) {
                 let _ = link.send_datagram(datagram.clone());
             }
         }
@@ -602,7 +1007,10 @@ impl Room {
         let feet = [center[0] + FAKE_RADIUS * cos, center[1], center[2] + FAKE_RADIUS * sin];
         // Facing the way it walks (the angle growing: along (-sin, cos)), the game's way (`atan2(-dx, -dz)`).
         let yaw = (sin.atan2(-cos) as f32).rem_euclid(std::f32::consts::TAU);
-        Some(([feet[0], feet[1] + FAKE_EYES, feet[2]], Some(Body { feet, yaw, person: westplay_shared::AVATAR_FINDS_GROUND })))
+        Some((
+            [feet[0], feet[1] + FAKE_EYES, feet[2]],
+            Some(Body { feet, yaw, person: westplay_shared::AVATAR_FINDS_GROUND }),
+        ))
     }
 
     /// The linked players as heard now: the nearest ([`Net::nearest`]) as loud as they are near, the rest silent; a line
@@ -622,6 +1030,12 @@ impl Room {
         let spoke: HashMap<EndpointId, Instant> = self.spoke.lock().map(|s| s.clone()).unwrap_or_default();
         let places: Vec<(EndpointId, [f64; 3])> =
             self.places.lock().map(|p| p.iter().map(|(id, at)| (*id, *at)).collect()).unwrap_or_default();
+        let radio = self.shared.radio();
+        let on_radio = self.on_radio.lock().map(|r| r.clone()).unwrap_or_default();
+        for (id, (_, channel)) in &on_radio {
+            mixer.place(radio_key(id), radio_gain(radio, *channel), 0.0);
+        }
+        let speaks_on_radio = |id: &EndpointId| on_radio.get(id).is_some_and(|(when, _)| when.elapsed() < TALKING_FOR);
         let mut near: Vec<(f64, EndpointId, [f64; 3])> = places
             .into_iter()
             .map(|(id, at)| {
@@ -634,18 +1048,16 @@ impl Room {
         for (rank, (distance, id, at)) in near.iter().enumerate() {
             let gain = if rank < nearest { voice::gain_at(*distance) } else { 0.0 };
             mixer.place(key(id), gain, voice::pan_of(here.pos, *at, here.heading));
-            if rank < nearest && gain > 0.0 {
-                let talking = spoke.get(id).is_some_and(|when| when.elapsed() < TALKING_FOR);
+            let over_radio = speaks_on_radio(id);
+            if (rank < nearest && gain > 0.0 || over_radio) && (talkers.count as usize) < westplay_shared::MOST_TALKERS
+            {
+                let talking = over_radio || spoke.get(id).is_some_and(|when| when.elapsed() < TALKING_FOR);
                 talkers.talkers[talkers.count as usize] =
                     westplay_shared::Talker::new(&self.name_of(id), talking, *distance as f32);
                 talkers.count += 1;
             }
             if log {
-                crate::log!(
-                    "multijogador: \"{}\" a {distance:.0} m (volume {:.0}%)",
-                    self.name_of(id),
-                    gain * 100.0
-                );
+                crate::log!("multijogador: \"{}\" a {distance:.0} m (volume {:.0}%)", self.name_of(id), gain * 100.0);
             }
         }
         self.tell(talkers);
@@ -653,7 +1065,9 @@ impl Room {
         let bodies: Vec<(EndpointId, Body)> = self
             .bodies
             .lock()
-            .map(|b| b.iter().filter(|(_, (_, when))| when.elapsed() < BODY_FOR).map(|(id, (b, _))| (*id, *b)).collect())
+            .map(|b| {
+                b.iter().filter(|(_, (_, when))| when.elapsed() < BODY_FOR).map(|(id, (b, _))| (*id, *b)).collect()
+            })
             .unwrap_or_default();
         let mut on_foot: Vec<(f64, EndpointId, Body)> = bodies
             .into_iter()
@@ -695,7 +1109,16 @@ impl Room {
     }
 }
 
+/// How loud the PX radio plays what comes on `channel`: its own volume, nothing off it.
+fn radio_gain(radio: Radio, channel: u8) -> f32 {
+    if radio.hears(channel) { f32::from(radio.volume.min(10)) / 10.0 * RADIO_LOUD } else { 0.0 }
+}
+
 /// Whether someone at `there` may hear the player at `here` ([`VOICE_WITHIN`]).
+fn metres_between(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a.iter().zip(b).map(|(a, b)| (a - b).powi(2)).sum::<f64>().sqrt()
+}
+
 fn hears(here: [f64; 3], there: [f64; 3]) -> bool {
     here.iter().zip(there).map(|(a, b)| (a - b).powi(2)).sum::<f64>() <= VOICE_WITHIN * VOICE_WITHIN
 }
@@ -751,6 +1174,7 @@ impl Drop for Leave {
         }
         // No one speaking any more, no one on foot (the player's node: the fake one never tells).
         if !self.0.fake {
+            self.0.shared.real.store(false, Ordering::Relaxed);
             self.0.shared.talking.store(false, Ordering::Relaxed);
             self.0.tell(westplay_shared::Talkers::default());
             if let Ok(mut avatars) = self.0.shared.avatars.lock() {
@@ -761,14 +1185,25 @@ impl Drop for Leave {
 }
 
 /// One player in the room, until stopped.
-async fn node(name: String, shared: Arc<Shared>, fake: bool, private: Option<PrivateRoom>) -> anyhow::Result<()> {
+async fn node(
+    name: String,
+    shared: Arc<Shared>,
+    fake: bool,
+    private: Option<PrivateRoom>,
+    web: bool,
+) -> anyhow::Result<()> {
     let started = Instant::now();
     let is_private = private.is_some();
     // Off the network's threads: the many turns of the hash.
     let (topic, secret) = tokio::task::spawn_blocking(move || room_keys(private.as_ref())).await?;
     let secret_key = iroh::SecretKey::generate();
     let signing_key = ed25519_dalek::SigningKey::from_bytes(&secret_key.to_bytes());
-    let endpoint = iroh::Endpoint::builder(iroh::endpoint::presets::N0).secret_key(secret_key).bind().await?;
+    let mut endpoint = iroh::Endpoint::builder(iroh::endpoint::presets::N0).secret_key(secret_key);
+    // A test of a network that blocks UDP: the relays alone, over HTTPS.
+    if cfg!(test) && std::env::var_os("MAXDEV_SEM_UDP").is_some() {
+        endpoint = endpoint.clear_ip_transports();
+    }
+    let endpoint = endpoint.bind().await?;
     if !fake && shared.sound {
         let _ = shared.mixer.get_or_init(Mixer::start);
     }
@@ -780,12 +1215,16 @@ async fn node(name: String, shared: Arc<Shared>, fake: bool, private: Option<Pri
         shared,
         endpoint: endpoint.clone(),
         allowed: Mutex::new(HashMap::new()),
+        fakes: Mutex::new(HashSet::new()),
         links: Mutex::new(HashMap::new()),
+        by_web: Mutex::new(HashSet::new()),
         dialing: Mutex::new(HashSet::new()),
         places: Mutex::new(HashMap::new()),
         tasks: Mutex::new(Vec::new()),
         echo: Mutex::new(Echo::default()),
         spoke: Mutex::new(HashMap::new()),
+        air: Mutex::new(Air::default()),
+        on_radio: Mutex::new(HashMap::new()),
         bodies: Mutex::new(HashMap::new()),
     });
     let _leave = Leave(room.clone());
@@ -794,47 +1233,120 @@ async fn node(name: String, shared: Arc<Shared>, fake: bool, private: Option<Pri
         .accept(iroh_gossip::ALPN, gossip.clone())
         .accept(ALPN, Door(room.clone()))
         .spawn();
-    let publisher =
-        RecordPublisher::new(TopicId::new(topic), signing_key, None, secret, Config::default());
-    crate::log!("multijogador: {} procurando a sala{}", room.label(), if is_private { " privada" } else { "" });
-    let (sender, mut receiver) = gossip.subscribe_and_join_with_auto_discovery(publisher).await?.split().await?;
-    crate::log!("multijogador: {} entrou na sala em {:.0} s", room.label(), started.elapsed().as_secs_f32());
-
-    let hello = async {
-        let line = |n: u64| {
-            let mut line = serde_json::json!({ "v": 1, "hello": name, "id": room.me.to_string(), "n": n });
-            if is_private && !fake {
-                // Who's in the session, as hashes: the others tell by it whether they're in the same one.
-                let session = room.shared.wanted.lock().map(|w| w.session.clone()).unwrap_or_default();
-                line["s"] = session_hashes(&session, &name).into();
-            }
-            line.to_string()
-        };
-        for n in 0u64.. {
-            if sender.broadcast(line(n).into_bytes()).await.is_err() {
-                break;
-            }
-            tokio::time::sleep(HELLO_EVERY).await;
+    let notes = if web { Some(crate::web_find::Notes::new(&endpoint, secret.clone())?) } else { None };
+    let publisher = RecordPublisher::new(TopicId::new(topic), signing_key, None, secret, Config::default());
+    // Told once in the room: the rest begins then (at once with the search over HTTPS, which needs no room).
+    let (inside, mut is_inside) = tokio::sync::watch::channel(web);
+    // The room, over the DHT.
+    let search = async {
+        // A test of the HTTPS way alone.
+        if cfg!(test) && std::env::var_os("MAXDEV_SEM_BUSCA").is_some() {
+            return std::future::pending().await;
         }
-    };
-    let listen = async {
-        // What was last told about each name heard, so the log says it once.
-        let mut told: HashMap<String, bool> = HashMap::new();
-        while let Ok(event) = receiver.next().await {
-            let Event::Received(msg) = event else { continue };
-            let Ok(said) = serde_json::from_slice::<serde_json::Value>(&msg.content) else { continue };
-            let (Some(heard), Some(id)) = (
-                said.get("hello").and_then(|v| v.as_str()),
-                said.get("id").and_then(|v| v.as_str()).and_then(|v| v.parse::<EndpointId>().ok()),
-            ) else {
-                continue;
+        crate::clock::ready().await;
+        crate::log!("multijogador: {} procurando a sala{}", room.label(), if is_private { " privada" } else { "" });
+        let (sender, mut receiver) = gossip.subscribe_and_join_with_auto_discovery(publisher).await?.split().await?;
+        crate::log!("multijogador: {} entrou na sala em {:.0} s", room.label(), started.elapsed().as_secs_f32());
+        let _ = inside.send(true);
+
+        let hello = async {
+            let line = |n: u64| {
+                let mut line = serde_json::json!({ "v": 1, "hello": name, "id": room.me.to_string(), "n": n });
+                if fake {
+                    line["fake"] = true.into();
+                }
+                if is_private && !fake {
+                    // Who's in the session, as hashes: the others tell by it whether they're in the same one.
+                    let session = room.shared.wanted.lock().map(|w| w.session.clone()).unwrap_or_default();
+                    line["s"] = session_hashes(&session, &name).into();
+                }
+                line.to_string()
             };
-            let theirs: Vec<u32> = said
-                .get("s")
-                .and_then(|v| v.as_array())
-                .map(|list| list.iter().take(SESSION_HASHES).filter_map(|v| u32::try_from(v.as_u64()?).ok()).collect())
-                .unwrap_or_default();
-            room.heard(id, heard, &theirs, &mut told);
+            for n in 0u64.. {
+                if sender.broadcast(line(n).into_bytes()).await.is_err() {
+                    break;
+                }
+                tokio::time::sleep(HELLO_EVERY).await;
+            }
+        };
+        let listen = async {
+            // What was last told about each name heard, so the log says it once.
+            let mut told: HashMap<String, bool> = HashMap::new();
+            while let Ok(event) = receiver.next().await {
+                let Event::Received(msg) = event else { continue };
+                let Ok(said) = serde_json::from_slice::<serde_json::Value>(&msg.content) else { continue };
+                let (Some(heard), Some(id)) = (
+                    said.get("hello").and_then(|v| v.as_str()),
+                    said.get("id").and_then(|v| v.as_str()).and_then(|v| v.parse::<EndpointId>().ok()),
+                ) else {
+                    continue;
+                };
+                // A fake player is only for the Launcher it's in, never for the others in the room.
+                if said.get("fake").and_then(serde_json::Value::as_bool) == Some(true) {
+                    let ours = room.shared.wanted.lock().is_ok_and(|w| w.fake.as_deref() == Some(heard));
+                    if room.fake || !ours {
+                        continue;
+                    }
+                    if let Ok(mut fakes) = room.fakes.lock() {
+                        fakes.insert(id);
+                    }
+                }
+                let theirs: Vec<u32> = said
+                    .get("s")
+                    .and_then(|v| v.as_array())
+                    .map(|list| {
+                        list.iter().take(SESSION_HASHES).filter_map(|v| u32::try_from(v.as_u64()?).ok()).collect()
+                    })
+                    .unwrap_or_default();
+                if let Ok(mut by_web) = room.by_web.lock() {
+                    by_web.remove(&id);
+                }
+                room.heard(id, heard, &theirs, &mut told);
+            }
+        };
+        tokio::select! {
+            _ = hello => {}
+            _ = listen => {}
+        }
+        anyhow::Ok(())
+    };
+    // The others of the session, over HTTPS: this node's note left now and then, theirs read until they're linked.
+    let over_https = async {
+        let Some(notes) = &notes else { return std::future::pending::<()>().await };
+        let mut told: HashMap<String, bool> = HashMap::new();
+        let (mut left, mut said): (Option<Instant>, Option<bool>) = (None, None);
+        loop {
+            if left.is_none_or(|at| at.elapsed() > NOTE_EVERY) {
+                let done = notes.leave(&name, room.me).await;
+                if said != Some(done.is_ok()) {
+                    said = Some(done.is_ok());
+                    match &done {
+                        Ok(()) => crate::log!("multijogador: por site, endereço publicado"),
+                        Err(e) => crate::log!("multijogador: por site, não publicou o endereço ({e:#})"),
+                    }
+                }
+                left = done.is_ok().then(Instant::now);
+            }
+            let session = room.shared.wanted.lock().map(|w| w.session.clone()).unwrap_or_default();
+            for other in session.iter().filter(|other| **other != name) {
+                if room.linked_by_name(other) {
+                    continue;
+                }
+                let Ok(id) = notes.read(other).await else { continue };
+                if room.linked_by_name(other) {
+                    continue;
+                }
+                if !told.contains_key(other) {
+                    crate::log!("multijogador: por site, achou o endereço de \"{other}\"");
+                }
+                if !room.allowed.lock().is_ok_and(|a| a.contains_key(&id))
+                    && let Ok(mut by_web) = room.by_web.lock()
+                {
+                    by_web.insert(id);
+                }
+                room.heard(id, other, &[], &mut told);
+            }
+            tokio::time::sleep(NOTES_READ_EVERY).await;
         }
     };
     let places = async {
@@ -866,21 +1378,62 @@ async fn node(name: String, shared: Arc<Shared>, fake: bool, private: Option<Pri
             return std::future::pending::<()>().await;
         }
         let (out, mut said) = tokio::sync::mpsc::unbounded_channel();
-        let _mic = Mic::open(out, room.shared.talk_key.clone());
+        let _mic = Mic::open(out, room.shared.talk.clone());
+        let Some(mut encoder) = voice::Encoder::new() else {
+            crate::log!("multijogador: a voz não abriu (codec)");
+            return std::future::pending::<()>().await;
+        };
         let (mut n, mut frames): (u32, u32) = (0, 0);
+        // On the PX radio: the channel and mode it began on, and the frames left once its key's let go.
+        let mut on_air: Option<(u8, u8, u32)> = None;
+        let beep = || room.shared.radio.lock().map_or(0, |r| r.beep);
+        let end = |n: u32, channel: u8, beep: u8| {
+            for _ in 0..END_TIMES {
+                room.send(Heard::End { channel, beep }.datagram(n));
+            }
+        };
         while let Some(what) = said.recv().await {
             match what {
                 Said::Frame(samples) => {
-                    let mut datagram = Vec::with_capacity(5 + samples.len());
-                    datagram.push(b'V');
-                    datagram.extend_from_slice(&n.to_le_bytes());
-                    datagram.extend(samples.iter().map(|&s| voice::ulaw_encode(s)));
-                    room.send_near(datagram);
+                    let Some(packet) = encoder.encode(&samples) else { continue };
+                    let radio = room.shared.radio.lock().map(|r| *r).unwrap_or_default();
+                    let channel = on_air.map_or(radio.channel, |a| a.0);
+                    let busy = room.air.lock().is_ok_and(|air| air.speaker(channel).is_some());
+                    if busy && (on_air.is_some() || radio.talking) {
+                        // Someone's speaking there: the press waits (still held once they end, it goes on).
+                        if let Some((channel, _, _)) = on_air.take() {
+                            room.shared.on_air.store(false, Ordering::Relaxed);
+                            end(n, channel, 0);
+                        }
+                        continue;
+                    }
+                    on_air = next_on_air(on_air, radio);
+                    room.shared.on_air.store(on_air.is_some(), Ordering::Relaxed);
+                    match on_air {
+                        Some((channel, mode, left)) => {
+                            room.send(Heard::Radio { channel, mode, frame: packet }.datagram(n));
+                            if left == 0 {
+                                end(n.wrapping_add(1), channel, beep());
+                                on_air = None;
+                                room.shared.on_air.store(false, Ordering::Relaxed);
+                            }
+                        }
+                        // Speaking on the game's own radio: everyone hears them there already.
+                        None if radio.game => {
+                            room.shared.talking.store(false, Ordering::Relaxed);
+                            continue;
+                        }
+                        None => room.send_near(Heard::Near(packet).datagram(n)),
+                    }
                     n = n.wrapping_add(1);
                     frames += 1;
                     room.shared.talking.store(true, Ordering::Relaxed);
                 }
                 Said::Done => {
+                    if let Some((channel, _, _)) = on_air.take() {
+                        end(n, channel, beep());
+                    }
+                    room.shared.on_air.store(false, Ordering::Relaxed);
                     room.shared.talking.store(false, Ordering::Relaxed);
                     crate::log!("multijogador: você falou {:.1} s", frames as f32 * 0.02);
                     frames = 0;
@@ -900,27 +1453,64 @@ async fn node(name: String, shared: Arc<Shared>, fake: bool, private: Option<Pri
             let frame = room.echo.lock().ok().and_then(|mut echo| {
                 if echo.last_heard.is_some_and(|at| at.elapsed() > ECHO_AFTER) && !echo.heard.is_empty() {
                     let heard = std::mem::take(&mut echo.heard);
-                    crate::log!("multijogador: jogador de teste repetindo {:.1} s do que você falou", heard.len() as f32 * 0.02);
+                    crate::log!(
+                        "multijogador: jogador de teste repetindo {:.1} s do que você falou",
+                        heard.len() as f32 * 0.02
+                    );
                     echo.playing.extend(heard);
                     echo.last_heard = None;
                 }
                 echo.playing.pop_front()
             });
             let Some(frame) = frame else { continue };
-            let mut datagram = Vec::with_capacity(5 + voice::FRAME);
-            datagram.push(b'V');
-            datagram.extend_from_slice(&n.to_le_bytes());
-            datagram.extend_from_slice(&frame);
-            room.send(datagram);
+            if matches!(frame, Heard::End { .. }) {
+                for _ in 0..END_TIMES {
+                    room.send(frame.datagram(n));
+                }
+                continue;
+            }
+            room.send(frame.datagram(n));
             n = n.wrapping_add(1);
         }
     };
+    // The PX radio as the plugin has it, for the microphone and for what's heard.
+    let radio = async {
+        let Some(link) = Link::get().filter(|_| !fake && room.shared.sound) else {
+            return std::future::pending::<()>().await;
+        };
+        let mut watch = Watch::default();
+        let mut every = tokio::time::interval(Duration::from_millis(10));
+        let _quiet = RadioQuiet(room.shared.clone());
+        loop {
+            every.tick().await;
+            let now = watch.radio(link);
+            if let Ok(mut radio) = room.shared.radio.lock() {
+                *radio = now;
+            }
+            room.shared.talk.radio.store(now.talking, Ordering::Relaxed);
+        }
+    };
+    let rest = async {
+        let _ = is_inside.wait_for(|inside| *inside).await;
+        tokio::select! {
+            _ = radio => {}
+            _ = places => {}
+            _ = says_back => {}
+            _ = speak => {}
+        }
+    };
+    let search = async {
+        let ended = search.await;
+        // The room lost: the links made over HTTPS stay while they last, then it all starts again.
+        while web && room.links.lock().is_ok_and(|l| !l.is_empty()) {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+        ended
+    };
     tokio::select! {
-        _ = hello => {}
-        _ = listen => {}
-        _ = places => {}
-        _ = says_back => {}
-        _ = speak => {}
+        ended = search => ended?,
+        _ = over_https => {}
+        _ = rest => {}
     }
     Ok(())
 }
@@ -937,12 +1527,14 @@ mod tests {
         let net = Net::start(false);
         net.here(Some(Here { pos: [100.0, 5.0, 200.0], heading: 0.0, ground: [100.0, 3.4, 200.0], walker: None }));
         net.want(Wanted {
+            web: false,
             me: Some("Teste-Eu".into()),
             fake: Some("Teste-Falso".into()),
             session: ["Teste-Falso".to_string()].into(),
-            room: std::env::var("MAXDEV_SALA")
-                .ok()
-                .map(|code| PrivateRoom { code, password: "senha de teste".into() }),
+            room: std::env::var("MAXDEV_SALA").ok().map(|code| PrivateRoom {
+                code,
+                password: std::env::var("MAXDEV_SENHA").unwrap_or_else(|_| "senha de teste".into()),
+            }),
         });
         let started = Instant::now();
         let reached = |what: &AtomicUsize, at_least: usize| what.load(Ordering::Relaxed) >= at_least;
@@ -951,7 +1543,159 @@ mod tests {
             std::thread::sleep(Duration::from_millis(500));
         }
         println!("found, linked and placed in {:.0} s", started.elapsed().as_secs_f32());
-        assert_eq!(room_status(), ("naSala", vec!["Teste-Falso".to_owned()]));
+        let (phase, people) = room_status();
+        assert_eq!((phase, people.len(), people[0].name.as_str()), ("naSala", 1, "Teste-Falso"));
+        assert!(people[0].on_foot && people[0].metres.is_some_and(|m| m < 50.0), "{people:?}");
+    }
+
+    /// Over the real network, run twice at once with the same `MAXDEV_SALA` and another `MAXDEV_NOME`: two PCs, one of them
+    /// with its clock `MAXDEV_ATRASO` seconds late (and, with `MAXDEV_SEM_HORA`, going by it).
+    #[test]
+    #[ignore]
+    fn meets_a_player_on_another_pc() {
+        let var = |name: &str| std::env::var(name).unwrap_or_default();
+        let net = Net::start(false);
+        let walker = westplay_shared::Walker {
+            on_foot: 1,
+            person: 3,
+            feet: [100.0, 3.4, 200.0],
+            yaw: 1.5,
+            ..Default::default()
+        };
+        net.here(Some(Here {
+            pos: [100.0, 5.0, 200.0],
+            heading: 0.0,
+            ground: [100.0, 3.4, 200.0],
+            walker: Some(walker),
+        }));
+        net.want(Wanted {
+            me: Some(var("MAXDEV_NOME")),
+            fake: None,
+            session: Some(var("MAXDEV_OUTRO")).filter(|n| !n.is_empty()).into_iter().collect(),
+            room: Some(PrivateRoom { code: var("MAXDEV_SALA"), password: "senha de teste".into() }),
+            web: !var("MAXDEV_SITE").is_empty(),
+        });
+        // Longer when the other PC takes a while to start (GitHub's: docs/multiplayer/ESTUDO.md).
+        let most = Duration::from_secs(var("MAXDEV_ESPERA").parse().unwrap_or(60));
+        let started = Instant::now();
+        // The Launcher's "Procurar de novo", so many seconds in.
+        let mut again = var("MAXDEV_DE_NOVO").parse().ok().map(Duration::from_secs);
+        while net.shared.linked_places.load(Ordering::Relaxed) < 10 {
+            assert!(started.elapsed() < most, "not met in {} s", most.as_secs());
+            if again.take_if(|at| started.elapsed() > *at).is_some() {
+                search_again();
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        let (times, body) = *net.shared.linked_body.lock().unwrap();
+        println!("met in {:.0} s; character heard {times} times, {body:?}", started.elapsed().as_secs_f32());
+        let body = body.expect("no character");
+        assert_eq!((body.feet, body.person), ([100.0, 3.4, 200.0], 3));
+        // The other one has yet to hear as much.
+        std::thread::sleep(Duration::from_secs(4));
+    }
+
+    /// Over the real network: two players, each with a Launcher of their own (two `Net`s), in a private room; the fake
+    /// player leaves as the friend comes; the friend's game closes and opens again, and both hear each other again.
+    #[test]
+    #[ignore]
+    fn two_friends_meet_in_a_private_room_and_again_after_one_leaves() {
+        let code =
+            blake3::hash(format!("{:?} {}", std::time::SystemTime::now(), std::process::id()).as_bytes()).to_hex();
+        let room = Some(PrivateRoom { code: code[..10].to_uppercase(), password: "senha de teste".into() });
+        let here = |x: f64| Some(Here { pos: [x, 5.0, 200.0], heading: 0.0, ground: [x, 3.4, 200.0], walker: None });
+        let (me, friend) = (Net::start(false), Net::start(false));
+        me.here(here(100.0));
+        friend.here(here(110.0));
+        let want = |name: &str, fake: Option<&str>| Wanted {
+            me: Some(name.into()),
+            fake: fake.map(Into::into),
+            session: BTreeSet::new(),
+            room: room.clone(),
+            web: false,
+        };
+        let places = |net: &Net| net.shared.linked_places.load(Ordering::Relaxed);
+        let until = |what: &str, done: &dyn Fn() -> bool| {
+            let started = Instant::now();
+            while !done() {
+                assert!(started.elapsed() < Duration::from_secs(150), "{what}: not in two and a half minutes");
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            println!("{what}: {:.0} s", started.elapsed().as_secs_f32());
+        };
+        me.want(want("Teste-Eu", Some("Teste-Falso")));
+        friend.want(want("Teste-Amigo", None));
+        until("the two linked, both ways", &|| places(&me) > 20 && places(&friend) > 20);
+        until("only the friend, no fake player", &|| {
+            me.shared.people() == ["Teste-Amigo"] && friend.shared.people() == ["Teste-Eu"]
+        });
+        friend.want(Wanted::default());
+        std::thread::sleep(Duration::from_secs(4));
+        friend.want(want("Teste-Amigo", None));
+        std::thread::sleep(Duration::from_secs(3));
+        let before = (places(&me), places(&friend));
+        until("linked again, both ways", &|| places(&me) > before.0 + 30 && places(&friend) > before.1 + 30);
+        until("the friend once, not twice", &|| me.shared.people() == ["Teste-Amigo"]);
+    }
+
+    #[test]
+    fn the_radio_goes_across_with_its_channel_and_ends_once() {
+        let all = [
+            Heard::Near(vec![1, 2]),
+            Heard::Radio { channel: 19, mode: 2, frame: vec![9; 30] },
+            Heard::End { channel: 19, beep: 4 },
+        ];
+        for heard in &all {
+            assert_eq!(Heard::read(&heard.datagram(70_000)), Some((70_000, heard.clone())));
+        }
+        assert_eq!(Heard::read(b"R12"), None);
+        // From the key pressed to a few frames after, on the channel it began on.
+        let on = Radio { on: true, talking: true, channel: 7, mode: 1, ..Default::default() };
+        let off = Radio { talking: false, channel: 8, ..on };
+        let mut air = next_on_air(None, on);
+        let mut frames = 1;
+        while air.is_some_and(|a| a.2 > 0) {
+            air = next_on_air(air, off);
+            frames += 1;
+        }
+        assert_eq!((air, frames), (Some((7, 1, 0)), 1 + RADIO_TAIL));
+        assert_eq!(next_on_air(None, off), None);
+        // Loud by its own volume, on its channel only.
+        let listening = Radio { talking: false, volume: 10, ..on };
+        assert_eq!((radio_gain(listening, 7), radio_gain(listening, 8), radio_gain(on, 7)), (RADIO_LOUD, 0.0, 0.0));
+    }
+
+    #[test]
+    fn one_speaks_at_a_time_on_a_channel() {
+        let mut ids = [1u8, 2, 3].map(|b| iroh::SecretKey::from_bytes(&[b; 32]).public());
+        ids.sort_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
+        let [a, b, c] = ids;
+        let mut air = Air::default();
+        assert!(air.take(b, 19, None) && air.speaker(19) == Some(b));
+        assert!(!air.take(a, 19, None), "someone's speaking");
+        assert!(air.take(a, 20, None), "another channel");
+        air.end(a, 19);
+        assert_eq!(air.speaker(19), Some(b), "only the speaker ends it");
+        air.end(b, 19);
+        assert!(air.take(a, 19, None));
+        // Both at once: the lower key goes on, on both sides.
+        let mut air = Air::default();
+        assert!(!air.take(c, 19, Some(b)) && air.speaker(19).is_none());
+        assert!(air.take(a, 19, Some(b)) && air.speaker(19) == Some(a));
+    }
+
+    #[test]
+    fn the_fake_player_answers_only_on_its_channel() {
+        let mut echo = Echo::default();
+        let said = |channel| Heard::Radio { channel, mode: 0, frame: vec![1] };
+        echo.keep(said(FAKE_CHANNEL + 1));
+        echo.keep(Heard::End { channel: FAKE_CHANNEL, beep: 1 });
+        assert!(echo.heard.is_empty());
+        echo.keep(said(FAKE_CHANNEL));
+        for _ in 0..END_TIMES {
+            echo.keep(Heard::End { channel: FAKE_CHANNEL, beep: 1 });
+        }
+        assert_eq!(echo.heard.len(), 2);
     }
 
     #[test]
@@ -965,9 +1709,8 @@ mod tests {
 
     #[test]
     fn a_private_room_is_its_code_and_password_and_no_one_elses() {
-        let room = |code: &str, password: &str| {
-            room_keys(Some(&PrivateRoom { code: code.into(), password: password.into() }))
-        };
+        let room =
+            |code: &str, password: &str| room_keys(Some(&PrivateRoom { code: code.into(), password: password.into() }));
         assert_eq!(room("ABCDE23456", ""), room("ABCDE23456", ""));
         let all = [room_keys(None), room("ABCDE23456", ""), room("ABCDE23457", ""), room("ABCDE23456", "x")];
         for (i, a) in all.iter().enumerate() {
@@ -997,9 +1740,25 @@ mod tests {
     }
 
     #[test]
+    fn a_friend_in_another_server_is_told_until_they_come() {
+        let mut list = Vec::new();
+        note_elsewhere(&mut list, "Bia", true);
+        note_elsewhere(&mut list, "Ana", true);
+        note_elsewhere(&mut list, "Bia", true);
+        assert_eq!(list.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), ["Ana", "Bia"]);
+        note_elsewhere(&mut list, "Bia", false);
+        assert_eq!(list.len(), 1);
+    }
+
+    #[test]
     fn a_body_on_foot_goes_and_comes_back_whole() {
         let body = Body { feet: [12_345.5, 7.25, -98_765.125], yaw: 1.5, person: 3 };
         assert_eq!(Body::read(&Body::datagram(Some(body))), Some(Some(body)));
+        let dressed = Body { person: 7 | 0xfedcba << 8, ..body };
+        assert_eq!(Body::read(&Body::datagram(Some(dressed))), Some(Some(dressed)));
+        // As a version before the outfits says it: the person alone.
+        let old = Body::read(&Body::datagram(Some(dressed))[..31]);
+        assert_eq!(old, Some(Some(Body { person: 7, ..body })));
         assert_eq!(Body::read(&Body::datagram(None)), Some(None), "in the cab");
         assert_eq!(Body::read(&[b'A', 1, 0, 1, 2]), None, "cut short");
         assert_eq!(Body::read(b"P123"), None);

@@ -16,7 +16,7 @@ pub enum Action {
     Crouch,
     /// The phone out on its Personagem app.
     Character,
-    /// Hiding this HUD bar.
+    /// Opening and closing the list of keys: the icon at the screen's edge.
     HideBar,
     /// E by the clerk, on foot: the cargo's papers to sign (`character::freight`).
     SignNote,
@@ -65,12 +65,57 @@ pub enum Action {
     BlowAirHose,
     /// Hold to freeze camera and aim only the air hose nozzle.
     AimAirHose,
+    /// The PX radio (`radio_px`): held to talk, its buttons used with the mouse or left, the radio dragged.
+    RadioTalk,
+    RadioUse,
+    RadioLeave,
+    /// The air hose's position mode left.
+    AirHosePlaced,
+    RadioMove,
+    /// The radio dragged onto the panel; the picture nearer with the wheel; its place locked in the phone's app.
+    RadioPut,
+    RadioZoom,
+    RadioLocked,
+    /// G on foot: the wheel of gestures (`gesture_wheel`).
+    Gestures,
+    /// Enter by the fuel pump, on foot: its hose taken, or put back; E by the tank with it: the crosshair; the right
+    /// mouse button: the nozzle goes in where it points (`character::refuel`, owner 2026-12-26).
+    TakeHose,
+    PutHose,
+    AimNozzle,
+    PutNozzleIn,
 }
 
 impl Action {
+    /// Whether it can be done only here and now: shown by itself, the list of keys closed.
+    pub(crate) fn of_the_moment(self) -> bool {
+        use Action::*;
+        matches!(
+            self,
+            GetIn | SignNote | Couple | Uncouple | LowerLegs | RaiseLegs | Refuel | StopRefuel | PayFuel | PumpFuel
+                | WashWap | StopWashWap | SprayWap | SpraySoap | SwitchToWater | SwitchToSoap | TakePhoto | PhotoBack
+                | ChangeSeat | PutAirHose | BlowAirHose | AimAirHose | AirHosePlaced | RadioLeave | RadioMove | RadioPut | RadioZoom
+                | RadioLocked | TakeHose | PutHose | AimNozzle | PutNozzleIn
+        )
+    }
+
     /// Concise action label in the game's language (two letters), English otherwise.
     pub(crate) fn words(self, language: &str) -> &'static str {
         match (self, language) {
+            (Action::Gestures, "pt" | "es") => return "Gestos",
+            (Action::Gestures, _) => return "Gestures",
+            (Action::TakeHose, "pt") => return "Pegar a mangueira",
+            (Action::PutHose, "pt") => return "Guardar a mangueira",
+            (Action::AimNozzle, "pt") => return "Mirar no tanque",
+            (Action::PutNozzleIn, "pt") => return "Encaixar o bico",
+            (Action::TakeHose, "es") => return "Tomar la manguera",
+            (Action::PutHose, "es") => return "Guardar la manguera",
+            (Action::AimNozzle, "es") => return "Apuntar al depósito",
+            (Action::PutNozzleIn, "es") => return "Meter la boquilla",
+            (Action::TakeHose, _) => return "Take the hose",
+            (Action::PutHose, _) => return "Put the hose back",
+            (Action::AimNozzle, _) => return "Aim at the tank",
+            (Action::PutNozzleIn, _) => return "Put the nozzle in",
             (Action::GrabAirHose, "pt") => return "Pegar mangueira",
             (Action::PutAirHose, "pt") => return "Guardar mangueira",
             (Action::BlowAirHose, "pt") => return "Assoprar ar",
@@ -83,6 +128,30 @@ impl Action {
             (Action::PutAirHose, _) => return "Put away hose",
             (Action::BlowAirHose, _) => return "Blow air",
             (Action::AimAirHose, _) => return "Move nozzle",
+            (Action::RadioTalk, "pt") => return "Falar no rádio",
+            (Action::RadioUse, "pt") => return "Mexer no rádio",
+            (Action::AirHosePlaced, "pt") => return "Pronto",
+            (Action::RadioLeave, "pt") => return "Largar o rádio",
+            (Action::RadioMove, "pt") => return "Mover solto",
+            (Action::RadioPut, "pt") => return "Pôr no painel",
+            (Action::RadioZoom, "pt") => return "Zoom",
+            (Action::RadioLocked, "pt") => return "Lugar do rádio travado",
+            (Action::RadioTalk, "es") => return "Hablar por radio",
+            (Action::RadioUse, "es") => return "Usar la radio",
+            (Action::AirHosePlaced, "es") => return "Listo",
+            (Action::RadioLeave, "es") => return "Dejar la radio",
+            (Action::RadioMove, "es") => return "Mover libre",
+            (Action::RadioPut, "es") => return "Poner en el tablero",
+            (Action::RadioZoom, "es") => return "Zoom",
+            (Action::RadioLocked, "es") => return "Lugar de la radio bloqueado",
+            (Action::RadioTalk, _) => return "Talk on the radio",
+            (Action::RadioUse, _) => return "Use the radio",
+            (Action::AirHosePlaced, _) => return "Done",
+            (Action::RadioLeave, _) => return "Leave the radio",
+            (Action::RadioMove, _) => return "Move freely",
+            (Action::RadioPut, _) => return "Put on the panel",
+            (Action::RadioZoom, _) => return "Zoom",
+            (Action::RadioLocked, _) => return "Radio's place locked",
             _ => {}
         }
         let i = self as usize;

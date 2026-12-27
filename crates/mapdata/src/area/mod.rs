@@ -311,7 +311,7 @@ pub fn export(
             *roads_left.entry(map.items[index].uid).or_default() += 1;
         }
     }
-    let workers = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let workers = crate::export::worker_threads();
     // Each piece of painted water, by the last item that can put land over it: drawn once that's drawn.
     let mut finishing: Vec<(usize, usize)> = if stream_water {
         let items: Vec<(usize, &crate::sector::Item)> = drawn.iter().map(|&index| (index, &map.items[index])).collect();

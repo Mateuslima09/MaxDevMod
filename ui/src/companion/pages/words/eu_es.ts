@@ -128,6 +128,7 @@ export const words: CompanionWords = {
       stout: 'Potzoloa',
       builder: 'Ingeniaria',
       maxdevmod: 'MaxDevMod',
+      base: 'New (test)',
     },
     personNote: 'Hurrengo aldiz jaisten zarenean aplikatzen da.',
     restartNote: 'Jokoa irekita dago: berrabiarazi pertsonaia-aldaketa aplikatzeko.',

@@ -27,8 +27,9 @@ use crate::job_market::{safe_read, safe_read_bytes, valid_ptr};
 use crate::log;
 use crate::navigation::Image;
 
-/// Frames after which a try is made (about 30 s, 90 s and 3 min of play at 60 fps): the map must be loaded.
-const TRIES_AT: [u64; 3] = [1_800, 5_400, 10_800];
+/// Frames after which a try is made (about 30 s, 90 s, 3, 6 and 12 min of play at 60 fps): the map must be loaded. They
+/// count from the game's start, its menu and loading too, so the first may come too soon: it's then made again.
+const TRIES_AT: [u64; 5] = [1_800, 5_400, 10_800, 21_600, 43_200];
 /// The fewest nodes a node table has (a DLC-less ETS2 has hundreds of thousands).
 const MIN_NODES: u64 = 5_000;
 const MAX_COUNT: u64 = 50_000_000;
@@ -77,6 +78,21 @@ pub fn on_frame_end() {
             STATE.store(0, Ordering::Relaxed);
         }
     });
+}
+
+/// Whether a map written by `mapa_vivo_dump` has any road (`R` lines).
+fn has_roads(text: &str) -> bool {
+    text.lines().any(|line| line.starts_with("R\t"))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_map_read_before_its_loaded_has_no_roads() {
+        assert!(!super::has_roads("# MaxDevMod mapa vivo 1\n"));
+        assert!(!super::has_roads("# MaxDevMod mapa vivo 1\nN\t1\t0\t0\t0\n"));
+        assert!(super::has_roads("# MaxDevMod mapa vivo 1\nN\t1\t0\t0\t0\nR\t9\t0\t1\t2\n"));
+    }
 }
 
 /// Classes by their vtable (only classes of interest kept for naming; all counted).
@@ -377,6 +393,13 @@ unsafe fn probe() -> (String, bool) {
     {
         let started = std::time::Instant::now();
         let (text, raw, summary) = crate::mapa_vivo_dump::write(&nodes, &index, &items);
+        // Read while the game was still loading, its nodes were there and empty: a map of nothing took the good one's
+        // place (owner 2026-12-25). Not written, and tried again later.
+        if !has_roads(&text) {
+            log!("mapa vivo: lido sem estradas ({summary}), o jogo ainda carregando? não gravado");
+            let _ = writeln!(out, "\n[fase 2] sem estradas ({summary}): não gravado");
+            return (out, false);
+        }
         let dir = crate::log::westplay_dir().join("mapa-vivo");
         let saved = std::fs::create_dir_all(&dir)
             .and_then(|()| std::fs::write(dir.join("ultimo.tmp"), &text))

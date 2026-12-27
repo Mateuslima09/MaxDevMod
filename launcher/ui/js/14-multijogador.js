@@ -87,6 +87,10 @@ async function acaoSala(acao) {
       return;
     }
     gravarSala(codigo, s.senhaEntrar.trim());
+  } else if (acao === "salaProcurar") {
+    await chamar("sala_procurar").catch(() => {});
+    s.procurou = Date.now();
+    lerSala();
   } else if (acao === "salaSair") {
     gravarSala("", "");
   } else if (acao === "salaCopiar") {
@@ -105,20 +109,53 @@ document.addEventListener("input", (ev) => {
   if (campo) estado.sala[campo] = ev.target.value;
 });
 
+const distancia = (m) => m == null ? "" : m < 1000 ? `a ${Math.round(m)} m` : `a ${(m / 1000).toFixed(1).replace(".", ",")} km`;
+
+// Quem está conectado agora (dono, 2026-12-23: "saber quem que tá na minha sala privada").
 function textoSala() {
   const agora = estado.sala.agora;
-  if (!agora) return "";
-  if (agora.fase === "fora") return "Esperando você entrar num servidor de Convoy.";
-  if (agora.fase === "procurando") return "Procurando os amigos da sala. Pode levar até uns 2 minutos. Se ninguém aparecer, confira se o código e a senha são iguais em todos.";
-  return `Com você na sala: ${agora.pessoas.map(esc).join(", ")}.`;
+  if (!agora) return `<p class="suave">Verificando…</p>`;
+  const fora = agora.emOutroServidor ?? [];
+  const aviso = fora.length
+    ? `<b class="sala-aviso">${fora.map(esc).join(", ")} ${fora.length > 1 ? "estão" : "está"} com o código certo, mas em outro servidor de Convoy. Entrem todos no mesmo servidor.</b>`
+    : "";
+  if (agora.fase === "fora") return `<p class="suave">${estado.cfg?.multiplayer?.room ? "Esperando você abrir o jogo." : "Esperando você entrar num servidor de Convoy."}</p>`;
+  if (agora.fase === "procurando") {
+    const dica = estado.cfg?.multiplayer?.room ? " Se ninguém aparecer, confira se o código e a senha são iguais em todos." : "";
+    return `<p class="suave">Procurando. Pode levar até uns 2 minutos.${dica}</p>${aviso}`;
+  }
+  const linhas = agora.pessoas.map((p) => `<li><span class="ponto"></span><b>${esc(p.nome)}</b><small>${[p.aPe ? "a pé" : "no caminhão", distancia(p.metros)].filter(Boolean).join(", ")}</small></li>`);
+  return `<ul class="sala-pessoas"><li><span class="ponto"></span><b>Você</b></li>${linhas.join("")}</ul>${aviso}`;
+}
+
+function etiquetaSala() {
+  const agora = estado.sala.agora;
+  const n = agora?.fase === "naSala" ? agora.pessoas.length : 0;
+  return n ? etiqueta("ok", n === 1 ? "1 conectado" : `${n} conectados`) : etiqueta("aviso", agora?.fase === "procurando" ? "Procurando" : "Ninguém ainda");
+}
+
+// Só com a busca ligada e ninguém achado; some uns segundos depois do clique, para a busca nova começar.
+const podeProcurar = () => estado.sala.agora?.fase === "procurando" && Date.now() - (estado.sala.procurou ?? 0) > 10000;
+
+function cartaoConectados() {
+  if (!estado.cfg?.multiplayer?.enabled) return "";
+  return `<article class="cartao">
+      <div class="cartao-topo"><h3>${estado.cfg.multiplayer.room ? "Quem está na sala" : "Quem está conectado"}</h3><span id="sala-etiqueta">${etiquetaSala()}</span></div>
+      <div id="sala-agora">${textoSala()}</div>
+      <div class="linha-botoes" style="margin-top: 12px" id="sala-procurar" ${podeProcurar() ? "" : "hidden"}><button type="button" class="botao" data-acao="salaProcurar">Procurar de novo</button></div>
+    </article>`;
 }
 
 // Só o texto muda (a tela não é redesenhada: não atrapalha quem está digitando).
 async function lerSala() {
-  if (estado.tela !== "multijogador" || !estado.cfg?.multiplayer?.room) return;
+  if (estado.tela !== "multijogador" || !estado.cfg?.multiplayer?.enabled) return;
   estado.sala.agora = await chamar("sala_situacao").catch(() => null);
   const lugar = document.getElementById("sala-agora");
   if (lugar) lugar.innerHTML = textoSala();
+  const selo = document.getElementById("sala-etiqueta");
+  if (selo) selo.innerHTML = etiquetaSala();
+  const procurar = document.getElementById("sala-procurar");
+  if (procurar) procurar.hidden = !podeProcurar();
 }
 setInterval(lerSala, 2000);
 
@@ -136,7 +173,7 @@ function cartaoSala(bloq) {
         <div class="ajuste">
           <div><b class="sala-codigo">${esc(codigoBonito(codigo))}</b>
             <small>Mande este código para os seus amigos${roomPassword ? `, junto com a senha: <b class="sala-senha">${esc(roomPassword)}</b>` : ""}. Você só vê e ouve quem está nesta sala, e só eles veem e ouvem você.</small>
-            <small id="sala-agora">${textoSala()}</small>${erro}</div>
+            ${erro}</div>
           <div class="linha-botoes">
             <button type="button" class="botao principal" data-acao="salaCopiar">${s.copiado ? "Copiado" : "Copiar código"}</button>
             <button type="button" class="botao" data-acao="salaSair" ${parado}>Sair da sala</button>
@@ -148,7 +185,7 @@ function cartaoSala(bloq) {
   const campo = (nome, dica, tamanho) => `<input class="adm-campo sala-campo" type="text" autocomplete="off" spellcheck="false" maxlength="${tamanho}" placeholder="${dica}" aria-label="${dica}" data-sala="${nome}" value="${esc(s[nome])}" ${parado} />`;
   return `<article class="cartao">
       <div class="cartao-topo"><h3>Sala privada</h3>${etiqueta("aviso", "Automático")}</div>
-      <p class="suave">Sem sala, você encontra sozinho quem tem o MaxDevMod no mesmo servidor. Numa sala, só os seus amigos: ninguém de fora vê ou ouve vocês. Todos precisam estar no mesmo servidor de Convoy.</p>
+      <p class="suave">Sem sala, você encontra sozinho quem tem o MaxDevMod no mesmo servidor. Numa sala, só os seus amigos, e a busca começa assim que o jogo abre: ninguém de fora vê ou ouve vocês. Todos precisam estar no mesmo servidor de Convoy.</p>
       <div class="ajustes">
         <div class="ajuste"><div><b>Criar uma sala</b><small>Gera um código para mandar aos amigos. A senha é opcional.</small></div>
           <div class="linha-botoes">${campo("senhaCriar", "Senha (opcional)", 40)}<button type="button" class="botao principal" data-acao="salaCriar" ${parado}>Criar sala</button></div></div>
@@ -189,11 +226,13 @@ function telaMultijogador() {
       </div>
     </article>
     ${cartaoSala(bloq)}
+    ${cartaoConectados()}
     <article class="cartao">
       <div class="cartao-topo"><h3>Voz</h3></div>
       <div class="ajustes">
-        <div class="ajuste"><div><b>Apertar para falar</b><small>Ligado: o microfone só manda a sua voz enquanto você segura a tecla. Desligado: ele abre sozinho quando você fala.</small></div>${chave("/voice/pushToTalk", bloq)}</div>
-        <div class="ajuste"><div><b>Tecla para falar</b><small>Vale tecla ou botão lateral do mouse, com qualquer janela na frente.</small></div>${botaoTecla("/voice/key", c.voice?.key ?? 0x14)}</div>
+        <div class="ajuste"><div><b>Apertar para falar</b><small>Ligado: o microfone só manda a sua voz enquanto você segura a tecla ou o botão. Desligado: ele abre sozinho quando você fala.</small></div>${chave("/voice/pushToTalk", bloq)}</div>
+        <div class="ajuste"><div><b>Tecla para falar</b><small>Vale tecla, botão lateral do mouse ou botão do volante ou controle, com qualquer janela na frente. No volante, escolha um botão que não faça nada no jogo: ele continua valendo lá também.</small></div>
+          <div class="lado">${botaoTecla("/voice/key", c.voice?.key ?? 0x14)}<span class="ou">ou</span>${botaoControle("voz", c.voice?.pad, bloq)}</div></div>
         <div class="ajuste"><div><b>Volume das vozes</b><small>${volume}% do normal. O som também cai com a distância: some depois de uns 45 metros.</small></div>
           <input type="range" min="25" max="200" step="5" value="${volume}" data-cfg="/multiplayer/voiceVolume" data-numero="1" ${bloq} /></div>
         <div class="ajuste"><div><b>Mostrar quem está falando</b><small>Um cartão à esquerda da tela, com o microfone e o nome de quem fala (você em vermelho, os outros em verde).</small></div>${chave("/multiplayer/voiceCard", bloq)}</div>

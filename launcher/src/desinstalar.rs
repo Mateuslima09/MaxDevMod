@@ -404,7 +404,7 @@ pub fn atalhos_launcher() -> Vec<PathBuf> {
 /// e instalar de novo, as boas-vindas não apareceram, porque a pasta de dados tinha ficado).
 pub fn esquecer_launcher() {
     let Some(dados) = crate::pasta_dados() else { return };
-    for nome in ["boas-vindas.txt", "config.json"] {
+    for nome in ["boas-vindas.txt", "config.json", crate::copia_config::VISTOS] {
         let _ = std::fs::remove_file(dados.join(nome));
     }
     let _ = std::fs::write(dados.join("desinstalado.txt"), "");

@@ -44,8 +44,8 @@ use renderer::{DRAWING, Drawing, FAILURES, ParticleConstants, classify_depth_mod
 use scene_capture::{
     ACTIVE, ACTIVE_GBUFFER_DSV, BOXES_SNAPSHOT, CAM_AT_GBUFFER, DIAG_START, FRAME_CAM_IMP, FRAME_VIEW_ROT,
     GBUFFER_CAM_FROZEN, GBUFFER_POSES_REFRESHED, LAST_CAMERA, LAST_PHASE_DT, MAIN_GBUFFER_DSV_RAW, NEEDS_VS_CB,
-    PENDING_DEPTH_COPY, POSES_SNAPSHOT, PRESENTS, READS, SAVED_ALBEDO, SAVED_DEPTH, SAVED_GBUF_NORMAL,
-    SAVED_GBUF_SPEC, SPEED_MPS, SavedAlbedo, VEHICLE_VOTES, WHEELS_SNAPSHOT, WORLD_VOTES, clear_unit_mvs, deactivate,
+    PENDING_DEPTH_COPY, POSES_SNAPSHOT, PRESENTS, READS, SAVED_ALBEDO, SAVED_CAB_DEPTH, SAVED_DEPTH,
+    SAVED_GBUF_NORMAL, SAVED_GBUF_SPEC, SPEED_MPS, SavedAlbedo, VEHICLE_VOTES, WHEELS_SNAPSHOT, WORLD_VOTES, clear_unit_mvs, deactivate,
     take_camera, take_unit_mvs, update_vehicle_axes,
 };
 use sim::{MAX_PARTICLES, SIM, collect_vehicles, project_particles};
@@ -63,12 +63,15 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
     }
     let _dirt_guard = DirtFrameGuard;
     crate::dirt_probe::on_present();
+    crate::dirt_cost::frame();
     let presents = PRESENTS.fetch_add(1, Ordering::Relaxed) + 1;
     MAIN_GBUFFER_DSV_RAW.store(0, Ordering::Relaxed);
     GBUFFER_POSES_REFRESHED.store(false, Ordering::Release);
     GBUFFER_CAM_FROZEN.store(false, Ordering::Release);
     *FRAME_VIEW_ROT.lock().unwrap_or_else(|e| e.into_inner()) = None;
     scene_capture::learn_cam_lag();
+    // SAFETY: on the render thread, inside Present (this function's contract).
+    unsafe { crate::depth_probe::on_present() };
     *FRAME_CAM_IMP.lock().unwrap_or_else(|e| e.into_inner()) = None;
     ACTIVE_GBUFFER_DSV.lock().unwrap_or_else(|e| e.into_inner()).0 = None;
     PENDING_DEPTH_COPY.lock().unwrap_or_else(|e| e.into_inner()).0 = None;
@@ -80,12 +83,27 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
     let flags = bridge.host.brake_hud.load(Ordering::Acquire);
     let smoke_enabled = (flags & 0x100) != 0 && (flags & 0x40) != 0;
     let paused = crate::telemetry::paused();
-    let dirt_active = !paused && crate::dirt::has_visible_surface_fx();
+    let dirt_active = crate::dirt::frame_begins() && !paused;
+    // The wheels' marks on earth, pressed whatever the view; drawn from outside.
+    let tracks_on = !paused && crate::dirt_cost::timed(crate::dirt_cost::Part::Tracks, crate::tire_tracks::frame);
     let wap_active = !paused && crate::wash_mode::is_active();
     let flashlight_active = !paused && crate::flashlight_mode::is_active();
     // The cab's ceiling light: the depth and the G-buffer kept while it's on (it's drawn in the cab view below).
     let cab_light_on = !paused && crate::cab_light::is_on();
-    if !smoke_enabled && !dirt_active && !wap_active && !flashlight_active && !cab_light_on {
+    // What's drawn in the cab goes behind the steering wheel (`cab_depth`): the depth kept, nothing else.
+    let cab_depth_on = !paused && crate::cab_depth::wanted();
+    // The fuel hose, over the finished picture behind what's nearer (`hose_draw`).
+    // (And the pump looked for in the same picture, `pump_eye`.)
+    let hose_on = !paused && (crate::hose_draw::is_on() || crate::pump_eye::wanted());
+    if !smoke_enabled
+        && !dirt_active
+        && !tracks_on
+        && !wap_active
+        && !flashlight_active
+        && !cab_light_on
+        && !cab_depth_on
+        && !hose_on
+    {
         deactivate();
         return;
     }
@@ -118,9 +136,12 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
 
     let still_active = !paused
         && (dirt_active
+            || tracks_on
             || wap_active
             || flashlight_active
             || cab_light_on
+            || cab_depth_on
+            || hose_on
             || truck_intensity > 0.0
             || trailer_intensity > 0.0
             || !sim.particles.is_empty());
@@ -154,13 +175,24 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
         }
     } else {
         *SAVED_DEPTH.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *SAVED_CAB_DEPTH.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 
-    if paused || (sim.particles.is_empty() && !dirt_active && !wap_active && !flashlight_active && !cab_light_on) {
+    if paused
+        || (sim.particles.is_empty()
+            && !dirt_active
+            && !tracks_on
+            && !wap_active
+            && !flashlight_active
+            && !cab_light_on
+            && !hose_on)
+    {
         WORLD_VOTES.lock().unwrap_or_else(|e| e.into_inner()).clear();
         VEHICLE_VOTES.lock().unwrap_or_else(|e| e.into_inner()).clear();
         clear_unit_mvs();
         READS.store(0, Ordering::Relaxed);
+        // No blocks to read next frame (the depth alone is kept by counting: `wants_pass_count`).
+        NEEDS_VS_CB.store(false, Ordering::Relaxed);
         return;
     }
 
@@ -190,7 +222,7 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
     if cab_view && !(dirt_active && DIRT_FROM_CAB) {
         NEEDS_VS_CB.store(false, Ordering::Relaxed);
         drop(sim);
-        if cab_light_on {
+        if crate::cab_light::is_on() {
             // SAFETY: the game's live swap chain, on its render thread inside Present (this function's contract).
             unsafe { draw_cab_light(swapchain, presents, bridge) };
         }
@@ -202,11 +234,21 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
         crate::dirt_render::end_frame();
         return;
     }
-    NEEDS_VS_CB.store(still_active, Ordering::Relaxed);
+    // Only the depth wanted: no blocks read for it.
+    let only_depth = cab_depth_on
+        && !(dirt_active || tracks_on || wap_active || flashlight_active || cab_light_on || hose_on)
+        && truck_intensity <= 0.0
+        && trailer_intensity <= 0.0
+        && sim.particles.is_empty();
+    NEEDS_VS_CB.store(still_active && !only_depth, Ordering::Relaxed);
 
     let Some(pick) = take_camera(presents) else {
         drop(sim);
         clear_unit_mvs();
+        if hose_on {
+            // SAFETY: the game's live swap chain, on its render thread inside Present (this function's contract).
+            unsafe { draw_hose(swapchain, presents, None, daylight_now(bridge)) };
+        }
         if flashlight_active {
             // Keep the 1st-person flashlight beam & 3D torch alive even if camera voting missed this frame
             // (e.g., walking far from the truck or looking away at a gas station / workshop).
@@ -402,6 +444,25 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
         }
     }
 
+    // The tyre tracks on the ground, under the dirt.
+    if tracks_on && let Some((ref depth_srv, depth_w, depth_h, _, _, z_min, z_max)) = saved_depth {
+        let scene = crate::tire_tracks::Scene {
+            proj,
+            rot,
+            cam,
+            depth: depth_srv,
+            depth_size: (depth_w, depth_h),
+            z: (z_min, z_max),
+            daylight,
+        };
+        // SAFETY: the game's live swap chain, on its render thread inside Present (this function's contract).
+        unsafe {
+            if let Some(sc) = IDXGISwapChain::from_raw_borrowed(&swapchain) {
+                crate::dirt_cost::timed(crate::dirt_cost::Part::Tracks, || crate::tire_tracks::render(sc, &scene));
+            }
+        }
+    }
+
     // Per-piece GPU dirt composite: renders dirt ONLY onto tagged vehicle pieces (zero curb/road bleed, glued to each piece!).
     // Runs AFTER flashlight spotlight pass so mud, dust, and grime appear vividly illuminated inside the flashlight cone!
     let dirt_tags = crate::dirt_render::tagged_draws_this_frame();
@@ -434,6 +495,7 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
                 mv,
                 ground_y,
                 bounds: [body.min[0] - 0.85, body.max[0] + 0.85, z_min, z_max],
+                rear_z: real_rear(idx, layouts[idx].as_ref(), body.max[2]),
                 dirt,
             });
             any_unit = true;
@@ -478,12 +540,16 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
                             .filter(|s| s.captured_present == presents)
                             .map(|s| (s.srv.clone(), s.width, s.height, s.is_linear)),
                     };
-                    crate::dirt_render::render_into(sc, &scene);
+                    crate::dirt_cost::timed(crate::dirt_cost::Part::Composite, || crate::dirt_render::render_into(sc, &scene));
                 }
             }
         }
     }
     crate::dirt_render::end_frame();
+    if hose_on {
+        // SAFETY: the game's live swap chain, on its render thread inside Present (this function's contract).
+        unsafe { draw_hose(swapchain, presents, Some((rot, cam, proj)), daylight) };
+    }
 
     // 1st-person tactical LED flashlight — Pass 2 (Sculpted 3D handheld torch on top of the lit & dirtied world).
     if let Some((ref saved_albedo, ref saved_normal, ref saved_spec, rain_mist)) = flashlight_saved
@@ -627,7 +693,7 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
 
 
 /// How light it is outside from the game's clock: `0.20` at night .. `1.0` in the day (as the flashlight's).
-fn daylight_now(bridge: &westplay_shared::Bridge) -> f32 {
+pub fn daylight_now(bridge: &westplay_shared::Bridge) -> f32 {
     let game_min = bridge.plugin.telemetry.read().map_or(720u32, |t| t.game_time % 1440);
     let hour = game_min as f32 / 60.0;
     if (8.0..=18.0).contains(&hour) {
@@ -641,6 +707,113 @@ fn daylight_now(bridge: &westplay_shared::Bridge) -> f32 {
     }
 }
 
+/// The walking camera's vertical field of view (radians), for what's drawn over people's heads: the game's own, read
+/// from what it draws with while anything here follows the camera; the last one read, or its usual, otherwise. (Taken
+/// as 55° it put the names beside the heads, more the farther from the middle: owner's pictures, 2026-12-22.)
+pub fn walking_fov_y() -> f64 {
+    static READ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let presents = PRESENTS.load(Ordering::Relaxed);
+    let now = LAST_CAMERA
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .filter(|(_, _, at)| presents.saturating_sub(*at) <= 6)
+        .and_then(|(_, proj, _)| fov_y_of(&proj))
+        .filter(|_| crate::character::walking());
+    let before = f32::from_bits(READ.load(Ordering::Relaxed));
+    if let Some(fov) = now {
+        if (fov - before).abs() > 0.02 {
+            log!("walking camera: field of view {:.1}°", fov.to_degrees());
+        }
+        READ.store(fov.to_bits(), Ordering::Relaxed);
+        return f64::from(fov);
+    }
+    if before > 0.0 { f64::from(before) } else { WALKING_FOV_USUAL.to_radians() }
+}
+
+/// The walking camera's usual vertical field of view (degrees), measured on the owner's pictures.
+const WALKING_FOV_USUAL: f64 = 46.5;
+
+/// A projection's vertical field of view (radians), if a sensible one.
+fn fov_y_of(proj: &[[f32; 4]; 4]) -> Option<f32> {
+    let fov = 2.0f32 * (1.0 / proj[1][1].abs()).atan();
+    (20f32.to_radians()..=110f32.to_radians()).contains(&fov).then_some(fov)
+}
+
+/// The way the picture's own camera is turned (world -> view), if it was found in the last frames.
+pub fn picture_turn() -> Option<[[f32; 3]; 3]> {
+    let presents = PRESENTS.load(Ordering::Relaxed);
+    let last = *LAST_CAMERA.lock().unwrap_or_else(|e| e.into_inner());
+    last.filter(|(_, _, at)| presents.saturating_sub(*at) <= 1).map(|(rot, _, _)| rot)
+}
+
+/// This frame's depth copy, the interior whole (its size, and where the world's range ends and the interior's starts): `cab_depth`.
+pub fn cab_depth_view() -> Option<(windows::Win32::Graphics::Direct3D11::ID3D11ShaderResourceView, u32, u32, f32)> {
+    let presents = PRESENTS.load(Ordering::Relaxed);
+    SAVED_CAB_DEPTH
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .filter(|s| s.captured_present == presents)
+        .map(|s| (s.srv.clone(), s.width, s.height, s.max_depth))
+}
+
+/// The fuel hose (`hose_draw`) over the finished picture, with this frame's depth: seen by `seen` (the world's turn, the
+/// camera's place, the lens), or, the camera not found this frame, by the walking camera as the hose's frame left it.
+///
+/// # Safety
+/// The game's live swap chain, on its render thread inside `Present`.
+unsafe fn draw_hose(
+    swapchain: *mut c_void,
+    presents: u64,
+    seen: Option<([[f32; 3]; 3], [f64; 3], [[f32; 4]; 4])>,
+    daylight: f32,
+) {
+    let saved = SAVED_DEPTH
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .filter(|s| s.captured_present == presents)
+        .map(|s| (s.srv.clone(), s.width, s.height, s.min_depth, s.max_depth, s.texture.clone()));
+    let Some((depth, width, height, z_min, z_max, texture)) = saved else { return };
+    let proj = seen.map(|(_, _, proj)| proj).unwrap_or_else(|| {
+        LAST_CAMERA.lock().unwrap_or_else(|e| e.into_inner()).map(|(_, proj, _)| proj).unwrap_or_else(|| {
+            let fy = 1.0 / (walking_fov_y() as f32 * 0.5).tan();
+            let aspect = (width as f32 / height.max(1) as f32).max(0.5);
+            [[fy / aspect, 0.0, 0.0, 0.0], [0.0, fy, 0.0, 0.0], [0.0, 0.0, 0.0, 0.1], [0.0, 0.0, -1.0, 0.0]]
+        })
+    });
+    // Where the pump is, from the same depth; the camera not found in the frame, the walking one's once it's still (a
+    // frame or two ahead of the picture otherwise).
+    if crate::pump_eye::wanted()
+        && let Some((rot, cam)) = seen.map(|(rot, cam, _)| (rot, cam)).or_else(crate::name_tags::still_camera)
+    {
+        let sight = crate::pump_eye::Sight { rot, cam, proj, z: (z_min, z_max) };
+        // SAFETY: this function's contract; the plugin's own copy of the frame's depth.
+        unsafe {
+            if let Some(sc) = IDXGISwapChain::from_raw_borrowed(&swapchain)
+                && let Ok(device) = sc.GetDevice::<windows::Win32::Graphics::Direct3D11::ID3D11Device>()
+                && let Ok(context) = device.GetImmediateContext()
+            {
+                crate::pump_eye::on_depth(&context, &texture, sight);
+            }
+        }
+    }
+    let scene = crate::hose_draw::Scene {
+        proj,
+        camera: seen.map(|(rot, cam, _)| (rot, cam)),
+        depth: &depth,
+        depth_size: (width, height),
+        z: (z_min, z_max),
+        daylight,
+    };
+    // SAFETY: this function's contract.
+    unsafe {
+        if let Some(sc) = IDXGISwapChain::from_raw_borrowed(&swapchain) {
+            crate::hose_draw::render(sc, &scene);
+        }
+    }
+}
+
 /// The cab's ceiling light (`cab_light`), in the cab view: over this frame's picture, from this frame's depth and
 /// G-buffer, where the cab was found. Nothing without them (the first frames, a menu).
 ///
@@ -650,7 +823,7 @@ unsafe fn draw_cab_light(swapchain: *mut c_void, presents: u64, bridge: &westpla
     // Every 10 s, for the log: frames tried, the cab found, the depth there too (why it doesn't show, if it doesn't).
     static SAID: Mutex<(u32, u32, u32)> = Mutex::new((0, 0, 0));
     let lamp = crate::cab_light::this_frame();
-    let saved_depth = SAVED_DEPTH
+    let saved_depth = SAVED_CAB_DEPTH
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .as_ref()
@@ -710,6 +883,16 @@ unsafe fn draw_cab_light(swapchain: *mut c_void, presents: u64, bridge: &westpla
             crate::flashlight_mode::render_lamp_on_present(sc, &frame, &lamp);
         }
     }
+}
+
+/// Where a trailer's body ends at the back (its frame): as the rays measured it (the first, on its own), or a little
+/// past its last axle, never past the guess.
+fn real_rear(unit: usize, layout: Option<&crate::dirt_render::WheelLayout>, guess: f32) -> f32 {
+    let axle = layout.map(|l| l.last_axle() + 1.5).unwrap_or(guess - 0.8);
+    let measured = (unit == 1).then(crate::ray::trailer_behind).flatten().map(|behind| {
+        crate::reversing::VEHICLES.lock().unwrap_or_else(|e| e.into_inner()).trailer.rear_z + behind + 0.10
+    });
+    measured.unwrap_or(axle).min(guess)
 }
 
 #[cfg(test)]

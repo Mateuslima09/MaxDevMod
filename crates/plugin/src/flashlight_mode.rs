@@ -339,6 +339,13 @@ float4 LightPS(VSOut inp) : SV_Target {
                     float4 specSample = gSpec.Load(int3(aPx, 0));
                     float3 specCol = max(specSample.rgb, 0.0);
                     float specMax = max(specCol.r, max(specCol.g, specCol.b));
+                    // Over 1 it's no reflectance: SnowyMoon writes codes there on the roads (30, 0.07, 10), lit as a
+                    // pink metal. The ground as the game's own: matte.
+                    if (specMax > 1.01) {
+                        specCol = float3(0.003, 0.003, 0.003);
+                        specMax = 0.003;
+                        specSample.a = 15.0;
+                    }
                     float shininess = clamp(specSample.a, 4.0, 256.0);
 
                     // Gloss indicator: ~0 on matte dirt/asphalt (specMax ~0.003, shininess 15), 1 on car paint & chrome!
@@ -1639,6 +1646,46 @@ mod tests {
             assert!(
                 sky_corner[2] <= 10 && sky_corner[1] <= 10,
                 "far sky corner outside cone must stay dark/unlit, got BGRA={sky_corner:?}"
+            );
+
+            // The asphalt by day with SnowyMoon (owner 2026-12-22: "the light comes out pink"): its RT1 holds the
+            // road's codes (30, 0.07, 10), not a reflectance. The light on it stays the lamp's own.
+            let flat = |rgba: [f32; 4]| {
+                let init = vec![rgba; (w * h) as usize];
+                let (mut tex, mut srv) = (None, None);
+                let desc = D3D11_TEXTURE2D_DESC {
+                    Width: w,
+                    Height: h,
+                    MipLevels: 1,
+                    ArraySize: 1,
+                    Format: DXGI_FORMAT_R32G32B32A32_FLOAT,
+                    SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                    Usage: D3D11_USAGE_DEFAULT,
+                    BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
+                    ..Default::default()
+                };
+                let data = D3D11_SUBRESOURCE_DATA { pSysMem: init.as_ptr().cast(), SysMemPitch: w * 16, SysMemSlicePitch: 0 };
+                device.CreateTexture2D(&desc, Some(&data), Some(&mut tex)).unwrap();
+                device.CreateShaderResourceView(&tex.unwrap(), None, Some(&mut srv)).unwrap();
+                srv.unwrap()
+            };
+            let (asphalt, codes) = (flat([0.0865, 0.0808, 0.0780, 0.0]), flat([30.0, 0.0734, 10.0, 15.0]));
+            context.ClearRenderTargetView(&rtv, &[0.38, 0.37, 0.37, 1.0]);
+            let road =
+                FlashlightRenderFrame { albedo_srv: Some(&asphalt), albedo_linear: true, spec_srv: Some(&codes), ..frame };
+            renderer.render_into_rtv(&context, &color_tex, &color_desc, &rtv, &road, true, BeamMode::Normal, true, false);
+            context.CopyResource(&staging, &color_tex);
+            context.Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut rm)).unwrap();
+            // Every lit point, not the centre alone (so bright there that any colour ends white).
+            let pitch = rm.RowPitch as usize;
+            let bytes = std::slice::from_raw_parts(rm.pData as *const u8, pitch * h as usize);
+            let points = (17..47).flat_map(|y| (17..47).map(move |x| y * pitch + x * 4));
+            let lit: Vec<[u8; 3]> = points.map(|at| [bytes[at], bytes[at + 1], bytes[at + 2]]).collect();
+            context.Unmap(&staging, 0);
+            let pinkest = lit.iter().max_by_key(|[_, green, red]| red.saturating_sub(*green)).unwrap();
+            assert!(
+                pinkest[2].saturating_sub(pinkest[1]) < 25 && lit.iter().any(|[_, green, _]| *green > 110),
+                "asphalt lit by the lamp must not turn pink, got BGR={pinkest:?}"
             );
         }
     }

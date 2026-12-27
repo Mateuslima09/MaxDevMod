@@ -619,3 +619,41 @@ cor r g b | terra N`.
 - Poeira em cima da carreta (2026-12-06, "só poeira, não lama ... em cima da carreta; quando chove sai"): o termo de cima (`topDust`) sumia acima de 3,2 m, e a lona fica mais alta. Agora `roofDust`: na carreta, tudo que é virado para cima ganha uma película de poeira (0,5 da poeira), em qualquer altura; a lama tirada dessas faces acima de ~3 m. A chuva tira como tira o resto (`raining`, no desenho, e a própria poeira em `dirt.rs`).
 - Brilho mais forte no escuro, na sombra e na chuva (2026-12-06): a pintura molhada na sombra espelha o céu, e o desenho tomava esse reflexo por luz caindo nela. O teto da luz lida (0,40) cai com menos dia (até 55%) e na chuva (até 65%); a "luz extra" para faróis e lanterna (`effDay` até 1,05) só vale de noite; as gotas de chuva não se formam sobre a lama e a poeira (85% menos onde há sujeira).
 - Ainda brilhando na sombra, o tanque mais (2026-12-06, prints do 143H): a luz era lida como o brilho da imagem sobre a cor da peça, e pintura e cromado na sombra refletem o céu. Agora: (1) o mais escuro entre o ponto e 4 vizinhos da mesma cor de peça (o reflexo faz faixas e pontos, a sombra é lisa); (2) na pintura com cor, a imagem separada em "cor da peça × luz" + "cinza" (o reflexo do céu quase não tem cor), por mínimos quadrados nos 3 canais, e só a luz conta.
+
+## Peso das gotas na chuva (dono, 2026-12-24)
+
+Visto de fora na chuva, com as gotas em Realista: 31 a 66 fps; com elas desligadas e a mesma chuva: 146 a 154. Dentro da
+cabine nada disso roda. A placa de vídeo fica em ~50%: o limite é o processador. As gotas ligam o mesmo caminho da sujeira
+(`has_visible_surface_fx`), então um caminhão sujo deve pesar igual no seco.
+
+- Saber de quem é cada peça: 0,81 ms por quadro (1240 desenhos, no banco `the_drops_cost`), 0,50 sem os textos do Ver peças. Não é o
+  grosso da queda (10 ms ou mais).
+- Medido no jogo (15:01, `dirt cost:`; os valores daquela versão são por meio quadro): ler os blocos 15 a 30 ms por quadro, 1200 a
+  2400 leituras de ~12 µs; desenhar cada peça de novo 0,2 a 0,6 ms; composição 0,04. O bloco (128 bytes) fica na memória da placa de vídeo.
+- Correção: o bloco é lido no desenho (`before_draw`), por linhas inteiras (`read_block`, 2 idas à placa em vez de 8), e as malhas que por
+  3 quadros foram do mundo só são relidas a cada ~24 quadros (`Meshes`). As do caminhão, sempre. Ver peças lê tudo, como antes.
+- Medidor `dirt_cost.rs`, atrás da chave "Sujeira" do administrador: linha `dirt cost:` no `plugin.log` a cada 3 s.
+- Teste do dono (15:22): 1000 a 1500 desenhos olhados por quadro viram 110 a 420 lidos, e o quadro com gotas cai de 11 a 19 (meio quadro no
+  medidor antigo) para 8 a 17 ms inteiros; fps 70 a 140. Cada leitura ficou em ~22 µs (antes ~12): as que sobram são quase todas do caminhão e perto.
+- **A causa, provada (teste das 15:36):** abrir, copiar e fechar o bloco custam 0,2 µs; as contas, 10 µs. A cada peça o mod perguntava duas vezes
+  se havia sujeira (`has_visible_surface_fx`), e com o caminhão limpo isso varria as cinco grades de espuma inteiras (30 mil casas). A placa de
+  vídeo não tinha culpa: o que está dito acima sobre a memória dela estava errado, e a leitura por linhas saiu.
+- Correção: a pergunta é feita uma vez por quadro (`dirt::frame_begins`), e os desenhos leem a resposta (`shows_to_draws`, `foam_to_draws`).
+  No teste de medida, com a sujeira ligada e o caminhão limpo: 11,42 ms → 0,55 ms por quadro, com as mesmas peças reconhecidas.
+- Para as próximas: nada que varra as grades pode ser chamado por desenho.
+- [ ] Ensaboar e enxaguar com as gotas ligadas: a espuma aparece e some como antes.
+- [ ] Chave Sujeira ligada, chuva, câmera 2 por 20 s com as gotas ligadas: fps e `dirt cost:` contra os de cima.
+- [ ] Gotas e sujeira iguais às de antes, sem piscar: parado, andando, girando a câmera, a pé, em todas as peças e rodas.
+- [ ] Engatar outra carreta: ela pega as gotas em seguida.
+- [ ] Lanterna e luz de teto como antes.
+
+## Carreta de mod com a caçamba limpa (25/12/2026) — novo, falta ver no jogo
+
+- O que o dono viu: numa caçamba de mod protegido, com "Ver peças", chassi e rodas coloridos e a caçamba sem cor nenhuma.
+- O mod reconhece cada peça pelo desenho dela; a caçamba não foi reconhecida. O motivo ainda não é conhecido, nem por que antes pegava.
+- Agora o que fica dentro do corpo da carreta (até 1,33 m para cada lado, de 0,80 ou 1,30 m a 4,40 m do chão, até a traseira medida)
+  conta como carreta mesmo sem ser reconhecido (`dirt_render.rs`, `CompPS`; traseira em `real_rear`, `brake_smoke/mod.rs`).
+- Com a chave Sujeira ligada, o registro diz também as peças de carreta não reconhecidas (`u1`, `u2`…; `u0` é o caminhão).
+- Teste: `per_piece_dirt_stains_tagged_truck_only_and_never_curb_on_warp` (corpo sujo, o que está ao lado e atrás limpo).
+- [ ] A caçamba do mod suja por inteiro, dos lados, na frente e atrás?
+- [ ] Nada fora da carreta fica sujo: rampa, parede de doca, pessoa ou carro encostado?

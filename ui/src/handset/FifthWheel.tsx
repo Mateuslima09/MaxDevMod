@@ -18,8 +18,13 @@ const TRAVEL = 120
 const GIVES_AT = 0.93
 /** After a step is done, how long before the person gets up (ms). */
 const DONE_AFTER = 900
-/** The crank's turns to take the legs all the way. */
-const TURNS = 4
+/**
+ * The crank's turns to take the legs all the way. The person in the game does 3 meanwhile, never fast (owner
+ * 2026-12-24: "2, 3 turns of mine for a whole one of the character's arm, or it looks odd").
+ */
+const TURNS = 10
+/** How often the plugin is told how far it's gone, at most (ms). */
+const TOLD_EVERY = 50
 /** The ratchet's clicks a turn. */
 const CLICKS_PER_TURN = 8
 
@@ -470,6 +475,7 @@ function LegCrank({ up, done, onDone }: { up: boolean; done: boolean; onDone: ()
   const drag = useRef<{ last: number; turned: number; ticks: number; time: number } | null>(null)
   const svg = useRef<SVGSVGElement>(null)
   const gears = useRef(new Gears())
+  const told = useRef(0)
   useEffect(() => () => gears.current.stop(), [])
   const centre = { x: 430, y: 140 }
   const arm = 62
@@ -516,9 +522,14 @@ function LegCrank({ up, done, onDone }: { up: boolean; done: boolean; onDone: ()
       drag.current = null
       gears.current.stop()
       onDone()
+    } else if (now - told.current >= TOLD_EVERY) {
+      told.current = now
+      postToHost({ type: 'crankTurned', share })
     }
   }
   const end = () => {
+    // Where it was left: the last move may not have been told.
+    if (drag.current && !done) postToHost({ type: 'crankTurned', share: progress })
     drag.current = null
     gears.current.stop()
   }

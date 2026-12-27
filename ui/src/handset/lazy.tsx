@@ -8,6 +8,9 @@ import { lazy } from 'react'
 
 export const MapView = lazy(() => import('../cabin/dashboard/MapView').then((m) => ({ default: m.MapView })))
 
+// The map of a job's way (the job market's detail): the same engine.
+export const JobRouteMap = lazy(() => import('../cabin/maps/JobRouteMap').then((m) => ({ default: m.JobRouteMap })))
+
 export const YouTubeMusicApp = lazy(() =>
   import('../cabin/apps/youtubeMusic/YouTubeMusicApp').then((m) => ({ default: m.YouTubeMusicApp })),
 )

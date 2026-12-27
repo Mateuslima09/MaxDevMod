@@ -130,6 +130,7 @@ export const words: CompanionWords = {
       stout: 'Big Guy',
       builder: 'Engineer',
       maxdevmod: 'MaxDevMod',
+      base: 'New (test)',
     },
     personNote: 'Takes effect the next time you get out.',
     restartNote: 'The game is open: restart it for the change of character to take effect.',

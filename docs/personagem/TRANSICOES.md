@@ -602,3 +602,188 @@ uma pose qualquer. O mesmo no `csettle` (80 no lugar de 272). Também estavam an
   `personagem_scs\backup-instalado-2026-12-21`. Medido de novo na cena certa: fim da parada x parado 0,00 cm, pé no
   chão escorregando no máximo 4,8 cm.
 - Só o Tatuado tem a parada nova; os outros seguem com a de 0,3 s.
+
+## 13. Parada para todos, agachar v3 e a passagem entre correr e andar (2026-12-22)
+
+Pedidos do dono: a parada do Tatuado "ficou excelente, aplique aos demais"; o agachar dele "muito esquisito, nada
+natural"; e "quando eu tô correndo e solto, e continuo andando, a animação dá aquela paralisada".
+
+- **Parada v2 para todos** (`transicao_parar_v2.py`): 32 pedaços (16 andando, 16 correndo), 1408 quadros, em cada um dos
+  sete. No plugin, `MAN_SETTLE` e `WOMAN_SETTLE`. Pé preso escorrega de 4 a 6 cm; o fim é o parado (0,00 cm).
+- **Agachar v3 do Tatuado** (`agachar_v3.py`): ajoelha no joelho direito, tronco reto, mão no joelho. O andar agachado é o
+  andar dele mais baixo, no mesmo ponto do passo. `cstart` 12 quadros; `csettle` 8 pedaços de 22 (320 quadros com as
+  margens). Medidas: `medir_agachar.py`. Depois dele, rode `engatar.py` de novo (parte do `agachar`).
+  Os olhos na 1ª pessoa agora são de cada personagem (`CrouchedEyes`): os outros ficam com os números de antes.
+- **Passagem entre os passos** (`passo_v3.py`, animação `shift`, no plugin `Shift`): 16 pedaços por sentido, um por 1/16
+  do ciclo: correr→andar, andar→correr e, no Tatuado, andar→agachado e agachado→andar. Bloco de 28 quadros: 4 antes, 14
+  da passagem (0,43 s), 10 depois. Os dois passos andam na mesma fase; a cadência vai de uma à outra e o plugin faz a
+  mesma conta (`Shifting::phase`) para o passo seguinte continuar do ponto certo. A velocidade do corpo muda junto
+  (`PACE_EASE`), e a espera de soltar o Shift caiu de 0,2 para 0,1 s (`RUN_HOLD`; voltou a 0,2 no §14).
+- **Ctrl andando** (só o Tatuado): entra direto no andar agachado, sem ajoelhar deslizando.
+- **Velocidade do andar** pelo pé de cada um: homens 0,95 m/s, mulher 0,8, engenheira 0,9.
+- **Converter sem as SCS Conversion Tools** (sumiram com a formatação do PC; de volta em 2026-12-25, `INCLUIR_PERSONAGEM.md` 6): `exportar_anim.py` escreve o `.pia` da cena e
+  `pia_para_pma.js` faz o `.pma`. Conferido contra os arquivos antigos: 104 de 117 iguais; os 13 diferentes eram só
+  paradas antigas. Serve só para animações: o modelo (`.pmg`) ainda precisa das ferramentas da SCS.
+- **Cenas de trabalho**: `personagem_scs\fonte\cenas-2026-12-22` (as sete, com as ações novas). Cópia do que havia antes:
+  `personagem_scs\backup-2026-12-22`.
+- **Atualização**: o Launcher com um pacote de personagens novo troca também os arquivos do mesmo tamanho (`people.rs`).
+
+## 14. As piscadas que voltaram com o §13 (2026-12-22)
+
+O dono: "continua a dar aquelas piscadas de novo, como se estivesse trocando de animação", em todos os personagens.
+
+- **Causa (pela leitura do código; falta o dono confirmar no jogo):** o §13 passou a deixar a parada (`settle`) e a passagem (`shift`)
+  esperando no ponto da próxima, mandadas até lá um pouco por quadro. Só que a animação que acabou de tocar ainda é
+  desenhada por cima da seguinte por uns quadros (`OVERLAP`), e já era mandada embora nesses quadros: aparecia noutra pose.
+  Acontecia no fim de toda troca de passo e ao voltar a andar no meio da parada.
+- **Correção:** só vai para o ponto de espera quem já saiu da tela (`person::out_of_sight`).
+- **`RUN_HOLD` de volta a 0,2 s:** com 0,1 s, soltar o Shift e o W quase juntos começava uma troca de passo que a parada
+  cortava em 0,1 s (visto duas vezes no log).
+- **Continua sem animação própria:** parado → andar, e voltar a andar no meio da parada (troca direta, como sempre foi).
+
+## 15. A causa do adiantamento: o jogo começa cada animação num ponto sorteado (2026-12-22)
+
+O dono, depois do §14: "faz a animação de parada, só que não está suave igual estava". O `settle` do Tatuado é o mesmo aprovado
+(tempos iguais, diferença de até 0,4 mm). Lido no `eurotrucks2.exe` (desmontado com o `dumpbin`):
+
+- Na primeira atualização com o modelo pronto (`+0x158`, bit 8, ainda apagado), o jogo adianta a animação num tempo sorteado
+  de **0 a 60 s** (gerador em `+0x15c`, semeado por pessoa), para os passageiros não se mexerem iguais. Num certo estado da
+  sessão ele usa 0 (parece ser o multijogador; não confirmado).
+- O plugin contava do 0. Cada `settle`, `shift`, `crouch`, `run`… ficava deslocado por um tempo próprio, sorteado cada vez que a
+  pessoa era feita (trocar de câmera, descer do caminhão): às vezes certo, às vezes errado. É o "adiantamento" do §11.
+- A volta do laço está certa: o jogo guarda o resto do tempo, sem perder nada.
+- **Correção:** `person::start_at_zero` faz essa primeira atualização com o gerador zerado (o sorteio dá 0) e devolve os números
+  depois. Enquanto o modelo não está pronto, o relógio do plugin também não anda. Se o jogo mudar esse trecho, o plugin avisa
+  no log e não mexe (`isn't as known`).
+- **Confirmado pelo dono no jogo (2026-12-22):** a parada ficou boa de novo.
+
+## 16. A saída suave (pedido do dono, 2026-12-22): feita no Tatuado, falta ele testar
+
+"Coloque nos planos pra gente fazer animação de sair, para deixar suave também": sair do parado para andar ou correr. Depois:
+"vamos fazendo um tatuado e se der certo a gente passa para os demais".
+
+- **Animação** (`tools/personagem/sair_e_guardar.py`, `wt_go`, 2752 quadros): 32 pontos do parado x andar e correr. O pé de
+  apoio fica preso e o outro dá o 1º passo (14 quadros, 0,43 s). Cada pedaço vem seguido dele mesmo de trás para a frente.
+- **Plugin** (`animation.rs`: `Go`, `Going`; `person.rs`: papel 15): começa no ponto do parado mais perto e termina no quadro
+  certo do ciclo. Tecla solta nos primeiros 8 quadros: o pé volta pelo mesmo caminho. Depois disso, termina o passo e para.
+- **Andar de novo no meio da parada**: o andar entra no quadro com as pernas mais parecidas (`WALK_AGAIN`, medido no
+  Blender); perto do fim da parada, sai do parado.
+- **Velocidade do corpo** (`mod.rs`: `WALK_OFF_AT`, `RUN_OFF_AT`, `SET_OFF_RATE`): cresce junto com o 1º passo. Só para quem
+  tem a saída.
+
+- **1º teste do dono**: andando (só W), às vezes deslizava com os pés juntos antes do 1º passo; correndo, não. O corpo
+  ficava preso a 0,2 m/s até ser visto andando, e isso só acontece acima de 0,3 (`TURNS_ABOVE`). Agora a velocidade cresce
+  desde a tecla e começa acima de 0,3. Aprovado pelo dono no jogo (2026-12-22).
+
+## 17. Guardar o celular sem corte seco (pedido do dono, 2026-12-22): feito no Tatuado, falta ele testar
+
+- **Animação** (mesmo script): `wt_putin` (1120 quadros, o modelo com o celular), a mão até o bolso; `wt_putout` (1000, o
+  modelo sem ele), do bolso ao parado ou ao andar. Um segundo ao todo; o aparelho some dentro do bolso. 28 pontos parado
+  com o celular e 12 andando.
+- **Plugin** (`Putting`, papéis 16 e 17): sair andando no meio passa para o mesmo momento do gesto andando. Correr
+  parado corta para a saída; correr andando espera a mão chegar ao bolso.
+- **Digitando**: o ciclo agora volta no quadro 524 (`Phone::end`, todos os personagens). Do 526 em diante a animação da
+  Mixamo abaixa o celular sozinha: um pulo de 59 cm a cada ~17 s.
+- Pegar o celular: §18.
+
+Aprovado, passar aos outros seis: rodar o script em cada cena e preencher `go` e `puts_away` no `Profile`.
+
+## 18. Pegar o celular sem corte seco (pedido do dono, 2026-12-23): feito no Tatuado, falta ele testar
+
+"O de pegar também tá com aquele corte. Quando eu puxo o telefone, dá aquele corte da animação."
+
+- **Animação** (`tools/personagem/pegar_celular.py`, o caminho contrário do guardar): `wt_take` (1344 quadros, sem o celular), a
+  mão até o bolso; `wt_raise` (1200, o modelo com ele), do bolso ao digitando ou ao andar com ele. Um segundo ao todo. 32 pontos
+  do parado e 16 do andar.
+- **Plugin** (`Taking`, papéis 18 e 19): parar ou sair andando no meio passa para o mesmo momento do outro gesto. Fechar o
+  celular no meio volta a mão do mesmo ponto, e abrir de novo enquanto guarda também (`turned`). Correndo não há gesto.
+- **Emendas medidas nos arquivos do jogo**: do parado, 0,8° no pior osso (antes, 35°); andando, 9° (o próprio andar: 25°).
+- Usa a mesma chave do guardar (`puts_away`): ao passar para os outros, rodar os dois scripts.
+
+## 19. Sair, guardar e pegar o celular nos outros seis (pedido do dono, 2026-12-23): falta ele testar
+
+"Já aplica as demais animações nos outros personagens. O tatuado ficou bom."
+
+- Os mesmos scripts (`sair_e_guardar.py`, depois `pegar_celular.py`) na cena de cada um: fase da corrida 0,03 nos homens e 0,06 nas
+  mulheres. As fases que eles imprimem estão em `Go` no perfil de cada um (`animation.rs`); `puts_away` ligado em todos.
+- **Cuidado com a passada:** o andar com o celular são três passadas que não são iguais. Com a fase em 0,9839 (chapéu, gordinho,
+  MaxDevMod), o pegar acabava uma passada inteira antes: salto de 72° num osso. O script usa agora a fase com sinal (-0,0161).
+- **Emendas medidas nos arquivos do jogo**, pior osso: parado, até 1°; sair andando, 1,8°; sair correndo, 6,8° (a corrida: 30°);
+  guardar e andar, 9,8°; pegar andando, 20° (o próprio andar: 25°).
+
+## 20. Girar a manivela dos pés da carreta (pedido do dono, 2026-12-24): no jogo (0.5.6), falta o teste do dono
+
+- **Do vídeo dele**: em pé, pés parados, cabeça baixa, as duas mãos juntas na manivela; uma volta em ~3 s.
+- **Animação** (`tools/personagem/girar_manivela.py`): `manivela_1` (pegar e soltar), `manivela_sobe`, `manivela_desce` (uma volta) e
+  `manivela_previa` (pegar, três voltas, soltar), só para mostrar. O polegar dá a volta na barra (1ª prévia: apontava para a frente). Medido:
+  0,02 cm ao sair do parado, a volta fecha em 0°, no máximo 4,3 cm por quadro ao pegar e soltar.
+- **No jogo** (`person.rs`, `Crank`; arquivos `crank`, `crup`, `crdown`): pega de um dos 32 pontos do parado e solta num dos 16 da volta.
+  O minijogo (`FifthWheel.tsx`, `LegCrank`) manda o quanto girou (`crankTurned` → `note_done` com `NOTE_TURNED`), e `freight.rs`
+  (`Cranking`) leva o personagem atrás: 10 voltas do dono = as da manivela (5, em
+  algumas 10), de 0,5 a 0,9 por segundo; sem manivela conhecida, 3. As mãos e o pé seguem esse valor.
+- **Grudado na manivela da carreta** (24/12: "a manivela roda para um lado e o personagem para o outro"): a animação foi refeita no
+  tamanho da manivela da carreta de cortina da SCS (eixo a 1,02 m, raio 0,237 m, 0,381 m à frente dos pés, a mão exata no cabo). A 0,291 m os braços
+  entravam até 9 cm na barriga (vídeo do dono, 24/12): o corpo foi para trás, recua quando o cabo vem e avança quando ele vai.
+  `cranks_table.rs` tem a manivela de 70 modelos de pé (262 de 295 carretas do jogo; as outras não têm manivela ou não foram lidas):
+  eixo, raio e o ângulo do cabo em cada quadro, medidos nos arquivos do jogo. `cranks.rs` diz, para cada volta, a posição do pé, onde o
+  corpo fica e o sentido. O modelo do pé vem de `[carreta+0x200]+0x318` (`legs.rs`). O jogador anda até lá (`WALK_TO_CRANK`) e o corpo
+  completa o que faltar (`to_crank`). Em manivela de outro raio o corpo vai junto uns centímetros; na altura, corrige até 6 cm.
+- **Os sete personagens** (24/12, `Profile::cranks`). A manivela é a mesma para todos (0,42 à frente, 1,02 m, 0,237 de raio: não mudar por
+  personagem); o corpo é que se ajusta em `girar_manivela.py`: `EXTRA` inclina quem tem braço curto até a mão chegar (achado sozinho: 0 a
+  24 cm), `BACK` e `ELBOWS` recuam o Gordinho e a moça da obra e abrem os cotovelos. A mão fica a até 0,4 cm do cabo; no Gordinho, 1,6 cm, e o
+  antebraço dele ainda encosta até 8 cm na barriga quando o cabo passa perto.
+
+### O pé da carreta no ETS2 1.62 (lido no programa do jogo, nada testado no jogo)
+
+Endereços com a base 0x140000000; no mod, achar por padrão de bytes, como em `memory.rs`. No ATS não foi olhado.
+
+- A carreta guarda o movimento do pé: `+0x1230` o modelo animado (só existe durante o movimento), `+0x123C` o destino,
+  `+0x1240` a posição (0 a 1), `+0x1244` a velocidade por segundo (o jogo usa 1/3: 3 s).
+- `0x14062BF20(carreta, para_zero, velocidade)` começa. A cada quadro (`0x14062CCDE`) a posição vai ao destino; ao chegar a 0
+  ou 1 o jogo troca pelo modelo parado (`vtable+0x328`). O estado do multijogador escreve a posição direto (`0x14062E3C0`).
+- Engate: `[0x143717168]+0x31B0` = o controle; `+0x18` o caminhão, `+0xC8` a carreta. `caminhão+0x14B8`: 0 solta, 3 engatada
+  esperando o pé, 4 com o pé começado por `0x1405DC2E0`. No estado 0 o código também usa `+0xC8`: parece ser a carreta por perto.
+- **Feito como teste** (`character/legs.rs`, chave 19 **Pés da carreta de verdade**): começar pela função do jogo e, a cada quadro, escrever destino = posição = quanto girou (0,001 a 0,999); no fim,
+  0 ou 1, e o jogo termina sozinho.
+- **A provar no jogo**, com chave no administrador e fora do TruckersMP: `+0xC8` com a carreta solta; se o quadro da carreta
+  solta roda; qual ponta (0 ou 1) é o pé no chão; o que o jogo faz ao engatar com o pé já levantado; carretas sem
+  `trailer_brace_anim` (nelas o pé só troca, sem meio do caminho).
+
+**Teste do dono (25/12/2026):** os pés de uma carreta de mod só mudaram ao desengatar. A chave dela estava ligada, mas a geral das
+sondas não, então o movimento nem rodou (nenhuma linha `legs:` no registro). Com a geral ligada, o registro diz `moving model: true`
+(dá para mover) ou `false` (a carreta só troca um modelo parado por outro).
+
+- [ ] Chave geral e "Pés da carreta de verdade" ligadas, carreta de mod: os pés acompanham a manivela?
+
+## 21. Os gestos e a roleta (2026-12-24, os sete personagens)
+
+O dono escolheu na prévia (`previa-roleta.html`) a roleta pequena ao lado do personagem. **G** segurado abre, o mouse escolhe, soltar faz;
+no meio ou com Esc cancela; um toque rápido repete o último, ou encerra o que está sendo feito. A câmera fica parada com ela aberta. O G do jogo (garagem) fica bloqueado a pé, com qualquer personagem.
+A tecla muda no Launcher, em Controles > Modo Personagem (`/character/gestureKey`, nos bits 16 a 24 de `character_key` na Bridge); com outra tecla, o G continua sem abrir a garagem a pé.
+
+- Gestos, na ordem da roleta: acenar, joinha, vem cá, bater palma, continência, rendido, mãos na cabeça, encostar (braços cruzados, pé na parede).
+  A mão do Tatuado só tem o polegar separado: não dá para fazer o V nem apontar.
+- `gestos.py` faz os dois arquivos. `gesture1` (2384 quadros): 32 entradas a partir do parado (20 cada) e, para cada gesto, 8 saídas
+  (uma por oitavo da volta). `gesture2` (716): cada gesto subindo, a volta de 64 quadros e 2 de sobra. A ordem e as durações estão também em
+  `Gesture` (`animation.rs`): mudou num, muda no outro (há teste do tamanho).
+- Continência, rendido, mãos na cabeça e encostar ficam até tocar o G; os outros acabam sozinhos. Andar com eles: §22. Só o encostar acaba ao andar.
+- Em primeira pessoa a câmera vai para a terceira durante o gesto e volta.
+- Braços cruzados: `cruzar_busca.py` mede na malha quanto um braço entra no outro e procura a pose (no fim, até 1,1 cm). Cada personagem tem a sua (`CROSSED`, em `gestos.py`).
+- Também por personagem em `gestos.py` (`WHO`, o nome do arquivo da cena): o punho do joinha, até onde vai a mão na continência e as mãos na cabeça
+  (embaixo da aba no Cowboy e no de chapéu).
+- Desenho e escolha: `gesture_wheel.rs`; tecla: `gesture_frame` (`character/mod.rs`); animação: `person.rs`.
+- **Encostar não procura parede**: o jogador se põe de costas para ela. Os outros jogadores ainda não veem os gestos.
+
+## 22. Os gestos andando (pedido do dono, 2026-12-24): feito nos sete personagens, falta ele testar
+
+"Dá pra fazer algumas dessas animações andando? Ficar com a mão na cabeça andando, o joinha andando." Todos menos o encostar.
+
+- **Animação** (`tools/personagem/gestos_andando.py`): pernas do andar, braços do gesto amarrados ao ciclo do passo (31 quadros; 29 nas mulheres, `Strolled::cycle`), então
+  a fase do passo diz o corpo inteiro. `gwalk1` (3296 quadros): levantar e depois abaixar, um pedaço por oitavo do passo.
+  `gwalk2` (448): duas passadas com cada gesto. `gwalk3` (5198): sair do gesto parado e parar com ele (16 pontos do passo).
+  Usa `sair` e `andar_parar` da cena: refeitos esses, refazer este. As durações estão também em `Strolled` (`animation.rs`).
+- **Plugin** (`Strolled`, papéis 24 a 26; `GESTURE_GO`, `GESTURE_STROLLS`, `GESTURE_CARRIES` em `mod.rs`): só no passo normal, com Shift
+  segurado também. Apertar Shift no meio, pular ou agachar baixa os braços. Tecla solta com o braço a caminho: o passo termina
+  (o plugin leva o corpo, até 0,8 s). Os que ficam continuam ao parar; os outros duram duas passadas.
+- **Conferido** na ordem em que o plugin toca (`conferir_gestos_andando.py`, lista do teste `the_walked_gestures_frames`): passagens até 16 cm
+  num quadro, na ponta do pé; o próprio andar faz 13.

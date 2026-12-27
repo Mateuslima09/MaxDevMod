@@ -39,3 +39,11 @@ GPS em tudo que a usa, e o painel desse caminhão usa a mesma. Correção: a tel
 `scania-2025*` (`shares_its_target`); a tela deles já é 1024x512. Plugin trocado 21/11 21:02.
 
 - [ ] Volte a resolução para Alta (ou Ultra): o painel não deve mais piscar, e a tela do meio continua nítida.
+
+## Vídeo do YouTube pequeno no canto (instalação 60, 26/12/2026)
+
+Às vezes, ao trocar de vídeo, a imagem ficava pequena no canto de cima com a página dizendo que enchia a tela. Causa provável: o navegador entregava o vídeo ao Windows numa camada separada, que guardava o tamanho antigo. Agora ele é desenhado junto com a página (`create_environment`, `crates/host/src/webview.rs`; teste `videos_get_no_layer_of_their_own`).
+
+- [ ] Deixar vários vídeos trocarem sozinhos em tela cheia: a imagem enche sempre a tela.
+- [ ] Alt+W para a tela do caminhão e de volta, com vídeo em tela cheia: volta inteiro.
+- [ ] FPS com vídeo tocando: igual a antes.

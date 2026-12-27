@@ -37,7 +37,7 @@ DEFAULTS = {
     "gun_x": 0.18,
     "gun_y": -0.34,
     "gun_z": -0.50,
-    "gun_yaw": 0.0,
+    "gun_yaw": -15.0,
     "gun_pitch": 0.0,
     "scale": 1.0,
     "flip": 0,
@@ -109,6 +109,9 @@ def load_config() -> dict:
                                 cfg[k] = int(v)
                             elif k in cfg:
                                 cfg[k] = float(v)
+                            elif k not in ("listen", "edit"):
+                                # Os do plugin (encostada no painel, caminhão): mantidos como estão.
+                                cfg.setdefault("_outros", {})[k] = v
                 break
             except Exception:
                 pass
@@ -135,6 +138,7 @@ def save_config(cfg: dict) -> None:
         f"key_edit={int(cfg['key_edit'])}\n"
         f"key_toggle={int(cfg['key_toggle'])}\n"
     )
+    body += "".join(f"{k}={v}\n" for k, v in cfg.get("_outros", {}).items())
     for path in active_config_paths():
         try:
             with open(path, "w", encoding="utf-8") as f:
@@ -221,17 +225,17 @@ class AirHoseConfigurator(QWidget):
         self.sliders = {}
         base_box = QGroupBox("Posição da BASE (fixa na cabine)")
         base_grid = QGridLayout(base_box)
-        self._add_slider(base_grid, 0, "base_x", "Esquerda / Direita (X)", -1.2, 1.4, 100, "m")
-        self._add_slider(base_grid, 1, "base_y", "Altura (Y)", -1.1, 0.5, 100, "m")
-        self._add_slider(base_grid, 2, "base_z", "Frente / Trás (Z)", -1.4, 0.5, 100, "m")
+        self._add_slider(base_grid, 0, "base_x", "Esquerda / Direita (X)", -1.8, 2.6, 100, "m")
+        self._add_slider(base_grid, 1, "base_y", "Altura (Y)", -1.6, 1.0, 100, "m")
+        self._add_slider(base_grid, 2, "base_z", "Frente / Trás (Z)", -2.2, 1.0, 100, "m")
         layout.addWidget(base_box)
 
         # 3. Bico / Pistola 3D (separado da base!)
         gun_box = QGroupBox("Posição e Ângulo do BICO (separado da base)")
         gun_grid = QGridLayout(gun_box)
-        self._add_slider(gun_grid, 0, "gun_x", "Esquerda / Direita (X)", -1.2, 1.4, 100, "m")
-        self._add_slider(gun_grid, 1, "gun_y", "Altura (Y)", -1.1, 0.5, 100, "m")
-        self._add_slider(gun_grid, 2, "gun_z", "Frente / Trás (Z)", -1.4, 0.5, 100, "m")
+        self._add_slider(gun_grid, 0, "gun_x", "Esquerda / Direita (X)", -1.8, 2.6, 100, "m")
+        self._add_slider(gun_grid, 1, "gun_y", "Altura (Y)", -1.6, 1.0, 100, "m")
+        self._add_slider(gun_grid, 2, "gun_z", "Frente / Trás (Z)", -2.2, 1.0, 100, "m")
         self._add_slider(gun_grid, 3, "gun_yaw", "Girar Bico (Yaw)", -180.0, 180.0, 1, "°")
         self._add_slider(gun_grid, 4, "gun_pitch", "Inclinar Bico (Pitch)", -80.0, 80.0, 1, "°")
         self._add_slider(gun_grid, 5, "scale", "Tamanho (Escala)", 0.45, 2.0, 100, "x")

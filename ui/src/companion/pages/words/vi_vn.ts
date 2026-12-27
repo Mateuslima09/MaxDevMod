@@ -127,6 +127,7 @@ export const words: CompanionWords = {
       stout: 'Anh Mập',
       builder: 'Chị Kỹ sư',
       maxdevmod: 'MaxDevMod',
+      base: 'New (test)',
     },
     personNote: 'Áp dụng từ lần xuống xe tiếp theo.',
     restartNote: 'Trò chơi đang mở: hãy khởi động lại để áp dụng việc đổi nhân vật.',

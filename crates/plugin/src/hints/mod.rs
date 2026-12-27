@@ -1,8 +1,8 @@
-//! The contextual interaction HUD over the game: at the bottom centre of the screen, the real configured keys and
-//! concise descriptions for the actions available right now. Rendered in the MAXDEV MOD Liquid Glass style (`hud`),
-//! with smooth entry/exit transitions and key-press feedback.
+//! The keys over the game (owner 2026-12-22): a small icon at the edge of the screen the player chose, with the key
+//! that opens the list of every key and what it does; what can be done right here (coupling, refuelling, the seat
+//! looked at) shows by itself beside it. Painted by `hud`.
 //!
-//! Hidden in the app's settings, or toggled in the game by the player's key (`toggle`).
+//! Hidden in the app's settings; the list is opened and closed by the player's key (`toggle`), and closes by itself.
 
 pub mod types;
 
@@ -10,8 +10,8 @@ pub use types::{Action, Hint};
 
 use std::ffi::c_void;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Instant;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
 
 use windows::Win32::Graphics::Direct3D::D3D_SRV_DIMENSION_TEXTURE2D;
 use windows::Win32::Graphics::Direct3D11::{
@@ -24,28 +24,46 @@ use windows::Win32::Graphics::Dxgi::IDXGISwapChain;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyNameTextW, MAPVK_VK_TO_VSC, MapVirtualKeyW};
 use windows::core::Interface;
 
+use westplay_shared::hints_look::HintsLook;
+
 use crate::handset::view_format;
 use crate::hud::{Animator, HudQuad};
 use crate::{bridge, log};
 
-/// Active hints and a monotonic version counter incremented only when the list actually changes.
-static HINTS: Mutex<(u64, Vec<Hint>)> = Mutex::new((0, Vec::new()));
-/// Hidden by the player's key in the game.
-static HIDDEN: AtomicBool = AtomicBool::new(false);
+/// What the keys do now.
+static HINTS: Mutex<Vec<Hint>> = Mutex::new(Vec::new());
+/// Since when the list is open.
+static OPEN: Mutex<Option<Instant>> = Mutex::new(None);
+/// How long it stays open by itself.
+const OPEN_FOR: Duration = Duration::from_secs(8);
 
 /// Updates what the HUD shows now (called from the game thread once per frame).
 pub fn set(hints: Vec<Hint>) {
     let mut now = HINTS.lock().unwrap_or_else(|e| e.into_inner());
-    if now.1 != hints {
-        now.0 += 1;
-        now.1 = hints;
+    if *now != hints {
+        *now = hints;
     }
 }
 
-/// Toggles the HUD bar hidden or visible.
+/// Opens the list of keys, or closes it.
 pub fn toggle() {
-    let hidden = !HIDDEN.fetch_xor(true, Ordering::AcqRel);
-    log!("hints: {}", if hidden { "hidden" } else { "shown" });
+    let now = Instant::now();
+    let mut open = OPEN.lock().unwrap_or_else(|e| e.into_inner());
+    *open = if is_open(*open, now) { None } else { Some(now) };
+    log!("hints: list {}", if open.is_some() { "open" } else { "closed" });
+}
+
+fn is_open(since: Option<Instant>, now: Instant) -> bool {
+    since.is_some_and(|since| now.saturating_duration_since(since) < OPEN_FOR)
+}
+
+/// What's in the icon and what's in the list beside it.
+fn split(hints: Vec<Hint>, open: bool) -> (Vec<Hint>, Vec<Hint>) {
+    let (tile, mut list): (Vec<_>, Vec<_>) = hints.into_iter().partition(|h| h.action == Action::HideBar);
+    if !open {
+        list.retain(|h| h.action.of_the_moment());
+    }
+    (tile, list)
 }
 
 /// A key's name as the keyboard has it ("F8", "Alt", "4"), the mouse's side buttons by number.
@@ -59,6 +77,8 @@ pub fn key_name(vk: u32) -> String {
         0x11 | 0xa2 | 0xa3 => return "Ctrl".into(),
         0x12 | 0xa4 => return "Alt".into(),
         0xa5 => return "Alt Gr".into(),
+        0x5b | 0x5c => return "Win".into(),
+        0x5d => return "Menu".into(),
         _ => {}
     }
     // SAFETY: plain Win32 queries with a stack-allocated buffer of exact length.
@@ -73,9 +93,11 @@ pub fn key_name(vk: u32) -> String {
     if name.is_empty() { format!("0x{vk:02X}") } else { name }
 }
 
-/// Cached GPU texture for a given hint version and resolution.
+/// Cached GPU texture of what it was painted for.
 struct Painted {
-    for_hints: u64,
+    shows: Vec<Hint>,
+    open: bool,
+    scale: u32,
     for_screen: (u32, u32),
     format: DXGI_FORMAT,
     size: (u32, u32),
@@ -83,13 +105,17 @@ struct Painted {
     view: ID3D11ShaderResourceView,
 }
 
+/// The icon, or the list: each comes and goes by itself.
+struct Piece {
+    painted: Option<Painted>,
+    animator: Animator,
+}
+
 struct Bar {
     device: ID3D11Device,
     quad: HudQuad,
-    painted: Option<Painted>,
-    animator: Animator,
-    /// Last non-empty hint list, retained so exit fade-out draws smoothly without blinking.
-    last_hints: (u64, Vec<Hint>),
+    tile: Piece,
+    list: Piece,
 }
 
 // SAFETY: accessed exclusively on the game's D3D11 render thread inside `Present`.
@@ -102,7 +128,6 @@ fn seen() -> bool {
     let Some(bridge) = bridge::get() else { return false };
     bridge::host_alive()
         && bridge.host.character_hints.load(Ordering::Acquire) != 2
-        && !HIDDEN.load(Ordering::Acquire)
         && !crate::telemetry::paused()
 }
 
@@ -111,18 +136,16 @@ fn seen() -> bool {
 /// # Safety
 /// `swapchain` is the game's live DXGI swap chain on its render thread.
 pub unsafe fn on_present(swapchain: *mut c_void) {
-    let want_seen = seen();
-    let (version, current_hints) = {
-        let now = HINTS.lock().unwrap_or_else(|e| e.into_inner());
-        (now.0, now.1.clone())
-    };
-    let want_visible = want_seen && !current_hints.is_empty();
+    let open = is_open(*OPEN.lock().unwrap_or_else(|e| e.into_inner()), Instant::now());
+    let hints = if seen() { HINTS.lock().unwrap_or_else(|e| e.into_inner()).clone() } else { Vec::new() };
+    let (tile, list) = split(hints, open);
+    let nothing = tile.is_empty() && list.is_empty();
 
     // SAFETY: `swapchain` is the game's live swap chain on its render thread (caller's contract).
     unsafe {
         let Some(swapchain) = IDXGISwapChain::from_raw_borrowed(&swapchain) else { return };
         let mut bar = BAR_DRAWING.lock().unwrap_or_else(|e| e.into_inner());
-        if !want_visible && bar.as_ref().is_none_or(|res| res.as_ref().is_ok_and(|b| b.painted.is_none())) {
+        if nothing && !matches!(&*bar, Some(Ok(b)) if b.tile.painted.is_some() || b.list.painted.is_some()) {
             return;
         }
         let Ok(device) = swapchain.GetDevice::<ID3D11Device>() else { return };
@@ -130,23 +153,15 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
             *bar = None;
         }
         if bar.is_none() {
-            if !want_visible {
-                return;
-            }
+            let piece = || Piece { painted: None, animator: Animator::new() };
             *bar = Some(
                 HudQuad::new(&device)
-                    .map(|quad| Bar {
-                        device: device.clone(),
-                        quad,
-                        painted: None,
-                        animator: Animator::new(),
-                        last_hints: (0, Vec::new()),
-                    })
+                    .map(|quad| Bar { device: device.clone(), quad, tile: piece(), list: piece() })
                     .map_err(|e| log!("hints: can't be drawn: {e}")),
             );
         }
         let Some(Ok(made)) = bar.as_mut() else { return };
-        if let Err(e) = made.draw(swapchain, want_visible, version, current_hints) {
+        if let Err(e) = made.draw(swapchain, tile, list, open) {
             log!("hints: not drawn: {e}");
             *bar = Some(Err(()));
         }
@@ -159,56 +174,85 @@ impl Bar {
     unsafe fn draw(
         &mut self,
         swapchain: &IDXGISwapChain,
-        want_visible: bool,
-        version: u64,
-        current_hints: Vec<Hint>,
+        tile: Vec<Hint>,
+        list: Vec<Hint>,
+        open: bool,
     ) -> windows::core::Result<()> {
-        if !current_hints.is_empty() {
-            self.last_hints = (version, current_hints);
-        }
-        let now = Instant::now();
-        let Some((opacity, slide, pulse_slot)) = self.animator.step(want_visible, &self.last_hints.1, now) else {
-            return Ok(());
-        };
-        if self.last_hints.1.is_empty() {
-            return Ok(());
-        }
-
         // SAFETY: live device and backbuffer on the render thread.
         unsafe {
             let back: ID3D11Texture2D = swapchain.GetBuffer(0)?;
-            let mut back_desc = D3D11_TEXTURE2D_DESC::default();
-            back.GetDesc(&mut back_desc);
+            let mut desc = D3D11_TEXTURE2D_DESC::default();
+            back.GetDesc(&mut desc);
             drop(back);
-            let format = view_format(back_desc.Format);
-            let (width, height) = (back_desc.Width, back_desc.Height);
-            let target_version = self.last_hints.0;
-            let fresh = matches!(
-                &self.painted,
-                Some(p) if p.for_hints == target_version && p.for_screen == (width, height) && p.format == format
-            );
-            if !fresh {
-                let language = crate::character::language();
-                let Some(hud) = crate::hud::paint(&self.last_hints.1, width, height, language) else {
-                    return Ok(());
-                };
-                let view = upload(&self.device, hud.width, hud.height, &hud.pixels, format)?;
-                self.painted = Some(Painted {
-                    for_hints: target_version,
-                    for_screen: (width, height),
-                    format,
-                    size: (hud.width, hud.height),
-                    capsules_uv: hud.capsules_uv,
-                    view,
-                });
-            }
-            let Some(painted) = &self.painted else { return Ok(()) };
-            let quad_size = self.animator.smooth_quad_size(painted.size, now);
-            let rect = crate::hud::place_on(width as f32, height as f32, quad_size, slide);
-            let active = pulse_slot.and_then(|(idx, strength)| painted.capsules_uv.get(idx).copied().map(|uv| (uv, strength)));
-            let context = self.device.GetImmediateContext()?;
-            self.quad.draw(&self.device, &context, swapchain, &painted.view, rect, opacity, active)
+            let mask = bridge::get().map_or(0, |b| b.host.hints_mask.load(Ordering::Acquire));
+            let look = HintsLook::unpack(mask);
+            // Beside the phone while it's out; the list beside the icon, or over or under it in the middle.
+            let phone = if look.across > 0 { crate::handset::taken_at_the_right() } else { 0.0 };
+            let (w, h) = self.tile.draw(&self.device, &self.quad, swapchain, &desc, tile, false, look, (phone, 0.0))?;
+            let taken = if look.across == 0 { (0.0, h) } else { (phone + w, 0.0) };
+            self.list.draw(&self.device, &self.quad, swapchain, &desc, list, open, look, taken)?;
         }
+        Ok(())
+    }
+}
+
+impl Piece {
+    /// Draws `shows` (nothing: on its way out, what it last showed), past the `taken` pixels at its edge; how many it takes
+    /// itself, across and down.
+    ///
+    /// # Safety
+    /// The game's live device and swap chain, on its render thread.
+    #[allow(clippy::too_many_arguments)]
+    unsafe fn draw(
+        &mut self,
+        device: &ID3D11Device,
+        quad: &HudQuad,
+        swapchain: &IDXGISwapChain,
+        back: &D3D11_TEXTURE2D_DESC,
+        shows: Vec<Hint>,
+        open: bool,
+        look: HintsLook,
+        taken: (f32, f32),
+    ) -> windows::core::Result<(f32, f32)> {
+        let (width, height, format) = (back.Width, back.Height, view_format(back.Format));
+        let wanted = !shows.is_empty();
+        let fresh = matches!(&self.painted, Some(p) if p.shows == shows && p.open == open && p.scale == look.size
+            && p.for_screen == (width, height) && p.format == format);
+        if wanted && !fresh {
+            let painted = if shows[0].action == Action::HideBar {
+                crate::hud::paint_tile(&shows[0], height, look.size)
+            } else {
+                crate::hud::paint_list(&shows, open, height, look.size, crate::character::language())
+            };
+            let Some(hud) = painted else { return Ok((0.0, 0.0)) };
+            // SAFETY: the game's live device (the caller's contract).
+            let view = unsafe { upload(device, hud.width, hud.height, &hud.pixels, format) }?;
+            self.painted = Some(Painted {
+                shows,
+                open,
+                scale: look.size,
+                for_screen: (width, height),
+                format,
+                size: (hud.width, hud.height),
+                capsules_uv: hud.capsules_uv,
+                view,
+            });
+        }
+        let Some(painted) = &self.painted else { return Ok((0.0, 0.0)) };
+        let Some((opacity, slide, pulse)) = self.animator.step(wanted, &painted.shows, Instant::now()) else {
+            self.painted = None;
+            return Ok((0.0, 0.0));
+        };
+        let size = (painted.size.0 as f32, painted.size.1 as f32);
+        let rect = crate::hud::place_on(width as f32, height as f32, size, look, taken, slide);
+        let active = pulse.and_then(|(i, strength)| painted.capsules_uv.get(i).map(|uv| (*uv, strength)));
+        // SAFETY: the game's live device and swap chain (the caller's contract).
+        unsafe {
+            let context = device.GetImmediateContext()?;
+            quad.draw(device, &context, swapchain, &painted.view, rect, opacity, active)?;
+        }
+        let gap = height as f32 * 0.008;
+        Ok((size.0 + gap, size.1 + gap))
     }
 }
 
@@ -292,23 +336,45 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_bar_is_painted_wider_for_more_hints() {
-        let one = vec![Hint::single("F8".into(), 0x77, Action::GetOut)];
-        let two = vec![one[0].clone(), Hint::combo("Alt + 4".into(), 0xa4, 0x34, Action::Phone)];
-        let p1 = crate::hud::paint_at_size(&one, 22, "pt").unwrap();
-        let p2 = crate::hud::paint_at_size(&two, 22, "pt").unwrap();
-        assert!(p2.width > p1.width && p1.height == p2.height && p1.height > 22);
-        assert_eq!(p1.pixels.len(), (p1.width * p1.height * 4) as usize);
-        // Premultiplied invariant holds everywhere, and outer top-left halo corner is transparent.
-        assert!(p1.pixels.chunks_exact(4).all(|px| px[0] <= px[3] && px[1] <= px[3] && px[2] <= px[3]));
-        assert!(p1.pixels[3] < 20);
+    fn only_the_moment_shows_until_the_list_is_open() {
+        let all = vec![
+            Hint::single("F8".into(), 0x77, Action::GetOut),
+            Hint::single("E".into(), 0x45, Action::Couple),
+            Hint::combo("Alt + 6".into(), 0xa4, 0x36, Action::HideBar),
+        ];
+        let (tile, list) = split(all.clone(), false);
+        assert_eq!((tile.len(), list.len()), (1, 1));
+        assert_eq!(list[0].action, Action::Couple);
+        let (tile, list) = split(all, true);
+        assert_eq!((tile.len(), list.len()), (1, 2));
     }
 
     #[test]
-    fn the_bar_stands_in_the_middle_above_the_bottom() {
-        let [left, top, right, bottom] = crate::hud::place_on(1920.0, 1080.0, (400.0, 48.0), 0.0);
-        assert!((left + right).abs() < 0.01);
-        assert!(bottom > -1.0 && top > bottom && top < 0.0);
+    fn the_list_closes_by_itself() {
+        let t0 = Instant::now();
+        assert!(!is_open(None, t0));
+        assert!(is_open(Some(t0), t0 + Duration::from_secs(7)));
+        assert!(!is_open(Some(t0), t0 + Duration::from_secs(9)));
+    }
+
+    #[test]
+    fn it_stands_where_the_player_put_it_the_list_beside_it() {
+        let place = |look, size, taken| crate::hud::place_on(1920.0, 1080.0, size, look, taken, 0.0);
+        let [left, top, right, bottom] = place(HintsLook::default(), (60.0, 70.0), (0.0, 0.0));
+        assert!((left + right).abs() < 0.01 && bottom > -1.0 && top < -0.8, "at the bottom, in the middle");
+        for across in -1..=1 {
+            for down in -1..=1 {
+                let look = HintsLook { across, down, size: 100 };
+                let icon = place(look, (60.0, 70.0), (0.0, 0.0));
+                let taken = if across == 0 { (0.0, 79.0) } else { (69.0, 0.0) };
+                let list = place(look, (300.0, 400.0), taken);
+                assert!(icon.iter().chain(&list).all(|v| v.abs() < 1.0), "on the screen: {look:?}");
+                if (across, down) != (0, 0) {
+                    let apart = list[0] > icon[2] || list[2] < icon[0] || list[1] < icon[3] || list[3] > icon[1];
+                    assert!(apart, "the list doesn't cover the icon: {look:?}");
+                }
+            }
+        }
     }
 
     #[test]

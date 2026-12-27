@@ -127,6 +127,7 @@ export const words: CompanionWords = {
       stout: 'ჩასუქებული',
       builder: 'ინჟინერი',
       maxdevmod: 'MaxDevMod',
+      base: 'New (test)',
     },
     personNote: 'მოქმედებს შემდეგ ჩასვლაზე.',
     restartNote: 'თამაში გახსნილია: გადატვირთეთ, რომ პერსონაჟის შეცვლა ამოქმედდეს.',

@@ -32,8 +32,6 @@ const SEEN_WITHIN: f64 = 45.0;
 /// Full size up to this far (metres), smaller farther, down to this.
 const FULL_WITHIN: f64 = 6.0;
 const SMALLEST: f64 = 0.6;
-/// The walking camera's vertical field of view (degrees), as `fuel_bubble`'s.
-const ON_FOOT_FOV: f64 = 55.0;
 /// A camera or tags not said again within this are gone.
 const FRESH: Duration = Duration::from_millis(250);
 
@@ -59,7 +57,7 @@ static TAGS: Mutex<Option<(Instant, Vec<Tag>)>> = Mutex::new(None);
 /// The walking camera this frame: its place and its look (radians, the game's way).
 pub fn camera_on_foot(at: [f64; 3], yaw: f32, pitch: f32) {
     let ((sy, cy), (sp, cp)) = (f64::from(yaw).sin_cos(), f64::from(pitch).sin_cos());
-    camera(at, [-sy * cp, sp, -cy * cp], ON_FOOT_FOV.to_radians());
+    camera(at, [-sy * cp, sp, -cy * cp], crate::brake_smoke::walking_fov_y());
 }
 
 /// The camera this frame: its place, the way it looks (a world direction) and its vertical field of view (radians).
@@ -67,10 +65,55 @@ pub fn camera(at: [f64; 3], dir: [f64; 3], fov_y: f64) {
     *CAMERA.lock().unwrap_or_else(|e| e.into_inner()) = Some(Camera { at, dir, fov_y, when: Instant::now() });
 }
 
+/// The camera last said, if it still is: its place and the way it looks.
+pub fn looking() -> Option<([f64; 3], [f64; 3])> {
+    let camera = (*CAMERA.lock().unwrap_or_else(|e| e.into_inner()))?;
+    (camera.when.elapsed() < FRESH).then_some((camera.at, camera.dir))
+}
+
+/// The camera's turn (world -> view) and place, once it's been still for a few of the caller's frames.
+pub fn still_camera() -> Option<([[f32; 3]; 3], [f64; 3])> {
+    static WAS: Mutex<Option<([f64; 3], [f64; 3], u32)>> = Mutex::new(None);
+    let (at, dir) = looking()?;
+    let mut was = WAS.lock().unwrap_or_else(|e| e.into_inner());
+    let moved = |a: [f64; 3], b: [f64; 3]| (0..3).any(|i| (a[i] - b[i]).abs() > 0.002);
+    let frames = was.filter(|(a, d, _)| !moved(*a, at) && !moved(*d, dir)).map_or(0, |(_, _, frames)| frames + 1);
+    *was = Some((at, dir, frames));
+    let (yaw, pitch) = ((-dir[0]).atan2(-dir[2]) as f32, dir[1].clamp(-1.0, 1.0).asin() as f32);
+    (frames >= 5).then(|| (crate::hose_draw::view_of(yaw, pitch), at))
+}
+
 /// The other players' tags this frame.
 pub fn set(tags: Vec<Tag>) {
     let mut now = TAGS.lock().unwrap_or_else(|e| e.into_inner());
     *now = (!tags.is_empty()).then(|| (Instant::now(), tags));
+}
+
+/// Whether there are tags now (the cab is then looked for in the draws, `float_screen`).
+pub fn any() -> bool {
+    TAGS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|(when, _)| when.elapsed() < FRESH)
+}
+
+/// Where a world place is on the screen (pixels) seen from the cab, with the camera of the very picture shown: the
+/// interior's modelview and lens (`float_screen::cab_this_frame`), whose space is the truck's from the head's default
+/// place. (By the look the SDK tells and the options' field of view the names slid as the camera turned: owner
+/// 2026-12-22.)
+fn from_cab(
+    at: [f64; 3],
+    truck: &crate::telemetry::Truck,
+    head: [f32; 3],
+    (modelview, lens): &(crate::dirt_render::M4, crate::dirt_render::M4),
+    (sw, sh): (f32, f32),
+) -> Option<(f32, f32)> {
+    let d = [0, 1, 2].map(|i| at[i] - truck.position[i]);
+    let local: [f32; 3] = std::array::from_fn(|i| {
+        let axis = crate::character::seats::turned(truck, std::array::from_fn(|k| if k == i { 1.0 } else { 0.0 }));
+        (axis[0] * d[0] + axis[1] * d[1] + axis[2] * d[2]) as f32 - head[i]
+    });
+    let by = |m: &crate::dirt_render::M4, r: usize, p: [f32; 3]| m[r][0] * p[0] + m[r][1] * p[1] + m[r][2] * p[2] + m[r][3];
+    let seen = [0, 1, 2].map(|r| by(modelview, r, local));
+    let w = by(lens, 3, seen);
+    (w > 0.15).then(|| ((by(lens, 0, seen) / w * 0.5 + 0.5) * sw, (0.5 - by(lens, 1, seen) / w * 0.5) * sh))
 }
 
 /// How big a tag is at `distance` (metres): 1 near, smaller farther.
@@ -257,13 +300,18 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
         }
         let Some(Ok(renderer)) = guard.as_mut() else { return };
         let Ok(context) = device.GetImmediateContext() else { return };
+        let cab = if crate::character::walking() { None } else { crate::float_screen::cab_this_frame() };
+        let (truck, head) = (crate::telemetry::truck(), crate::telemetry::head_default());
         // The farthest first, the nearest over them.
         let mut placed: Vec<(f64, f32, f32, Tag)> = tags
             .into_iter()
             .filter_map(|tag| {
                 let at = [0, 1, 2].map(|i| tag.eyes[i] - camera.at[i] + if i == 1 { OVER_HEAD } else { 0.0 });
                 let distance = (at[0] * at[0] + at[1] * at[1] + at[2] * at[2]).sqrt();
-                let (x, y) = crate::seat_bubble::project_with(at, camera.dir, sw, sh, camera.fov_y)?;
+                let (x, y) = match &cab {
+                    Some(cab) => from_cab([0, 1, 2].map(|i| at[i] + camera.at[i]), &truck, head, cab, (sw, sh))?,
+                    None => crate::seat_bubble::project_with(at, camera.dir, sw, sh, camera.fov_y)?,
+                };
                 (distance < SEEN_WITHIN).then_some((distance, x, y, tag))
             })
             .collect();
@@ -320,6 +368,40 @@ mod tests {
         for (w, h, pixels) in [name, both, icon] {
             assert_eq!(pixels.len(), (w * h * 4) as usize);
         }
+    }
+
+    #[test]
+    fn the_name_is_over_the_head_away_from_the_middle_too() {
+        // The owner's picture (2026-12-22): a head 241 pixels right of the middle had its name at 198.
+        let at = |fov: f64| {
+            let (x, _) = crate::seat_bubble::project_with([2.23, 0.0, -10.0], [0.0, 0.0, -1.0], 1884.0, 1079.0, fov).unwrap();
+            x - 942.0
+        };
+        // With no picture read yet: its usual.
+        assert!((at(crate::brake_smoke::walking_fov_y()) - 280.0).abs() < 3.0, "{}", at(crate::brake_smoke::walking_fov_y()));
+        assert!((at(55f64.to_radians()) / at(crate::brake_smoke::walking_fov_y()) - 198.0 / 241.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn from_the_cab_it_is_where_the_same_camera_puts_it() {
+        let truck = crate::telemetry::Truck { position: [1000.0, 20.0, -500.0], heading: 0.2, pitch: 0.01, ..crate::telemetry::truck() };
+        let head = [-0.6f32, 2.4, -1.5];
+        let fov = 56f64.to_radians();
+        let (sw, sh) = (1920.0f32, 1080.0f32);
+        let f = (1.0 / (fov / 2.0).tan()) as f32;
+        let lens = [[f * sh / sw, 0.0, 0.0, 0.0], [0.0, f, 0.0, 0.0], [0.0, 0.0, 0.0066, 0.1], [0.0, 0.0, -1.0, 0.0]];
+        // Looking a quarter of the way to the right, level in the truck.
+        let (s, c) = (-0.5f32).sin_cos();
+        let modelview = [[c, 0.0, -s, 0.0], [0.0, 1.0, 0.0, 0.0], [s, 0.0, c, 0.0], [0.0, 0.0, 0.0, 1.0]];
+        let turned = |v| crate::character::seats::turned(&truck, v);
+        let eye = turned(head.map(f64::from));
+        let to = turned([6.0, -0.4, -9.0]);
+        let at = [0, 1, 2].map(|i| truck.position[i] + eye[i] + to[i]);
+        let (x, y) = from_cab(at, &truck, head, &(modelview, lens), (sw, sh)).unwrap();
+        // In the truck's own axes, the usual way.
+        let dir = [f64::from(-s), 0.0, f64::from(-c)];
+        let (wx, wy) = crate::seat_bubble::project_with([6.0, -0.4, -9.0], dir, sw, sh, fov).unwrap();
+        assert!((x - wx).abs() < 0.5 && (y - wy).abs() < 0.5, "{x} {y} {wx} {wy}");
     }
 
     #[test]

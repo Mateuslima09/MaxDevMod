@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { TextField } from '../cabin/keyboard/TextField'
 import { useLive } from '../cabin/state/store'
 import type { JobMarketAnswer, JobMarketMode, JobMarketOffer, JobMarketSnapshot } from '../shared/host'
 import { Segmented } from './ios'
 import { acceptJobOffer, cancelActiveJob, fetchCargoIcon, refreshJobMarket } from './jobMarketBridge'
+import { JobRouteMap } from './lazy'
 import { cargoFallbackPhoto } from './cargoPhotos'
 import { distance, formatMoney, type Prefs } from './prefs'
 
@@ -959,6 +960,10 @@ function OfferDetailView({
           <OfferTags offer={offer} words={words} />
         </div>
       </div>
+
+      <Suspense fallback={null}>
+        <JobRouteMap offer={offer} />
+      </Suspense>
 
       <div className="jm-detail-card">
         <div className="jm-detail-stop">

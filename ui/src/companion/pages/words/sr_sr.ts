@@ -127,6 +127,7 @@ export const words: CompanionWords = {
       stout: 'Дебељко',
       builder: 'Инжењерка',
       maxdevmod: 'MaxDevMod',
+      base: 'New (test)',
     },
     personNote: 'Важи од следећег изласка.',
     restartNote: 'Игра је отворена: поново је покрените да би се промена лика применила.',

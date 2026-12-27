@@ -356,8 +356,8 @@ pub async fn check_game(dir: PathBuf, store: State<'_, SetupStore>) -> Result<Ga
             .collect();
         let files = GameFiles::install(&game.dir).map_err(|e| e.to_string())?;
         let screen_mods = game_mod::mod_screen_mods(&installed_mod_files(&game));
-        let (patched, mod_problem) = match game_mod::build(&files, &[], &screen_mods, &cab_mark::Marks::default()) {
-            Ok((_, built)) => (built.patched, None),
+        let (patched, mod_problem) = match game_mod::check(&files, &screen_mods) {
+            Ok(built) => (built.patched, None),
             Err(problem) => (Vec::new(), Some(problem.to_string())),
         };
         let trucks = trucks::fit(&files, &patched, &all_profiles, &installed)
@@ -399,17 +399,18 @@ pub async fn check_game(dir: PathBuf, store: State<'_, SetupStore>) -> Result<Ga
     .await
 }
 
-/// The mod built for `game` and its installed mods, the marks of the vehicles its tablet shows nothing in
+/// The mod built into `dir` for `game` and its installed mods, the marks of the vehicles its tablet shows nothing in
 /// (`tablet::write_apart`), and the mod vehicles' screens found (`mod_screens::write_list`).
-fn build_mod(game: &Game) -> Result<(Vec<u8>, game_mod::Built, Vec<u64>, mod_screens::ModScreens), String> {
+fn build_mod(game: &Game, dir: &Path) -> Result<(game_mod::Built, Vec<u64>, mod_screens::ModScreens), String> {
     let files = GameFiles::install(&game.dir).map_err(|e| e.to_string())?;
     let mods = installed_mod_files(game);
     let (mod_trucks, apart) = tablet::mod_trucks_and_marks(&mods);
     let marks = cab_mark::for_tablet(&files, &mods, &mod_trucks);
     let found = mod_screens::find(&files, &mods);
-    let (bytes, built) = game_mod::build_with(&files, &mod_trucks, &game_mod::mod_screen_mods(&mods), &marks, &found)
-        .map_err(|e| e.to_string())?;
-    Ok((bytes, built, apart, found))
+    let screen_mods = game_mod::mod_screen_mods(&mods);
+    let built = game_mod::build_into(dir, &files, &mod_trucks, &screen_mods, &marks, &found)
+        .map_err(|e| format!("Couldn't write the mod: {e}"))?;
+    Ok((built, apart, found))
 }
 
 /// The installed mods' files (active in a profile or not), for the tablet's trucks and the mod vehicles' screens.
@@ -580,11 +581,9 @@ fn look_at_mods(inner: &Inner, looked: &mut Option<ModsStamp>) {
         if !res_current {
             log!("setup: WestPlay's mod made again for screen resolution: {:?}", game_mod::resolution());
         }
-        let made =
-            game_mod::build_with(&files, &mod_trucks, &screen_mods, &marks, &found).map_err(|error| error.to_string());
-        let made = made.and_then(|(bytes, built)| {
-            let dir = ours.parent().ok_or("no folder")?;
-            game_mod::install(&bytes, dir).map_err(|error| error.to_string())?;
+        let made = ours.parent().ok_or("no folder".to_owned()).and_then(|dir| {
+            let built = game_mod::build_into(dir, &files, &mod_trucks, &screen_mods, &marks, &found)
+                .map_err(|error| error.to_string())?;
             mod_screens::write_list(&found, dir).map_err(|error| error.to_string())?;
             Ok(built)
         });
@@ -709,12 +708,11 @@ pub async fn install_into_game(
 /// Two copies would stop the game when a screen starts, and the plugin doesn't mount its own while the old one
 /// is there.
 fn install_mod(game: &Game) -> Result<(), String> {
-    let (bytes, built, apart, found) = build_mod(game)?;
+    let ours = places::westplay_documents().ok_or("noDocuments")?;
+    let (built, apart, found) = build_mod(game, &ours)?;
     if let Some(why) = &built.not_sharp {
         log!("setup: the 7\" Scania screen stays at the game's size: {why}");
     }
-    let ours = places::westplay_documents().ok_or("noDocuments")?;
-    game_mod::install(&bytes, &ours).map_err(|e| format!("Couldn't write the mod: {e}"))?;
     tablet::write_apart(&apart, &ours).map_err(|e| format!("Couldn't write the mod: {e}"))?;
     mod_screens::write_list(&found, &ours).map_err(|e| format!("Couldn't write the mod: {e}"))?;
     log_mod_screens(&found);

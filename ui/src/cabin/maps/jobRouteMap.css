@@ -1,0 +1,144 @@
+/* The job market's map (JobRouteMap.tsx): the way from the sender to the receiver, in the job's detail. */
+.job-route-map {
+  position: relative;
+  flex: none;
+  height: 240px;
+  border-radius: 14px;
+  overflow: hidden;
+  background: rgb(118 118 128 / 0.16);
+}
+
+/* The button at its corner: most of the phone's height, to look for a place. */
+.job-route-map.tall {
+  height: 460px;
+}
+
+.job-route-canvas {
+  position: absolute;
+  inset: 0;
+  cursor: grab;
+}
+
+.job-route-canvas:active {
+  cursor: grabbing;
+}
+
+.job-route-buttons {
+  position: absolute;
+  z-index: 3;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.job-route-map .job-route-buttons button {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: #fff;
+  background: rgb(0 0 0 / 0.62);
+}
+
+.job-route-buttons svg {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The whole way again, once the map has been moved. */
+.job-route-map .job-route-whole {
+  position: absolute;
+  z-index: 3;
+  top: 8px;
+  left: 8px;
+  height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 17px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #fff;
+  background: #d2232a;
+}
+
+.job-town {
+  pointer-events: none;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+  color: #3a3d42;
+  paint-order: stroke fill;
+  -webkit-text-stroke: 3px rgb(244 241 235 / 0.9);
+}
+
+.job-town.dark {
+  color: #d9dce1;
+  -webkit-text-stroke-color: rgb(55 77 100 / 0.9);
+}
+
+.job-pin {
+  z-index: 1;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 3px solid #fff;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.45);
+}
+
+.job-pin.from {
+  background: #10b981;
+}
+
+.job-pin.to {
+  z-index: 2;
+  background: #ff3b30;
+}
+
+.job-route-names {
+  pointer-events: none;
+  z-index: 3;
+  position: absolute;
+  inset: auto 8px 8px;
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  width: fit-content;
+  max-width: calc(100% - 16px);
+  margin: 0 auto;
+  padding: 4px 10px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #fff;
+  background: rgb(0 0 0 / 0.62);
+}
+
+.job-route-names i {
+  flex: none;
+  font-style: normal;
+  opacity: 0.6;
+}
+
+.job-route-names span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.job-route-names .from {
+  color: #6ee7b7;
+}
+
+.job-route-names .to {
+  color: #fca5a5;
+}

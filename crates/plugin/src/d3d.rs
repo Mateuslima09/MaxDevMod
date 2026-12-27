@@ -976,14 +976,17 @@ unsafe fn on_present(swapchain: *mut c_void) {
             if iso != 4 {
                 crate::float_screen::on_present(swapchain);
                 crate::air_hose::on_present(swapchain);
+                crate::radio_px::on_present(swapchain);
                 crate::handset::on_present(swapchain);
             }
             if iso != 2 {
                 crate::hints::on_present(swapchain);
                 crate::fuel_meter::on_present(swapchain);
                 crate::fuel_bubble::on_present(swapchain);
+                crate::hose_draw::on_present(swapchain);
                 crate::seat_bubble::on_present(swapchain);
                 crate::voice_hud::on_present(swapchain);
+                crate::gesture_wheel::on_present(swapchain);
                 crate::brake_hud::on_present(swapchain);
                 crate::gear_hud::on_present(swapchain);
                 crate::speaker_place::on_present(swapchain);

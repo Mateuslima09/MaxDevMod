@@ -1,6 +1,7 @@
 import {
   firstRequestId,
   isInHost,
+  type JobRouteEnd,
   type PlannedRoute,
   postToHost,
   type RouteAction,
@@ -89,4 +90,24 @@ export function askDetours(nodes: string[]): Promise<(number | null)[]> {
 export function receiveDetours(id: number, seconds: (number | null)[]): void {
   detouring.get(id)?.(seconds)
   detouring.delete(id)
+}
+
+const jobRouting = new Map<number, (line: [number, number][] | null) => void>()
+
+/** A job's way from its sender to its receiver ([x, z] metres), only to show: the routes offered for the GPS stay
+ * as they are. `null` outside the host, or where none is found. */
+export function planJobRoute(ends: [JobRouteEnd, JobRouteEnd]): Promise<[number, number][] | null> {
+  if (!isInHost()) return Promise.resolve(null)
+  const id = nextId++
+  postToHost({ type: 'jobRoute', id, ends })
+  return new Promise((resolve) => {
+    jobRouting.set(id, resolve)
+    setTimeout(() => receiveJobRoute(id, null), 8000)
+  })
+}
+
+/** The host's `jobRoute`: settles the request it answers. */
+export function receiveJobRoute(id: number, line: [number, number][] | null): void {
+  jobRouting.get(id)?.(line)
+  jobRouting.delete(id)
 }

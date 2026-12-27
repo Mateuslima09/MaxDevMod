@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { postToHost } from '../shared/host'
 import { List, Row, Segmented } from './ios'
 
-function vkLabel(vk: number, pt: boolean): string {
+/** A virtual key's name. */
+export function keyLabel(vk: number, pt: boolean): string {
   if (vk === 0x01) return pt ? 'Mouse Esq' : 'LMB'
   if (vk === 0x02) return pt ? 'Mouse Dir' : 'RMB'
   if (vk === 0x04) return pt ? 'Mouse Meio' : 'MMB'
@@ -144,6 +145,22 @@ export function AirHoseApp({ language }: { language: 'en' | 'pt' }) {
 
       {on && (
         <>
+          <List
+            header={pt ? 'Lugar' : 'Place'}
+            footer={
+              pt
+                ? 'Com o mouse: feche o celular, segure o botão esquerdo para pôr a base ou a pistola no painel, o direito para mover solto. A rodinha gira o bico.'
+                : 'With the mouse: close the phone, hold the left button to put the base or the gun on the panel, the right one to move it freely. The wheel turns the nozzle.'
+            }
+          >
+            <button type="button" className="ios-row ios-row-action" onClick={() => send('edit')}>
+              {pt ? 'Mover com o mouse' : 'Move with the mouse'}
+            </button>
+            <button type="button" className="ios-row ios-row-action" onClick={() => send('panel')}>
+              {pt ? 'Encostar no painel' : 'Put against the panel'}
+            </button>
+          </List>
+
           <List header={pt ? 'Posição da Base (fixa na cabine)' : 'Base Mount Position (fixed in cab)'}>
             <PairRow
               name={pt ? 'Lado' : 'Across'}
@@ -209,7 +226,7 @@ export function AirHoseApp({ language }: { language: 'en' | 'pt' }) {
           >
             <div className="ios-row ios-camera-row">
               <span className="ios-camera-name">
-                {pt ? 'Pegar / Guardar' : 'Grab / Holster'} <b>{vkLabel(grabVk, pt)}</b>
+                {pt ? 'Pegar / Guardar' : 'Grab / Holster'} <b>{keyLabel(grabVk, pt)}</b>
               </span>
               <span className="ios-camera-buttons">
                 <button
@@ -226,7 +243,7 @@ export function AirHoseApp({ language }: { language: 'en' | 'pt' }) {
             </div>
             <div className="ios-row ios-camera-row">
               <span className="ios-camera-name">
-                {pt ? 'Assoprar ar' : 'Blow air'} <b>{vkLabel(blowVk, pt)}</b>
+                {pt ? 'Assoprar ar' : 'Blow air'} <b>{keyLabel(blowVk, pt)}</b>
               </span>
               <span className="ios-camera-buttons">
                 <button
@@ -253,7 +270,7 @@ export function AirHoseApp({ language }: { language: 'en' | 'pt' }) {
             </div>
             <div className="ios-row ios-camera-row">
               <span className="ios-camera-name">
-                {pt ? 'Mover só bico' : 'Aim nozzle'} <b>{vkLabel(aimVk, pt)}</b>
+                {pt ? 'Mover só bico' : 'Aim nozzle'} <b>{keyLabel(aimVk, pt)}</b>
               </span>
               <span className="ios-camera-buttons">
                 <button

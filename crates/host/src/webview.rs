@@ -846,8 +846,12 @@ fn create_environment(user_data: &Path) -> Result<ICoreWebView2Environment, Erro
     let options = CoreWebView2EnvironmentOptions::default();
     // Chromium throttles or stops rendering for hidden or occluded windows; ours is never shown. Nor does its GPU
     // process take a high priority over the game's (priority.rs).
+    // Nor is a video handed to the system in a layer of its own (Chromium's name for it, underscores and all): that
+    // layer could keep another size when the video changed, the picture small in the top left while its page said it
+    // filled it (owner 2026-12-26, a picture; players, 2026-10-27). Drawn with the page, it's the page's size.
     let mut arguments = "--disable-features=CalculateNativeWinOcclusion,GpuProcessHighPriorityWin --disable-background-timer-throttling \
                          --disable-renderer-backgrounding --disable-backgrounding-occluded-windows \
+                         --disable_direct_composition_video_overlays=1 \
                          --autoplay-policy=no-user-gesture-required"
         .to_string();
     // The GPU it draws on (graphics.rs).
@@ -903,6 +907,47 @@ fn create_composition_controller(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The installed browser takes the video layer's option: its own GPU page says what it works by. Needs WebView2.
+    #[test]
+    #[ignore = "opens the browser's GPU page"]
+    fn videos_get_no_layer_of_their_own() {
+        use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
+        // SAFETY: COM on this test's own thread, once, before anything uses it.
+        unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().unwrap() };
+        let user_data = std::env::temp_dir().join(format!("westplay-gpu-page-{}", std::process::id()));
+        let stage = Stage::new(1280, 720).unwrap();
+        let view = OffscreenWebView::new(&stage, 1280, 720, &user_data).unwrap();
+        stage.add(&view, true).unwrap();
+        view.navigate("edge://gpu").unwrap();
+        const TEXT: &str = "(() => { const out = []; const walk = (n) => { if (n.nodeType === 3) out.push(n.data); \
+            if (n.shadowRoot) walk(n.shadowRoot); for (const c of n.childNodes) walk(c); }; walk(document); \
+            return out.join(' ').replace(/\\s+/g, ' '); })()";
+        let mut text = String::new();
+        for _ in 0..40 {
+            let seen = Rc::new(RefCell::new(None));
+            let into = seen.clone();
+            view.run_script(TEXT, move |json| *into.borrow_mut() = Some(json)).unwrap();
+            let from = std::time::Instant::now();
+            while from.elapsed() < std::time::Duration::from_millis(500) {
+                crate::pump_messages();
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            text = seen.borrow_mut().take().unwrap_or_default();
+            if text.contains("Driver Bug Workarounds") && text.contains("overlay") {
+                break;
+            }
+        }
+        let lower = text.to_lowercase();
+        for (at, _) in lower.match_indices("overlay") {
+            let from = text.floor_char_boundary(at.saturating_sub(60));
+            println!("... {}", &text[from..text.ceil_char_boundary((at + 60).min(text.len()))]);
+        }
+        drop(view);
+        let _ = std::fs::remove_dir_all(&user_data);
+        let workarounds = text.split("Driver Bug Workarounds").nth(1).unwrap_or_default();
+        assert!(workarounds.contains("disable_direct_composition_video_overlays"), "{} characters read", text.len());
+    }
 
     #[test]
     fn logs_only_a_pages_host() {

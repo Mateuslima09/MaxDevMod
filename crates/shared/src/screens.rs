@@ -268,6 +268,8 @@ pub const NOTE_LEGS_DOWN: u32 = 6;
 pub const NOTE_INSPECTION: u32 = 7;
 /// `HostBlock::note_done`: the paper was put down without being collected.
 pub const NOTE_LEFT: u32 = 0xff;
+/// `HostBlock::note_done`: not done yet, the trailer's crank turned so far (thousandths of the way, added to this).
+pub const NOTE_TURNED: u32 = 0x4000_0000;
 
 /// Name of the phone's shared frame texture ([`PHONE_WIDTH`] x [`PHONE_HEIGHT`]), as [`frame_texture_name`].
 pub fn phone_texture_name(generation: u32) -> String {

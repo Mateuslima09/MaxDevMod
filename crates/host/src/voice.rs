@@ -2,8 +2,8 @@
 //! network, played by the Launcher through one sound stream of its own (`waveOut`, stereo), as loud as they are
 //! near and from their side. Behind the multiplayer's probe, as all of it (`mp.rs`).
 //!
-//! The sound travels as 16 kHz G.711 µ-law (8 bits a sample, 16 KB/s a talker): telephone-like, enough for a
-//! first test and for 10 players; Opus can come later.
+//! The sound travels as Opus (48 kHz, 32 kbit/s: 4 KB/s a talker; 16 kHz µ-law at first, four times that and like a
+//! telephone), each frame of 20 ms numbered: one lost on the way is filled in by the decoder.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -14,17 +14,29 @@ use windows::Win32::Media::Audio::{
     waveOutPrepareHeader, waveOutReset, waveOutUnprepareHeader, waveOutWrite,
 };
 
+use westplay_shared::radio::beeps;
+use westplay_shared::radio::voice::RadioVoice;
+
 /// Samples a second, of the network's sound and of the stream.
-pub const RATE: u32 = 16_000;
+pub const RATE: u32 = 48_000;
 /// Samples in one of the network's sound frames (20 ms).
-pub const FRAME: usize = 320;
+pub const FRAME: usize = 960;
 /// The stream's buffers: stereo frames in each (20 ms), and how many are queued (120 ms).
-const BUFFER: usize = 320;
+const BUFFER: usize = 960;
 const BUFFERS: usize = 6;
 /// How much of a talker's sound is held before it plays (absorbs the network's unevenness), and the most kept
 /// (more is dropped: it would only lag).
-const START_AT: usize = 960;
-const KEEP_AT_MOST: usize = 8_000;
+const START_AT: usize = 2_880;
+const KEEP_AT_MOST: usize = 24_000;
+/// The PX radio waits for more before it plays (160 ms: over the internet the frames come in gusts, and on a radio, one at
+/// a time, a little later isn't noticed; a gap in a word is).
+const RADIO_START_AT: usize = 7_680;
+/// What's left of a stretch shorter than that plays once nothing more has come for this long.
+const REST_AFTER: Duration = Duration::from_millis(200);
+/// The same over the PX radio: a beep (up to 0.7 s) may be waiting with what's said right after it.
+const RADIO_KEEP_AT_MOST: usize = 60_000;
+/// Up to this many frames lost in a row are filled in; past it, the sound just goes on.
+const FILL_AT_MOST: u32 = 3;
 /// The stream closes this long after the last sound (it isn't held open for nothing).
 const IDLE_CLOSE: Duration = Duration::from_secs(3);
 /// How much louder the voices play than they came (owner 2026-12-21: "está um pouquinho baixo"); a soft limit keeps
@@ -42,6 +54,12 @@ struct Source {
     left: f32,
     right: f32,
     heard: Option<Instant>,
+    decoder: Option<Decoder>,
+    /// The number of the frame that comes next.
+    next: Option<u32>,
+    /// Over the PX radio: its sound, and the number its last stretch ended at.
+    radio: Option<Box<RadioVoice>>,
+    ended: Option<u32>,
 }
 
 /// The talkers mixed into the Launcher's stream.
@@ -72,16 +90,76 @@ impl Mixer {
         self.volume.store(percent, std::sync::atomic::Ordering::Relaxed);
     }
 
-    /// A talker's sound as it came (µ-law).
-    pub fn push(&self, talker: u64, ulaw: &[u8]) {
+    /// A talker's frame `n` as it came (Opus): the few lost before it are filled in, one come late is dropped.
+    pub fn push(&self, talker: u64, n: u32, packet: &[u8]) {
         let Ok(mut sources) = self.sources.lock() else { return };
         let source = sources.entry(talker).or_default();
-        source.queue.extend(ulaw.iter().map(|&u| ulaw_decode(u)));
+        let lost = source.next.map_or(0, |next| n.wrapping_sub(next));
+        if lost > u32::MAX / 2 {
+            return;
+        }
+        if source.decoder.is_none() {
+            source.decoder = Decoder::new();
+        }
+        let Some(decoder) = source.decoder.as_mut() else { return };
+        source.next = Some(n.wrapping_add(1));
+        if lost <= FILL_AT_MOST {
+            for _ in 0..lost {
+                source.queue.extend(decoder.decode(None));
+            }
+        }
+        source.queue.extend(decoder.decode(Some(packet)));
         if source.queue.len() > KEEP_AT_MOST {
             let extra = source.queue.len() - START_AT;
             source.queue.drain(..extra);
         }
         source.heard = Some(Instant::now());
+    }
+
+    /// The same over the PX radio (its own talker number, not the one of the voice nearby): `hiss` the band's noise.
+    pub fn push_radio(&self, talker: u64, n: u32, packet: &[u8], hiss: f32) {
+        let Ok(mut sources) = self.sources.lock() else { return };
+        let source = sources.entry(talker).or_default();
+        // One late, of a stretch already ended.
+        if source.ended.is_some_and(|end| (1..u32::MAX / 2).contains(&end.wrapping_sub(n))) {
+            return;
+        }
+        let lost = source.next.map_or(0, |next| n.wrapping_sub(next));
+        if lost > u32::MAX / 2 {
+            return;
+        }
+        if source.decoder.is_none() {
+            source.decoder = Decoder::new();
+        }
+        let radio = source.radio.get_or_insert_with(|| Box::new(RadioVoice::new(RATE)));
+        let Some(decoder) = source.decoder.as_mut() else { return };
+        if source.next.is_none() {
+            source.queue.extend(radio.opening(hiss).into_iter().map(to_i16));
+        }
+        source.next = Some(n.wrapping_add(1));
+        let filled = if lost <= FILL_AT_MOST { lost } else { 0 };
+        for frame in (0..filled).map(|_| None).chain([Some(packet)]) {
+            let samples = decoder.decode(frame);
+            source.queue.extend(samples.into_iter().map(|s| to_i16(radio.run(f32::from(s) / 32_768.0, hiss))));
+        }
+        if source.queue.len() > RADIO_KEEP_AT_MOST {
+            let extra = source.queue.len() - START_AT;
+            source.queue.drain(..extra);
+        }
+        source.heard = Some(Instant::now());
+    }
+
+    /// The talk key let go at `n` (said more than once: done once): their roger beep (0 none), or the squelch shutting.
+    pub fn end_radio(&self, talker: u64, n: u32, beep: u8) {
+        let Ok(mut sources) = self.sources.lock() else { return };
+        let Some(source) = sources.get_mut(&talker).filter(|s| s.next.is_some() && s.ended != Some(n)) else { return };
+        let Some(radio) = source.radio.as_mut() else { return };
+        let sound = match usize::from(beep).checked_sub(1).filter(|i| *i < beeps::BEEPS.len()) {
+            Some(index) => beeps::made(index, RATE),
+            None => radio.closing(),
+        };
+        source.queue.extend(sound.into_iter().map(to_i16));
+        (source.next, source.ended) = (None, Some(n));
     }
 
     /// How loud a talker is now (0..1) and from which side (-1 left, 1 right).
@@ -131,7 +209,9 @@ impl Mixer {
         if let Ok(mut sources) = self.sources.lock() {
             for source in sources.values_mut() {
                 if !source.playing {
-                    source.playing = source.queue.len() >= START_AT;
+                    let enough = if source.radio.is_some() { RADIO_START_AT } else { START_AT };
+                    let rest = !source.queue.is_empty() && source.heard.is_some_and(|h| h.elapsed() > REST_AFTER);
+                    source.playing = source.queue.len() >= enough || rest;
                 }
                 if !source.playing {
                     continue;
@@ -163,6 +243,10 @@ impl Mixer {
             *to = (32_767.0 * (from * boost / 32_767.0).tanh()) as i16;
         }
     }
+}
+
+fn to_i16(s: f32) -> i16 {
+    (s.clamp(-1.0, 1.0) * 32_767.0) as i16
 }
 
 /// The Launcher's sound stream: a `waveOut` device (stereo, 16 bits) and its buffers, refilled as each is played
@@ -241,35 +325,94 @@ impl Stream {
     }
 }
 
-const ULAW_BIAS: i32 = 0x84;
+/// The voice's rate on the network (bits a second), and the most a frame may take (Opus's own limit is 1,275).
+const BITS: i32 = 32_000;
+const PACKET_MOST: usize = 400;
 
-/// A sample as G.711 µ-law.
-pub fn ulaw_encode(sample: i16) -> u8 {
-    let mut x = i32::from(sample);
-    let sign = if x < 0 {
-        x = -x;
-        0x80
-    } else {
-        0
-    };
-    x = x.min(32_635) + ULAW_BIAS;
-    let mut exponent = 7;
-    let mut mask = 0x4000;
-    while exponent > 0 && x & mask == 0 {
-        exponent -= 1;
-        mask >>= 1;
+/// The player's voice as Opus.
+pub struct Encoder(std::ptr::NonNull<unsafe_libopus::OpusEncoder>);
+
+// SAFETY: plain memory of its own, used by one thread at a time (`&mut self`).
+unsafe impl Send for Encoder {}
+
+impl Encoder {
+    pub fn new() -> Option<Self> {
+        let mut error = 0;
+        // SAFETY: made here, let go in `drop`; the settings are the codec's own.
+        unsafe {
+            let encoder = std::ptr::NonNull::new(unsafe_libopus::opus_encoder_create(
+                RATE as i32,
+                1,
+                unsafe_libopus::OPUS_APPLICATION_VOIP,
+                &mut error,
+            ))?;
+            unsafe_libopus::opus_encoder_ctl!(encoder.as_ptr(), unsafe_libopus::OPUS_SET_BITRATE_REQUEST, BITS);
+            unsafe_libopus::opus_encoder_ctl!(encoder.as_ptr(), unsafe_libopus::OPUS_SET_COMPLEXITY_REQUEST, 5);
+            Some(Self(encoder))
+        }
     }
-    let mantissa = (x >> (exponent + 3)) & 0x0F;
-    !(sign | (exponent << 4) | mantissa) as u8
+
+    /// A frame of the voice (one cut short is filled with quiet); `None`: the codec refused it.
+    pub fn encode(&mut self, samples: &[i16]) -> Option<Vec<u8>> {
+        let mut frame = [0i16; FRAME];
+        let n = samples.len().min(FRAME);
+        frame[..n].copy_from_slice(&samples[..n]);
+        let mut packet = vec![0u8; PACKET_MOST];
+        // SAFETY: the encoder is alive; `FRAME` samples to read, `PACKET_MOST` bytes to write.
+        let size = unsafe {
+            unsafe_libopus::opus_encode(
+                self.0.as_ptr(),
+                frame.as_ptr(),
+                FRAME as i32,
+                packet.as_mut_ptr(),
+                PACKET_MOST as i32,
+            )
+        };
+        packet.truncate(usize::try_from(size).ok().filter(|&s| s > 0)?);
+        Some(packet)
+    }
 }
 
-/// A G.711 µ-law byte as a sample.
-pub fn ulaw_decode(byte: u8) -> i16 {
-    let u = i32::from(!byte);
-    let exponent = (u >> 4) & 7;
-    let x = (((u & 0x0F) << 3) + ULAW_BIAS) << exponent;
-    let x = x - ULAW_BIAS;
-    (if u & 0x80 != 0 { -x } else { x }) as i16
+impl Drop for Encoder {
+    fn drop(&mut self) {
+        // SAFETY: made in `new`, let go once.
+        unsafe { unsafe_libopus::opus_encoder_destroy(self.0.as_ptr()) }
+    }
+}
+
+/// A talker's voice from Opus (each their own: it follows on from the frame before).
+struct Decoder(std::ptr::NonNull<unsafe_libopus::OpusDecoder>);
+
+// SAFETY: plain memory of its own, used by one thread at a time (`&mut self`).
+unsafe impl Send for Decoder {}
+
+impl Decoder {
+    fn new() -> Option<Self> {
+        let mut error = 0;
+        // SAFETY: made here, let go in `drop`.
+        unsafe { std::ptr::NonNull::new(unsafe_libopus::opus_decoder_create(RATE as i32, 1, &mut error)).map(Self) }
+    }
+
+    /// A frame's samples; `None`: one that was lost, made up from those before. Empty for what isn't one of ours.
+    fn decode(&mut self, packet: Option<&[u8]>) -> Vec<i16> {
+        if packet.is_some_and(|p| p.is_empty() || p.len() > PACKET_MOST) {
+            return Vec::new();
+        }
+        let mut samples = vec![0i16; FRAME];
+        let (data, len) = packet.map_or((std::ptr::null(), 0), |p| (p.as_ptr(), p.len() as i32));
+        // SAFETY: the decoder is alive; `len` bytes to read, room for `FRAME` samples (a longer frame is refused).
+        let got =
+            unsafe { unsafe_libopus::opus_decode(self.0.as_ptr(), data, len, samples.as_mut_ptr(), FRAME as i32, 0) };
+        samples.truncate(usize::try_from(got).unwrap_or(0));
+        samples
+    }
+}
+
+impl Drop for Decoder {
+    fn drop(&mut self) {
+        // SAFETY: made in `new`, let go once.
+        unsafe { unsafe_libopus::opus_decoder_destroy(self.0.as_ptr()) }
+    }
 }
 
 /// How loud a talker `distance` metres away is (0..1): full within 3 m, falling as the distance grows, gone
@@ -296,13 +439,78 @@ pub fn pan_of(from: [f64; 3], to: [f64; 3], heading: f64) -> f32 {
 mod tests {
     use super::*;
 
+    /// A second of a 440 Hz tone, frame by frame.
+    fn tone() -> Vec<Vec<i16>> {
+        let sample = |i: usize| ((i as f32 * 440.0 * std::f32::consts::TAU / RATE as f32).sin() * 8_000.0) as i16;
+        (0..50).map(|f| (0..FRAME).map(|i| sample(f * FRAME + i)).collect()).collect()
+    }
+
+    /// Over the radio: the squelch, the voice, one beep however many times it's said, nothing late after it.
     #[test]
-    fn ulaw_comes_back_close() {
-        for sample in [-32_000i16, -8_000, -100, 0, 100, 8_000, 32_000] {
-            let back = ulaw_decode(ulaw_encode(sample));
-            let tolerance = (i32::from(sample).abs() / 16).max(8);
-            assert!((i32::from(back) - i32::from(sample)).abs() <= tolerance, "{sample} came back {back}");
+    fn over_the_radio_the_voice_ends_in_one_beep() {
+        let mixer = Mixer::default();
+        let mut encoder = Encoder::new().unwrap();
+        let packets: Vec<Vec<u8>> = tone().iter().map(|f| encoder.encode(f).unwrap()).collect();
+        let waiting = || mixer.sources.lock().unwrap().get(&9).map_or(0, |s| s.queue.len());
+        mixer.end_radio(9, 0, 1);
+        assert_eq!(waiting(), 0, "never heard: no beep out of nothing");
+        for (n, packet) in packets.iter().take(5).enumerate() {
+            mixer.push_radio(9, n as u32, packet, 0.5);
         }
+        let voice = waiting();
+        assert_eq!(voice, 5 * FRAME + RATE as usize * 60 / 1000);
+        for _ in 0..3 {
+            mixer.end_radio(9, 5, 8);
+        }
+        let after = waiting();
+        assert_eq!(after - voice, beeps::made(7, RATE).len());
+        mixer.push_radio(9, 4, &packets[4], 0.5);
+        assert_eq!(waiting(), after, "a late frame");
+        mixer.push_radio(9, 5, &packets[5], 0.5);
+        assert!(waiting() > after + FRAME, "the next press opens the squelch again");
+    }
+
+    fn level(samples: &[i16]) -> f64 {
+        (samples.iter().map(|&s| f64::from(s).powi(2)).sum::<f64>() / samples.len().max(1) as f64).sqrt()
+    }
+
+    #[test]
+    fn the_voice_comes_back_as_loud_in_a_quarter_of_the_bytes() {
+        let (mut encoder, mut decoder) = (Encoder::new().unwrap(), Decoder::new().unwrap());
+        let (mut bytes, mut back) = (0, Vec::new());
+        for frame in tone() {
+            let packet = encoder.encode(&frame).unwrap();
+            bytes += packet.len();
+            back.extend(decoder.decode(Some(&packet)));
+        }
+        assert_eq!(back.len(), 50 * FRAME);
+        assert!(bytes < 6_000, "{bytes} bytes a second");
+        let (said, heard) = (level(&tone().concat()), level(&back[10 * FRAME..]));
+        assert!((heard / said - 1.0).abs() < 0.2, "{said:.0} came back {heard:.0}");
+    }
+
+    #[test]
+    fn lost_frames_are_filled_and_late_or_broken_ones_dropped() {
+        let mixer = Mixer::default();
+        let mut encoder = Encoder::new().unwrap();
+        let packets: Vec<Vec<u8>> = tone().iter().take(12).map(|f| encoder.encode(f).unwrap()).collect();
+        let queued = || mixer.sources.lock().unwrap()[&1].queue.len() / FRAME;
+        mixer.push(1, 0, &packets[0]);
+        mixer.push(1, 3, &packets[3]);
+        assert_eq!(queued(), 4, "two lost, filled in");
+        mixer.push(1, 2, &packets[2]);
+        assert_eq!(queued(), 4, "late: its place was filled");
+        mixer.push(1, 11, &packets[11]);
+        assert_eq!(queued(), 5, "many lost: not made up");
+        mixer.push(1, 12, &[]);
+        mixer.push(1, 13, &[0xff; 900]);
+        assert_eq!(queued(), 5);
+        // Bytes that aren't a voice: whatever comes out, never more than a frame, and it goes on.
+        for n in 14..200u32 {
+            let junk: Vec<u8> = (0..(n % 90 + 1)).map(|i| (n.wrapping_mul(2_654_435_761).rotate_left(i) >> 7) as u8).collect();
+            mixer.push(1, n, &junk);
+        }
+        assert!(mixer.sources.lock().unwrap()[&1].queue.len() <= KEEP_AT_MOST);
     }
 
     #[test]

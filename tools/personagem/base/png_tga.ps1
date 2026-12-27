@@ -1,0 +1,5 @@
+param($de,$pa,$ref)
+# a drawing into the game's kind of picture, laid out as $ref (its alpha: how much it shines)
+Add-Type -AssemblyName System.Drawing
+Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition 'using System;using System.IO;using System.Drawing;using System.Drawing.Imaging;using System.Runtime.InteropServices;public static class T{public static void F(string d,string p,string r){var h=File.ReadAllBytes(r);int n=h[16]/8;var b=new Bitmap(d);int W=b.Width,H=b.Height;var q=b.LockBits(new Rectangle(0,0,W,H),ImageLockMode.ReadOnly,PixelFormat.Format32bppArgb);var a=new byte[W*H*4];Marshal.Copy(q.Scan0,a,0,a.Length);b.UnlockBits(q);bool topo=(h[17]&32)!=0;var o=new byte[18+W*H*n];Array.Copy(h,o,18);o[0]=0;o[12]=(byte)W;o[13]=(byte)(W>>8);o[14]=(byte)H;o[15]=(byte)(H>>8);for(int y=0;y<H;y++){int s=(topo?y:H-1-y)*W*4,t=18+y*W*n;for(int x=0;x<W;x++)for(int c=0;c<n;c++)o[t+x*n+c]=c==3?(byte)40:a[s+x*4+c];}File.WriteAllBytes(p,o);Console.WriteLine(Path.GetFileName(p)+" bits "+h[16]+" alfa ref "+(n==4?h[18+4*5000+3]:0)+" id "+h[0]);}}'
+[T]::F($de,$pa,$ref)

@@ -126,6 +126,7 @@ export const words: CompanionWords = {
       stout: 'Дебеланко',
       builder: 'Инженерка',
       maxdevmod: 'MaxDevMod',
+      base: 'New (test)',
     },
     personNote: 'Важи от следващото слизане.',
     restartNote: 'Играта е отворена: рестартирайте я, за да се приложи смяната на героя.',

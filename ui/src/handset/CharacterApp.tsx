@@ -90,6 +90,8 @@ const PEOPLE: readonly { picture: string; kind: 'man' | 'woman'; off?: boolean; 
   { picture: '/characters/wo.png', kind: 'woman' },
   // The MaxDevMod branded man (owner 2026-11-29).
   { picture: '/characters/wx.png', kind: 'man', label: 'MaxDevMod' },
+  // The base man whose clothes will change, a test (owner 2026-12-25).
+  { picture: '/characters/wb.png', kind: 'man', label: 'Novo (teste)' },
 ]
 
 /** "Man 1", "Woman 1"… each kind numbered from 1 (or the person's own brand label if set). */

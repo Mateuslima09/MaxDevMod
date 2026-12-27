@@ -296,7 +296,7 @@ fn channels(rgb: u32) -> [f32; 3] {
 }
 
 /// The card's body: smoked glass, graphite to obsidian, a silver rim brighter on top, a red glow along the top.
-fn glass(pixels: &mut [u8], w: u32, h: u32, radius: f32) {
+pub(crate) fn glass(pixels: &mut [u8], w: u32, h: u32, radius: f32) {
     let rect = [0.5, 0.5, w as f32 - 0.5, h as f32 - 0.5];
     for y in 0..h {
         let py = y as f32 + 0.5;
@@ -326,7 +326,7 @@ fn glass(pixels: &mut [u8], w: u32, h: u32, radius: f32) {
 }
 
 /// A rounded rectangle filled with `rgb`.
-fn fill(pixels: &mut [u8], w: u32, h: u32, rect: [f32; 4], radius: f32, rgb: [f32; 3], alpha: f32) {
+pub(crate) fn fill(pixels: &mut [u8], w: u32, h: u32, rect: [f32; 4], radius: f32, rgb: [f32; 3], alpha: f32) {
     each_near(w, h, rect, |x, y| {
         let d = sd_round_rect(x as f32 + 0.5, y as f32 + 0.5, rect, radius);
         let cover = (0.5 - d).clamp(0.0, 1.0);
@@ -337,7 +337,7 @@ fn fill(pixels: &mut [u8], w: u32, h: u32, rect: [f32; 4], radius: f32, rgb: [f3
 }
 
 /// A rounded rectangle's rim in `rgb`.
-fn rim(pixels: &mut [u8], w: u32, h: u32, rect: [f32; 4], radius: f32, rgb: [f32; 3], alpha: f32) {
+pub(crate) fn rim(pixels: &mut [u8], w: u32, h: u32, rect: [f32; 4], radius: f32, rgb: [f32; 3], alpha: f32) {
     each_near(w, h, rect, |x, y| {
         let d = sd_round_rect(x as f32 + 0.5, y as f32 + 0.5, rect, radius);
         let border = (1.1 - (d + 0.55).abs()).clamp(0.0, 1.0);

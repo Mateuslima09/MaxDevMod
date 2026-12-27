@@ -16,7 +16,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use westplay_shared::dirt_rates;
 use westplay_shared::pad::PadButton;
 use westplay_shared::{
-    CHARACTER_CAMERA_KEY, CHARACTER_KEY, CHARACTER_PEOPLE, CHARACTER_PERSON, CHARACTER_SENSITIVITY, KEYBIND_COUNT,
+    CHARACTER_CAMERA_KEY, CHARACTER_GESTURE_KEY, CHARACTER_KEY, CHARACTER_PEOPLE, CHARACTER_PERSON, CHARACTER_SENSITIVITY, KEYBIND_COUNT,
     Keybind, keybind_value,
 };
 
@@ -217,6 +217,15 @@ impl MultiplayerSettings {
             self.room.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_uppercase()).collect();
         (!code.is_empty()).then(|| crate::mp::PrivateRoom { code, password: self.room_password.trim().to_owned() })
     }
+
+    /// Four letters that are the same for two players in the same room with the same password, for the support's
+    /// report: the code itself never goes in it. Empty with no room.
+    pub fn room_mark(&self) -> String {
+        self.private_room().map_or_else(String::new, |room| {
+            let hash = blake3::hash(format!("maxdevmod-marca\n{}\n{}", room.code, room.password).as_bytes());
+            hash.to_hex()[..4].to_uppercase()
+        })
+    }
 }
 
 /// How the microphone opens in the Convoy's multiplayer: by itself when the player speaks (the default), or, with
@@ -228,12 +237,15 @@ pub struct VoiceSettings {
     pub push_to_talk: bool,
     #[serde(deserialize_with = "lenient")]
     pub key: KeyCode,
+    /// A wheel's or controller's button for it too (`null`: none; always written, so the Launcher can set it).
+    #[serde(deserialize_with = "pad_binding")]
+    pub pad: Option<PadBinding>,
 }
 
 impl Default for VoiceSettings {
     /// Caps Lock: free in the game's default controls, near the left hand, and the key many games talk on.
     fn default() -> Self {
-        Self { push_to_talk: false, key: KeyCode(0x14) }
+        Self { push_to_talk: false, key: KeyCode(0x14), pad: None }
     }
 }
 
@@ -715,8 +727,14 @@ pub struct CharacterSettings {
     /// The key switching 1st and 3rd person camera while walking (owner 2026-12-19): V by default.
     #[serde(deserialize_with = "lenient")]
     pub camera_key: CharacterCameraKey,
+    /// The key opening the wheel of gestures while walking (owner 2026-12-24): G by default.
+    #[serde(deserialize_with = "lenient")]
+    pub gesture_key: CharacterGestureKey,
     #[serde(deserialize_with = "lenient")]
     pub person: CharacterPerson,
+    /// What the person with pieces to choose wears.
+    #[serde(deserialize_with = "lenient")]
+    pub outfit: CharacterOutfit,
     /// The key hints bar over the game (shown at first), and the key showing and hiding it there (none at first).
     #[serde(deserialize_with = "lenient")]
     pub hints: Shown,
@@ -848,7 +866,9 @@ impl Default for CharacterSettings {
             sensitivity: CharacterSensitivity::default(),
             key: CharacterKey::default(),
             camera_key: CharacterCameraKey::default(),
+            gesture_key: CharacterGestureKey::default(),
             person: CharacterPerson::default(),
+            outfit: CharacterOutfit::default(),
             hints: Shown::default(),
             hints_key: HintsKey::default(),
             papers: Shown::default(),
@@ -982,6 +1002,39 @@ impl Default for CharacterCameraKey {
     }
 }
 
+/// The key opening the wheel of gestures on foot: a Windows virtual-key code (1 to 254), G if none or another.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "f64", into = "u32")]
+pub struct CharacterGestureKey(u32);
+
+impl CharacterGestureKey {
+    pub fn new(code: f64) -> Self {
+        if code.is_finite() && (1.0..=254.0).contains(&code) { Self(code as u32) } else { Self::default() }
+    }
+
+    pub fn get(self) -> u32 {
+        self.0
+    }
+}
+
+impl From<f64> for CharacterGestureKey {
+    fn from(value: f64) -> Self {
+        Self::new(value)
+    }
+}
+
+impl From<CharacterGestureKey> for u32 {
+    fn from(key: CharacterGestureKey) -> Self {
+        key.0
+    }
+}
+
+impl Default for CharacterGestureKey {
+    fn default() -> Self {
+        Self(CHARACTER_GESTURE_KEY)
+    }
+}
+
 /// Who walks: a place in the bridge's [`CHARACTER_PEOPLE`] (the default one if none or out of it).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(from = "f64", into = "u32")]
@@ -1024,6 +1077,123 @@ impl From<CharacterPerson> for u32 {
 impl Default for CharacterPerson {
     fn default() -> Self {
         Self(CHARACTER_PERSON as u32)
+    }
+}
+
+/// What the person with pieces to choose wears (owner 2026-12-25: hair, hat, beard, glasses, clothes, each on its own;
+/// 2026-12-26: caps, shirts, shorts, chains and colours): the hair is kept under a hat, and comes back without it; the
+/// watch under the shirt's long sleeve likewise.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct CharacterOutfit {
+    /// 0 bald, 1 cropped, 2 hair.
+    pub hair: u8,
+    /// 0 none, 1 hat, 2 straw hat, 3 trucker cap, 4 cap, 5 wide-brimmed felt hat.
+    pub hat: u8,
+    /// `westplay_shared::Outfit::beard`.
+    pub beard: u8,
+    #[serde(deserialize_with = "piece")]
+    pub glasses: u8,
+    #[serde(deserialize_with = "piece")]
+    pub shirt: u8,
+    #[serde(deserialize_with = "piece")]
+    pub trousers: u8,
+    /// 0 none, 1 trainers, 2 brown boots, 3 caramel boots, 4 slides.
+    #[serde(deserialize_with = "piece")]
+    pub shoes: u8,
+    #[serde(deserialize_with = "piece")]
+    pub watch: u8,
+    pub chain: u8,
+    pub skin: u8,
+    pub shirt_color: u8,
+    pub trousers_color: u8,
+    pub hat_color: u8,
+    /// The sports glasses'.
+    pub glasses_color: u8,
+    pub slides_color: u8,
+    pub trainers_color: u8,
+    /// 0 none, 1 the road ones.
+    pub tattoo: u8,
+    pub hoodie_color: u8,
+    /// The hair's and the beard's.
+    pub hair_color: u8,
+}
+
+/// A piece's number; as settings from before there was more than one of it have it, on (the first) or off.
+fn piece<'de, D: serde::Deserializer<'de>>(from: D) -> Result<u8, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Piece {
+        On(bool),
+        Which(u8),
+    }
+    Ok(match Piece::deserialize(from)? {
+        Piece::On(on) => u8::from(on),
+        Piece::Which(which) => which,
+    })
+}
+
+impl CharacterOutfit {
+    /// As it's seen: the hat instead of the hair, no watch under the long sleeve (a piece there isn't: the first one).
+    pub fn worn(self) -> westplay_shared::Outfit {
+        let within = |piece: u8, count: u8| if piece < count { piece } else { 0 };
+        let shirt = within(self.shirt, 6);
+        // The hoodie isn't worn over bare legs, and hides the chain (`westplay_shared::Outfit::shirt`).
+        let hoodie = shirt >= 4;
+        let trousers = if hoodie { within(self.trousers, 3).max(1) } else { within(self.trousers, 3) };
+        let (shoes, shoes_color) = match within(self.shoes, 5) {
+            3 => (2, 1),
+            4 => (3, within(self.slides_color, 3)),
+            1 => (1, within(self.trainers_color, 3)),
+            other => (other, 0),
+        };
+        westplay_shared::Outfit {
+            head: match if shirt == 5 { 0 } else { within(self.hat, 6) } {
+                0 => within(self.hair, 3),
+                hat => 2 + hat,
+            },
+            beard: within(self.beard, 6),
+            glasses: within(self.glasses, 4),
+            shirt,
+            watch: if shirt == 1 || hoodie { 0 } else { within(self.watch, 3) },
+            trousers,
+            shoes,
+            chain: if hoodie { 0 } else { within(self.chain, 3) },
+            skin: within(self.skin, 3) + 3 * within(self.tattoo, 2),
+            shirt_color: if hoodie { within(self.hoodie_color, 4) } else { within(self.shirt_color, 5) },
+            // Trousers come in 3 colours, shorts in 7.
+            trousers_color: within(self.trousers_color, if trousers == 2 { 7 } else { 3 }),
+            hat_color: within(self.hat_color, 3),
+            shoes_color,
+            glasses_color: within(self.glasses_color, 7),
+            hair_color: within(self.hair_color, 5),
+        }
+    }
+}
+
+impl Default for CharacterOutfit {
+    fn default() -> Self {
+        Self {
+            hair: 2,
+            hat: 0,
+            beard: 1,
+            glasses: 1,
+            shirt: 1,
+            trousers: 1,
+            shoes: 1,
+            watch: 0,
+            chain: 0,
+            skin: 0,
+            shirt_color: 0,
+            trousers_color: 0,
+            hat_color: 0,
+            glasses_color: 0,
+            slides_color: 0,
+            trainers_color: 0,
+            tattoo: 0,
+            hoodie_color: 0,
+            hair_color: 0,
+        }
     }
 }
 
@@ -1353,10 +1523,47 @@ pub struct HintsItems {
     pub hide_bar: Shown,
     #[serde(deserialize_with = "lenient")]
     pub camera: Shown,
+    /// Where on the screen the icon stands, and how big: a percentage, 0 as at first (owner 2026-12-22).
+    #[serde(deserialize_with = "lenient")]
+    pub place: HintsPlace,
+    #[serde(deserialize_with = "lenient")]
+    pub size: u16,
+}
+
+/// Where on the screen the keys' icon stands.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HintsPlace {
+    TopLeft,
+    Top,
+    TopRight,
+    Left,
+    Right,
+    BottomLeft,
+    /// As the first time (`westplay_shared::hints_look`).
+    #[default]
+    Bottom,
+    BottomRight,
 }
 
 impl HintsItems {
-    /// Packs the 7 HUD item switches into `HostBlock::hints_mask` (bit 31 = configured).
+    fn look(&self) -> westplay_shared::hints_look::HintsLook {
+        use HintsPlace::*;
+        let (across, down) = match self.place {
+            TopLeft => (-1, -1),
+            Top => (0, -1),
+            TopRight => (1, -1),
+            Left => (-1, 0),
+            Right => (1, 0),
+            BottomLeft => (-1, 1),
+            Bottom => (0, 1),
+            BottomRight => (1, 1),
+        };
+        let size = if self.size == 0 { 100 } else { u32::from(self.size) };
+        westplay_shared::hints_look::HintsLook { across, down, size }
+    }
+
+    /// Packs the 7 HUD item switches and the icon's look into `HostBlock::hints_mask` (bit 31 = configured).
     pub fn mask(&self) -> u32 {
         (1u32 << 31)
             | u32::from(self.get_out.0)
@@ -1366,6 +1573,7 @@ impl HintsItems {
             | (u32::from(self.backpack.0) << 4)
             | (u32::from(self.hide_bar.0) << 5)
             | (u32::from(self.camera.0) << 6)
+            | self.look().pack()
     }
 }
 
@@ -1593,7 +1801,7 @@ mod tests {
         assert_eq!((settings.character.key.get(), settings.character.person.get()), (0x77, 0));
         let chosen = parse(r#"{"version": 2, "character": {"key": 117, "person": 1}}"#).unwrap();
         assert_eq!((chosen.character.key.get(), chosen.character.person.get()), (117, 1));
-        let wrong = parse(r#"{"version": 2, "character": {"key": 999, "person": 7}}"#).unwrap();
+        let wrong = parse(r#"{"version": 2, "character": {"key": 999, "person": 99}}"#).unwrap();
         assert_eq!((wrong.character.key.get(), wrong.character.person.get()), (0x77, 0));
         let set = parse(r#"{"version": 2, "character": {"enabled": true, "sensitivity": 999}}"#).unwrap();
         assert!(set.character.enabled);
@@ -1643,7 +1851,9 @@ mod tests {
                 sensitivity: CharacterSensitivity::new(70.0),
                 key: CharacterKey::new(0x75 as f64),
                 camera_key: CharacterCameraKey::new(0x43 as f64),
+                gesture_key: CharacterGestureKey::new(0x48 as f64),
                 person: CharacterPerson::new(9.0),
+                outfit: CharacterOutfit { hat: 4, beard: 5, shirt: 3, watch: 2, hat_color: 1, ..Default::default() },
                 hints: Shown(false),
                 hints_key: HintsKey::new(0x79 as f64),
                 papers: Shown(false),
@@ -1834,5 +2044,21 @@ mod people_off_tests {
         assert_eq!(CharacterPerson::new(3.0).get(), 3);
         assert_eq!(CharacterPerson::new(4.0), CharacterPerson::default());
         assert_eq!(CursorSize::from_word("larger").map(CursorSize::factor), Some(1.7));
+    }
+
+    #[test]
+    fn an_outfit_saved_as_on_and_off_still_reads() {
+        let old = r#"{"hair":1,"hat":2,"beard":3,"glasses":false,"shirt":true,"trousers":true,"shoes":false,"watch":true}"#;
+        let outfit: CharacterOutfit = serde_json::from_str(old).unwrap();
+        let expected = CharacterOutfit { hair: 1, hat: 2, beard: 3, glasses: 0, shoes: 0, watch: 1, ..Default::default() };
+        assert_eq!(outfit, expected);
+        // Under the long sleeve the watch isn't seen, and the hat takes the hair's place.
+        assert_eq!((outfit.worn().watch, outfit.worn().head), (0, 4));
+        let caramel = CharacterOutfit { shoes: 3, shirt: 9, watch: 2, ..Default::default() }.worn();
+        assert_eq!((caramel.shoes, caramel.shoes_color, caramel.shirt, caramel.watch), (2, 1, 0, 2));
+        // The hood up takes the hat's place; the hoodie hides the watch and the chain, and goes with trousers.
+        let hooded = CharacterOutfit { shirt: 5, hat: 2, hair: 1, trousers: 0, chain: 1, watch: 1, hoodie_color: 3, ..Default::default() };
+        let hooded = hooded.worn();
+        assert_eq!((hooded.head, hooded.trousers, hooded.chain, hooded.watch, hooded.shirt_color), (1, 1, 0, 0, 3));
     }
 }

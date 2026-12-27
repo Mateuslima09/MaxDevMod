@@ -11,7 +11,7 @@
 
 use std::ffi::c_void;
 use std::sync::Mutex;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use westplay_shared::{PHONE_HEIGHT, PHONE_PAPER, PHONE_PEEKS, PHONE_WIDTH};
@@ -103,6 +103,14 @@ impl Slide {
 
 static SLIDE: Mutex<Slide> = Mutex::new(Slide::new());
 
+/// How much of the screen's right side the phone in hand takes, in pixels (0: not out, or only peeking).
+static TAKEN: AtomicU32 = AtomicU32::new(0);
+
+/// How much of the screen's right side the phone in hand takes, in pixels (the keys go beside it, `hints`).
+pub(crate) fn taken_at_the_right() -> f32 {
+    TAKEN.load(Ordering::Relaxed) as f32
+}
+
 const SHADERS: &str = r"
 cbuffer Place : register(b0) { float4 rect; };
 struct Vertex { float4 position : SV_Position; float2 uv : TEXCOORD0; };
@@ -151,6 +159,9 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
     let Some(bridge) = bridge::get() else { return };
     let shown = if bridge::host_alive() { bridge.host.phone_shown.load(Ordering::Acquire) } else { 0 };
     let position = SLIDE.lock().unwrap_or_else(|e| e.into_inner()).at(shown, Instant::now());
+    if !matches!(position, Some(p) if p < PEEKING * 0.5) || shown == PHONE_PAPER {
+        TAKEN.store(0, Ordering::Relaxed);
+    }
     let Some(position) = position else { return };
     // SAFETY: the game's live swap chain, on its render thread (the caller's contract).
     unsafe {
@@ -322,6 +333,9 @@ impl Drawing {
             } else {
                 place_on(width, height, position, tex_w, tex_h)
             };
+            if !paper && position < PEEKING * 0.5 {
+                TAKEN.store(((1.0 - rect[0]) * 0.5 * width) as u32, Ordering::Relaxed);
+            }
             self.quad.draw(&self.device, &context, swapchain, view, rect)
         }
     }

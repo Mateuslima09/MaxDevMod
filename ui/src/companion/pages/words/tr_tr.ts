@@ -126,6 +126,7 @@ export const words: CompanionWords = {
       stout: 'Tombul',
       builder: 'Mühendis',
       maxdevmod: 'MaxDevMod',
+      base: 'New (test)',
     },
     personNote: 'Bir sonraki inişinizde geçerli olur.',
     restartNote: 'Oyun açık: karakter değişikliğinin uygulanması için oyunu yeniden başlatın.',

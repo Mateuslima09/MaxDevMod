@@ -261,7 +261,7 @@ da carreta, girando a manivela, igual na vida real". O jogo só faz o engate/des
 
 - Os **pés** ficam na lateral da carreta, de 1,2 m a 5 m atrás do pino, do mesmo afastamento da quinta roda. A barra de
   teclas mostra **Baixar/Subir os pés da carreta**.
-- **Manivela:** segure a manopla vermelha e gire em círculos com o mouse: **4 voltas**, **horário para baixar**,
+- **Manivela:** segure a manopla vermelha e gire em círculos com o mouse: **10 voltas** (eram 4 até 24/12), **horário para baixar**,
   **anti-horário para subir** (tique a cada quarto de volta; no sentido errado, volta o progresso).
 - **Trava:** segure o puxador vermelho e arraste: **para fora** para abrir (desengatar), **para dentro** para travar
   (engatar). Soltando antes do fim, ele volta. No fim, "clack" e fica verde.
@@ -299,6 +299,25 @@ da carreta, girando a manivela, igual na vida real". O jogo só faz o engate/des
 - [ ] Nos pés o personagem fica em pé?
 
 
+### O personagem gira a manivela, e o pé da carreta sobe de verdade (24/12; Launcher 0.5.6: **reinicie o jogo**)
+Pedido do dono: a animação do vídeo dele; "ao girar ele vai subindo de acordo"; "2, 3 voltas para dar uma volta completa no
+braço do personagem, se eu girar rápido demais e o personagem girar rápido vai ficar esquisito".
+- **Grudado na manivela de verdade** (24/12, "grudar o personagem naquela manivela… e seguir o sentido dela"): com o teste do pé
+  ligado, em 3ª pessoa e do lado da manivela, ele anda sozinho até ela, pega no cabo e gira no mesmo sentido e no mesmo passo. São
+  **10 voltas** no minijogo para as **5** da manivela (em algumas carretas ela dá 10). Quem termina antes espera ele acabar.
+- Sem o teste, do outro lado, em 1ª pessoa ou em carreta de mod: gira no ar, 3 voltas, como antes.
+- [x] Carreta de cortina da SCS: gruda na manivela e gira junto (dono, 24/12: "deu certo").
+- [ ] Carreta com a manivela de outro tamanho ou altura: as mãos continuam no cabo? Os pés deslizam muito?
+- [ ] O corpo atravessa a lateral da carreta?
+- [ ] Os braços não entram mais na barriga quando a manivela passa perto dela (corrigido em 24/12, 2º vídeo)?
+- Só o **Tatuado** tem a animação; os outros ficam parados, como antes.
+- O pé de verdade é um **teste**: tela de administrador, **Pés da carreta de verdade**, e a chave geral. Só ETS2, nunca no TruckersMP.
+- [ ] Tatuado, 3ª pessoa, E nos pés: ele vira ao longo da carreta, pega na manivela e gira junto, sem pressa?
+- [ ] Parar o mouse no meio: ele para também. Fechar no ×: ele solta e volta a ficar parado, sem corte?
+- [ ] Com o teste ligado, carreta engatada: o pé desce e sobe conforme a manivela? (log: `legs:`)
+- [ ] Com o teste ligado, carreta solta e a trava empurrada: o pé sobe antes de engatar? E ao engatar, ele fica em cima?
+- [ ] Fechar no × no meio: o pé volta para onde estava?
+
 ## Nota Fiscal DANFE realista na prancheta (2026-12-07)
 
 A nota fiscal do frete agora aparece como uma **DANFE brasileira real** presa em uma **prancheta de madeira com presilha metálica**, trazendo automaticamente todos os dados do frete do jogo (remetente, cidade de saída, destinatário, cidade de destino, carga, peso, distância, valor do frete e caminhão):
@@ -318,3 +337,30 @@ O engate e desengate manual agora exigem conectar/desconectar as **3 mangueiras 
 - [ ] **Precisão e retorno:** soltar no conector de cor errada ou desalinhado toca som de erro e devolve a mangueira suavemente à posição de descanso.
 - [ ] **Desengate:** ao puxar a trava para desengatar a carreta, abre o minigame de desengate; segurar e puxar cada conector para trás destrava com som de ar/clique e **só após desconectar as 3** a carreta desengata.
 - [ ] **Cancelar (ESC):** apertar `ESC` no meio do minigame volta a câmera sem engatar/desengatar a carreta.
+
+## Mapa no detalhe da carga (2026-12-25)
+
+Em Cargas > Ver detalhes, um mapa com o caminho da origem (verde) ao destino (vermelho). Conferido fora do jogo com
+as 128 cargas do mapa RBR do dono: todas com caminho (78 com as duas empresas achadas no mapa, 44 com uma, 6 só pelas cidades).
+
+- [ ] O mapa aparece no detalhe, no jogo, com as duas pontas certas e a linha entre elas.
+- [ ] Mostrar o mapa não muda a rota do GPS do jogo.
+- [ ] Também no celular de verdade (QR Code) e no modo iPad.
+- [ ] Sem mapa montado, o detalhe abre como antes, sem o quadro do mapa.
+
+Desde a 0.5.7 ele se mexe como o app Mapas (conferido no navegador com o mapa e as cargas do dono):
+
+- [ ] No jogo, com o mouse: arrastar move, a roda aproxima e afasta, e soltar não joga o mapa longe.
+- [ ] Botões: + e −, aumentar o mapa, e Centralizar (só aparece depois de mexer) volta ao caminho inteiro.
+- [ ] De perto aparecem as empresas, os postos e as garagens; os nomes das cidades não ficam um em cima do outro.
+- [ ] No celular de verdade: um dedo arrasta e a pinça dá zoom.
+
+## Nota fiscal no carregamento dinâmico (2026-12-25)
+
+O jogo (1.57) carrega sozinho, com "Progresso do carregamento: 41 %". Antes, ao terminar, a nota era dada como coletada.
+
+- [ ] Com a sua carreta, no carregamento com porcentagem: ao descer, o conferente aparece; dá para assinar durante o carregamento, e ele **não** é pulado por isso.
+- [ ] Sem assinar até o fim: aparece "Carga carregada: pegue a nota fiscal com o conferente antes de sair" e o conferente continua lá.
+- [ ] Enter durante a porcentagem ainda pula a espera, e a nota continua pendente.
+- [ ] Sair sem a nota: a uns 40 m aparece o aviso, uma vez; voltando e descendo, o conferente está lá.
+- [ ] Na descarga com porcentagem: o destinatário aparece para assinar (log: "the game unloads the trailer by itself"). Se a descarga acabar antes, o frete termina sem assinatura.

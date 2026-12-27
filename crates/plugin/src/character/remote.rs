@@ -46,6 +46,8 @@ struct Remote {
     ground: Option<f64>,
     /// Their eyes over their feet (metres).
     eyes: f64,
+    /// Who they were made as, and wearing what (`Avatar::person`).
+    person: u32,
 }
 
 impl Remote {
@@ -92,7 +94,6 @@ static REMOTES: Mutex<Option<Remotes>> = Mutex::new(None);
 /// On the game's main thread, at the end of a frame.
 pub(super) unsafe fn frame(state: &mut State) {
     let wanted: Vec<Avatar> = crate::bridge::get()
-        .filter(|_| crate::telemetry::truck().multiplayer)
         .and_then(|bridge| bridge.host.avatars.read())
         .map(|avatars| avatars.all().to_vec())
         .unwrap_or_default();
@@ -114,8 +115,13 @@ pub(super) unsafe fn frame(state: &mut State) {
     let now = Instant::now();
     let dt = remotes.tick.map_or(0.0, |t| now.duration_since(t).as_secs_f64().min(0.1));
     remotes.tick = Some(now);
-    // Gone from the list: let go.
-    let gone: Vec<u64> = remotes.by_id.keys().filter(|id| !wanted.iter().any(|a| a.id == **id)).copied().collect();
+    // Gone from the list, or someone else now (dressed otherwise): let go, and made again below.
+    let gone: Vec<u64> = remotes
+        .by_id
+        .iter()
+        .filter(|(id, remote)| !wanted.iter().any(|a| a.id == **id && a.person == remote.person))
+        .map(|(id, _)| *id)
+        .collect();
     for id in gone {
         if let Some(remote) = remotes.by_id.remove(&id) {
             // SAFETY: on the game's main thread, both as `show_remote` made them.
@@ -177,22 +183,23 @@ pub(super) unsafe fn frame(state: &mut State) {
             let used: Vec<usize> = remotes.by_id.values().map(|r| r.slot).collect();
             let Some(slot) = (0..person::REMOTE_SLOTS).find(|s| !used.contains(s)) else { continue };
             let chosen =
-                CHARACTER_PEOPLE.get((avatar.person & !AVATAR_FINDS_GROUND) as usize).copied().unwrap_or(CHARACTER_PEOPLE[CHARACTER_PERSON]);
+                CHARACTER_PEOPLE.get((westplay_shared::person_in(avatar.person) & !AVATAR_FINDS_GROUND) as usize).copied().unwrap_or(CHARACTER_PEOPLE[CHARACTER_PERSON]);
+            let outfit = westplay_shared::outfit_in(avatar.person);
             let placement = Placement::at(target, avatar.yaw / TAU);
             // SAFETY: on the game's main thread, `people` as `locate` found it.
-            match unsafe { person::show_remote(people, &placement, &[chosen, CHARACTER_GAME_PERSON]) } {
+            match unsafe { person::show_remote(people, &placement, &[chosen, CHARACTER_GAME_PERSON], outfit) } {
                 Ok(walker) => {
                     let standing = person::standing_of(chosen);
                     let names: Vec<&str> = standing.iter().map(String::as_str).collect();
                     // SAFETY: as above.
-                    let stander = unsafe { person::show_remote(people, &placement, &names) }.ok();
+                    let stander = unsafe { person::show_remote(people, &placement, &names, outfit) }.ok();
                     log!(
                         "multiplayer: a player's person shown ({chosen}, {}, slot {slot}) at {:?}",
                         if stander.is_some() { "standing too" } else { "no standing one: walking only" },
                         target.map(|v| (v * 10.0).round() / 10.0)
                     );
                     let mut remote =
-                        Remote { walker, stander, walking: false, slot, at: target, yaw: avatar.yaw, speed: 0.0, ground: None, eyes: person::eye_height(chosen) };
+                        Remote { walker, stander, walking: false, slot, at: target, yaw: avatar.yaw, speed: 0.0, ground: None, eyes: person::eye_height(chosen), person: avatar.person };
                     person::draw_remote(people, slot, Some(remote.shown()));
                     remotes.by_id.insert(avatar.id, remote);
                 }

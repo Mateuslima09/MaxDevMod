@@ -56,6 +56,13 @@ static TAGGED_THIS_FRAME: AtomicU32 = AtomicU32::new(0);
 static PASS_READY: AtomicBool = AtomicBool::new(false);
 static CLEARED_THIS_FRAME: AtomicBool = AtomicBool::new(false);
 
+/// `work`, its draws the plugin's own (the hooks leave them alone).
+pub(crate) fn while_drawing(work: impl FnOnce()) {
+    IN_DRAW.store(true, Ordering::Release);
+    work();
+    IN_DRAW.store(false, Ordering::Release);
+}
+
 pub fn in_draw() -> bool {
     IN_DRAW.load(Ordering::Acquire)
 }
@@ -122,6 +129,11 @@ pub fn set_material_near(near: bool) {
     MATERIAL_NEAR.store(near, Ordering::Release);
 }
 
+#[cfg(test)]
+pub fn current_piece_for_test() -> Option<(u8, bool)> {
+    CURRENT_PIECE.lock().unwrap_or_else(|e| e.into_inner()).map(|p| (p.unit_idx, p.is_wheel))
+}
+
 /// Sets (or clears) the currently bound vehicle piece during the G-buffer pass.
 pub fn set_current_piece(piece: Option<ActivePiece>) {
     if piece.is_none() && !HAS_ACTIVE_PIECE.load(Ordering::Relaxed) {
@@ -146,6 +158,8 @@ pub struct DirtUnitInfo {
     pub ground_y: f32,
     /// Tight physical chassis-space bounds `[min_x, max_x, min_z, max_z]` so stray road/curb geometry can never leak.
     pub bounds: [f32; 4],
+    /// Where the body really ends at the back (`bounds` leave room past a guess): what's behind it isn't the trailer.
+    pub rear_z: f32,
     pub dirt: UnitDirt,
 }
 
@@ -197,7 +211,7 @@ struct CompositeConstants {
     inv_proj: M4,
     inv_unit_mv: [M4; MAX_UNITS],
     unit_dirt: [[f32; 4]; MAX_UNITS],   // x = dust, y = mud, z = grime, w = wetness
-    unit_meta: [[f32; 4]; MAX_UNITS],   // x = ground_y, y = active (1/0), z = tread_clean
+    unit_meta: [[f32; 4]; MAX_UNITS],   // x = ground_y, y = active (1/0), z = tread_clean, w = the body's real rear
     unit_bounds: [[f32; 4]; MAX_UNITS], // x = min_x, y = max_x, z = min_z, w = max_z
     viewport: [f32; 4],                 // x = 1/bb_w, y = 1/bb_h, z = zMin, w = zMax
     depth_info: [f32; 4],               // x = depth_w/bb_w, y = depth_h/bb_h, z = depth_w-1, w = depth_h-1
@@ -242,6 +256,11 @@ pub struct WheelLayout {
 }
 
 impl WheelLayout {
+    /// How far back its last axle is.
+    pub fn last_axle(&self) -> f32 {
+        self.axles.iter().take(self.count as usize).copied().fold(f32::NEG_INFINITY, f32::max)
+    }
+
     /// Groups wheels (`at` = hub positions, `radius` each; ≤ 0 means not said) into axles: wheels within 0.35 m
     /// along the vehicle are one axle (twin tyres, both sides). `None` without wheels.
     pub fn from_wheels(at: &[[f32; 3]], radius: &[f32]) -> Option<Self> {
@@ -1346,7 +1365,8 @@ float4 CompPS(VSOut inp) : SV_Target {
         // Elevated cab-body paint fallback for `eut2.truckpaint` surfaces (e.g. stock SCS painted cab/bumper/doors)
         // whose shader skips per-piece tagging: strictly elevated >= 0.25 m above ground (zero road/curb bleed),
         // full physical tractor cab/bumper width (~2.64 m), and excluded around the walking character.
-        if (gUnitMeta[0].y < 0.5) discard;
+        bool truckOn = gUnitMeta[0].y >= 0.5;
+        if (!truckOn && gUnitMeta[1].y < 0.5) discard;
         float ndcZ = (rawD - gViewport.z) / zSpan;
         float2 ndcXY = float2(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
         float4 viewH = mul(gInvProj, float4(ndcXY, ndcZ, 1.0));
@@ -1359,7 +1379,7 @@ float4 CompPS(VSOut inp) : SV_Target {
         // tyre's circle. Never the walking character standing against it.
         unitIdx = 0u;
         float2 dTyreWalker = chassisPos.xz - gSceneMeta.zw;
-        if (dot(dTyreWalker, dTyreWalker) >= 0.90 * 0.90) {
+        if (truckOn && dot(dTyreWalker, dTyreWalker) >= 0.90 * 0.90) {
             [unroll] for (uint tu = 0u; tu < 5u; tu++) {
                 if (tyreByCircle || gUnitMeta[tu].y < 0.5) continue;
                 float3 tc = mul(gInvUnitMV[tu], float4(viewPos, 1.0)).xyz;
@@ -1370,7 +1390,7 @@ float4 CompPS(VSOut inp) : SV_Target {
                 }
             }
         }
-        computeEdgeSafeBasis(dPx, maxD, rawD, viewPos, gInvUnitMV[unitIdx], zSpan, nrm, meterPerPx);
+        if (truckOn) computeEdgeSafeBasis(dPx, maxD, rawD, viewPos, gInvUnitMV[unitIdx], zSpan, nrm, meterPerPx);
         // Never let the untagged tyre-circle fallback bleed onto flat asphalt beside/under a wheel
         // (e.g. when air suspension is lowered or on uneven pavement).
         if (tyreByCircle && abs(nrm.y) > 0.72 && chassisPos.y < gUnitMeta[unitIdx].x + 0.30) {
@@ -1416,7 +1436,35 @@ float4 CompPS(VSOut inp) : SV_Target {
         // The mirrors stand out of the cab's sides at the front, ~1.5-2.9 m up (same test: their housings stayed clean).
         bool inMirror = ax > cabHalfW && ax <= cabHalfW + 0.45 && hy >= 1.40 && hy <= 2.95
             && chassisPos.z >= cabMinZ && chassisPos.z <= cabMinZ + 1.40;
-        if (!inCab && !inFender && !inMirror && !inRearEnd) return rejectShown(chassisPos, groundY, true, float3(1.0, 0.55, 0.0), nrm.y);
+        bool onTruck = truckOn && (inCab || inFender || inMirror || inRearEnd);
+        // A trailer's body no draw told (owner's screenshots, 2026-12-25: a protected mod's tipper, its frame known and
+        // its whole box not, so clean while the rest was dirty): what stands inside a trailer's own body is that trailer.
+        // Its width is the road's most (2.6 m), its rear the real one, and low down only past the truck's own end.
+        if (!onTruck || (!inCab && hy > 1.30)) {
+            uint inside = 0u;
+            float3 at = float3(0.0, 0.0, 0.0);
+            [unroll] for (uint v = 1u; v < 5u; v++) {
+                if (inside != 0u || gUnitMeta[v].y < 0.5) continue;
+                float3 c = mul(gInvUnitMV[v], float4(viewPos, 1.0)).xyz;
+                float up = c.y - gUnitMeta[v].x;
+                float low = (!truckOn || chassisPos.z > uBounds.w) ? 0.80 : 1.30;
+                if (abs(c.x) <= 1.33 && up >= low && up <= 4.40 && c.z >= gUnitBounds[v].z + 0.60 && c.z <= gUnitMeta[v].w) {
+                    inside = v;
+                    at = c;
+                }
+            }
+            float2 dMan = chassisPos.xz - gSceneMeta.zw;
+            if (inside != 0u && !(truckOn && dot(dMan, dMan) < 0.45 * 0.45)) {
+                unitIdx = inside;
+                chassisPos = at;
+                sp = at;
+                computeEdgeSafeBasis(dPx, maxD, rawD, viewPos, gInvUnitMV[unitIdx], zSpan, nrm, meterPerPx);
+                cabPaintFallback = true;
+            }
+        }
+        if (!cabPaintFallback) {
+        if (!truckOn) discard;
+        if (!onTruck) return rejectShown(chassisPos, groundY, true, float3(1.0, 0.55, 0.0), nrm.y);
         if (inParkedTrailer(chassisPos)) return rejectShown(chassisPos, groundY, true, float3(1.0, 0.92, 0.10), nrm.y);
         mirrorFallback = inMirror && !inCab;
         if (hy < 0.60 && abs(nrm.y) > 0.80) // the ground on a crest, not the cab
@@ -1428,6 +1476,7 @@ float4 CompPS(VSOut inp) : SV_Target {
         unitIdx = 0u;
         sp = chassisPos;
         cabPaintFallback = true;
+        }
         }
     }
 
@@ -2170,7 +2219,7 @@ float4 CompPS(VSOut inp) : SV_Target {
 
 /// Compiled once on this PC and kept (shaders.rs): from then on handed over without compiling on the game's
 /// render thread (owner 2026-12-01: the game hitched entering the cab).
-fn compile_shader(src: &str, entry: PCSTR, target: PCSTR) -> Result<ID3DBlob, String> {
+pub(crate) fn compile_shader(src: &str, entry: PCSTR, target: PCSTR) -> Result<ID3DBlob, String> {
     if let Some(blob) = crate::shaders::cached(src.as_bytes(), entry, target) {
         return Ok(blob);
     }
@@ -3032,7 +3081,7 @@ impl Renderer {
             {
                 inv_unit_mv[i] = inv;
                 unit_dirt[i] = [info.dirt.dust, info.dirt.mud, info.dirt.grime, info.dirt.wetness];
-                unit_meta[i] = [info.ground_y, 1.0, info.dirt.tread_clean, 0.0];
+                unit_meta[i] = [info.ground_y, 1.0, info.dirt.tread_clean, info.rear_z];
                 unit_bounds[i] = info.bounds;
                 let [dr, dg, db] = info.dirt.dust_rgb;
                 let [mr, mg, mb] = info.dirt.mud_rgb;
@@ -3597,6 +3646,7 @@ mod tests {
                 mv,
                 ground_y: 0.0,
                 bounds: [-1.5, 1.5, -5.0, 5.0],
+                rear_z: 4.2,
                 dirt: UnitDirt { dust: 1.0, mud: 0.9, grime: 0.2, ..UnitDirt::default() },
             });
             let scene = DirtScene {
@@ -3674,6 +3724,41 @@ mod tests {
             assert!(truck_px[2] < 195, "with axles, the tagged piece must still be dirty, got BGRA={truck_px:?}");
             assert_eq!(&curb_px[..3], &[230, 230, 230], "with axles, the curb must stay clean, got BGRA={curb_px:?}");
 
+            // 3c) A trailer's body that no draw told (a protected mod's tipper): dirty where it stands inside the
+            //     trailer's own body, the curb beside it clean; clean too past the trailer's real rear.
+            let told = renderer.targets.as_ref().map(|t| [t.pos_rtv.clone(), t.depth_rtv.clone()]).unwrap();
+            told.iter().for_each(|rtv| context.ClearRenderTargetView(rtv, &[0.0; 4]));
+            let mut tipper = wheeled;
+            tipper.layouts = [None; MAX_UNITS];
+            for (rear_z, dirty) in [(4.2, true), (-1.0, false)] {
+                context.ClearRenderTargetView(&rtv, &[0.8, 0.2, 0.2, 1.0]);
+                tipper.units = [None; MAX_UNITS];
+                tipper.units[1] = Some(DirtUnitInfo {
+                    mv: [[1.0, 0.0, 0.0, -1.4], [0.0, 1.0, 0.0, -1.6], [0.0, 0.0, 1.0, -5.0], [0.0, 0.0, 0.0, 1.0]],
+                    ground_y: 0.0,
+                    bounds: [-1.5, 1.5, -5.0, 5.0],
+                    rear_z,
+                    dirt: UnitDirt { dust: 1.0, mud: 0.9, grime: 0.2, ..UnitDirt::default() },
+                });
+                renderer.composite_into_rtv(&context, &color_tex, &color_desc, &rtv, &tipper, &inv_proj);
+                context.CopyResource(&staging, &color_tex);
+                context.Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut rm)).unwrap();
+                let bytes = std::slice::from_raw_parts(rm.pData as *const u8, pitch * h as usize);
+                let mut changed = [0usize; 2];
+                for y in 20..44 {
+                    for x in 0..w as usize {
+                        let off = y * pitch + x * 4;
+                        if bytes[off..off + 3] != [51, 51, 204] {
+                            changed[usize::from(x >= 34)] += 1;
+                        }
+                    }
+                }
+                context.Unmap(&staging, 0);
+                println!("tipper, rear {rear_z}: {changed:?} pixels dirty");
+                assert_eq!(changed[0] > 200, dirty, "the trailer's untold body, rear {rear_z}: {changed:?}");
+                assert_eq!(changed[1], 0, "nothing beside it: {changed:?}");
+            }
+
             // 4) Independent Rain-Drops test: zero dirt, active wind-driven raindrops -> alters tagged truck
             //    bodywork pixels cleanly while keeping the untagged curb 100% untouched!
             context.ClearRenderTargetView(&rtv, &[0.8, 0.2, 0.2, 1.0]);
@@ -3681,6 +3766,7 @@ mod tests {
                 mv,
                 ground_y: 0.0,
                 bounds: [-1.5, 1.5, -5.0, 5.0],
+                rear_z: 4.2,
                 dirt: UnitDirt::default(),
             });
             let rain_scene = DirtScene {

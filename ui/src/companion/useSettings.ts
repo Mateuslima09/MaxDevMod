@@ -79,6 +79,8 @@ export const CHARACTER_PEOPLE = {
     { picture: '/characters/wo.png', kind: 'woman', name: 'builder' },
     // The MaxDevMod branded man (owner 2026-11-29).
     { picture: '/characters/wx.png', kind: 'man', name: 'maxdevmod' },
+    // The base man whose clothes will change, a test (owner 2026-12-25).
+    { picture: '/characters/wb.png', kind: 'man', name: 'base' },
   ] as const,
   default: 0,
 }

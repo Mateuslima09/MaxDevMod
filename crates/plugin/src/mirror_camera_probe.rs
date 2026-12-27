@@ -634,6 +634,9 @@ unsafe extern "system" fn vs_cb<const I: usize>(
             return original(this, start, count, buffers);
         };
         crate::rear_camera::note_vs_cb(start, count);
+        if crate::brake_smoke::scene_capture::wants_pass_count() {
+            guarded(|| crate::brake_smoke::scene_capture::count_pass_draw(this, start, count));
+        }
         if armed() || crate::brake_smoke::scene_capture::wants_vs_cb() {
             guarded(|| {
                 if armed() {
@@ -668,6 +671,9 @@ unsafe extern "system" fn vs_cb1<const I: usize>(
         let Some(_reentry) = ReentryGuard::enter(&DEPTH_VS_CB1) else {
             return original(this, start, count, buffers, firsts, counts);
         };
+        if crate::brake_smoke::scene_capture::wants_pass_count() {
+            guarded(|| crate::brake_smoke::scene_capture::count_pass_draw(this, start, count));
+        }
         let do_armed = armed();
         let do_rear = crate::rear_camera::wants_vs_cb1();
         let do_float = crate::float_screen::wants_vs_cb1();
@@ -724,6 +730,13 @@ unsafe extern "system" fn draw_indexed<const I: usize>(this: *mut c_void, count:
         if armed() {
             guarded(|| on_draw(this, "DrawIndexed", count, start, base));
         }
+        if crate::brake_smoke::scene_capture::block_waiting() {
+            guarded(|| {
+                crate::dirt_cost::timed(crate::dirt_cost::Part::Blocks, || {
+                    crate::brake_smoke::scene_capture::before_draw(this, count, start, base)
+                })
+            });
+        }
         let probe_pixels = crate::dirt_trace::enabled() && crate::dirt_render::has_active_piece();
         if probe_pixels {
             guarded(|| crate::dirt_trace::original_begin(this, crate::dirt_render::current_is_wheel()));
@@ -739,7 +752,11 @@ unsafe extern "system" fn draw_indexed<const I: usize>(this: *mut c_void, count:
             // Prefer slot 0 (`d3d11.dll`'s real `DrawIndexed`) so private dirt-tag draws bypass any wrapper (SnowyMoon).
             let raw_orig = DRAW_INDEXED.original(0);
             let tag_draw: DrawIndexedFn = if raw_orig != 0 { std::mem::transmute(raw_orig) } else { original };
-            guarded(|| crate::dirt_render::tag_current_draw(this, || tag_draw(this, count, start, base)));
+            guarded(|| {
+                crate::dirt_cost::timed(crate::dirt_cost::Part::Tags, || {
+                    crate::dirt_render::tag_current_draw(this, || tag_draw(this, count, start, base))
+                })
+            });
         }
     }
 }
@@ -791,6 +808,13 @@ unsafe extern "system" fn draw_indexed_instanced<const I: usize>(
         if armed() {
             guarded(|| on_draw(this, "DrawIndexedInstanced", count, start, base));
         }
+        if crate::brake_smoke::scene_capture::block_waiting() {
+            guarded(|| {
+                crate::dirt_cost::timed(crate::dirt_cost::Part::Blocks, || {
+                    crate::brake_smoke::scene_capture::before_draw(this, count, start, base)
+                })
+            });
+        }
         let probe_pixels = crate::dirt_trace::enabled() && crate::dirt_render::has_active_piece();
         if probe_pixels {
             guarded(|| crate::dirt_trace::original_begin(this, crate::dirt_render::current_is_wheel()));
@@ -811,8 +835,10 @@ unsafe extern "system" fn draw_indexed_instanced<const I: usize>(
             let tag_draw: DrawIndexedInstancedFn = if raw_orig != 0 { std::mem::transmute(raw_orig) } else { original };
             crate::dirt_render::set_instanced_draw(instances > 1);
             guarded(|| {
-                crate::dirt_render::tag_current_draw(this, || {
-                    tag_draw(this, count, instances, start, base, first_instance)
+                crate::dirt_cost::timed(crate::dirt_cost::Part::Tags, || {
+                    crate::dirt_render::tag_current_draw(this, || {
+                        tag_draw(this, count, instances, start, base, first_instance)
+                    })
                 })
             });
             crate::dirt_render::set_instanced_draw(false);

@@ -3,6 +3,9 @@
 //! ("Você", in the MaxDevMod red), the others in green with how far they are. The app says who
 //! (`HostBlock::talkers`); the card fades in and out, and hides under the game's menus like the other balloons. The
 //! balloon over each player's head comes with their character (`docs/multiplayer/ESTUDO.md`).
+//!
+//! What the multiplayer tells (looking, found, no one found, gone) goes on a card of its own, bigger, at the middle of
+//! the screen's top (owner 2026-12-24: "um HUDzinho lá no topo da tela"; found in green).
 
 use std::ffi::c_void;
 use std::sync::Mutex;
@@ -24,6 +27,7 @@ use windows::core::{Interface, w};
 
 use crate::handset::{Quad, view_format};
 use crate::log;
+use westplay_shared::Notice;
 
 /// The most rows the card shows (the rest: "+N").
 const MOST_ROWS: usize = 5;
@@ -31,12 +35,47 @@ const MOST_ROWS: usize = 5;
 const FADE_SECS: f32 = 0.18;
 const FADE_STEPS: f32 = 6.0;
 
-/// One row: a name, whether it's the player themself, how far (metres, for the others).
+/// One row: a name, whether it's the player themself, how far (metres, for the others); or what the multiplayer tells of
+/// `name` (owner 2026-12-23: a sign on the screen that it connected).
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Row {
     name: String,
     me: bool,
     metres: u32,
+    notice: Option<Notice>,
+}
+
+impl Row {
+    /// What's written small after the name.
+    fn after(&self) -> Option<String> {
+        match self.notice {
+            Some(Notice::Searching) => None,
+            Some(Notice::Connected) => Some(self.name.clone()),
+            Some(Notice::Left) => Some("saiu".into()),
+            Some(Notice::NotFound) => Some("Launcher › Multijogador › Procurar de novo".into()),
+            None => (!self.me).then(|| format!("{} m", self.metres)),
+        }
+    }
+
+    /// What's written big.
+    fn says(&self) -> &str {
+        match self.notice {
+            Some(Notice::Searching) => "Procurando jogadores…",
+            Some(Notice::Connected) => "Jogador encontrado",
+            Some(Notice::NotFound) => "Não foi possível encontrar nenhum jogador",
+            Some(Notice::Left) | None => &self.name,
+        }
+    }
+
+    /// The dot's colour and its icon: a microphone for who speaks; a magnifier, a tick or a cross.
+    fn sign(&self) -> (u32, &'static str) {
+        match self.notice {
+            Some(Notice::Searching) => (GREY, "\u{E721}"),
+            Some(Notice::Connected) => (OTHER, "\u{E73E}"),
+            Some(Notice::Left | Notice::NotFound) => (GREY, "\u{E711}"),
+            None => (if self.me { ME } else { OTHER }, "\u{E720}"),
+        }
+    }
 }
 
 /// What the card shows: its rows and how many more are speaking.
@@ -50,16 +89,23 @@ struct Card {
 fn card_of(talkers: &westplay_shared::Talkers) -> Card {
     let mut rows = Vec::new();
     if talkers.me_talking != 0 {
-        rows.push(Row { name: "Você".into(), me: true, metres: 0 });
+        rows.push(Row { name: "Você".into(), me: true, metres: 0, notice: None });
     }
     let speaking: Vec<_> = talkers.heard().iter().filter(|t| t.talking != 0).collect();
     for talker in &speaking {
         if rows.len() < MOST_ROWS {
-            rows.push(Row { name: talker.name(), me: false, metres: talker.metres.max(0.0).round() as u32 });
+            let metres = talker.metres.max(0.0).round() as u32;
+            rows.push(Row { name: talker.name(), me: false, metres, notice: None });
         }
     }
     let shown_others = rows.iter().filter(|r| !r.me).count();
     Card { rows, more: speaking.len() - shown_others }
+}
+
+/// What the multiplayer tells now, as a card of one row.
+fn notice_of(talkers: &westplay_shared::Talkers) -> Card {
+    let row = talkers.notice().map(|(kind, name)| Row { name, me: false, metres: 0, notice: Some(kind) });
+    Card { rows: row.into_iter().collect(), more: 0 }
 }
 
 struct Show {
@@ -69,12 +115,38 @@ struct Show {
     tick: Option<Instant>,
 }
 
-static STATE: Mutex<Show> = Mutex::new(Show { last: Card { rows: Vec::new(), more: 0 }, alpha: 0.0, tick: None });
+impl Show {
+    const NONE: Show = Show { last: Card { rows: Vec::new(), more: 0 }, alpha: 0.0, tick: None };
+
+    /// The card to draw now, and how far in it is, `card` being what's to be shown.
+    fn step(&mut self, card: Card) -> (Card, f32) {
+        let now = Instant::now();
+        let dt = self.tick.map_or(0.0, |t| now.duration_since(t).as_secs_f32().min(0.1));
+        self.tick = Some(now);
+        let step = dt / FADE_SECS;
+        let on = !card.rows.is_empty();
+        if on && (self.alpha <= 0.0 || self.last.rows.first().map(|r| r.notice) != Some(card.rows[0].notice)) {
+            log!("voice card: shown ({} speaking, notice {:?})", card.rows.len() + card.more, card.rows[0].notice);
+        }
+        self.alpha = if on { (self.alpha + step).min(1.0) } else { (self.alpha - step).max(0.0) };
+        if on {
+            self.last = card;
+        } else if self.alpha <= 0.0 {
+            self.last = Card::default();
+        }
+        (self.last.clone(), self.alpha)
+    }
+}
+
+/// The two cards: who's speaking, and what the multiplayer tells.
+static STATE: Mutex<[Show; 2]> = Mutex::new([Show::NONE, Show::NONE]);
 
 const BG: u32 = 0x1C1714;
 const RIM: u32 = 0x3A3430;
 const ME: u32 = 0x2019D7;
 const OTHER: u32 = 0x5FB82E;
+const FOUND: u32 = 0x7DDB55;
+const GREY: u32 = 0x6B635C;
 const TEXT: u32 = 0xFFFFFF;
 const MUTED: u32 = 0xBAB4AE;
 
@@ -95,7 +167,9 @@ fn paint(key: &PaintKey) -> Option<(u32, u32, Vec<u8>)> {
     if key.card.rows.is_empty() {
         return None;
     }
-    let em = ((key.height_px as f32) * 0.0135).clamp(10.0, 22.0) * 2.0;
+    // The multiplayer's own card is bigger.
+    let bigger = if key.card.rows[0].notice.is_some() { 1.35 } else { 1.0 };
+    let em = ((key.height_px as f32) * 0.0135).clamp(10.0, 22.0) * 2.0 * bigger;
     let pad = (em * 0.55).round() as i32;
     let row_h = (em * 1.75).round() as i32;
     let dot = (em * 1.35).round() as i32;
@@ -139,7 +213,7 @@ fn paint(key: &PaintKey) -> Option<(u32, u32, Vec<u8>)> {
             .card
             .rows
             .iter()
-            .map(|r| (wide(&r.name), (!r.me).then(|| wide(&format!("{} m", r.metres)))))
+            .map(|r| (wide(r.says()), r.after().map(|after| wide(&after))))
             .collect();
         let mut text_w = 0;
         for (name, far) in &lines {
@@ -192,12 +266,13 @@ fn paint(key: &PaintKey) -> Option<(u32, u32, Vec<u8>)> {
             let _ = RoundRect(dc, rim, rim, width - rim + 1, height - rim + 1, radius - rim, radius - rim);
         });
         SetBkMode(dc, TRANSPARENT);
-        let mic = wide("\u{E720}");
-        let (mic_w, mic_h) = measure(icon, &mic);
         for (i, ((name, far), row)) in lines.iter().zip(&key.card.rows).enumerate() {
             let top = pad + i as i32 * row_h;
             let (dx, dy) = (pad, top);
-            fill(if row.me { ME } else { OTHER }, &|| {
+            let (colour, sign) = row.sign();
+            let mic = wide(sign);
+            let (mic_w, mic_h) = measure(icon, &mic);
+            fill(colour, &|| {
                 let _ = Ellipse(dc, dx, dy, dx + dot + 1, dy + dot + 1);
             });
             SelectObject(dc, HGDIOBJ(icon.0));
@@ -206,7 +281,7 @@ fn paint(key: &PaintKey) -> Option<(u32, u32, Vec<u8>)> {
             let (nw, nh) = measure(name_font, name);
             let tx = pad + dot + gap;
             SelectObject(dc, HGDIOBJ(name_font.0));
-            SetTextColor(dc, COLORREF(TEXT));
+            SetTextColor(dc, COLORREF(if row.notice == Some(Notice::Connected) { FOUND } else { TEXT }));
             let _ = TextOutW(dc, tx, top + (dot - nh) / 2, name);
             if let Some(far) = far {
                 let (_, fh) = measure(small, far);
@@ -269,7 +344,8 @@ struct Cached {
 struct Renderer {
     device: ID3D11Device,
     quad: Quad,
-    cached: Option<Cached>,
+    /// Each card's picture.
+    cached: [Option<Cached>; 2],
 }
 
 // SAFETY: used only on the game's render thread (`Present`), behind the mutex.
@@ -277,35 +353,18 @@ unsafe impl Send for Renderer {}
 
 static DRAWING: Mutex<Option<Result<Renderer, ()>>> = Mutex::new(None);
 
-/// Draws the card, fading, on each presented frame, while someone speaks in the Convoy.
+/// Draws the cards, fading, on each presented frame, while someone speaks in the Convoy or the multiplayer tells something
+/// (the app says so only with the multiplayer on).
 ///
 /// # Safety
 /// `swapchain` is the game's live swap chain, on the render thread inside `Present`.
 pub unsafe fn on_present(swapchain: *mut c_void) {
-    let now_card = crate::bridge::get()
-        .filter(|_| crate::telemetry::truck().multiplayer)
-        .and_then(|bridge| bridge.host.talkers.read())
-        .map(|talkers| card_of(&talkers))
-        .unwrap_or_default();
-    let (card, alpha) = {
+    let talkers = crate::bridge::get().and_then(|bridge| bridge.host.talkers.read()).unwrap_or_default();
+    let cards = {
         let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
-        let now = Instant::now();
-        let dt = state.tick.map_or(0.0, |t| now.duration_since(t).as_secs_f32().min(0.1));
-        state.tick = Some(now);
-        let step = dt / FADE_SECS;
-        let on = !now_card.rows.is_empty();
-        if on && state.alpha <= 0.0 {
-            log!("voice card: shown ({} speaking)", now_card.rows.len() + now_card.more);
-        }
-        state.alpha = if on { (state.alpha + step).min(1.0) } else { (state.alpha - step).max(0.0) };
-        if on {
-            state.last = now_card;
-        } else if state.alpha <= 0.0 {
-            state.last = Card::default();
-        }
-        (state.last.clone(), state.alpha)
+        [state[0].step(card_of(&talkers)), state[1].step(notice_of(&talkers))]
     };
-    if card.rows.is_empty() || alpha <= 0.0 || crate::telemetry::paused() {
+    if cards.iter().all(|(card, alpha)| card.rows.is_empty() || *alpha <= 0.0) || crate::telemetry::paused() {
         return;
     }
     // SAFETY: the live swap chain on the game's render thread (the caller's contract).
@@ -319,7 +378,7 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
         if guard.is_none() {
             *guard = Some(
                 Quad::new(&device)
-                    .map(|quad| Renderer { device: device.clone(), quad, cached: None })
+                    .map(|quad| Renderer { device: device.clone(), quad, cached: [None, None] })
                     .map_err(|e| log!("voice card: couldn't make its quad: {e}")),
             );
         }
@@ -330,27 +389,34 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
         drop(back);
         let (sw, sh) = (desc.Width as f32, desc.Height as f32);
         let format = view_format(desc.Format);
-        let key =
-            PaintKey { card, height_px: desc.Height, step: (alpha * FADE_STEPS).ceil().clamp(1.0, FADE_STEPS) as u8 };
-        if renderer.cached.as_ref().is_none_or(|c| c.key != key || c.format != format) {
-            let Some((w, h, pixels)) = paint(&key) else { return };
-            match crate::hints::upload(&device, w, h, &pixels, format) {
-                Ok(view) => renderer.cached = Some(Cached { key, format, size: (w, h), view }),
-                Err(e) => {
-                    log!("voice card: texture upload failed: {e}");
-                    return;
+        let Ok(context) = device.GetImmediateContext() else { return };
+        for (which, (card, alpha)) in cards.into_iter().enumerate() {
+            if card.rows.is_empty() || alpha <= 0.0 {
+                continue;
+            }
+            let step = (alpha * FADE_STEPS).ceil().clamp(1.0, FADE_STEPS) as u8;
+            let key = PaintKey { card, height_px: desc.Height, step };
+            let cached = &mut renderer.cached[which];
+            if cached.as_ref().is_none_or(|c| c.key != key || c.format != format) {
+                let Some((w, h, pixels)) = paint(&key) else { continue };
+                match crate::hints::upload(&device, w, h, &pixels, format) {
+                    Ok(view) => *cached = Some(Cached { key, format, size: (w, h), view }),
+                    Err(e) => {
+                        log!("voice card: texture upload failed: {e}");
+                        continue;
+                    }
                 }
             }
-        }
-        let Some(tex) = &renderer.cached else { return };
-        let (bw, bh) = (tex.size.0 as f32, tex.size.1 as f32);
-        // At the left, a third of the way down: clear of the game's own HUD (the route advisor, the mirrors).
-        let (left, top) = (sw * 0.015, sh * 0.30);
-        let rect =
-            [left / sw * 2.0 - 1.0, 1.0 - top / sh * 2.0, (left + bw) / sw * 2.0 - 1.0, 1.0 - (top + bh) / sh * 2.0];
-        let Ok(context) = device.GetImmediateContext() else { return };
-        if let Err(e) = renderer.quad.draw(&renderer.device, &context, swapchain, &tex.view, rect) {
-            log!("voice card: draw failed: {e}");
+            let Some(tex) = cached else { continue };
+            let (bw, bh) = (tex.size.0 as f32, tex.size.1 as f32);
+            // Who speaks: at the left, a third of the way down, clear of the game's own HUD (the route advisor, the
+            // mirrors). What the multiplayer tells: the top's middle, between the mirrors.
+            let (left, top) = if which == 0 { (sw * 0.015, sh * 0.30) } else { ((sw - bw) / 2.0, sh * 0.045) };
+            let rect =
+                [left / sw * 2.0 - 1.0, 1.0 - top / sh * 2.0, (left + bw) / sw * 2.0 - 1.0, 1.0 - (top + bh) / sh * 2.0];
+            if let Err(e) = renderer.quad.draw(&renderer.device, &context, swapchain, &tex.view, rect) {
+                log!("voice card: draw failed: {e}");
+            }
         }
     }
 }
@@ -381,6 +447,32 @@ mod tests {
         let card = card_of(&talkers(true, &many));
         assert_eq!(card.rows.len(), MOST_ROWS);
         assert_eq!(card.more, 7 - (MOST_ROWS - 1));
+    }
+
+    #[test]
+    fn what_the_multiplayer_tells_has_a_card_of_its_own() {
+        let mut told = talkers(false, &[("Ana", true, 4.0)]);
+        told.set_notice(Notice::Connected, "Bia");
+        let card = card_of(&told);
+        assert_eq!(card.rows.iter().map(|r| r.says()).collect::<Vec<_>>(), ["Ana"]);
+        let notice = notice_of(&told);
+        assert_eq!((notice.rows[0].says(), notice.rows[0].after().as_deref()), ("Jogador encontrado", Some("Bia")));
+        assert_eq!(notice_of(&talkers(true, &[])), Card::default());
+        assert_eq!(card.more, 0);
+        assert_eq!(told.heard().len(), 1, "the notice is not someone heard");
+        let mut full = talkers(false, &[("X", false, 1.0); westplay_shared::MOST_TALKERS]);
+        full.set_notice(Notice::Left, "Bia");
+        assert_eq!(full.notice(), None, "no slot to spare");
+        // To see it: MAXDEV_CARTAO=<file> writes the pixels (premultiplied BGRA) after the width and height.
+        if let Ok(path) = std::env::var("MAXDEV_CARTAO") {
+            for (kind, name) in [(Notice::Searching, ""), (Notice::Connected, "Amigo"), (Notice::Left, "Amigo"), (Notice::NotFound, "")] {
+                let mut told = Talkers::default();
+                told.set_notice(kind, name);
+                let (w, h, pixels) = paint(&PaintKey { card: notice_of(&told), height_px: 1440, step: 6 }).unwrap();
+                let bytes = [&w.to_le_bytes()[..], &h.to_le_bytes()[..], &pixels].concat();
+                std::fs::write(format!("{path}{}", kind as i32), bytes).unwrap();
+            }
+        }
     }
 
     #[test]

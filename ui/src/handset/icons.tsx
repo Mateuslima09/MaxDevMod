@@ -18,6 +18,7 @@ export type AppId =
   | 'camera'
   | 'floatScreen'
   | 'airHose'
+  | 'radioPx'
   | 'brakes'
   | 'gears'
   | 'lights'
@@ -160,6 +161,15 @@ const GLYPHS: Record<AppId, ReactNode> = {
       <path d="M5 18c1.5-2.5 3.5-2.5 5 0s3.5 2.5 5 0" {...STROKE} stroke="#93c5fd" strokeWidth={2.0} />
       <path d="M8 14.5 9.5 8.5h6.5l3 1" {...STROKE} stroke="#ffffff" strokeWidth={2.0} />
       <path d="M19.5 7.5 21.5 6.8M19.8 9.8h2.2M19.5 12 21.5 12.7" {...STROKE} stroke="#7dd3fc" strokeWidth={1.5} />
+    </>
+  ),
+  // The PX radio (owner 2026-12-22): its box, display and knob, and the aerial.
+  radioPx: (
+    <>
+      <path d="M7 9.5 15.5 4" {...STROKE} stroke="#ffffff" strokeWidth={1.8} />
+      <rect x="3" y="9.5" width="18" height="10" rx="2" fill="none" stroke="#ffffff" strokeWidth={1.8} />
+      <rect x="5.6" y="12.2" width="8" height="4.6" rx="0.8" fill="#ff6a2b" />
+      <circle cx="17.3" cy="14.5" r="1.7" fill="#ffffff" />
     </>
   ),
   // The phone's Câmera (owner 2026-12-06): a camera, its lens and flash.

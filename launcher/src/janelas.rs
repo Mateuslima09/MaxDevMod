@@ -366,7 +366,17 @@ pub fn convoy_tamanho() -> Option<u32> {
 #[tauri::command]
 pub fn sala_situacao() -> serde_json::Value {
     let (fase, pessoas) = westplay_host::room_status();
-    serde_json::json!({ "fase": fase, "pessoas": pessoas })
+    let pessoas: Vec<_> = pessoas
+        .into_iter()
+        .map(|p| serde_json::json!({ "nome": p.name, "metros": p.metres.map(f64::round), "aPe": p.on_foot }))
+        .collect();
+    serde_json::json!({ "fase": fase, "pessoas": pessoas, "emOutroServidor": westplay_host::room_elsewhere() })
+}
+
+/// "Procurar de novo" da tela Multijogador: a busca recomeça, com o aviso no jogo.
+#[tauri::command]
+pub fn sala_procurar() {
+    westplay_host::search_again();
 }
 
 /// Grava o tamanho do Convoy (8 ou 128) com o jogo fechado; o tamanho que ficou.

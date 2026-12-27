@@ -96,6 +96,8 @@ pub(crate) enum HandsetMessage {
     TestAlerts,
     /// The cargo's paper collected (signed), or put down (`collected` false).
     PaperDone { collected: bool },
+    /// The trailer's crank turned so far (0 to 1), not done yet.
+    CrankTurned { share: f32 },
     /// The fuel's bill (its `id`) paid on Nupay: `amount` in the game's money (negative), about `detail`.
     FuelPaid { id: u32, amount: i64, detail: String },
     /// The fuel's bill put down without paying.
@@ -354,6 +356,9 @@ pub(crate) enum PageMessage {
     /// What stopping at each of these map nodes (uids in hex) would add to the trip the game's route makes
     /// (`planner`); `{"type":"detours"}` comes back with `id`.
     Detours { id: u32, nodes: Vec<String> },
+    /// A job's way from its sender to its receiver, for the job market's map (`planner`);
+    /// `{"type":"jobRoute"}` comes back with `id`.
+    JobRoute { id: u32, ends: [crate::planner::JobEnd; 2] },
     /// Nupay's history let go, its balance kept (`wallet`): the account comes back without it.
     WalletClear,
     /// Queue a new bank loan in Nupay (offline fallback when the game isn't running).
@@ -427,6 +432,8 @@ pub(crate) enum PageMessage {
     FloatScreen { action: String },
     /// 3D Cabin Air Hose (Mangueira de Ar) live settings update from the in-game phone app.
     AirHose { action: String, #[serde(default)] value: Option<f64> },
+    /// The PX radio in the cab, from the phone's app: a press, or `estado` (only asked how it is): `radio_px.rs`.
+    RadioPx { action: String, #[serde(default)] value: Option<f64> },
     /// Live in-memory Job Market (Bolsa de Fretes): snapshot offers from the game's live economy.
     JobMarketRefresh { id: u32 },
     /// Live in-memory Job Market: accept a chosen offer (`freight` | `cargo` | `quick`) directly on the main thread.

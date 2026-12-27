@@ -29,7 +29,7 @@
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -49,18 +49,23 @@ pub(crate) mod climb;
 pub(crate) mod driver;
 pub(crate) mod freight;
 mod inspection;
+mod cranks;
+mod cranks_table;
+mod legs;
 mod meter;
 mod notice;
 pub(crate) mod person;
 mod probe;
 mod remote;
 mod seat_probe;
+mod hose_end;
 pub(crate) mod refuel;
 pub(crate) mod seats;
+mod station;
 pub(crate) mod steps;
 
 pub(crate) use refuel::at_wash_notice;
-pub(crate) use steps::{BrakeSound, air_hose_click, air_hose_loop, brake as brake_sound, brake_loop, flashlight_click, wash_loop};
+pub(crate) use steps::{BrakeSound, air_hose_click, air_hose_loop, brake as brake_sound, brake_loop, flashlight_click, radio_beep, radio_click, radio_static, wash_loop};
 
 mod memory;
 pub(crate) mod prompts;
@@ -147,6 +152,10 @@ struct Walking {
     by_keys: bool,
     /// How much longer running is kept after Shift is let go on the move (seconds: `RUN_HOLD`).
     run_hold: f32,
+    /// The capsule's limit now, easing to the pace's (m/s: `PACE_EASE`).
+    pace_limit: f32,
+    /// Whether it's growing with the first step from standing (`person::Go`).
+    setting_off: bool,
     /// Whether the player was running the last frame they went on (`ran`: kept stopping).
     ran: bool,
     /// Space pressed, the jump waiting for its animation's take-off (`person::Body::taking_off`).
@@ -162,6 +171,9 @@ struct Walking {
     /// `bob`.
     last_gait: Option<(person::Gait, bool)>,
     bob: f32,
+    /// At the trailer's crank.
+    at_crank: AtCrank,
+    at_tank: AtTank,
     paces: bool,
     /// The jump (the game has none, `INVESTIGACAO.md` §7.5): frames in a row the capsule hasn't moved up or down
     /// (on the ground), whether it's in the air after a jump, and whether the jump key was down last frame.
@@ -186,20 +198,21 @@ struct Walking {
     descend: Option<climb::Climb>,
     /// The flashlight in the player's hand, while it's on.
     flashlight: Option<person::Person>,
-    /// Filling the tank on foot (`refuel`): the pump's nozzle in the hand at the tank, where it stands, the view
-    /// as it was before (third person or not), saved look angles for smooth ease-in/out, and animation timers.
+    /// The pump's nozzle on its own (`refuel`): in the tank, or by a person who isn't shown holding it; and its hose.
     nozzle: Option<person::Person>,
-    nozzle_at: Option<Placement>,
-    nozzle_was_third: Option<bool>,
-    nozzle_saved_look: Option<(f32, f32)>,
-    nozzle_exit_look: Option<(f32, f32, f32)>,
-    nozzle_blend: f32,
-    nozzle_phase: f32,
-    nozzle_body_mode: bool,
+    hose: Option<crate::pump_hose::Hose>,
+    nozzle_shake: f32,
     /// Saved camera mode (third person or not) when entering 1st-person WAP pressure-wash mode (`wash_mode`).
     wash_was_third: Option<bool>,
     /// Saved camera mode when equipping the 3D tactical flashlight (`flashlight_mode`); cleared if the player manually toggles `V`.
     flashlight_was_third: Option<bool>,
+    /// In first person when a gesture was asked for: shown in third, back in first once it's over. And when it was asked
+    /// for, and which walking keys were down then.
+    gesture_from_first: bool,
+    gesture_asked: Option<Instant>,
+    gesture_keys: u32,
+    /// Walked on by the plugin as the arms were on their way (`GESTURE_CARRIES`).
+    gesture_carried: bool,
 }
 
 // SAFETY: game objects, used only on its main thread.
@@ -223,6 +236,8 @@ struct State {
     inspection: Option<inspection::Inspection>,
     /// Post-climb head-movement & shudder animation running in Camera 1 (after the cab interior has loaded).
     cab_settle: Option<climb::CabSettle>,
+    /// Back in the cab: its camera's key pressed, watched till that camera is drawn (`CabReturn`).
+    cab_return: Option<CabReturn>,
 }
 
 // SAFETY: game objects (the clerk's / officer's person), used only on its main thread.
@@ -254,6 +269,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     refuel: None,
     inspection: None,
     cab_settle: None,
+    cab_return: None,
 });
 /// On foot, held where they stand (signing the cargo's papers, coupling the trailer): the walking keys as let go.
 static HELD_STILL: AtomicBool = AtomicBool::new(false);
@@ -262,6 +278,192 @@ static KNEELING: AtomicBool = AtomicBool::new(false);
 /// On foot, working with the hands at something low in front (coupling and uncoupling the trailer by hand): the
 /// person's own `work` animation, where they have one (`person::Body`), else the crouch.
 static WORKING: AtomicBool = AtomicBool::new(false);
+/// On foot, the trailer's legs to crank (`freight`), up or down, and how far (turns, an `f32`'s bits)…
+static CRANKING: AtomicBool = AtomicBool::new(false);
+static CRANK_UP: AtomicBool = AtomicBool::new(false);
+static CRANK_TURNED: AtomicU32 = AtomicU32::new(0);
+/// …and of the person (`person::place`): whether they have the animation, are at it, and have the crank in their hands.
+static CRANKS: AtomicBool = AtomicBool::new(false);
+static CRANK_BUSY: AtomicBool = AtomicBool::new(false);
+static CRANK_HELD: AtomicBool = AtomicBool::new(false);
+
+/// The wheel's gestures (`gesture_wheel`): the one asked for (-1 none) and whether the one going on is to end; and of the
+/// person (`person::place`), whether they have them and are at one.
+static GESTURE_ASKED: AtomicI32 = AtomicI32::new(-1);
+static GESTURE_STOP: AtomicBool = AtomicBool::new(false);
+static GESTURES: AtomicBool = AtomicBool::new(false);
+static GESTURE_BUSY: AtomicBool = AtomicBool::new(false);
+/// Walking with one (`animation::Strolled`): the player's walking, or a walking key's down; and of the person, whether they
+/// can, whether they are, whether the step goes on by itself, and whether the one they stand at can be walked with.
+static GESTURE_GO: AtomicBool = AtomicBool::new(false);
+static GESTURE_STROLLER: AtomicBool = AtomicBool::new(false);
+static GESTURE_STROLLS: AtomicBool = AtomicBool::new(false);
+static GESTURE_CARRIES: AtomicBool = AtomicBool::new(false);
+static GESTURE_WALKS: AtomicBool = AtomicBool::new(false);
+/// The wheel's key unless the player chose another (`gesture_key`), held (the game's garage manager, kept from it on foot with any person: owner 2026-12-24).
+const GESTURE_KEY: (u16, u32) = (b'G' as u16, 0x22);
+/// A gesture asked for and not begun by then (falling, something else going on): forgotten.
+const GESTURE_WITHIN: std::time::Duration = std::time::Duration::from_secs(4);
+
+/// Where the body stands at the trailer's crank for its hands to be on it (`freight`, each frame), and whether the
+/// player is walked there first (the crank taken once they're there).
+#[derive(Clone, Copy, Debug)]
+struct CrankSpot {
+    /// The world's x and z of the feet, and how high the grip's shaft is there; the heading (radians).
+    feet: [f64; 2],
+    shaft: f64,
+    yaw: f32,
+}
+static CRANK_SPOT: Mutex<Option<CrankSpot>> = Mutex::new(None);
+static WALK_TO_CRANK: AtomicBool = AtomicBool::new(false);
+/// Walked there this slowly at most (m/s), near enough at this (metres), given up after this long, or this long hardly
+/// moving (something in the way: the body goes the rest as it reaches for the crank, seconds).
+const TO_CRANK_SPEED: f64 = 1.1;
+const TO_CRANK_NEAR: f64 = 0.06;
+const TO_CRANK_FOR: f32 = 4.0;
+const TO_CRANK_STUCK: f32 = 0.35;
+/// The body stands off the player's own place by at most this (metres), and up or down by this, for the crank; in and
+/// out of it over this long (seconds).
+const CRANK_OFF: f64 = 1.6;
+const CRANK_OFF_UP: f64 = 0.06;
+const CRANK_INTO: f32 = 0.7;
+
+/// Where the player stands with the nozzle in the tank (`refuel`, each frame; none out of it): the world's x and z of the
+/// feet, and the heading (radians). They walk there, and the body goes the last of it.
+#[derive(Clone, Copy, Debug)]
+struct TankStand {
+    feet: [f64; 2],
+    yaw: f32,
+}
+static TANK_STAND: Mutex<Option<TankStand>> = Mutex::new(None);
+const TO_TANK_FOR: f32 = 2.5;
+const TANK_INTO: f32 = 0.4;
+
+/// The player at the tank: how long they've been walked to it, hardly moving, how far it was; whether they're there; how
+/// far the body is into its place (0 to 1), and that place.
+#[derive(Default)]
+struct AtTank {
+    walked: f32,
+    stuck: f32,
+    left: f64,
+    there: bool,
+    into: f32,
+    stand: Option<TankStand>,
+}
+
+impl AtTank {
+    /// The frame's: into the place once there, out of it after.
+    fn step(&mut self, dt: f32) {
+        let now = *TANK_STAND.lock().unwrap_or_else(|e| e.into_inner());
+        if now.is_none() {
+            (self.walked, self.stuck, self.there) = (0.0, 0.0, false);
+        }
+        let step = dt / TANK_INTO;
+        self.into = if now.is_some() && self.there { (self.into + step).min(1.0) } else { (self.into - step).max(0.0) };
+        if now.is_some() {
+            self.stand = now;
+        } else if self.into <= 0.0 {
+            self.stand = None;
+        }
+    }
+
+    /// The velocity that takes the player at `at` there (x and z), none once they are.
+    fn walk(&mut self, at: [f64; 3], dt: f32) -> Option<[f32; 2]> {
+        let stand = self.stand.filter(|_| !self.there)?;
+        let (dx, dz) = (stand.feet[0] - at[0], stand.feet[1] - at[2]);
+        let left = dx.hypot(dz);
+        let slow = self.walked > 0.3 && self.left - left < 0.15 * f64::from(dt);
+        self.stuck = if slow { self.stuck + dt } else { 0.0 };
+        self.walked += dt;
+        self.left = left;
+        self.there = left <= TO_CRANK_NEAR || self.walked >= TO_TANK_FOR || self.stuck >= TO_CRANK_STUCK;
+        if self.there {
+            log!("character: at the tank, {left:.2} m from its place after {:.1} s", self.walked);
+            return Some([0.0; 2]);
+        }
+        let speed = (left * 4.0).clamp(0.35, TO_CRANK_SPEED);
+        Some([(dx / left * speed) as f32, (dz / left * speed) as f32])
+    }
+
+    /// How far `at` goes toward the place now (x and z).
+    fn off(&self, at: [f64; 3]) -> [f64; 2] {
+        let Some(stand) = self.stand else { return [0.0; 2] };
+        let (dx, dz) = (stand.feet[0] - at[0], stand.feet[1] - at[2]);
+        if dx.hypot(dz) > 2.5 {
+            return [0.0; 2];
+        }
+        let into = f64::from(self.into * self.into * (3.0 - 2.0 * self.into));
+        [dx * into, dz * into]
+    }
+
+    /// The body at `feet`, brought to it.
+    fn body(&self, feet: Placement) -> Placement {
+        let [x, y, z] = feet.world();
+        let [dx, dz] = self.off([x, y, z]);
+        Placement { rotation: feet.rotation, ..Placement::at([x + dx, y, z + dz], 0.0) }
+    }
+
+    /// The first-person eyes: over that body, as far ahead of it as they always are.
+    fn eyes(&self, eyes: Placement) -> Placement {
+        let Some(stand) = self.stand.filter(|_| self.into > 0.0) else { return eyes };
+        let ahead = ahead_of(stand.yaw, FIRST_PERSON_BACK);
+        let [x, y, z] = eyes.world();
+        let [dx, dz] = self.off([x - ahead[0], y, z - ahead[1]]);
+        Placement { rotation: eyes.rotation, ..Placement::at([x + dx, y, z + dz], 0.0) }
+    }
+}
+
+/// The player at the trailer's crank: how long they've been walked to it, and hardly moving, how far it was, and how far
+/// the body is into its place there (0 to 1), and that place.
+#[derive(Default)]
+struct AtCrank {
+    walked: f32,
+    stuck: f32,
+    left: f64,
+    into: f32,
+    spot: Option<CrankSpot>,
+    /// In first person, how far the view is brought to the crank (0 to 1): free to look about a little after.
+    looked: f32,
+}
+
+/// In first person at the crank (owner 2026-12-24: "the camera stays to one side, the animation goes crooked"): the eyes
+/// this far ahead of the feet, going along with the person's leaning by this much (their neck goes from 0.10 m behind the
+/// feet to 0.31 m ahead of them in a turn, the farthest `CRANK_LEAN_AT` of a turn on), and this much lower.
+const CRANK_EYES: f64 = 0.27;
+const CRANK_EYES_LEAN: f64 = 0.11;
+const CRANK_LEAN_AT: f64 = 0.8;
+const CRANK_EYES_DOWN: f64 = 0.10;
+/// Looking down at the hands (radians), brought to it in about this long (seconds), then this far to either side.
+const CRANK_LOOK_DOWN: f32 = 0.95;
+const CRANK_LOOK_INTO: f32 = 0.6;
+const CRANK_LOOK_SIDE: f32 = 0.9;
+
+/// Whether the walking keys are as let go: held still, or the hands still at the crank.
+fn held_still() -> bool {
+    HELD_STILL.load(Ordering::Acquire) || CRANK_BUSY.load(Ordering::Acquire) || gesturing()
+}
+
+/// Whether a gesture holds the player still: at one standing, or one about to begin (not one to be raised walking).
+fn gesturing() -> bool {
+    GESTURE_BUSY.load(Ordering::Acquire)
+        || GESTURE_ASKED.load(Ordering::Acquire) >= 0 && !(asked_walking() && GESTURE_GO.load(Ordering::Acquire))
+}
+
+/// Whether the one asked for can be raised walking.
+fn asked_walking() -> bool {
+    (0..animation::Strolled::WHICH as i32).contains(&GESTURE_ASKED.load(Ordering::Acquire))
+        && GESTURE_STROLLER.load(Ordering::Acquire)
+}
+
+/// Whether one is going on or about to, standing or walking.
+fn at_gesture() -> bool {
+    gesturing() || GESTURE_ASKED.load(Ordering::Acquire) >= 0 || GESTURE_STROLLS.load(Ordering::Acquire)
+}
+
+/// Whether the player only walks, the run key held or not: with a gesture, or about to raise one.
+fn only_walks() -> bool {
+    GESTURE_STROLLS.load(Ordering::Acquire) || asked_walking()
+}
 static WAS_DOWN: AtomicBool = AtomicBool::new(false);
 static WAS_SLOWER: AtomicBool = AtomicBool::new(false);
 static WAS_FASTER: AtomicBool = AtomicBool::new(false);
@@ -334,6 +536,11 @@ const SENSITIVITY_STEP: u32 = 10;
 /// Frames to wait for camera 0 after giving the game its key.
 const SWITCH_FRAMES: u32 = 90;
 
+/// The key of one of the game's controls, once its controls changed since `seen` ([`freight::changed_key`]).
+pub fn changed_game_key(control: &str, seen: &mut Option<(std::path::PathBuf, std::time::SystemTime)>) -> Option<Option<u32>> {
+    freight::changed_key(control, seen)
+}
+
 /// A key of the game's camera controls (the player's controls.sii: `camdbg` on 0, `cam1` on 1), as a virtual key
 /// and a scan code: given to the game's window as the player's key presses are, so it changes cameras itself.
 #[derive(Clone, Copy)]
@@ -345,7 +552,7 @@ impl CameraKey {
     fn send(self, down: bool) {
         // Down for the game's own polls of the keyboard too, a moment (released by itself): a message alone isn't a press.
         if down {
-            crate::input::hold_key(u32::from(self.0), self.1, std::time::Duration::from_millis(150));
+            crate::input::hold_key(u32::from(self.0), self.1, Duration::from_millis(150));
         }
         let Some(window) = crate::d3d::game_window() else {
             log!("character: the game's window isn't known yet: press {} yourself", self.0 as u8 as char);
@@ -402,6 +609,23 @@ fn view_key() -> VIRTUAL_KEY {
     }
 }
 
+/// The key opening the wheel of gestures, as the Launcher's Controles page has it (G if none).
+fn gesture_key() -> VIRTUAL_KEY {
+    let chosen = crate::bridge::get()
+        .map_or(0, |b| westplay_shared::character_gesture_key(b.host.character_key.load(Ordering::Acquire)));
+    if (1..=0xfe).contains(&chosen) && chosen != westplay_shared::CHARACTER_GESTURE_KEY {
+        VIRTUAL_KEY(chosen as u16)
+    } else {
+        VIRTUAL_KEY(virtual_key(GESTURE_KEY))
+    }
+}
+
+/// Whether `scancode` is the wheel's chosen key's.
+fn is_gesture_scancode(scancode: u32) -> bool {
+    // SAFETY: a plain query, no pointers.
+    scancode != 0 && unsafe { MapVirtualKeyW(u32::from(gesture_key().0), MAPVK_VK_TO_VSC) } == scancode
+}
+
 /// Scan code for [`view_key`], for DirectInput keyboard blocking while walking.
 fn view_scancode() -> u32 {
     let vk = u32::from(view_key().0);
@@ -413,7 +637,15 @@ fn view_scancode() -> u32 {
 /// Who walks, as the app's Personagem page has it: a place in `westplay_shared::CHARACTER_PEOPLE`.
 fn chosen_person() -> usize {
     let chosen = crate::bridge::get().map_or(0, |b| b.host.character_person.load(Ordering::Acquire));
-    chosen.checked_sub(1).map_or(westplay_shared::CHARACTER_PERSON, |place| place as usize)
+    westplay_shared::person_in(chosen).checked_sub(1).map_or(westplay_shared::CHARACTER_PERSON, |place| place as usize)
+}
+
+/// What they wear (`westplay_shared::Outfit`, packed), if they're the one with pieces to choose; else 0.
+fn chosen_outfit() -> u32 {
+    if chosen_person() != westplay_shared::CHARACTER_DRESSED {
+        return 0;
+    }
+    crate::bridge::get().map_or(0, |b| westplay_shared::outfit_in(b.host.character_person.load(Ordering::Acquire)))
 }
 
 /// Whether the Modo Personagem is on (the app running, and its setting on).
@@ -444,6 +676,9 @@ pub fn takes(key: u32) -> bool {
         || (wash_active && u32::from(virtual_key(WASH_KEY)) == key)
         || u32::from(view_key().0) == key
         || (FLASHLIGHT_ON && u32::from(virtual_key(FLASHLIGHT_KEY)) == key)
+        || u32::from(virtual_key(GESTURE_KEY)) == key
+        || (GESTURES.load(Ordering::Acquire) && u32::from(gesture_key().0) == key)
+        || (key == 0x1b && crate::gesture_wheel::takes_escape())
         || CONTROL_KEYS.iter().any(|&control| u32::from(virtual_key(control)) == key)
 }
 
@@ -474,6 +709,9 @@ pub fn takes_scancode(scancode: u32) -> bool {
                 || (wash_active && scancode == WASH_KEY.1)
                 || scancode == view_scancode()
                 || (FLASHLIGHT_ON && scancode == FLASHLIGHT_KEY.1)
+                || scancode == GESTURE_KEY.1
+                || (GESTURES.load(Ordering::Acquire) && is_gesture_scancode(scancode))
+                || (scancode == 0x01 && crate::gesture_wheel::takes_escape())
                 || CONTROL_KEYS.iter().any(|&(_, code)| code == scancode)
                 || RIGHT_MODIFIERS.contains(&scancode))
 }
@@ -529,6 +767,9 @@ pub fn on_frame_end() {
     // Refuelling by hand: the pump's key in the cab, the tank on foot.
     // SAFETY: on the game's main thread, at the end of a frame.
     unsafe { refuel::frame(state) };
+    // The game's pump held for it, by its own word (not the key, which could open the rest).
+    // SAFETY: on the game's main thread, at the end of a frame.
+    unsafe { station::frame(state.game.as_ref().and_then(|game| game.as_ref())) };
     // Weigh-station / Police Officer (Guardinha PRF) inspection system.
     // SAFETY: on the game's main thread, at the end of a frame.
     unsafe { inspection::frame(state) };
@@ -554,7 +795,7 @@ pub fn on_frame_end() {
                 let under = person::eye_height(CHARACTER_PEOPLE.get(person).copied().unwrap_or_default());
                 westplay_shared::Walker {
                     on_foot: 1,
-                    person: person as u32,
+                    person: westplay_shared::person_word(person as u32, chosen_outfit()),
                     feet: [x, y - under, z],
                     yaw: walking.body_yaw,
                     spare: 0,
@@ -573,6 +814,22 @@ pub fn on_frame_end() {
     }
     if let Some(key) = state.release.take() {
         key.send(false);
+    }
+    if state.walking.is_some() || state.switching.is_some() {
+        state.cab_return = None;
+    }
+    if let Some(back) = state.cab_return.as_mut() {
+        let drawn = crate::camera::position().map(|p| p.map(f64::from));
+        // The game reads no key in its menu, nor with another window in front.
+        match back.step(drawn, shown && !paused, Instant::now()) {
+            Back::Waiting => {}
+            Back::Press => {
+                log!("character: still outside the cab: its camera's key again (press {})", back.presses);
+                CAMERA_1.send(true);
+                state.release = Some(CAMERA_1);
+            }
+            Back::Over => state.cab_return = None,
+        }
     }
     if state.cab_settle.is_some() {
         if paused || state.walking.is_some() || CAB_SETTLE_CANCEL.swap(false, Ordering::AcqRel) {
@@ -726,7 +983,7 @@ pub fn on_frame_end() {
         if let (Some(Some(game)), Some(walking)) = (&state.game, &mut state.walking) {
             let can_flashlight = walking.climb.is_none()
                 && walking.descend.is_none()
-                && walking.nozzle_was_third.is_none()
+                && !refuel::hands_full()
                 && !crate::wash_mode::is_active();
             if crate::flashlight_mode::is_active() {
                 if flashlight_pressed || !can_flashlight {
@@ -746,7 +1003,6 @@ pub fn on_frame_end() {
         }
         if view_pressed
             && let (Some(Some(game)), Some(walking)) = (&state.game, &mut state.walking)
-            && walking.nozzle_was_third.is_none()
             && walking.wash_was_third.is_none()
             && walking.flashlight_was_third.is_none()
             && !crate::flashlight_mode::is_active()
@@ -756,13 +1012,31 @@ pub fn on_frame_end() {
             // SAFETY: on the game's main thread, with the walking camera `start` made and holds.
             unsafe { set_third_person(game, walking, third, true) };
         }
+        // Dressed otherwise in the Launcher: the person made again as they are, once nothing else holds them.
+        if let (Some(Some(game)), Some(walking)) = (&state.game, &mut state.walking)
+            && walking.person.is_some()
+            && walking.climb.is_none()
+            && !refuel::hands_full()
+            && !walking.airborne
+            && !at_gesture()
+            && !CRANK_BUSY.load(Ordering::Acquire)
+            && chosen_outfit() != 0
+            && chosen_outfit() != person::worn()
+        {
+            let facing = walking.body_yaw;
+            // SAFETY: on the game's main thread, with the walking camera `start` made and holds.
+            unsafe { set_third_person(game, walking, walking.third_person, true) };
+            walking.body_yaw = facing;
+        }
+        // SAFETY: on the game's main thread, at the end of a frame.
+        unsafe { gesture_frame(state, shown && !paused, view_pressed) };
         // 1st-person WAP pressure-washer mode toggle (`L` key or phone Wash button while on foot at a wash site).
         let want_wash_enter = crate::wash_mode::take_enter_request();
         if let (Some(Some(game)), Some(walking)) = (&state.game, &mut state.walking) {
             let can_wap = crate::dirt::can_use_wap()
                 && walking.climb.is_none()
                 && walking.descend.is_none()
-                && walking.nozzle_was_third.is_none();
+                && !refuel::hands_full();
             if crate::wash_mode::is_active() {
                 if wash_pressed || !can_wap {
                     crate::wash_mode::set_active(false);
@@ -995,6 +1269,62 @@ fn doors() -> &'static [climb::Door] {
     if seats::passenger_door() { &[climb::Door::Driver, climb::Door::Passenger] } else { &[climb::Door::Driver] }
 }
 
+/// The cab's camera asked for with one press of its key, as the player sat down: now and then the game missed it (the
+/// press lasts a moment, and the cab's loading can take a frame longer than that) and drew camera 0 where it was
+/// parked, outside the truck, till the player pressed 1 (owner 2026-12-26). So the drawn camera is watched, and the key
+/// pressed again only while it's that one.
+struct CabReturn {
+    parked: [f64; 3],
+    /// The last press, and since when the parked camera hasn't been the drawn one.
+    pressed: Instant,
+    away: Option<Instant>,
+    presses: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Back {
+    Waiting,
+    Press,
+    Over,
+}
+
+/// Between presses (each held 0.15 s: let go well before the next), and at most this many.
+const PRESS_AGAIN: Duration = Duration::from_millis(450);
+const PRESSES: u32 = 10;
+/// Drawn from elsewhere this long: back in the cab (or in a view the player chose).
+const BACK_AFTER: Duration = Duration::from_secs(2);
+
+impl CabReturn {
+    fn new(parked: [f64; 3], now: Instant) -> Self {
+        Self { parked, pressed: now, away: None, presses: 1 }
+    }
+
+    /// A frame: where the drawn camera is, and whether the game takes keys now.
+    fn step(&mut self, drawn: Option<[f64; 3]>, takes_keys: bool, now: Instant) -> Back {
+        let Some(drawn) = drawn else { return Back::Over };
+        if !takes_keys {
+            // Counted anew once it does.
+            self.pressed = now;
+            self.away = None;
+            return Back::Waiting;
+        }
+        if (0..3).any(|i| (drawn[i] - self.parked[i]).abs() > 0.5) {
+            let since = *self.away.get_or_insert(now);
+            return if now.duration_since(since) > BACK_AFTER { Back::Over } else { Back::Waiting };
+        }
+        self.away = None;
+        if now.duration_since(self.pressed) < PRESS_AGAIN {
+            return Back::Waiting;
+        }
+        if self.presses >= PRESSES {
+            return Back::Over;
+        }
+        self.presses += 1;
+        self.pressed = now;
+        Back::Press
+    }
+}
+
 /// Where camera 0 is left once back in the cab: out of the driver's side, `PARKED_OUT` from the head, at a
 /// person's eye height (world metres), so it can't be taken for the cab's camera (`stop`).
 fn parked_camera(truck: &crate::telemetry::Truck) -> [f64; 3] {
@@ -1184,6 +1514,8 @@ unsafe fn start(game: &Game, truck: &crate::telemetry::Truck) -> Result<Walking,
             flip_for: 0.0,
             by_keys: false,
             run_hold: 0.0,
+            pace_limit: WALK_SPEED,
+            setting_off: false,
             ran: false,
             jump_pending: false,
             left_at: None,
@@ -1191,6 +1523,8 @@ unsafe fn start(game: &Game, truck: &crate::telemetry::Truck) -> Result<Walking,
             crouch_shift: [0.0; 2],
             last_gait: None,
             bob: 0.0,
+            at_crank: AtCrank::default(),
+            at_tank: AtTank::default(),
             paces: paces(&game.image, held),
             grounded: 0,
             airborne: false,
@@ -1202,15 +1536,14 @@ unsafe fn start(game: &Game, truck: &crate::telemetry::Truck) -> Result<Walking,
             descend: Some(climb::Climb::out(truck, out_by, out_from)),
             flashlight: None,
             nozzle: None,
-            nozzle_at: None,
-            nozzle_was_third: None,
-            nozzle_saved_look: None,
-            nozzle_exit_look: None,
-            nozzle_blend: 0.0,
-            nozzle_phase: 0.0,
-            nozzle_body_mode: false,
+            hose: None,
+            nozzle_shake: 0.0,
             wash_was_third: None,
             flashlight_was_third: None,
+            gesture_from_first: false,
+            gesture_asked: None,
+            gesture_keys: 0,
+            gesture_carried: false,
             camera_reach: 0.0,
             zoom: 0.0,
             pushed_for: 0.0,
@@ -1402,6 +1735,8 @@ unsafe fn step(state: &mut State) -> Result<(), &'static str> {
         // 2026-11-05: turning the camera "shook": camera 0 turned by the mouse after the plugin had placed it).
         let rate = LOOK_RATE * sensitivity() as f32 / 100.0;
         let (dx, dy) = (LOOK_DX.swap(0, Ordering::AcqRel), LOOK_DY.swap(0, Ordering::AcqRel));
+        // The wheel of gestures open: the mouse is its own, the view still.
+        let (dx, dy) = if crate::gesture_wheel::mouse(dx, dy) { (0, 0) } else { (dx, dy) };
         walking.look_yaw = (walking.look_yaw - dx as f32 * rate).rem_euclid(std::f32::consts::TAU);
         walking.look_pitch = (walking.look_pitch - dy as f32 * rate).clamp(-PITCH_DOWN, PITCH_UP);
         let look = look_rotation(walking.look_yaw, walking.look_pitch);
@@ -1414,14 +1749,17 @@ unsafe fn step(state: &mut State) -> Result<(), &'static str> {
             };
             if read::<u32>(control + CONTROL_STATE).is_some() {
                 // Held still (signing, coupling: `freight`): every walking key as let go.
-                let held = !HELD_STILL.load(Ordering::Acquire) && really_down(VIRTUAL_KEY(virtual_key(key)));
+                let held = !held_still() && really_down(VIRTUAL_KEY(virtual_key(key)));
                 let value = if held { DOWN } else { 0 };
                 ((control + CONTROL_STATE) as *mut u32).write(value);
             }
         }
         update(walking.camera, dt);
         // At a person's pace (the walking camera's are 4 m/s, 8 running: the walking person's feet would slide).
-        let running = really_down(VIRTUAL_KEY(virtual_key(CONTROL_KEYS[RUN])));
+        let running = !only_walks() && !refuel::hands_full() && really_down(VIRTUAL_KEY(virtual_key(CONTROL_KEYS[RUN])));
+        if only_walks() {
+            walking.run_hold = 0.0;
+        }
         // No running with the phone out (no animation for it): it's put away as the person sets off running.
         if running && walking.moving && walking.paces {
             crate::bridge::put_phone_away("running");
@@ -1429,15 +1767,17 @@ unsafe fn step(state: &mut State) -> Result<(), &'static str> {
         // Crouching (Ctrl) is the plugin's: the walking camera's own crouch did nothing (owner 2026-11-05, "the
         // crouch doesn't work"): the eyes down (`crouch_depth`), slower, the person's crouch if it has one.
         let crouch_held =
-            really_down(VIRTUAL_KEY(virtual_key(CONTROL_KEYS[CROUCH_CONTROL]))) || KNEELING.load(Ordering::Acquire);
+            !at_gesture() && really_down(VIRTUAL_KEY(virtual_key(CONTROL_KEYS[CROUCH_CONTROL])))
+                || KNEELING.load(Ordering::Acquire);
         // As far down as the person's head goes: on the knee, or walking crouched (higher), a part of their eyes'
         // height (measured in Blender on the woman's: 1.42 m standing, 0.71 on the knee, 1.11 walking crouched).
-        let eyes = person::eye_height(CHARACTER_PEOPLE.get(chosen_person()).copied().unwrap_or_default()) as f32;
+        let name = CHARACTER_PEOPLE.get(chosen_person()).copied().unwrap_or_default();
+        let (eyes, low) = (person::eye_height(name) as f32, person::crouched_eyes(name));
         let walks_crouched = walking.person.as_ref().is_some_and(person::Body::walks_crouched);
         let target = match (crouch_held, walks_crouched) {
             (false, _) => 0.0,
-            (true, false) => eyes * CROUCH_DROP,
-            (true, true) => eyes * CROUCH_WALK_DROP,
+            (true, false) => eyes * low.knee_drop,
+            (true, true) => eyes * low.walk_drop,
         };
         let step = CROUCH_EASE * dt;
         walking.crouch_depth += (target - walking.crouch_depth).clamp(-step, step);
@@ -1445,8 +1785,8 @@ unsafe fn step(state: &mut State) -> Result<(), &'static str> {
             // Running, the body leans: its head ahead of the feet as well (owner 2026-11-06: running, "inside the body").
             (false, _) if running && walking.moving => [eyes * RUN_HEAD_AHEAD, 0.0],
             (false, _) => [0.0, 0.0],
-            (true, false) => [eyes * KNEE_HEAD_AHEAD, 0.0],
-            (true, true) => [eyes * CROUCH_WALK_HEAD.0, eyes * CROUCH_WALK_HEAD.1],
+            (true, false) => [eyes * low.knee_ahead, 0.0],
+            (true, true) => [eyes * low.walk_ahead, eyes * low.walk_right],
         };
         for (now, to) in walking.crouch_shift.iter_mut().zip(shift) {
             *now += (to - *now).clamp(-CROUCH_SHIFT_EASE * dt, CROUCH_SHIFT_EASE * dt);
@@ -1454,18 +1794,76 @@ unsafe fn step(state: &mut State) -> Result<(), &'static str> {
         if walking.paces
             && let Some((body, _)) = walking.body
         {
-            limit_speed(
-                body,
-                if crouch_held {
-                    CROUCH_SPEED
-                } else if running {
-                    RUN_SPEED
-                } else {
-                    // A person's own pace if it has one (padrão v1.1: the body at its feet's pace, no sliding).
-                    person::walk_speed(CHARACTER_PEOPLE.get(chosen_person()).copied().unwrap_or_default())
-                        .unwrap_or(WALK_SPEED)
-                },
-            );
+            let most = if crouch_held {
+                CROUCH_SPEED
+            } else if running || walking.run_hold > 0.0 {
+                RUN_SPEED
+            } else {
+                // A person's own pace if it has one (padrão v1.1: the body at its feet's pace, no sliding).
+                person::walk_speed(name).unwrap_or(WALK_SPEED)
+            };
+            // On the move, from one pace to the other as the animation does (`person::Shift`), not at once; setting off,
+            // with the first step, for a person who has one (`person::Go`).
+            let sets_off = !crouch_held && walking.person.as_ref().is_some_and(person::Body::sets_off);
+            let key = !held_still()
+                && (0..4).any(|i| really_down(VIRTUAL_KEY(virtual_key(CONTROL_KEYS[i]))));
+            let still = velocity_of(body).is_none_or(|v| v[0].hypot(v[2]) < 0.05);
+            if !walking.moving && (!sets_off || !key && still) {
+                walking.pace_limit = if sets_off { most * if running { RUN_OFF_AT } else { WALK_OFF_AT } } else { most };
+                walking.setting_off = sets_off;
+            } else {
+                walking.pace_limit = toward_pace(walking.pace_limit, most, walking.setting_off, dt);
+                walking.setting_off &= walking.pace_limit < most;
+            }
+            limit_speed(body, walking.pace_limit);
+            // To the tank by themselves, the nozzle in the hand (`refuel`).
+            walking.at_tank.step(dt);
+            let to_tank = read::<Placement>(walking.camera as usize + PLACEMENT)
+                .and_then(|at| walking.at_tank.walk(at.world(), dt));
+            if let Some([x, z]) = to_tank
+                && let Some(mut velocity) = velocity_of(body)
+            {
+                (velocity[0], velocity[2]) = (x, z);
+                set_velocity(body, &velocity);
+                walking.by_keys = false;
+            }
+            // To the trailer's crank by themselves (`freight`): straight there, at an easy walk.
+            let spot = if WALK_TO_CRANK.load(Ordering::Acquire) { *CRANK_SPOT.lock().unwrap() } else { None };
+            if let Some(spot) = spot
+                && let Some(at) = read::<Placement>(walking.camera as usize + PLACEMENT).map(|at| at.world())
+                && let Some(mut velocity) = velocity_of(body)
+            {
+                let (dx, dz) = (spot.feet[0] - at[0], spot.feet[1] - at[2]);
+                let left = dx.hypot(dz);
+                let to = &mut walking.at_crank;
+                let slow = to.walked > 0.3 && to.left - left < 0.15 * f64::from(dt);
+                to.stuck = if slow { to.stuck + dt } else { 0.0 };
+                to.walked += dt;
+                to.left = left;
+                let there = left <= TO_CRANK_NEAR || to.walked >= TO_CRANK_FOR || to.stuck >= TO_CRANK_STUCK;
+                let speed = if there { 0.0 } else { (left * 4.0).clamp(0.35, TO_CRANK_SPEED) };
+                let along = if left > 1e-6 { speed / left } else { 0.0 };
+                (velocity[0], velocity[2]) = ((dx * along) as f32, (dz * along) as f32);
+                set_velocity(body, &velocity);
+                walking.by_keys = false;
+                if there {
+                    log!("character: at the crank, {left:.2} m from its place after {:.1} s", to.walked);
+                    WALK_TO_CRANK.store(false, Ordering::Release);
+                }
+            } else {
+                (walking.at_crank.walked, walking.at_crank.stuck) = (0.0, 0.0);
+                // The arms on their way with the key let go: the step goes on under them, the way the body faces.
+                let carries = GESTURE_CARRIES.load(Ordering::Acquire) && !key && walking.third_person;
+                if carries && let Some(mut velocity) = velocity_of(body) {
+                    let speed = walking.pace_limit;
+                    (velocity[0], velocity[2]) = (-walking.body_yaw.sin() * speed, -walking.body_yaw.cos() * speed);
+                    set_velocity(body, &velocity);
+                    walking.by_keys = false;
+                } else if std::mem::take(&mut walking.gesture_carried) && !key {
+                    walking.by_keys = true;
+                }
+                walking.gesture_carried |= carries;
+            }
         }
         // The walking animation played faster running, its steps keeping up with the ground (the game has no
         // running person: `INVESTIGACAO.md` §7.2); with the walking camera's own pace, as it always was. A person
@@ -1475,7 +1873,7 @@ unsafe fn step(state: &mut State) -> Result<(), &'static str> {
             None => person::gaits(CHARACTER_PEOPLE.get(chosen_person()).copied().unwrap_or_default()).1.is_some(),
         };
         let pace = if running && walking.paces && !own_run { RUN_SPEED / WALK_SPEED } else { 1.0 };
-        let jump_down = really_down(VIRTUAL_KEY(virtual_key(CONTROL_KEYS[JUMP])));
+        let jump_down = !at_gesture() && really_down(VIRTUAL_KEY(virtual_key(CONTROL_KEYS[JUMP])));
         if walking.paces
             && let Some((body, _)) = walking.body
             && let Some(mut velocity) = velocity_of(body)
@@ -1600,7 +1998,11 @@ unsafe fn step(state: &mut State) -> Result<(), &'static str> {
                 walking.camera_reach = 0.0;
                 crate::ray::camera_stop();
             }
-            bob(walking, &first_person_eyes, dt)
+            let eyes = bob(walking, &first_person_eyes, dt);
+            let turned = f64::from(f32::from_bits(CRANK_TURNED.load(Ordering::Acquire)));
+            let eyes =
+                crank_eyes(&walking.at_crank, &eyes, if CRANK_UP.load(Ordering::Acquire) { turned } else { -turned });
+            walking.at_tank.eyes(eyes)
         };
         let (cam_yaw, cam_pitch) = (walking.look_yaw, walking.look_pitch);
         (walking.debug.add(PLACEMENT) as *mut Placement).write_unaligned(drawn_from);
@@ -1639,6 +2041,26 @@ unsafe fn step(state: &mut State) -> Result<(), &'static str> {
                 cam_yaw: walking.look_yaw,
                 cam_pitch: walking.look_pitch,
                 detail_text: format!("{sign} {num}"),
+                language: lang.to_owned(),
+                in_range,
+                distance_m,
+            }));
+        } else if let Some((world, back, in_range, distance_m)) =
+            refuel::pump_bubble(state.refuel.as_ref(), placement.world())
+        {
+            let lang = notice::language();
+            let detail_text = match lang {
+                "pt" => "Mangueira",
+                "es" => "Manguera",
+                _ => "Hose",
+            };
+            crate::fuel_bubble::set(Some(crate::fuel_bubble::BubbleState {
+                kind: if back { crate::fuel_bubble::BubbleKind::PumpPut } else { crate::fuel_bubble::BubbleKind::PumpTake },
+                world,
+                cam_pos: drawn_from.world(),
+                cam_yaw: walking.look_yaw,
+                cam_pitch: walking.look_pitch,
+                detail_text: detail_text.to_owned(),
                 language: lang.to_owned(),
                 in_range,
                 distance_m,
@@ -1722,7 +2144,7 @@ unsafe fn step(state: &mut State) -> Result<(), &'static str> {
         // Also a slow car (owner 2026-11-19: "it goes on carrying me"): moving with no movement key held.
         let speed = if dt > 0.0 { moved / f64::from(dt) } else { 0.0 };
         let fast = speed > CARRIED_OVER;
-        let drifting = keys == 0 && speed > DRIFTED_OVER;
+        let drifting = keys == 0 && speed > DRIFTED_OVER && !walking.gesture_carried;
         let carried = (fast || drifting) && !walking.airborne;
         walking.pushed_for = if carried { walking.pushed_for + dt } else { (walking.pushed_for - dt).max(0.0) };
         let long = if fast { CARRIED_FOR } else { DRIFTED_FOR };
@@ -1748,6 +2170,21 @@ unsafe fn step(state: &mut State) -> Result<(), &'static str> {
                 ease_turn(walking.body_yaw, walking.turn_rate, heading_of(went.0, went.1), running, dt);
         } else {
             walking.turn_rate *= (-TURN_EASE * dt).exp();
+            // At the trailer's crank: along its side, the way nearer to how they stood (the crank turns alongside it).
+            let trailer = crate::telemetry::trailer();
+            if CRANK_BUSY.load(Ordering::Acquire) && trailer.placed {
+                use std::f32::consts::{FRAC_PI_2, PI, TAU};
+                let along = trailer.heading * TAU;
+                let off = (along - walking.body_yaw + PI).rem_euclid(TAU) - PI;
+                let to = match walking.at_crank.spot {
+                    Some(spot) => spot.yaw,
+                    None if off.abs() <= FRAC_PI_2 => along,
+                    None => along + PI,
+                };
+                walking.body_yaw = turn_toward(walking.body_yaw, to, CRANK_TURN * dt);
+            } else if let Some(stand) = walking.at_tank.stand.filter(|_| walking.at_tank.there) {
+                walking.body_yaw = turn_toward(walking.body_yaw, stand.yaw, 2.0 * CRANK_TURN * dt);
+            }
         }
         // Into the turn, leaning (its top toward the inside), more running; as much as the body turns.
         let (per_rate, most) = if running { RUN_LEAN } else { WALK_LEAN };
@@ -1785,17 +2222,37 @@ unsafe fn step(state: &mut State) -> Result<(), &'static str> {
         // In first person the headless body turns with the view and stands a little behind the eyes, so looking
         // down shows the chest, the arms and the legs, not the inside of the neck.
         let feet = if walking.third_person {
-            leaning(on_feet(&placement, walking.body_yaw, under), walking.lean)
+            walking.at_crank.looked = 0.0;
+            let feet = on_feet(&placement, walking.body_yaw, under);
+            leaning(to_crank(&mut walking.at_crank, feet, walking.body_yaw, dt), walking.lean)
         } else {
-            walking.body_yaw = walking.look_yaw;
+            let busy = CRANK_BUSY.load(Ordering::Acquire);
+            let at_it = walking.at_crank.spot.filter(|_| busy || WALK_TO_CRANK.load(Ordering::Acquire));
+            if let Some(spot) = at_it {
+                look_at_crank(&mut walking.at_crank.looked, &mut walking.look_yaw, &mut walking.look_pitch, spot.yaw, dt);
+            } else {
+                walking.at_crank.looked = 0.0;
+            }
+            // At the crank the body stands along the trailer (turned above), not as the view goes; back to it after.
+            if at_it.is_none() && walking.at_crank.into > 0.0 {
+                walking.body_yaw = turn_toward(walking.body_yaw, walking.look_yaw, 2.0 * CRANK_TURN * dt);
+            } else if let Some(stand) = walking.at_tank.stand {
+                let to = if walking.at_tank.there { stand.yaw } else { walking.look_yaw };
+                walking.body_yaw = turn_toward(walking.body_yaw, to, 2.0 * CRANK_TURN * dt);
+            } else if at_it.is_none() || !busy {
+                walking.body_yaw = walking.look_yaw;
+            }
             let [ahead, right] = walking.crouch_shift.map(f64::from);
             let back = ahead_of(walking.look_yaw, -FIRST_PERSON_BACK - ahead);
             // A heading of θ looks along (-sin θ, -cos θ); its right is (cos θ, -sin θ).
             let turn = f64::from(walking.look_yaw);
             let left = [-turn.cos() * right, turn.sin() * right];
             let [x, y, z] = placement.world();
-            on_feet(&Placement::at([x + back[0] + left[0], y, z + back[1] + left[1]], 0.0), walking.body_yaw, under)
+            let feet =
+                on_feet(&Placement::at([x + back[0] + left[0], y, z + back[1] + left[1]], 0.0), walking.body_yaw, under);
+            to_crank(&mut walking.at_crank, feet, walking.body_yaw, dt)
         };
+        let feet = walking.at_tank.body(feet);
         if let (Some(Some(game)), Some(shown)) = (&state.game, walking.person.as_mut())
             && let Some(people) = game.people.as_ref()
         {
@@ -1819,181 +2276,139 @@ unsafe fn step(state: &mut State) -> Result<(), &'static str> {
         {
             person::place_thing(people, flashlight, &in_hand(&placement, walking.look_yaw, walking.look_pitch));
         }
-        nozzle_frame(state.game.as_ref().and_then(Option::as_ref), walking, &first_person_eyes, dt);
+        nozzle_frame(
+            state.game.as_ref().and_then(Option::as_ref),
+            walking,
+            refuel::hose(state.refuel.as_ref()),
+            &feet,
+            (&drawn_from, cam_yaw, cam_pitch),
+            dt,
+        );
     }
     Ok(())
 }
 
-/// Filling the tank on foot (`refuel::nozzle`; 2-stage Refuelling Mode):
-/// - On entering mode (tap E): smoothly eases first-person camera onto the tank without jarring snap and places the
-///   nozzle in hand (or full holding body).
-/// - While in mode: stays locked cleanly on the tank even when Enter is released, allows subtle mouse glancing around
-///   the tank, adds subtle breathing sway while ready, and animates trigger squeeze + realistic hose micro-vibration
-///   while pumping (`pumping == true`).
-/// - On exiting mode (tap E): hides nozzle, restores first/third-person view, and smoothly eases camera back.
+/// The pump's nozzle and hose this frame (`refuel::hose`, owner 2026-12-26): in the tank where the player aimed, in the
+/// hand of a person shown holding it, or, for one who can't be, at their side; the hose from the pump to it, lying and
+/// stretching as they go (`pump_hose`), given to be drawn (`hose_draw`) with the camera it's seen by.
 ///
 /// # Safety
-/// On the game's main thread, `walking` as `start` made it.
-unsafe fn nozzle_frame(game: Option<&Game>, walking: &mut Walking, eyes: &Placement, dt: f32) {
-    const EASE_SECS: f32 = 0.24;
+/// On the game's main thread, `walking` as `start` made it, `feet` where the person was put this frame.
+unsafe fn nozzle_frame(
+    game: Option<&Game>,
+    walking: &mut Walking,
+    hose: Option<refuel::HoseNow>,
+    feet: &Placement,
+    (camera, yaw, pitch): (&Placement, f32, f32),
+    dt: f32,
+) {
     let people = game.and_then(|game| game.people.as_ref());
-    // SAFETY: on the game's main thread, with what `person::locate` found.
-    unsafe {
-        match (refuel::nozzle(), walking.nozzle_was_third) {
-            (Some((yaw, ahead, _pumping)), None) => {
-                walking.nozzle_was_third = Some(walking.third_person);
-                walking.nozzle_saved_look = Some((walking.look_yaw, walking.look_pitch));
-                walking.nozzle_exit_look = None;
-                walking.nozzle_blend = 0.0;
-                walking.nozzle_phase = 0.0;
-                if let Some(game) = game {
-                    set_third_person(game, walking, false, false);
-                }
-                // The person's own body holding the nozzle (owner 2026-11-12: "a real arm, not a blocky one"), where
-                // the first-person body stands: a little behind the eyes, facing the tank. Without it in the mod (a
-                // person exported before), the plain nozzle with its own arm.
-                let walk = CHARACTER_PEOPLE.get(chosen_person()).copied().unwrap_or_default();
-                let holding = walk.strip_suffix("_walk").map(|prefix| format!("mover.{prefix}f_fuel"));
-                let back = ahead_of(yaw, -FIRST_PERSON_BACK);
-                let [x, y, z] = eyes.world();
-                let feet = on_feet(&Placement::at([x + back[0], y, z + back[1]], 0.0), yaw, person::eye_height(walk));
-                let shown = holding.as_deref().zip(people).and_then(|(name, people)| {
-                    person::show_thing(people, &feet, name)
-                        .inspect_err(|why| log!("character: no body holding the nozzle ({name}): {why}"))
-                        .ok()
-                });
-                if let Some(body) = shown {
-                    walking.nozzle = Some(body);
-                    walking.nozzle_at = Some(feet);
-                    walking.nozzle_body_mode = true;
-                    log!("character: the body holding the nozzle ({})", holding.as_deref().unwrap_or_default());
-                } else {
-                    let at = nozzle_held_animated(eyes, yaw, ahead, false, 0.0);
-                    walking.nozzle_at = Some(at);
-                    walking.nozzle_body_mode = false;
-                    match people.map(|people| person::show_thing(people, &at, NOZZLE)) {
-                        Some(Ok(nozzle)) => {
-                            walking.nozzle = Some(nozzle);
-                            log!("character: the nozzle in the hand ({ahead:.2} m ahead)");
-                        }
-                        Some(Err(why)) => log!("character: no nozzle ({NOZZLE}, WestPlay's mod): {why}"),
-                        None => {}
+    let Some(now) = hose else {
+        if let (Some(people), Some(nozzle)) = (people, walking.nozzle.take()) {
+            // SAFETY: on the game's main thread, as `show_thing` made it.
+            unsafe { person::hide_thing(people, nozzle) };
+        }
+        if walking.hose.take().is_some() {
+            crate::hose_draw::set(None);
+        }
+        return;
+    };
+    let stands = feet.world();
+    // A place, and a way, in the space of something at `at` turned by `heading` (right, up, back), in the world.
+    let way = |heading: f32, [x, y, z]: [f32; 3]| {
+        let (s, c) = heading.sin_cos();
+        [x * c + z * s, y, z * c - x * s]
+    };
+    let place = |at: [f64; 3], heading: f32, local: [f32; 3]| {
+        let way = way(heading, local);
+        [0, 1, 2].map(|i| at[i] + f64::from(way[i]))
+    };
+    let held = walking.person.as_ref().and_then(person::Body::nozzle_end);
+    let (joint, out, loose) = match (now.inserted, held) {
+        // In the tank too, the hand holds it.
+        (_, Some([x, y, z, dx, dy, dz])) => {
+            let turned = walking.body_yaw;
+            (place(stands, turned, [x, y, z]), way(turned, [dx, dy, dz]), None)
+        }
+        (inserted, None) => {
+            let (at, turned) =
+                inserted.unwrap_or_else(|| (place(stands, walking.body_yaw, NOZZLE_BESIDE), walking.body_yaw));
+            (place(at, turned, NOZZLE_JOINT), way(turned, NOZZLE_JOINT_OUT), Some((at, turned)))
+        }
+    };
+    // The nozzle on its own, where it isn't in the hand of the person shown.
+    if let Some(people) = people {
+        // SAFETY: on the game's main thread, with what `person::locate` found.
+        unsafe {
+            match (loose, walking.nozzle.as_mut()) {
+                (Some((mut at, turned)), shown) => {
+                    if now.pumping {
+                        walking.nozzle_shake += dt;
+                        at[1] += f64::from((walking.nozzle_shake * 90.0).sin()) * 0.0008;
+                    }
+                    let at = Placement::at(at, turned / std::f32::consts::TAU);
+                    match shown {
+                        Some(nozzle) => person::place_thing(people, nozzle, &at),
+                        None => match person::show_thing(people, &at, NOZZLE) {
+                            Ok(nozzle) => walking.nozzle = Some(nozzle),
+                            Err(why) if !NOZZLE_MISSING.swap(true, Ordering::Relaxed) => {
+                                log!("character: no nozzle ({NOZZLE}, WestPlay's mod): {why}");
+                            }
+                            Err(_) => {}
+                        },
                     }
                 }
-            }
-            (Some((yaw, ahead, pumping)), Some(_)) => {
-                walking.nozzle_phase += dt;
-                // Smooth camera ease-in onto the tank on entry; once blended, allow comfortable glancing within bounds.
-                let target_pitch = -NOZZLE_LOOK_DOWN - if pumping { 0.025 } else { 0.0 };
-                if walking.nozzle_blend < 1.0 {
-                    walking.nozzle_blend = (walking.nozzle_blend + dt / EASE_SECS).min(1.0);
-                    let rate = (dt / EASE_SECS) * 3.8;
-                    walking.look_yaw = turn_toward(walking.look_yaw, yaw, rate.max(0.08));
-                    let dp = target_pitch - walking.look_pitch;
-                    walking.look_pitch += dp * (dt * 12.0).min(1.0);
-                } else {
-                    // Gently clamp look angles around the tank so the player can glance at the pump/meter without
-                    // spinning away from the nozzle.
-                    use std::f32::consts::{PI, TAU};
-                    let yaw_off = (walking.look_yaw - yaw + PI).rem_euclid(TAU) - PI;
-                    let clamped_yaw = yaw_off.clamp(-0.65, 0.65);
-                    if (yaw_off - clamped_yaw).abs() > 1e-4 {
-                        walking.look_yaw = (yaw + clamped_yaw).rem_euclid(TAU);
-                    }
-                    walking.look_pitch = walking.look_pitch.clamp(-1.05, 0.20);
-                }
-                if let (Some(people), Some(nozzle)) = (people, walking.nozzle.as_mut()) {
-                    let placed = if walking.nozzle_body_mode {
-                        // Subtle breathing & pumping tremor on the holding body.
-                        let mut base = walking.nozzle_at.unwrap_or_default();
-                        let [bx, by, bz] = base.world();
-                        let vib = if pumping {
-                            f64::from((walking.nozzle_phase * 28.0).sin()) * 0.0022
-                        } else {
-                            f64::from((walking.nozzle_phase * 1.7).sin()) * 0.0018
-                        };
-                        let fwd = if pumping { 0.008 } else { 0.0 };
-                        let shift = ahead_of(yaw, fwd);
-                        base = Placement {
-                            rotation: base.rotation,
-                            ..Placement::at([bx + shift[0], by + vib, bz + shift[1]], 0.0)
-                        };
-                        base
-                    } else {
-                        nozzle_held_animated(eyes, yaw, ahead, pumping, walking.nozzle_phase)
-                    };
-                    person::place_thing(people, nozzle, &placed);
-                }
-            }
-            (None, Some(was_third)) => {
-                walking.nozzle_was_third = None;
-                walking.nozzle_at = None;
-                walking.nozzle_body_mode = false;
-                walking.nozzle_blend = 0.0;
-                if let (Some(people), Some(nozzle)) = (people, walking.nozzle.take()) {
-                    person::hide_thing(people, nozzle);
-                }
-                if let Some(game) = game {
-                    set_third_person(game, walking, was_third, true);
-                }
-                if let Some((sy, sp)) = walking.nozzle_saved_look.take() {
-                    walking.nozzle_exit_look = Some((sy, sp, EASE_SECS));
-                }
-                log!("character: the nozzle put back");
-            }
-            (None, None) => {
-                // Smoothly ease camera back to pre-refuel look angles after exiting Refuelling Mode.
-                if let Some((target_yaw, target_pitch, rem)) = walking.nozzle_exit_look {
-                    let next_rem = rem - dt;
-                    let step_rate = (dt * 10.0).min(1.0);
-                    walking.look_yaw = turn_toward(walking.look_yaw, target_yaw, (dt * 6.5).max(0.05));
-                    walking.look_pitch += (target_pitch - walking.look_pitch) * step_rate;
-                    if next_rem <= 0.0 {
-                        walking.nozzle_exit_look = None;
-                    } else {
-                        walking.nozzle_exit_look = Some((target_yaw, target_pitch, next_rem));
+                (None, Some(_)) => {
+                    if let Some(nozzle) = walking.nozzle.take() {
+                        person::hide_thing(people, nozzle);
                     }
                 }
+                (None, None) => {}
             }
         }
     }
-}
-
-/// The pump's nozzle's mover, how far down the view looks filling (radians), and where the nozzle's grip is held
-/// from the eyes: to the right, down (metres); ahead, the tank's say (`refuel::nozzle`). Its spout points a little
-/// down, into the tank.
-const NOZZLE: &str = "mover.wp_nozzle";
-const NOZZLE_LOOK_DOWN: f32 = 0.55;
-const NOZZLE_HELD: [f64; 2] = [0.12, -0.42];
-const NOZZLE_PITCH: f32 = -0.12;
-
-/// The nozzle by the tank with idle breathing sway and active pumping trigger squeeze + hose micro-vibration.
-fn nozzle_held_animated(eyes: &Placement, yaw: f32, ahead: f64, pumping: bool, phase: f32) -> Placement {
-    let [x, y, z] = eyes.world();
-    let ([right, down], turn) = (NOZZLE_HELD, f64::from(yaw));
-    // A heading of θ looks along (-sin θ, -cos θ); its right is (cos θ, -sin θ).
-    let (forward, side) = ([-turn.sin(), -turn.cos()], [turn.cos(), -turn.sin()]);
-    let breathe = f64::from((phase * 1.9).sin()) * 0.004;
-    let (push, vib_y, vib_x, pitch_extra) = if pumping {
-        (
-            0.020,
-            f64::from((phase * 34.0).sin()) * 0.0028,
-            f64::from((phase * 27.0).cos()) * 0.0016,
-            -0.055 + (phase * 30.0).sin() * 0.006,
-        )
-    } else {
-        (0.0, breathe, f64::from((phase * 1.1).cos()) * 0.002, (phase * 1.9).sin() * 0.008)
+    // The hose, in metres from the pump's foot; the ground sloping from there to the player's feet.
+    let near = |at: [f64; 3]| [0, 1, 2].map(|i| (at[i] - now.pump[i]) as f32);
+    let [px, py, pz] = near(stands);
+    let flat = px * px + pz * pz;
+    let [ox, _, oz] = way(now.out, [0.0, 0.0, -1.0]);
+    // Over it, the island and its step down to the road, as seen (`pump_eye::rise`, from the pump to the truck).
+    let rise = &now.rise;
+    let step_at = |x: f32, z: f32| {
+        let along = ((x * ox + z * oz) / crate::pump_eye::RISE_STEP).max(0.0);
+        let of = |i: usize| rise.get(i).or(rise.last()).copied().unwrap_or(0.0);
+        let i = along as usize;
+        of(i) + (of(i + 1) - of(i)) * along.fract()
     };
-    let eff_ahead = ahead + push;
-    let eff_right = right + vib_x;
-    let eff_down = down + vib_y;
-    let at = [
-        x + side[0] * eff_right + forward[0] * eff_ahead,
-        y + eff_down,
-        z + side[1] * eff_right + forward[1] * eff_ahead,
-    ];
-    Placement { rotation: look_rotation(yaw, NOZZLE_PITCH + pitch_extra), ..Placement::at(at, 0.0) }
+    let py = py - step_at(px, pz);
+    let ground = |x: f32, z: f32| {
+        step_at(x, z) + if flat < 0.04 { py } else { py * ((x * px + z * pz) / flat).clamp(0.0, 1.0) }
+    };
+    let pump = crate::pump_hose::End { at: [0.0, PUMP_HOSE_HIGH, 0.0], out: [ox * 0.94, -0.34, oz * 0.94] };
+    let nozzle = crate::pump_hose::End { at: near(joint), out };
+    let hose = walking.hose.get_or_insert_with(Default::default);
+    // Out of the truck, while the player is on the pump's side of it.
+    let ([wx, _, wz], away) = (near(now.truck_side), [-ox, -oz]);
+    let wall = ((px - wx) * away[0] + (pz - wz) * away[1] > 0.0).then_some(([wx, wz], away));
+    let round = crate::pump_hose::Round { ground: &ground, person: Some([px, pz]), wall };
+    hose.step(dt, pump, nozzle, &round);
+    let points = hose.points().to_vec();
+    let over = points.iter().map(|p| (p[1] - ground(p[0], p[2])).max(0.0)).collect();
+    let cam = camera.world();
+    crate::hose_draw::set(Some(crate::hose_draw::Shape { origin: now.pump, points, over, cam, yaw, pitch }));
 }
+
+/// The pump's nozzle on its own: its mover (its origin near the spout's end, the spout ahead and down:
+/// `westplay_setup::nozzle`), where the hose joins it and which way it leaves, and where it goes beside a person who
+/// isn't shown holding it (right, up, back; metres).
+const NOZZLE: &str = "mover.wp_nozzle";
+const NOZZLE_JOINT: [f32; 3] = [0.0, -0.1183, 0.4179];
+const NOZZLE_JOINT_OUT: [f32; 3] = [0.0, -0.5694, 0.8221];
+const NOZZLE_BESIDE: [f32; 3] = [0.24, 1.12, -0.5];
+/// Said once in the log.
+static NOZZLE_MISSING: AtomicBool = AtomicBool::new(false);
+/// How high the hose comes out of the pump (metres).
+const PUMP_HOSE_HIGH: f32 = 1.0;
 
 /// A person's pace on foot, walking and running (m/s). The game has no running person (`INVESTIGACAO.md` §7.2):
 /// running is the walking animation played `RUN_SPEED / WALK_SPEED` times as fast, at a brisk pace rather than a
@@ -2011,20 +2426,23 @@ static THIRD_PERSON_LAST: std::sync::atomic::AtomicBool = std::sync::atomic::Ato
 const DOOR_SHUT_AFTER: f32 = 0.35;
 /// The run control's place among the walking camera's (`CONTROL_KEYS`).
 const RUN: usize = 4;
-/// The crouch control's place (`CONTROL_KEYS`: left Ctrl), how far down the eyes go on the knee (a part of their
-/// height: the woman's head 0.71 m down of 1.42), how fast they go down and up (metres a second).
+/// How fast the body's pace changes between walking and running (m/s a second): over the 0.43 s of `person::Shift`.
+const PACE_EASE: f32 = 5.2;
+/// Setting off with a step of its own (`person::Go`, 0.43 s; the cadence from a half walking, a third running): the part
+/// of the limit it begins at (the game adds ~0.55 m/s to it), and how much of it is gained a second.
+/// From the key, not from the person seen moving: held at 0.2 m/s till then, it slid with its feet together for as long
+/// as it took to pass `TURNS_ABOVE` by chance (owner 2026-12-22); so it also begins above that by itself.
+const WALK_OFF_AT: f32 = 0.36;
+const RUN_OFF_AT: f32 = 0.24;
+const SET_OFF_RATE: f32 = 1.83;
+/// The crouch control's place (`CONTROL_KEYS`: left Ctrl); how fast the eyes go down and up (metres a second; how far:
+/// `person::CrouchedEyes`).
 const CROUCH_CONTROL: usize = 6;
-const CROUCH_DROP: f32 = 0.5;
-/// Walking crouched, how far down the eyes go (a part of their height), and the speed: the "Crouched Walking"'s feet
+/// Walking crouched, the speed (`CROUCH_SPEED`): the "Crouched Walking"'s feet
 /// go at 1.24 m/s, and the body goes about 0.57 m/s faster than the limit set (owner's measurements, 2026-11-06:
 /// 1.6 set, 2.15 gone; 3.2, 3.78), so 0.7 (it was 0.9, the crouch's pose sliding along).
-const CROUCH_WALK_DROP: f32 = 0.22;
 const CROUCH_EASE: f32 = 1.2;
-/// How far ahead of the feet the head goes crouching (a part of the eyes' height, measured in Blender 2026-11-06):
-/// on the knee 0.31 m of the woman's 1.56 and 0.39 of the man's 1.64; walking crouched ahead 0.30 / 0.34 and to
-/// the right 0.21 / 0.23. How fast the body moves for it (metres a second: the knee's 0.67 s down).
-const KNEE_HEAD_AHEAD: f32 = 0.22;
-const CROUCH_WALK_HEAD: (f32, f32) = (0.2, 0.14);
+/// How fast the body moves as the head goes ahead of the feet crouching (metres a second: the knee's 0.67 s down).
 /// Running, measured the same way: the head 0.15 m ahead of the woman's feet (eyes 1.56), 0.18 of the tattooed
 /// man's and 0.2 of the cowboy's (1.64).
 const RUN_HEAD_AHEAD: f32 = 0.115;
@@ -2065,6 +2483,12 @@ fn paces(image: &Image, camera: *mut u8) -> bool {
         log!("character: the capsule's velocity isn't as known: walking at the walking camera's own pace");
     }
     known
+}
+
+/// The capsule's limit a frame on, toward `most` (m/s): with the first step setting off, else as the pace changes.
+fn toward_pace(limit: f32, most: f32, setting_off: bool, dt: f32) -> f32 {
+    let up = if setting_off { (most * SET_OFF_RATE).min(PACE_EASE * 1.1) } else { PACE_EASE };
+    limit + (most - limit).clamp(-PACE_EASE * dt, up * dt)
 }
 
 /// The capsule's velocity along the ground kept under `most` (m/s); its fall left as it is.
@@ -2260,6 +2684,7 @@ const TURNS_ABOVE: f64 = 0.3;
 const MOVING_AFTER: f32 = 0.08;
 /// After Shift is let go on the move, how long the person still shows running (seconds): one lets go of Shift and
 /// the walk key nearly together to stop; longer, walking on shows the run's legs at the walk's pace.
+/// (0.1 for a day, 2026-12-22: letting go of both, a change of pace began and was cut by the stop.)
 const RUN_HOLD: f32 = 0.2;
 const STILL_AFTER: f32 = 0.05;
 /// Turning, the body eases toward where the player goes: its speed of turning is how far it has left to turn times
@@ -2350,6 +2775,148 @@ fn heading_of(dx: f64, dz: f64) -> f32 {
     ((-dx).atan2(-dz) as f32).rem_euclid(std::f32::consts::TAU)
 }
 
+/// The wheel of gestures and its key (`gesture_wheel`): the one picked asked of the person, one going on ended by a tap of
+/// the key, a walking key or another gesture; seen in third person, the player's view back in first after it.
+///
+/// # Safety
+/// On the game's main thread, at the end of a frame.
+unsafe fn gesture_frame(state: &mut State, shown: bool, view_pressed: bool) {
+    use crate::gesture_wheel::Choice;
+    let (Some(Some(game)), Some(walking)) = (&state.game, &mut state.walking) else {
+        crate::gesture_wheel::frame(false, false, true);
+        GESTURE_ASKED.store(-1, Ordering::Release);
+        return;
+    };
+    let typing = crate::typing::typing();
+    let can = shown
+        && !typing
+        && GESTURES.load(Ordering::Acquire)
+        && walking.climb.is_none()
+        && walking.descend.is_none()
+        && !refuel::hands_full()
+        && !crate::wash_mode::is_active()
+        && !crate::flashlight_mode::is_active()
+        && !HELD_STILL.load(Ordering::Acquire)
+        && !CRANK_BUSY.load(Ordering::Acquire);
+    let down = really_down(gesture_key());
+    let cancel = really_down(windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE);
+    let busy = GESTURE_BUSY.load(Ordering::Acquire) || GESTURE_STROLLS.load(Ordering::Acquire);
+    let which = match crate::gesture_wheel::frame(down, can, cancel) {
+        Some(Choice::Tap(_)) if busy => {
+            GESTURE_STOP.store(true, Ordering::Release);
+            None
+        }
+        Some(Choice::Do(which) | Choice::Tap(Some(which))) => Some(which),
+        _ => None,
+    };
+    let keys = (0..CONTROL_KEYS.len())
+        .filter(|&i| really_down(VIRTUAL_KEY(virtual_key(CONTROL_KEYS[i]))))
+        .fold(0u32, |all, i| all | 1 << i);
+    let steps = keys & 0b1111;
+    GESTURE_GO.store(shown && !typing && (steps != 0 || walking.moving), Ordering::Release);
+    // The walking keys go on with one that can be walked with; the others end it, the run key only on the move.
+    let strolls = GESTURE_STROLLS.load(Ordering::Acquire);
+    let with_it = strolls || asked_walking() || GESTURE_WALKS.load(Ordering::Acquire);
+    let run = 1 << RUN;
+    let ends = !(if with_it { 0b1111 } else { 0 } | if strolls { 0 } else { run });
+    if let Some(which) = which {
+        log!("character: the gesture {which} asked for{}", if walking.third_person { "" } else { ", in first person" });
+        crate::bridge::put_phone_away("a gesture");
+        if !walking.third_person {
+            walking.gesture_from_first = true;
+            // SAFETY: on the game's main thread, with the walking camera `start` made and holds.
+            unsafe { set_third_person(game, walking, true, true) };
+        }
+        GESTURE_STOP.store(false, Ordering::Release);
+        GESTURE_ASKED.store(which as i32, Ordering::Release);
+        walking.gesture_asked = Some(Instant::now());
+    } else if keys & !walking.gesture_keys & ends != 0 && shown && !typing {
+        // Another key pressed, or a walking one at a gesture only for standing: the arms down first.
+        GESTURE_ASKED.store(-1, Ordering::Release);
+        if busy {
+            GESTURE_STOP.store(true, Ordering::Release);
+        }
+    }
+    walking.gesture_keys = keys;
+    if walking.gesture_asked.is_some_and(|at| at.elapsed() > GESTURE_WITHIN) {
+        GESTURE_ASKED.store(-1, Ordering::Release);
+    }
+    if !at_gesture() {
+        walking.gesture_asked = None;
+        GESTURE_STOP.store(false, Ordering::Release);
+        if view_pressed || !walking.third_person {
+            walking.gesture_from_first = false;
+        }
+        if std::mem::take(&mut walking.gesture_from_first) {
+            // SAFETY: as above.
+            unsafe { set_third_person(game, walking, false, true) };
+        }
+    } else if view_pressed {
+        // The player's own choice of view stays.
+        walking.gesture_from_first = false;
+    }
+}
+
+/// The body at `feet`, its hands brought to the trailer's crank as it takes it, and back to the player's own place after.
+fn to_crank(at: &mut AtCrank, feet: Placement, yaw: f32, dt: f32) -> Placement {
+    let busy = CRANK_BUSY.load(Ordering::Acquire);
+    if let Some(spot) = *CRANK_SPOT.lock().unwrap() {
+        at.spot = Some(spot);
+    }
+    let step = dt / CRANK_INTO;
+    at.into = if busy && at.spot.is_some() { (at.into + step).min(1.0) } else { (at.into - step).max(0.0) };
+    let Some(spot) = at.spot else { return feet };
+    if at.into <= 0.0 {
+        if !busy && !WALK_TO_CRANK.load(Ordering::Acquire) {
+            at.spot = None;
+        }
+        return feet;
+    }
+    let [x, y, z] = feet.world();
+    let (dx, dz) = (spot.feet[0] - x, spot.feet[1] - z);
+    if dx.hypot(dz) > CRANK_OFF {
+        return feet;
+    }
+    let into = f64::from(at.into * at.into * (3.0 - 2.0 * at.into));
+    let up = (spot.shaft - y - cranks::HEIGHT).clamp(-CRANK_OFF_UP, CRANK_OFF_UP);
+    Placement::at([x + dx * into, y + up * into, z + dz * into], yaw / std::f32::consts::TAU)
+}
+
+/// The first-person view brought to the crank and down to the hands, then free to look about it (`nozzle_frame`'s way).
+fn look_at_crank(looked: &mut f32, yaw: &mut f32, pitch: &mut f32, to: f32, dt: f32) {
+    use std::f32::consts::{PI, TAU};
+    let off = (*yaw - to + PI).rem_euclid(TAU) - PI;
+    if *looked < 1.0 {
+        *looked = (*looked + dt / CRANK_LOOK_INTO).min(1.0);
+        let part = if *looked >= 1.0 { 1.0 } else { 1.0 - (-dt * 9.0).exp() };
+        *yaw = (to + off * (1.0 - part)).rem_euclid(TAU);
+        *pitch += (-CRANK_LOOK_DOWN - *pitch) * part;
+    } else {
+        *yaw = (to + off.clamp(-CRANK_LOOK_SIDE, CRANK_LOOK_SIDE)).rem_euclid(TAU);
+    }
+}
+
+/// The first-person eyes at the crank, the person `turned` this far (turns, less than 0 the other way): over the body's
+/// own place there, ahead of its neck as it leans. `eyes` away from it.
+fn crank_eyes(at: &AtCrank, eyes: &Placement, turned: f64) -> Placement {
+    let Some(spot) = at.spot.filter(|_| at.into > 0.0) else { return *eyes };
+    let [x, y, z] = eyes.world();
+    if (spot.feet[0] - x).hypot(spot.feet[1] - z) > CRANK_OFF {
+        return *eyes;
+    }
+    let into = f64::from(at.into * at.into * (3.0 - 2.0 * at.into));
+    let lean = ((turned - CRANK_LEAN_AT) * std::f64::consts::TAU).cos();
+    let ahead = ahead_of(spot.yaw, CRANK_EYES + CRANK_EYES_LEAN * lean);
+    let to = [spot.feet[0] + ahead[0], spot.feet[1] + ahead[1]];
+    Placement {
+        rotation: eyes.rotation,
+        ..Placement::at([x + (to[0] - x) * into, y - CRANK_EYES_DOWN * into, z + (to[1] - z) * into], 0.0)
+    }
+}
+
+/// How fast the body turns to stand along the trailer at its crank (radians a second).
+const CRANK_TURN: f32 = 2.2;
+
 /// `from` turned toward `to` by at most `step` (radians), the short way round.
 fn turn_toward(from: f32, to: f32, step: f32) -> f32 {
     use std::f32::consts::{PI, TAU};
@@ -2435,7 +3002,7 @@ unsafe fn set_third_person(game: &Game, walking: &mut Walking, third: bool, body
             walking.body_yaw = yaw_of(eyes.rotation);
             walking.last_at = None;
             let under = feet_under(walking, game.physics.as_ref());
-            match person::show(people, &on_feet(&eyes, walking.body_yaw, under), chosen_person(), !third) {
+            match person::show(people, &on_feet(&eyes, walking.body_yaw, under), chosen_person(), chosen_outfit(), !third) {
                 Ok(mut shown) => {
                     let (owner, model, instance) = shown.parts(people);
                     log!(
@@ -2476,9 +3043,8 @@ unsafe fn begin_climb(state: &mut State, truck: &crate::telemetry::Truck) -> boo
         if let (Some(people), Some(nozzle)) = (game.people.as_ref(), walking.nozzle.take()) {
             person::hide_thing(people, nozzle);
         }
-        walking.nozzle_was_third = None;
-        walking.nozzle_saved_look = None;
-        walking.nozzle_exit_look = None;
+        walking.hose = None;
+        crate::hose_draw::set(None);
         walking.wash_was_third = None;
         walking.flashlight_was_third = None;
         crate::wash_mode::set_active(false);
@@ -2569,6 +3135,7 @@ fn stop(state: &mut State, why: &str, to_cab: bool) {
         if let (Some(nozzle), Some(people)) = (walking.nozzle, game.people.as_ref()) {
             person::hide_thing(people, nozzle);
         }
+        crate::hose_draw::set(None);
         // No more rays for the camera.
         crate::ray::camera_stop();
         // The bumping shape let go as the camera's destructor lets go of the capsule's own, before the body goes.
@@ -2594,6 +3161,7 @@ fn stop(state: &mut State, why: &str, to_cab: bool) {
     if to_cab {
         CAMERA_1.send(true);
         state.release = Some(CAMERA_1);
+        state.cab_return = Some(CabReturn::new(parked_camera(&crate::telemetry::truck()), Instant::now()));
     }
     log!("character: stopped walking ({why})");
 }
@@ -2603,8 +3171,91 @@ fn stop(state: &mut State, why: &str, to_cab: bool) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn in_first_person_the_view_and_the_eyes_come_to_the_crank_and_back() {
+        let (mut looked, mut yaw, mut pitch) = (0.0, 0.2f32, 0.3f32);
+        for _ in 0..60 {
+            look_at_crank(&mut looked, &mut yaw, &mut pitch, 3.0, 1.0 / 60.0);
+        }
+        assert!((yaw - 3.0).abs() < 1e-3 && (pitch + CRANK_LOOK_DOWN).abs() < 1e-3, "{yaw} {pitch}");
+        // Then a glance, not past the side.
+        (yaw, pitch) = (3.5, -0.4);
+        look_at_crank(&mut looked, &mut yaw, &mut pitch, 3.0, 1.0 / 60.0);
+        assert!((yaw - 3.5).abs() < 1e-4 && pitch == -0.4);
+        yaw = 5.0;
+        look_at_crank(&mut looked, &mut yaw, &mut pitch, 3.0, 1.0 / 60.0);
+        assert!((yaw - 3.0 - CRANK_LOOK_SIDE).abs() < 1e-3);
+
+        let eyes = Placement::at([10.0, 1.6, 20.0], 0.0);
+        let spot = CrankSpot { feet: [10.3, 20.4], shaft: 1.02, yaw: 1.0 };
+        let mut at = AtCrank { spot: Some(spot), ..AtCrank::default() };
+        assert_eq!(crank_eyes(&at, &eyes, 0.0).world(), eyes.world());
+        at.into = 1.0;
+        for k in 0..20 {
+            let turned = f64::from(k) / 20.0;
+            let [x, y, z] = crank_eyes(&at, &eyes, turned).world();
+            // The way the body looks: always ahead of the neck (`girar_manivela.py`, measured), never far from it.
+            let (ahead, neck) = (
+                -(x - 10.3) * 1f64.sin() - (z - 20.4) * 1f64.cos(),
+                0.103 + 0.206 * ((turned - 0.8) * std::f64::consts::TAU).cos(),
+            );
+            assert!((0.05..0.30).contains(&(ahead - neck)), "{turned}: {ahead} {neck}");
+            assert!((y - 1.5).abs() < 1e-3);
+        }
+    }
+
+    #[test]
+    fn the_cabs_key_is_pressed_again_only_while_the_parked_camera_is_drawn() {
+        let (parked, cab) = ([-235_601.0, 11.0, -50_968.0], [-235_598.0, 12.0, -50_968.0]);
+        let start = Instant::now();
+        // Frames of 20 ms: what's drawn and whether the game takes keys, at each; the presses and when it was over.
+        let run = |at: &dyn Fn(u64, usize) -> ([f64; 3], bool)| {
+            let mut back = CabReturn::new(parked, start);
+            let mut presses = Vec::new();
+            for ms in (0..20_000).step_by(20) {
+                let (drawn, takes) = at(ms, presses.len());
+                match back.step(Some(drawn), takes, start + Duration::from_millis(ms)) {
+                    Back::Waiting => {}
+                    Back::Press => presses.push(ms),
+                    Back::Over => return (presses, ms),
+                }
+            }
+            panic!("never over");
+        };
+        // The first press taken: none again.
+        assert!(run(&|_, _| (cab, true)).0.is_empty());
+        // Missed (the climb's last place still drawn a moment): once more, and it's back.
+        let (presses, over) = run(&|ms, n| (if ms < 100 || n > 0 { cab } else { parked }, true));
+        assert_eq!(presses, [460]);
+        assert!(over < 3_000);
+        // In the menu, or another window in front: not till back in the game.
+        let (presses, _) = run(&|ms, n| (if n > 0 { cab } else { parked }, ms >= 5_000));
+        assert!(presses.len() == 1 && presses[0] >= 5_400, "{presses:?}");
+        // Never taken: given up, not pressed for ever.
+        assert_eq!(run(&|_, _| (parked, true)).0.len(), PRESSES as usize - 1);
+    }
+
     /// The tests turning walking on, one at a time (they share it).
     static WALKING_TESTS: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn setting_off_is_seen_as_moving_from_its_first_frame_and_soon_at_its_pace() {
+        // Whatever the game adds to the limit, even nothing.
+        for (most, at) in [(0.8, WALK_OFF_AT), (0.95, WALK_OFF_AT), (WALK_SPEED, WALK_OFF_AT), (RUN_SPEED, RUN_OFF_AT)] {
+            for fps in [30.0, 60.0, 144.0] {
+                let mut limit = most * at;
+                let mut seconds = 0.0;
+                while limit < most {
+                    limit = toward_pace(limit, most, true, 1.0 / fps);
+                    seconds += 1.0 / fps;
+                    // Over the walk's threshold in under a tenth of a second.
+                    assert!(seconds < 0.1 || f64::from(limit) > TURNS_ABOVE, "{most} at {fps}: {limit}");
+                    assert!(seconds < 0.5, "{most} at {fps}");
+                }
+            }
+        }
+        assert!(f64::from(0.95 * WALK_OFF_AT) > TURNS_ABOVE);
+    }
 
     #[test]
     fn a_placement_is_a_sector_and_a_place_in_it() {
@@ -2833,9 +3484,21 @@ mod tests {
     fn v_is_kept_from_the_game_while_walking() {
         let _one = WALKING_TESTS.lock();
         WALKING.store(true, Ordering::Release);
-        let (key, code) = (takes(u32::from(b'V')), takes_scancode(0x2f));
+        // V, or the key chosen in the Launcher when it's open on this PC (its bridge is read here too).
+        let chosen = u32::from(view_key().0);
+        let (key, code) = (takes(chosen), takes_scancode(view_scancode()));
         WALKING.store(false, Ordering::Release);
-        assert!(key && code && !takes(u32::from(b'V')));
+        assert!(key && code && !takes(chosen), "key {chosen:#x}: {key} {code}");
+    }
+
+    #[test]
+    fn g_never_opens_the_garage_while_walking() {
+        let _one = WALKING_TESTS.lock();
+        let g = u32::from(virtual_key(GESTURE_KEY));
+        WALKING.store(true, Ordering::Release);
+        let (key, code) = (takes(g), takes_scancode(GESTURE_KEY.1));
+        WALKING.store(false, Ordering::Release);
+        assert!(key && code && !takes(g) && !takes_scancode(GESTURE_KEY.1), "{key} {code}");
     }
 
     #[test]

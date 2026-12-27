@@ -61,6 +61,7 @@ const PAGE_MESSAGES: &[&str] = &[
     "routes",
     "follow",
     "detours",
+    "jobRoute",
     "volumeShown",
     "truckCommand",
     "screenFit",
@@ -109,6 +110,8 @@ const PAGE_MESSAGES: &[&str] = &[
     "floatScreen",
     // 3D Cabin Air Hose (Mangueira de Ar) controls from the in-game phone and remote phones.
     "airHose",
+    // The PX radio in the cab (radio_px.rs), from its app.
+    "radioPx",
     // Live 3D dirt & wash controls from the in-game phone and remote phones.
     "dirt",
     // Live in-memory Job Market (Bolsa de Fretes) from the in-game phone and remote phones.

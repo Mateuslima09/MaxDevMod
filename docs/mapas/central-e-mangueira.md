@@ -30,6 +30,7 @@ A mangueira azul em espiral com a pistola de ar, presa na cabine. Você escolhe 
 | Arquivo | O que faz |
 |---|---|
 | `crates/plugin/src/air_hose.rs` (1985 linhas) | Tudo dentro do jogo: desenho 3D, teclas, sopro, som e leitura do arquivo de ajuste |
+| `crates/plugin/src/air_hose_place.rs` | Encosta a base e a pistola no painel e move as duas com o mouse no modo F9 |
 | `ui/src/handset/AirHoseApp.tsx` (304) | App "Mangueira" no celular do jogo, para ajustar posição, escala e teclas |
 | `tools/configurar_mangueira.py` (348) | Configurador ao vivo no PC (PySide6) |
 | `Configurar_Mangueira_3D.bat` | Abre o configurador |

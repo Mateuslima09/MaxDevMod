@@ -1,7 +1,10 @@
 //! Who is in the Convoy session the player is in, read from the game's own log (`game.log.txt` in the game's
 //! Documents folder): the game writes `[MP] Game server joined.`, then one `[MP] <name> connected, client_id = N` per
 //! player already there and per player who joins later, and `… disconnected, client_id = N` per player who leaves
-//! (owner's test on a dedicated server, 2026-12-20). It does not write the server's name or number.
+//! (owner's test on a dedicated server, 2026-12-20). It does not write the server's name or number. Whoever opens the
+//! Convoy on their own PC gets `[MP] Lobby created.` instead of the joined line, and their own name with `[you]` after
+//! the number (owner's test with a friend, 2026-12-23); whoever joins that Convoy gets `[MP] Lobby joined.` (the wording
+//! is in the game's program; the friend's MaxDevMod never searched for want of it, their report of 2026-12-23).
 //!
 //! First step of the multiplayer (`docs/multiplayer/ESTUDO.md`): two MaxDevMod players are in the same session when
 //! each one is in the other's list. Reading the log changes nothing in the game. For now only the "Multijogador"
@@ -18,13 +21,16 @@ const READ_EVERY: Duration = Duration::from_secs(2);
 /// The session as the log tells it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Roster {
-    /// In a Convoy session now (`Game server joined.` seen, the session not left since).
+    /// In a Convoy session now (`Game server joined.`, `Lobby created.` for its host or `Lobby joined.` for their guests; or just
+    /// `Session running.`, whatever came before; the session not left since).
     pub joined: bool,
     /// The other players in it, by their number in the session (`client_id`).
     pub players: BTreeMap<u32, String>,
     /// The player's own name in the session: the Steam name (the Convoy shows it, not the profile's: owner's test,
     /// 2026-12-20), set from Steam's `loginusers.vdf` by [`Follower`].
     pub me: Option<String>,
+    /// The player's own number, when the game says which one is theirs (`[you]`). They are not in `players`.
+    pub mine: Option<u32>,
 }
 
 impl Roster {
@@ -38,24 +44,42 @@ impl Roster {
                 self.players.remove(&id);
             }
         } else if let Some((name, id)) = rest.rsplit_once(" connected, client_id = ") {
-            if let Ok(id) = id.trim().parse::<u32>() {
+            if let Some(id) = id.trim().strip_suffix("[you]") {
+                self.mine = id.trim().parse().ok();
+                self.me = Some(name.to_owned());
+            } else if let Ok(id) = id.trim().parse::<u32>() {
                 self.players.insert(id, name.to_owned());
             }
         } else if rest.starts_with("Session started") {
             *self = Roster { me: self.me.take(), ..Roster::default() };
-        } else if rest.starts_with("Game server joined") {
+        } else if ["Game server joined", "Lobby created", "Lobby joined", "Session running"]
+            .iter()
+            .any(|said| rest.starts_with(said))
+        {
             self.joined = true;
-        } else if rest.starts_with("Session") && !rest.starts_with("Session running") {
-            // Any other session line (it ending, the player leaving it): not in one any more. The exact wording is
-            // not known yet (the owner's first test ended by closing the game).
+        } else if rest.starts_with("Session") || rest.starts_with("Kicked from lobby") {
+            // Any other session line (closure requested, closing, closed, killed, creation failed): not in one any more.
             *self = Roster { me: self.me.take(), ..Roster::default() };
         }
     }
 
     /// The player's own number in the session, when the list has their name (the game may list only the others).
     pub fn my_id(&self) -> Option<u32> {
+        if self.mine.is_some() {
+            return self.mine;
+        }
         let me = self.me.as_deref()?;
         self.players.iter().find(|(_, name)| name.as_str() == me).map(|(id, _)| *id)
+    }
+
+    /// The name to look for the others by, if they're to be looked for: in a session; in a private room (`by_code`)
+    /// always, whatever the game's log says (owner, 2026-12-24: a friend's Convoy went unrecognised, and the room with
+    /// it). There it needn't be Steam's: without it (Steam's file not found) any will do.
+    pub fn name_in(&self, by_code: bool) -> Option<String> {
+        if by_code {
+            return Some(self.me.clone().unwrap_or_else(|| format!("Jogador {}", std::process::id() % 1000)));
+        }
+        self.me.clone().filter(|_| self.joined)
     }
 
     /// Whether `name` with number `id` is in this session.
@@ -181,6 +205,51 @@ mod tests {
         assert!(roster.has(64, "Xocolla GFM #017 | RBR EXPRESS"));
         assert!(!roster.has(76, "MarcosAP"), "he left");
         assert!(!roster.has(202, "Outro Nome"), "same number, other name");
+    }
+
+    /// The owner's own Convoy, opened on his PC for a friend (2026-12-23): it was taken as not being in a session.
+    #[test]
+    fn the_host_of_a_convoy_is_in_it() {
+        let roster = read(
+            "00:00:52.458 : [MP] Session started.
+00:00:52.483 : [MP] Lobby created.
+00:00:52.535 : [MP] Session running.
+00:00:52.601 : [MP] Motorista connected, client_id = 1 [you]
+00:05:59.411 : [MP] Amigo connected, client_id = 10 
+",
+        );
+        assert!(roster.joined);
+        assert_eq!((roster.me.as_deref(), roster.my_id()), (Some("Motorista"), Some(1)));
+        assert_eq!(roster.players.into_iter().collect::<Vec<_>>(), [(10, "Amigo".to_owned())], "only the others");
+    }
+
+    /// A friend in the owner's Convoy: their search never began (their report, 2026-12-23).
+    #[test]
+    fn the_guest_of_a_friends_convoy_is_in_it() {
+        let log = "00:01:10.100 : [MP] Session started.
+00:01:10.200 : [MP] Lobby joined.
+00:01:11.000 : [MP] Motorista connected, client_id = 1 
+00:01:11.000 : [MP] Amigo connected, client_id = 10 [you]
+";
+        let roster = read(log);
+        assert!(roster.joined);
+        assert_eq!((roster.me.as_deref(), roster.players.len()), (Some("Amigo"), 1));
+        assert!(roster.has(1, "Motorista"));
+        // Another wording for the joining: running says it all the same.
+        assert!(read("0 : [MP] Session started.\n0 : [MP] Session running.\n").joined);
+        for left in ["Session closing.", "Session killed.", "Kicked from lobby."] {
+            assert!(!read(&format!("{log}00:02:00.0 : [MP] {left}\n")).joined, "{left}");
+        }
+    }
+
+    #[test]
+    fn a_room_by_code_waits_for_no_session() {
+        let mut roster = Roster { me: Some("Amigo".into()), ..Roster::default() };
+        assert_eq!(roster.name_in(false), None);
+        assert_eq!(roster.name_in(true).as_deref(), Some("Amigo"));
+        roster.joined = true;
+        assert_eq!(roster.name_in(false).as_deref(), Some("Amigo"));
+        assert!(Roster::default().name_in(true).is_some_and(|name| name.starts_with("Jogador ")));
     }
 
     #[test]

@@ -24,6 +24,7 @@ export const words: CompanionWords = {
       stout: 'Gordito',
       builder: 'Ingeniera',
       maxdevmod: 'MaxDevMod',
+      base: 'New (test)',
     },
     personNote: 'Se aplica la próxima vez que bajes.',
     restartNote: 'El juego está abierto: reinícialo para que se aplique el cambio de personaje.',

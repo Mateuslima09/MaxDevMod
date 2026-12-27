@@ -36,12 +36,53 @@ if HEADLESS:
     heads={g.index for g in mesh.vertex_groups if g.name.split(":")[-1] in ("Head","HeadTop_End","Neck")}
     bm=bmesh.new(); bm.from_mesh(mesh.data); dl=bm.verts.layers.deform.active
     gone=[]
+    # (a chain or a shirt's collar goes round the neck: it stays whole)
+    whole={i for i,m in enumerate(mesh.data.materials) if m.get("westplay_inteira")}
     for v in bm.verts:
+        if v.link_faces and all(f.material_index in whole for f in v.link_faces): continue
         w=v[dl]
         if w and max(w.items(), key=lambda kv: kv[1])[0] in heads: gone.append(v)
+    # the base (his skin is cut away under the clothes): the neck closed, or the ground shows through the collar
+    dressed=any("westplay_effect" in m for m in mesh.data.materials)
+    lost=set(gone)
+    rim=[(e, [f for f in e.link_faces if not lost.intersection(f.verts)]) for e in bm.edges if dressed and not lost.intersection(e.verts)]
+    rim=[(e, k[0]) for e,k in rim if len(k)==1 and len(e.link_faces)==2 and k[0].material_index==0]
+    if rim:
+        ring={v for e,_ in rim for v in e.verts}; middle=bm.verts.new(sum((v.co for v in ring), next(iter(ring)).co*0)/len(ring)); middle.co.z-=0.015
+        by=max(ring, key=lambda v: v.co.z)
+        for g_,w_ in by[dl].items(): middle[dl][g_]=w_
+        for e,k in rim:
+            l=next(l for l in k.loops if l.edge==e); a,b=l.vert,l.link_loop_next.vert
+            n=bm.faces.new((b,a,middle)); n.material_index=0; n.smooth=True
+            for uv in bm.loops.layers.uv.values():
+                ua,ub=l[uv].uv.copy(),l.link_loop_next[uv].uv.copy()
+                n.loops[0][uv].uv=ub; n.loops[1][uv].uv=ua; n.loops[2][uv].uv=(ua+ub)/2
+        # behind, the skin is gone under the shirt: half a ring from one end of the rim to the other
+        ends=[v for v in ring if sum(v in e.verts for e,_ in rim)==1]
+        if len(ends)==2:
+            a,b=ends; c=(a.co+b.co)/2; front=sum((v.co for v in ring), c*0)/len(ring)-c; front.z=0; front.normalize(); half=(b.co-a.co)/2; back=[a]
+            for i in range(1,8):
+                t=math.pi*i/8; v=bm.verts.new(c-half*math.cos(t)-front*half.length*math.sin(t))
+                for g_,w_ in a[dl].items(): v[dl][g_]=w_
+                back.append(v)
+            back.append(b); la=next(l for e,k in rim for l in k.loops if l.vert==a)
+            for p,q in zip(back,back[1:]):
+                n=bm.faces.new((p,q,middle)); n.normal_update()
+                if n.normal.z<0: n.normal_flip()
+                n.material_index=0; n.smooth=True
+                for uv in bm.loops.layers.uv.values():
+                    for l in n.loops: l[uv].uv=la[uv].uv
+        print("HEADLESS neck closed with", len(rim), "faces, open ends", len(ends))
+    # (the hats' cords and the long beards reach the chest: a piece of the head goes whole)
+    head={i for i,m in enumerate(mesh.data.materials) if m.get("westplay_cabeca")}
+    gone=list(set(gone)|{v for f in bm.faces if f.material_index in head for v in f.verts})
     bmesh.ops.delete(bm, geom=gone, context='VERTS')
     bm.to_mesh(mesh.data); bm.free(); mesh.data.update()
     print("HEADLESS removed", len(gone), "verts; left", len(mesh.data.vertices))
+    # a material left without faces (the base's hair, eyes, beard) goes too
+    used={p.material_index for p in mesh.data.polygons}
+    for i in reversed(range(1,len(mesh.data.materials))):
+        if i not in used and "westplay_effect" in mesh.data.materials[i]: mesh.data.materials.pop(index=i)
 # bone names: <=12 chars, [a-z0-9_]
 import re
 for b in arm.data.bones:
@@ -94,16 +135,20 @@ print("EFFECT", mat.scs_props.mat_effect_name, "TEX", mat.scs_props.shader_textu
 # a second material (the phone's): its own small texture beside the person's
 for m2 in mesh.data.materials[1:]:
     m2.name=MODEL+"_"+m2.name
-    m2.scs_props.active_shader_preset_name = "dif.spec"
-    mu.set_shader_data_to_material(m2, section)
-    m2.scs_props.mat_effect_name="eut2.dif.spec"
+    # (the base character's pieces bring their own effect, for hair and beards with transparency, and their own shine)
+    ef=m2.get("westplay_effect","eut2.dif.spec"); pn,sec2=mu.find_preset(ef, {})
+    m2.scs_props.active_shader_preset_name = pn
+    mu.set_shader_data_to_material(m2, sec2)
+    m2.scs_props.mat_effect_name=ef
     # (the phone's by default; the pump's nozzle names its own: `abastecer.py`)
     m2.scs_props.shader_texture_base = "//model/westplay/"+DIR+"/"+MODEL.split("_")[0]+"_"+m2.get("westplay_tex","phone_tex")+".tobj"
     u2=m2.scs_props.shader_texture_base_uv
     if len(u2)==0: u2.add()
     u2[0].value=mesh.data.uv_layers[0].name
-    m2.scs_props.shader_attribute_specular=(0.5,0.5,0.5)
-    m2.scs_props.shader_attribute_shininess=60.0
+    m2.scs_props.shader_attribute_specular=(m2.get("westplay_spec",0.5),)*3
+    m2.scs_props.shader_attribute_shininess=m2.get("westplay_shine",60.0)
+    if "westplay_effect" in m2:
+        t2=MODEL.split("_")[0]+"_"+m2["westplay_tex"]; _tobj.export(os.path.join(BASE,"model","westplay",DIR,t2+".tobj"), t2+".tga", set())
     print("MATERIAL2", m2.name)
 # animations
 fps=30.0

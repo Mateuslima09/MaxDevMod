@@ -23,7 +23,7 @@ const SONDAS = [
   [4, "Consultas da placa de vídeo", "Conta as perguntas do jogo à placa de vídeo. Liga ganchos a mais no jogo.", "médio"],
   [5, "Interface e retrovisores virtuais", "Grava os desenhos da interface num arquivo, uma vez por partida.", "médio"],
   [6, "Câmera de ré", "Grava o que é desenhado na imagem da câmera de ré num arquivo.", "alto"],
-  [7, "Sujeira", "Resumo dos materiais do caminhão a cada 90 s e, com Ver peças, o rastreio de cada peça.", "médio"],
+  [7, "Sujeira", "Quanto a sujeira e as gotas custam por quadro, a cada 3 s; resumo dos materiais do caminhão a cada 90 s e, com Ver peças, o rastreio de cada peça.", "médio"],
   [8, "Freio (fumaça e fadiga)", "Temperatura e força do freio no log a cada 1 a 3 segundos.", "baixo"],
   [9, "Luz de teto", "Onde a cabine foi achada, no log a cada 10 segundos.", "baixo"],
   [10, "Tela flutuante", "A procura da cabine, no log a cada 10 segundos.", "baixo"],
@@ -32,6 +32,10 @@ const SONDAS = [
   [13, "Multijogador (Convoy)", "Quem está na sessão de Convoy, lido do registro do jogo (game.log.txt). No Convoy, entra na sala dos jogadores com MaxDevMod (rede do BitTorrent, sem servidor) e escreve no log quem achou. Não precisa dela para jogar: a chave da tela Multijogador já liga tudo, e basta uma das duas.", "baixo"],
   [14, "Jogador de teste", "Um jogador falso na sala do multijogador, no próprio Launcher, com o nome de um jogador de verdade da sessão: aparece como uma pessoa andando em círculo, de 8 metros, onde você desceu do caminhão. Quando você fala no microfone, ele repete o que você disse, do lugar dele. Precisa do multijogador ligado (na tela Multijogador).", "baixo"],
   [15, "Menu do jogo (Convoy)", "Anota no registro do plugin o que muda no mouse (cursor, se fica preso na janela) quando os menus do jogo abrem e fecham. No Convoy o jogo não pausa no menu: é para achar como esconder o plugin nele.", "baixo"],
+  [16, "Rádio PX (ouvir a sua voz)", "Segure a tecla de falar do Rádio PX: ele grava pelo microfone do Windows, até 15 segundos. Ao soltar, você ouve a sua voz como sairia em outro rádio, com o chiado e o bipe. O áudio fica só na memória e não é enviado. Precisa do Rádio PX ligado no celular do jogo e da chave do caminhão ligada.", "baixo"],
+  [17, "Profundidade da cabine", "Grava em arquivos (logs, pasta profundidade) o que está perto e longe na cabine, 4 vezes, uma a cada 5 segundos, com a tela flutuante ou o Rádio PX ligados.", "médio"],
+  [18, "Conexão por site (Convoy)", "Teste para quando a internet de um dos dois bloqueia a busca normal: os jogadores se acham também por conexão de site. Por esse caminho vai só o personagem, sem a voz. Os dois precisam ligar.", "baixo"],
+  [19, "Pés da carreta de verdade", "Teste: os pés da carreta sobem e descem no jogo conforme você gira a manivela, mesmo com ela desengatada. Anota no registro do plugin o que achou. Só no Euro Truck; não roda no TruckersMP.", "baixo"],
 ];
 
 async function carregarSondas() {

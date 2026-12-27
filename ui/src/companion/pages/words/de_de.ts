@@ -128,6 +128,7 @@ export const words: CompanionWords = {
       stout: 'Kräftiger',
       builder: 'Ingenieurin',
       maxdevmod: 'MaxDevMod',
+      base: 'New (test)',
     },
     personNote: 'Gilt ab dem nächsten Aussteigen.',
     restartNote: 'Das Spiel läuft: Starte es neu, damit der Wechsel der Figur wirkt.',

@@ -126,6 +126,7 @@ export const words: CompanionWords = {
       stout: 'Tučko',
       builder: 'Inžinierka',
       maxdevmod: 'MaxDevMod',
+      base: 'New (test)',
     },
     personNote: 'Platí od najbližšieho vystúpenia.',
     restartNote: 'Hra je spustená: reštartujte ju, aby sa zmena postavy prejavila.',

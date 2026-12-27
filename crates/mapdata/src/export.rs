@@ -45,10 +45,11 @@ pub fn set_gentle(gentle: bool) {
     GENTLE.store(gentle, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// The threads a build's parallel parts use: every core, or a quarter of them (at most 2) when gentle.
+/// The threads a build's parallel parts use: half the cores, the rest left for what else the PC is doing (owner
+/// 2026-12-24: the whole PC froze up while a map was made), or a quarter of them (at most 2) when gentle.
 pub fn worker_threads() -> usize {
     let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
-    if GENTLE.load(std::sync::atomic::Ordering::Relaxed) { (cores / 4).clamp(1, 2) } else { cores }
+    if GENTLE.load(std::sync::atomic::Ordering::Relaxed) { (cores / 4).clamp(1, 2) } else { (cores / 2).max(1) }
 }
 
 /// What to export.

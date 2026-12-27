@@ -1415,6 +1415,19 @@ pub fn rain_drops_state() -> RainDropsState {
     }
 }
 
+/// The drops on, the bodywork wet.
+#[cfg(test)]
+pub fn force_rain_drops_for_test() {
+    let mut s = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    s.body_wetness = 1.0;
+    s.rain_drops_intensity = 2;
+    s.active_rain = 1.0;
+    // As in the game: the dirt on, the truck clean.
+    s.intensity = DirtIntensity::Realistic;
+    drop(s);
+    assert!(frame_begins() && shows_to_draws() && !foam_to_draws(0));
+}
+
 /// Returns true if exterior bodywork water droplets are enabled and visible.
 pub fn has_visible_rain_drops() -> bool {
     rain_drops_state().is_visible()
@@ -1431,6 +1444,32 @@ pub fn show_pieces() -> bool {
 
 pub fn has_visible_surface_fx() -> bool {
     has_visible_dirt() || has_visible_rain_drops()
+}
+
+/// What a frame's draws ask of the dirt, worked out once a frame ([`frame_begins`]): a bit for each unit with foam, and
+/// one for anything to show. Asked of the grids at every draw, a clean truck's five were looked through whole each time
+/// (30 thousand voxels, ~10 us, twice a draw: the drops' fall from 150 to 30 fps, owner's tests 2026-12-24).
+static FOR_DRAWS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+const SHOWS: u32 = 1 << 31;
+
+/// At each present: whether there's dirt, foam or drops to show, kept for the next frame's draws.
+pub fn frame_begins() -> bool {
+    let shows = has_visible_surface_fx();
+    let foam = (0..MAX_UNITS).fold(0, |bits, u| bits | u32::from(unit_has_foam(u)) << u);
+    FOR_DRAWS.store(foam | if shows { SHOWS } else { 0 }, Ordering::Relaxed);
+    shows
+}
+
+/// [`has_visible_surface_fx`], as of the frame's beginning.
+#[inline]
+pub fn shows_to_draws() -> bool {
+    FOR_DRAWS.load(Ordering::Relaxed) & SHOWS != 0
+}
+
+/// [`unit_has_foam`], as of the frame's beginning.
+#[inline]
+pub fn foam_to_draws(unit: usize) -> bool {
+    unit < MAX_UNITS && FOR_DRAWS.load(Ordering::Relaxed) & 1 << unit != 0
 }
 
 /// Whether unit `u` currently has visible soap foam on it (even if dirt is already low).
@@ -1450,6 +1489,19 @@ pub fn all_units() -> [UnitDirt; 5] {
 /// Returns `0.0..=1.0` indicating whether the game is currently kicking up a dense road-dust cloud behind the rig.
 pub fn active_road_dust() -> f32 {
     STATE.lock().unwrap_or_else(|e| e.into_inner()).active_road_dust
+}
+
+/// The ground under each wheel (the truck's, the first trailer's; for the trailers behind it, what most of the first's
+/// wheels are on), and how wet it is (0..1); `None` with the dirt off. For the tyre tracks.
+pub(crate) fn wheel_surfaces() -> Option<([[Option<SurfaceKind>; crate::reversing::MOST_WHEELS]; 3], f32)> {
+    let s = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    if s.intensity.multiplier() <= 0.0 {
+        return None;
+    }
+    let of = |wheels: &[u32; crate::reversing::MOST_WHEELS]| wheels.map(|id| s.substances.get(&id).copied());
+    let behind = most_wheels_on(s.trailer_wheels.iter(), &s.substances);
+    let kinds = [of(&s.truck_wheels), of(&s.trailer_wheels), [behind; crate::reversing::MOST_WHEELS]];
+    Some((kinds, s.weather.road_wet.clamp(0.0, 1.0)))
 }
 
 /// The weather as the dirt last read it (road wetness, rain falling now).

@@ -59,6 +59,14 @@ pub(super) fn publish_hints(state: &State) {
                 let interact_vk = u32::from(virtual_key((b'E' as u16, 0x12)));
                 hints.push(Hint::single(key_name(interact_vk), interact_vk, Action::StopRefuel));
             } else {
+                if let Some(action) = refuel::offer_at_pump(state) {
+                    let vk = refuel::activate_vk(state);
+                    hints.push(Hint::single(key_name(vk), vk, action));
+                }
+                if refuel::aim_is_on_tank(state) {
+                    let rmb_label = if language() == "pt" { "Mouse Dir" } else { "RMB" };
+                    hints.push(Hint::single(rmb_label.into(), 0x02, Action::PutNozzleIn));
+                }
                 if let Some(action) = freight::offer(state).or_else(|| refuel::offer(state)) {
                     let interact_vk = u32::from(virtual_key((b'E' as u16, 0x12)));
                     hints.push(Hint::single(key_name(interact_vk), interact_vk, action));
@@ -85,6 +93,11 @@ pub(super) fn publish_hints(state: &State) {
                 let view_vk = u32::from(view_key().0);
                 hints.push(Hint::single(key_name(view_vk), view_vk, Action::Camera));
             }
+            // The wheel of gestures, for a person who has them.
+            if super::GESTURES.load(Ordering::Acquire) && !crate::wash_mode::is_active() && !crate::flashlight_mode::is_active() {
+                let vk = u32::from(super::gesture_key().0);
+                hints.push(Hint::single(key_name(vk), vk, Action::Gestures));
+            }
             // Crouching (Ctrl).
             let crouch_vk = u32::from(virtual_key(CONTROL_KEYS[CROUCH_CONTROL]));
             hints.push(Hint::single(key_name(crouch_vk), crouch_vk, Action::Crouch));
@@ -107,7 +120,12 @@ pub(super) fn publish_hints(state: &State) {
                 hints.push(Hint::single(key_name(seat_key), seat_key, Action::ChangeSeat));
             }
             // 3D cabin air hose shortcuts (can be hidden via `show_hud=0` in the Configurator App).
-            if crate::air_hose::show_on_hud() {
+            if let Some(key) = crate::air_hose::editing_key() {
+                let pt = language() == "pt";
+                hints.push(Hint::single(if pt { "Mouse Esq" } else { "LMB" }.into(), 0x01, Action::RadioPut));
+                hints.push(Hint::single(if pt { "Mouse Dir" } else { "RMB" }.into(), 0x02, Action::RadioMove));
+                hints.push(Hint::single(key_name(key), key, Action::AirHosePlaced));
+            } else if crate::air_hose::show_on_hud() {
                 let (grab_vk, blow_vk, aim_vk) = crate::air_hose::keys_for_hud();
                 let key_label = |vk: u32| -> String {
                     match (vk, language()) {
@@ -124,6 +142,21 @@ pub(super) fn publish_hints(state: &State) {
                     hints.push(Hint::single(key_label(grab_vk), grab_vk, Action::PutAirHose));
                 } else {
                     hints.push(Hint::single(key_label(grab_vk), grab_vk, Action::GrabAirHose));
+                }
+            }
+            // The PX radio's (`radio_px`; its app hides them).
+            if let Some((talk, buttons, using, movable)) = crate::radio_px::hints() {
+                hints.push(Hint::single(key_name(talk), talk, Action::RadioTalk));
+                hints.push(Hint::single(key_name(buttons), buttons, if using { Action::RadioLeave } else { Action::RadioUse }));
+                if using {
+                    let pt = language() == "pt";
+                    if movable {
+                        hints.push(Hint::single(if pt { "Mouse Esq" } else { "LMB" }.into(), 0x01, Action::RadioPut));
+                        hints.push(Hint::single(if pt { "Mouse Dir" } else { "RMB" }.into(), 0x02, Action::RadioMove));
+                    } else {
+                        hints.push(Hint::single(if pt { "Celular" } else { "Phone" }.into(), 0, Action::RadioLocked));
+                    }
+                    hints.push(Hint::single(if pt { "Rodinha" } else { "Wheel" }.into(), 0, Action::RadioZoom));
                 }
             }
         }

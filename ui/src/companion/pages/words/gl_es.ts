@@ -127,6 +127,7 @@ export const words: CompanionWords = {
       stout: 'Gordiño',
       builder: 'Enxeñeira',
       maxdevmod: 'MaxDevMod',
+      base: 'New (test)',
     },
     personNote: 'Aplícase a próxima vez que baixes.',
     restartNote: 'O xogo está aberto: reinício para que se aplique o cambio de personaxe.',

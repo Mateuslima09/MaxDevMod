@@ -127,6 +127,7 @@ export const words: CompanionWords = {
       stout: 'Grubasek',
       builder: 'Inżynierka',
       maxdevmod: 'MaxDevMod',
+      base: 'New (test)',
     },
     personNote: 'Działa od następnego wysiadania.',
     restartNote: 'Gra jest uruchomiona: uruchom ją ponownie, aby zmiana postaci zadziałała.',

@@ -60,7 +60,7 @@ import {
 } from '../apps/youtubeMusic/youtubeMusic'
 import { useKeyboard } from '../keyboard/store'
 import { receiveMapFolder } from '../maps/mapData'
-import { receiveDetours, receiveFollowed, receiveRouteAnswer, receiveRoutes } from '../maps/routeChange'
+import { receiveDetours, receiveFollowed, receiveJobRoute, receiveRouteAnswer, receiveRoutes } from '../maps/routeChange'
 import {
   receiveJobMarketAnswer,
   receiveJobMarketIcon,
@@ -841,6 +841,9 @@ function receiveHostMessage(now: () => number): (message: HostMessage) => void {
         break
       case 'routes':
         receiveRoutes(message.id, message.routes)
+        break
+      case 'jobRoute':
+        receiveJobRoute(message.id, message.line)
         break
       case 'followed':
         receiveFollowed(message.id, message.follows, message.answer)

@@ -30,7 +30,9 @@ pub const PERMITIDAS: &[&str] = &[
     "/character/enabled",
     "/character/key",
     "/character/cameraKey",
+    "/character/gestureKey",
     "/character/hints",
+    "/character/outfit",
     "/character/seats",
     "/character/seatBubble",
     "/character/seatKey",
@@ -53,9 +55,12 @@ pub const PERMITIDAS: &[&str] = &[
     "/hintsItems/backpack",
     "/hintsItems/hideBar",
     "/hintsItems/camera",
+    "/hintsItems/place",
+    "/hintsItems/size",
     "/cabSpeakers",
     "/voice/pushToTalk",
     "/voice/key",
+    "/voice/pad",
     "/multiplayer/enabled",
     "/multiplayer/voiceVolume",
     "/multiplayer/voiceCard",
@@ -173,6 +178,17 @@ mod testes {
     }
 
     #[test]
+    fn o_botao_do_volante_para_falar_e_posto_e_tirado() {
+        let tmp = tempfile::tempdir().unwrap();
+        let botao = json!({ "button": 0x0100_0004u32, "device": 0xc24f_046du32 });
+        let salvo = salvar(tmp.path(), &json!({ "voice": { "pad": botao } })).unwrap();
+        assert_eq!(salvo["voice"]["pad"], botao);
+        let salvo = salvar(tmp.path(), &json!({ "voice": { "pad": null } })).unwrap();
+        assert_eq!(salvo["voice"]["pad"], Value::Null);
+        assert_eq!(ler(tmp.path())["voice"]["key"], json!(0x14), "a tecla fica");
+    }
+
+    #[test]
     fn as_sondas_so_mudam_pelo_modo_administrador() {
         let tmp = tempfile::tempdir().unwrap();
         // Pela tela comum (as PERMITIDAS), nada: a sonda continua desligada.
@@ -211,6 +227,19 @@ mod testes {
         let salvo = salvar(tmp.path(), &json!({ "interaction": { "mode": "qualquer" }, "cursorSize": 42 })).unwrap();
         assert_eq!(salvo["interaction"]["mode"], config_padrao()["interaction"]["mode"]);
         assert_eq!(salvo["cursorSize"], config_padrao()["cursorSize"]);
+    }
+
+    #[test]
+    fn o_lugar_e_o_tamanho_do_icone_das_teclas_sao_gravados() {
+        let tmp = tempfile::tempdir().unwrap();
+        assert_eq!(ler(tmp.path())["hintsItems"]["place"], "bottom");
+        let salvo =
+            salvar(tmp.path(), &json!({ "hintsItems": { "place": "topLeft", "size": 130, "hideBar": false } })).unwrap();
+        assert_eq!(salvo["hintsItems"]["place"], "topLeft");
+        assert_eq!(ler(tmp.path())["hintsItems"], salvo["hintsItems"]);
+        assert_eq!((salvo["hintsItems"]["size"].clone(), salvo["hintsItems"]["phone"].clone()), (json!(130), json!(true)));
+        let salvo = salvar(tmp.path(), &json!({ "hintsItems": { "place": "nenhum" } })).unwrap();
+        assert_eq!(salvo["hintsItems"]["place"], "bottom");
     }
 
     #[test]

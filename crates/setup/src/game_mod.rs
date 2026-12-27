@@ -18,6 +18,7 @@
 //! The mod is a zip, as `.scs` mods may be. (Ported from the Python script that built it before, and checked
 //! against it: the same patch byte for byte, and the same mod from the same game.)
 
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -523,7 +524,7 @@ pub fn layouts_current(built: &Path) -> bool {
         // And the pump's nozzle (owner 2026-11-12).
         && crate::nozzle::files().iter().all(|(path, bytes)| ours.read(path).ok().flatten().as_ref() == Some(bytes))
         // And WestPlay's own person as its files are now (put there or changed: owner 2026-11-05).
-        && crate::own_character::files().iter().all(|(path, bytes)| ours.read(path).ok().flatten().as_ref() == Some(bytes))
+        && crate::own_character::current(&ours)
         // And the clerk as the game's workers, with the advice to couple (owner 2026-11-11).
         && crate::clerk::movers_current(ours.read(crate::clerk::MOVERS_FILE).ok().flatten().as_deref())
 }
@@ -762,12 +763,15 @@ pub enum BuildError {
     Read(String),
     /// A script isn't laid out as WestPlay expects (a new game version, or a mod's own).
     Script { script: &'static str, problem: String },
+    /// The mod couldn't be written.
+    Write(std::io::Error),
 }
 
 impl std::fmt::Display for BuildError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Read(error) => write!(f, "{error}"),
+            Self::Write(error) => write!(f, "{error}"),
             Self::Script { script, problem } => write!(f, "{script}: {problem}"),
         }
     }
@@ -796,6 +800,76 @@ pub fn build_with(
     cab_marks: &cab_mark::Marks,
     mod_screens: &crate::mod_screens::ModScreens,
 ) -> Result<(Vec<u8>, Built), BuildError> {
+    let (files, built) = gather(game, mod_trucks, screen_mods, cab_marks, mod_screens)?;
+    let mut out = Vec::new();
+    write_files(files, None, &mut out)?;
+    Ok((out, built))
+}
+
+/// What a build would make, from `game` alone and the mod vehicles' screens in `screen_mods`, without making it.
+pub fn check(game: &GameFiles, screen_mods: &GameFiles) -> Result<Built, BuildError> {
+    let none = crate::mod_screens::ModScreens::default();
+    gather(game, &[], screen_mods, &cab_mark::Marks::default(), &none).map(|(_, built)| built)
+}
+
+/// The mod built ([`build_with`]) straight into `mod_dir` ([`install`]), a file at a time, so it's never whole in
+/// memory (the people's files are some 480 MB: owner 2026-12-24); what's the same in the one there now is taken from
+/// it as it is, not packed again.
+pub fn build_into(
+    mod_dir: &Path,
+    game: &GameFiles,
+    mod_trucks: &[crate::tablet::Spot],
+    screen_mods: &GameFiles,
+    cab_marks: &cab_mark::Marks,
+    mod_screens: &crate::mod_screens::ModScreens,
+) -> Result<Built, BuildError> {
+    let (files, built) = gather(game, mod_trucks, screen_mods, cab_marks, mod_screens)?;
+    install_made(mod_dir, |out| {
+        let before = Archive::open(&upcoming(mod_dir)).ok();
+        write_files(files, before.as_ref(), out).map_err(|error| match error {
+            BuildError::Write(error) => error,
+            other => std::io::Error::other(other.to_string()),
+        })
+    })
+    .map_err(BuildError::Write)?;
+    Ok(built)
+}
+
+/// A file of the mod: made here, or one on this PC, read only as it's put in.
+enum Content {
+    Made(Vec<u8>),
+    OnDisk(PathBuf),
+}
+
+/// The mod's `files` as a zip into `out`, those the same in `before` as it has them packed.
+fn write_files(
+    files: BTreeMap<String, Content>,
+    before: Option<&Archive>,
+    out: &mut impl Write,
+) -> Result<(), BuildError> {
+    let mut zip = ZipWriter::new(out);
+    for (path, content) in files {
+        let bytes = match content {
+            Content::Made(bytes) => bytes,
+            Content::OnDisk(file) => std::fs::read(&file)
+                .map_err(|error| BuildError::Read(format!("reading {}: {error}", file.display())))?,
+        };
+        let packed = before
+            .filter(|before| before.read(&path).ok().flatten().as_ref() == Some(&bytes))
+            .and_then(|before| before.read_deflated(&path).ok().flatten());
+        zip.put(&path, &bytes, packed).map_err(BuildError::Write)?;
+    }
+    zip.finish().map_err(BuildError::Write)
+}
+
+/// The mod's files, by their paths ([`build_with`]).
+fn gather(
+    game: &GameFiles,
+    mod_trucks: &[crate::tablet::Spot],
+    screen_mods: &GameFiles,
+    cab_marks: &cab_mark::Marks,
+    mod_screens: &crate::mod_screens::ModScreens,
+) -> Result<(BTreeMap<String, Content>, Built), BuildError> {
     let mut files: Vec<(String, Vec<u8>)> = vec![
         ("manifest.sii".into(), manifest().into_bytes()),
         ("description.txt".into(), b"MaxDevMod screens. Requires the MaxDevMod app and plugin.\n".to_vec()),
@@ -804,8 +878,6 @@ pub fn build_with(
     files.extend(crate::flashlight::files());
     // The pump's nozzle in the hand, filling the tank on foot (`nozzle`).
     files.extend(crate::nozzle::files());
-    // WestPlay's own person, if its converted files are on this PC (`own_character`).
-    files.extend(crate::own_character::files());
     // The clerk by the trailer, as the game's own workers, and the game's advice to couple told as it's done now
     // (`clerk`).
     files.extend(crate::clerk::files(game));
@@ -936,12 +1008,14 @@ pub fn build_with(
         }
     }
     // Keep the last entry for any path if both a general pass and a specific override produced it, sorted by path.
-    let mut unique = std::collections::BTreeMap::new();
-    for (path, content) in files {
-        unique.insert(path, content);
+    // WestPlay's own people first, if their converted files are on this PC (`own_character`).
+    let mut unique = BTreeMap::new();
+    if let Some(people) = crate::own_character::people() {
+        unique.extend(people.files.into_iter().map(|(path, file)| (path, Content::OnDisk(file))));
+        unique.insert(people.movers.0, Content::Made(people.movers.1));
     }
-    let files: Vec<(String, Vec<u8>)> = unique.into_iter().collect();
-    Ok((zip(&files), built))
+    unique.extend(files.into_iter().map(|(path, bytes)| (path, Content::Made(bytes))));
+    Ok((unique, built))
 }
 
 /// Writes the mod into `mod_dir` (WestPlay's own folder), replacing the one there whole: written beside it
@@ -949,6 +1023,14 @@ pub fn build_with(
 /// A step that failed names itself and its path (`writing C:\…\WestPlay\westplay.scs.partial: …`), so a
 /// player's report says which.
 pub fn install(bytes: &[u8], mod_dir: &Path) -> std::io::Result<PathBuf> {
+    install_made(mod_dir, |out| out.write_all(bytes))
+}
+
+/// [`install`], the mod's bytes written by `write`.
+fn install_made(
+    mod_dir: &Path,
+    write: impl FnOnce(&mut std::io::BufWriter<std::fs::File>) -> std::io::Result<()>,
+) -> std::io::Result<PathBuf> {
     let step = |what: &str, path: &Path| {
         let what = format!("{what} {}", path.display());
         move |error: std::io::Error| std::io::Error::new(error.kind(), format!("{what}: {error}"))
@@ -956,7 +1038,15 @@ pub fn install(bytes: &[u8], mod_dir: &Path) -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(mod_dir).map_err(step("making the folder", mod_dir))?;
     let path = mod_dir.join(FILE_NAME);
     let partial = mod_dir.join(format!("{FILE_NAME}.partial"));
-    std::fs::write(&partial, bytes).map_err(step("writing", &partial))?;
+    let written = std::fs::File::create(&partial).and_then(|file| {
+        let mut out = std::io::BufWriter::with_capacity(1 << 20, file);
+        write(&mut out)?;
+        out.flush()
+    });
+    if let Err(error) = written {
+        let _ = std::fs::remove_file(&partial);
+        return Err(step("writing", &partial)(error));
+    }
     if std::fs::rename(&partial, &path).is_ok() {
         // The next one, if one was waiting, is this one now.
         let _ = std::fs::remove_file(next_path(mod_dir));
@@ -1339,49 +1429,91 @@ fn add_to_window(
 
 /// A zip of `files` (path, contents), deflated, as the game reads `.scs` mods.
 pub(crate) fn zip(files: &[(String, Vec<u8>)]) -> Vec<u8> {
-    let (mut data, mut directory) = (Vec::new(), Vec::new());
+    let mut out = Vec::new();
+    let mut zip = ZipWriter::new(&mut out);
     for (path, contents) in files {
-        let mut encoder = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
-        encoder.write_all(contents).expect("deflating to memory");
-        let packed = encoder.finish().expect("deflating to memory");
+        zip.put(path, contents, None).expect("zipping to memory");
+    }
+    zip.finish().expect("zipping to memory");
+    out
+}
+
+/// A zip written a file at a time.
+struct ZipWriter<'a, W: Write> {
+    out: &'a mut W,
+    /// How much is written.
+    at: u64,
+    directory: Vec<u8>,
+    count: usize,
+}
+
+impl<'a, W: Write> ZipWriter<'a, W> {
+    fn new(out: &'a mut W) -> Self {
+        Self { out, at: 0, directory: Vec::new(), count: 0 }
+    }
+
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<()> {
+        self.at += bytes.len() as u64;
+        self.out.write_all(bytes)
+    }
+
+    /// A size or place in the file: 4 GB at most (no ZIP64).
+    fn small(value: u64) -> std::io::Result<[u8; 4]> {
+        let value = u32::try_from(value).map_err(|_| std::io::Error::other("the mod is over 4 GB"))?;
+        Ok(value.to_le_bytes())
+    }
+
+    /// `contents` at `path`: deflated here, or `packed`, them deflated already.
+    fn put(&mut self, path: &str, contents: &[u8], packed: Option<Vec<u8>>) -> std::io::Result<()> {
+        let packed = match packed {
+            Some(packed) => packed,
+            None => {
+                let mut encoder = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+                encoder.write_all(contents)?;
+                encoder.finish()?
+            }
+        };
         let mut crc = flate2::Crc::new();
         crc.update(contents);
-        let local = data.len() as u32;
         // Version 2.0, no flags, deflated, no time.
-        let common = |out: &mut Vec<u8>| {
-            out.extend(20u16.to_le_bytes());
-            out.extend(0u16.to_le_bytes());
-            out.extend(8u16.to_le_bytes());
-            out.extend([0u8; 4]);
-            out.extend(crc.sum().to_le_bytes());
-            out.extend((packed.len() as u32).to_le_bytes());
-            out.extend((contents.len() as u32).to_le_bytes());
-            out.extend((path.len() as u16).to_le_bytes());
-            out.extend(0u16.to_le_bytes());
-        };
-        data.extend(b"PK\x03\x04");
-        common(&mut data);
-        data.extend(path.as_bytes());
-        data.extend(&packed);
-        directory.extend(b"PK\x01\x02");
-        directory.extend(20u16.to_le_bytes());
-        common(&mut directory);
+        let mut common = Vec::with_capacity(26);
+        common.extend(20u16.to_le_bytes());
+        common.extend(0u16.to_le_bytes());
+        common.extend(8u16.to_le_bytes());
+        common.extend([0u8; 4]);
+        common.extend(crc.sum().to_le_bytes());
+        common.extend(Self::small(packed.len() as u64)?);
+        common.extend(Self::small(contents.len() as u64)?);
+        common.extend((path.len() as u16).to_le_bytes());
+        common.extend(0u16.to_le_bytes());
+        self.directory.extend(b"PK\x01\x02");
+        self.directory.extend(20u16.to_le_bytes());
+        self.directory.extend(&common);
         // No comment, disk 0, no attributes.
-        directory.extend([0u8; 10]);
-        directory.extend(local.to_le_bytes());
-        directory.extend(path.as_bytes());
+        self.directory.extend([0u8; 10]);
+        self.directory.extend(Self::small(self.at)?);
+        self.directory.extend(path.as_bytes());
+        self.count += 1;
+        self.write(b"PK\x03\x04")?;
+        self.write(&common)?;
+        self.write(path.as_bytes())?;
+        self.write(&packed)
     }
-    let offset = data.len() as u32;
-    let size = directory.len() as u32;
-    data.extend(directory);
-    data.extend(b"PK\x05\x06");
-    data.extend([0u8; 4]);
-    data.extend((files.len() as u16).to_le_bytes());
-    data.extend((files.len() as u16).to_le_bytes());
-    data.extend(size.to_le_bytes());
-    data.extend(offset.to_le_bytes());
-    data.extend(0u16.to_le_bytes());
-    data
+
+    /// The directory and the end, after the last file.
+    fn finish(mut self) -> std::io::Result<()> {
+        let offset = Self::small(self.at)?;
+        let directory = std::mem::take(&mut self.directory);
+        self.write(&directory)?;
+        let mut end = b"PK\x05\x06".to_vec();
+        end.extend([0u8; 4]);
+        end.extend((self.count as u16).to_le_bytes());
+        end.extend((self.count as u16).to_le_bytes());
+        end.extend(Self::small(directory.len() as u64)?);
+        end.extend(offset);
+        end.extend(0u16.to_le_bytes());
+        self.write(&end)
+    }
 }
 
 #[cfg(test)]
@@ -1432,6 +1564,40 @@ mod tests {
         let error = install(b"mod", &blocked.join("mod")).unwrap_err().to_string();
         assert!(error.starts_with("making the folder ") && error.contains("blocked"), "{error}");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Built into its folder a file at a time, it's the same mod, byte for byte; made again with a file changed, the
+    /// rest taken from the one there, the same too; and one it can't read leaves the one in place as it was.
+    #[test]
+    fn written_a_file_at_a_time_its_the_same_mod() {
+        let dir = std::env::temp_dir().join(format!("westplay-streamed-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let on_disk = dir.join("walk.pma");
+        std::fs::write(&on_disk, b"walking ".repeat(5000)).unwrap();
+        let wanted = |text: &str| {
+            vec![
+                ("a/empty.sii".to_owned(), Vec::new()),
+                ("def/text.sii".to_owned(), text.as_bytes().to_vec()),
+                ("model/walk.pma".to_owned(), std::fs::read(&on_disk).unwrap()),
+            ]
+        };
+        let make = |text: &str, file: &Path| {
+            let mut files: BTreeMap<_, _> =
+                wanted(text).into_iter().map(|(path, bytes)| (path, Content::Made(bytes))).collect();
+            files.insert("model/walk.pma".into(), Content::OnDisk(file.to_owned()));
+            install_made(&dir, |out| {
+                let before = Archive::open(&upcoming(&dir)).ok();
+                write_files(files, before.as_ref(), out).map_err(|error| std::io::Error::other(error.to_string()))
+            })
+        };
+        for text in ["one", "another"] {
+            let path = make(text, &on_disk).unwrap();
+            assert_eq!(std::fs::read(&path).unwrap(), zip(&wanted(text)), "{text}");
+        }
+        assert!(make("third", &dir.join("none.pma")).is_err());
+        assert_eq!(std::fs::read(dir.join(FILE_NAME)).unwrap(), zip(&wanted("another")));
+        assert!(!dir.join(format!("{FILE_NAME}.partial")).exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Optional in convoys: a friend without WestPlay can join, and be joined.

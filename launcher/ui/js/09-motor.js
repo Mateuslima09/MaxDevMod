@@ -282,8 +282,65 @@ function telaMapas() {
 }
 
 const PESSOAS = [
-  ["wt", "Tatuado"], ["wm", "Madame"], ["wc", "Fazendeiro"], ["wh", "Pistoleiro"], null, ["wo", "Engenheira"], ["wx", "MaxDevMod"],
+  ["wt", "Tatuado"], ["wm", "Madame"], ["wc", "Fazendeiro"], ["wh", "Pistoleiro"], null, ["wo", "Engenheira"], ["wx", "MaxDevMod"], ["wb", "Novo (teste)"],
 ];
+// O personagem que dá para vestir (`CHARACTER_DRESSED`) e as peças dele, por categoria (`CharacterOutfit` do motor).
+const VESTE = 7;
+const ROUPA_PADRAO = { hair: 2, hat: 0, beard: 1, glasses: 1, shirt: 1, trousers: 1, shoes: 1, watch: 0, chain: 0, skin: 0, shirtColor: 0, trousersColor: 0, hatColor: 0, glassesColor: 0, slidesColor: 0, trainersColor: 0, tattoo: 0, hoodieColor: 0, hairColor: 0 };
+const PECAS = [
+  ["hair", "Cabelo", ["Careca", "Máquina 1", "Cabelo"]],
+  ["hat", "Chapéu e boné", ["Sem chapéu", "Chapéu", "Chapéu de palha", "Boné caminhoneiro", "Boné", "Aba larga #NO12"]],
+  ["beard", "Barba", ["Sem barba", "Barba rala", "Barba curta", "Barba cheia", "Cavanhaque", "Bigode"]],
+  ["glasses", "Óculos", ["Sem óculos", "Juliet", "Metal", "Quadrado"]],
+  ["shirt", "Camisa", ["Sem camisa", "Manga longa", "Brasil", "Florida", "Moletom", "Moletom com capuz"]],
+  ["trousers", "Calça e calção", ["Só a cueca", "Jeans", "Calção"]],
+  ["shoes", "Calçado", ["Descalço", "Tênis", "Botina marrom", "Botina caramelo", "Chinelo"]],
+  ["watch", "Relógio", ["Sem relógio", "Relógio", "Relógio de aço"]],
+  ["chain", "Corrente", ["Sem corrente", "Grossa", "Fina com cruz"]],
+  ["tattoo", "Tatuagem", ["Sem tatuagem", "Estradeiro"]],
+];
+const PELES = [["Clara", "#c99a7c"], ["Morena", "#8f6146"], ["Escura", "#4d3226"]];
+const PELOS = [["Castanho", "#4a3222"], ["Preto", "#19181a"], ["Loiro", "#b08c58"], ["Ruivo", "#7a3a1e"], ["Grisalho", "#8f8d8b"]];
+const XADREZ = (a, b) => `repeating-linear-gradient(0deg, ${a}99 0 6px, transparent 6px 12px), repeating-linear-gradient(90deg, ${a}99 0 6px, ${b} 6px 12px)`;
+/// As cores de uma peça, para a que está vestida: a chave dela e [nome, cor]. Sem cores: nada.
+function coresDaPeca(k, roupa) {
+  if (k === "hat") return ["hatColor", [[], [["Original", "#5a3f2b"], ["Preto", "#1c1c1e"], ["Areia", "#b99a6b"]], [["Natural", "#d9bd84"], ["Branco", "#eee9dc"], ["Marrom", "#7a5230"]], [["Caramelo", "#a9713f"], ["Preto", "#1c1c20"], ["Vermelho", "#9c2323"]], [["Bege", "#c7a67e"], ["Preto", "#1c1c1e"], ["Azul-marinho", "#1f2c4a"]], [["Preto", "#1e1e20"], ["Marrom", "#4a3224"], ["Cinza", "#54565a"]]][roupa.hat] ?? []];
+  // O cabelo e a barba têm a mesma cor (com chapéu ainda aparece o cabelo dos lados).
+  if ((k === "hair" && (roupa.hair || roupa.hat)) || (k === "beard" && roupa.beard)) return ["hairColor", PELOS];
+  if (k === "glasses" && roupa.glasses === 1) return ["glassesColor", [["Original", "#d9a520"], ["Toda preta", "#1b1b1e"], ["Lente vermelha", "linear-gradient(135deg, #a9a49a 50%, #c41a14 50%)"], ["Preta, lente vermelha", "linear-gradient(135deg, #1b1b1e 50%, #c41a14 50%)"], ["Preta, lente dourada", "linear-gradient(135deg, #1b1b1e 50%, #d9a520 50%)"], ["Lente azul", "linear-gradient(135deg, #a9a49a 50%, #1856c4 50%)"], ["Armação dourada", "#c49842"]]];
+  if (k === "shoes" && roupa.shoes === 1) return ["trainersColor", [["Branco", "#ecebe8"], ["Preto", "#232325"], ["Vermelho", "#b01c1e"]]];
+  if (k === "shoes" && roupa.shoes === 4) return ["slidesColor", [["Preto", "#1b1b1d"], ["Branco", "#e4e3df"], ["Azul-marinho", "#1b2a54"]]];
+  if (k === "shirt" && roupa.shirt === 1) return ["shirtColor", [["Branca", "#eeeeec"], ["Azul", "#2c4f8f"], ["Azul-clara", "#9fc0e2"], ["Xadrez vermelha", XADREZ("#151515", "#b02a2a")], ["Xadrez azul", XADREZ("#28509a", "#e8ecf2")]]];
+  if (k === "shirt" && roupa.shirt >= 4) return ["hoodieColor", [["Preto e vermelho", "linear-gradient(135deg, #1e1e20 60%, #bc141c 60%)"], ["Cinza", "linear-gradient(135deg, #8e9094 60%, #262628 60%)"], ["Azul-marinho", "linear-gradient(135deg, #1a2642 60%, #ced0d4 60%)"], ["Verde e laranja", "linear-gradient(135deg, #4a5236 60%, #ce681a 60%)"]]];
+  if (k === "trousers" && roupa.trousers) return ["trousersColor", [roupa.trousers === 1 ? ["Jeans", "#3f5878"] : ["Azul-marinho", "#1f2c4a"], ["Preta", "#1b1b1d"], ["Branca", "#ebe9e4"], ...(roupa.trousers === 2 ? [["Jeans claro", "#8fb2d8"], ["Jeans azul rasgado", "#2e5496"], ["Jeans preto rasgado", "#43454b"], ["Jeans escuro", "#1e2b4e"]] : [])]];
+  return [null, []];
+}
+// A cor vai em `data-cor` (`desenhar` a aplica): a CSP do Launcher não aceita `style="…"` no HTML.
+const amostras = (chave, cores, atual, parada) => cores.length ? `<div class="cores-peca">${cores.map(([nome, cor], i) => `<button type="button" class="cor-peca ${atual === i ? "ativo" : ""}" data-acao="peca" data-peca="${chave}" data-valor="${i}" aria-pressed="${atual === i}" ${parada ? "disabled" : ""}><i data-cor="${cor}"></i>${nome}</button>`).join("")}</div>` : "";
+
+/// Personalizar: só com esse personagem escolhido. Cada peça muda na hora no jogo.
+function cartaoPersonalizar(p) {
+  if (p.person !== VESTE) return "";
+  const roupa = { ...ROUPA_PADRAO, ...(p.outfit ?? {}) };
+  const moletom = roupa.shirt >= 4, capuz = roupa.shirt === 5, longa = roupa.shirt === 1 || moletom;
+  const aviso = { hair: roupa.hat && !capuz ? "O chapéu esconde o cabelo." : "", hat: capuz ? "O capuz fica no lugar do chapéu." : "", beard: roupa.beard ? "A cor vale também para o cabelo." : "", trousers: moletom && !roupa.trousers ? "Com o moletom ele usa a calça." : "", chain: moletom ? "O moletom cobre a corrente." : "", shoes: roupa.trousers || moletom ? "" : "A botina aparece só com calça ou calção.", tattoo: "Peito, braços, mãos e pernas: a roupa cobre as que ficam por baixo.", watch: longa ? "A manga longa cobre o relógio: troque a camisa para usar." : "" };
+  const categorias = PECAS.map(([k, nome, opcoes]) => {
+    const coberta = (k === "watch" && longa) || (k === "chain" && moletom) || (k === "hat" && capuz);
+    const parada = !p.enabled || coberta;
+    const atual = coberta ? 0 : k === "trousers" && moletom ? Math.max(1, roupa[k]) : roupa[k];
+    const [chave, cores] = coberta ? [null, []] : coresDaPeca(k, k === "trousers" && moletom ? { ...roupa, trousers: atual } : roupa);
+    return `<div class="peca-grupo"><div class="peca-topo"><b>${nome}</b>${aviso[k] ? `<small>${aviso[k]}</small>` : ""}</div>
+      <div class="peca-opcoes">${opcoes.map((o, i) => `<button type="button" class="pessoa ${atual === i ? "ativo" : ""}" data-acao="peca" data-peca="${k}" data-valor="${i}" aria-pressed="${atual === i}" ${parada ? "disabled" : ""}>
+        <img src="personagens/pecas/${k}_${i}.jpg" alt="" /><span>${o}</span></button>`).join("")}</div>${amostras(chave, cores, roupa[chave], parada)}</div>`;
+  }).join("");
+  return `<article class="cartao">
+      <div class="cartao-topo"><h3>Personalizar</h3><button type="button" class="botao" data-acao="roupaPadrao" ${p.enabled ? "" : "disabled"}>Voltar ao padrão</button></div>
+      <div class="peca-grupo"><div class="peca-topo"><b>Pele</b></div>${amostras("skin", PELES, roupa.skin, !p.enabled)}</div>
+      ${categorias}
+      <p class="miudo">Com o jogo aberto, a troca aparece na hora em quem está a pé.</p>
+    </article>`;
+}
+
 const RECURSOS_PERSONAGEM = [
   ["papers", "Nota fiscal do frete", "Pegar e entregar a nota com o conferente."],
   ["coupling", "Engate manual", "Engatar a carreta a pé: quinta roda e pés de apoio."],
@@ -313,6 +370,7 @@ function telaPersonagem() {
       <div class="pessoas">${pessoas}</div>
       <p class="miudo">Trocar a pessoa com o jogo aberto vale da próxima vez que o jogo abrir.</p>
     </article>
+    ${cartaoPersonalizar(p)}
     <article class="cartao">
       <div class="cartao-topo"><h3>O que fazer a pé</h3></div>
       ${recursos}
@@ -330,7 +388,7 @@ function cartaoAssentos(p) {
       <div class="cartao-topo"><h3>Assentos na cabine</h3></div>
       <p class="miudo">Na câmera de dentro da cabine (1), olhe para outro banco ou para a cama: aparece um balão com a tecla <b>${esc(nomeTecla(p.seatKey ?? 0x45))}</b> para ir até lá. A tecla muda em <button type="button" class="link" data-tela="controles">Controles</button>. Com o caminhão andando, só se "Dirigir de qualquer assento" estiver ligado.</p>
       <div class="ajuste"><div><b>Trocar de assento</b><small>Banco do motorista, do passageiro e cama.</small></div>${chaveMotor("/character/seats", ligado)}</div>
-      <div class="ajuste"><div><b>Balão sobre o banco</b><small>O aviso "Aperte ${esc(nomeTecla(p.seatKey ?? 0x45))} para ir…". Desligado, a tecla continua valendo (e aparece na barra de dicas).</small></div>${chaveMotor("/character/seatBubble", p.seatBubble !== false, !ligado)}</div>
+      <div class="ajuste"><div><b>Balão sobre o banco</b><small>O aviso "Aperte ${esc(nomeTecla(p.seatKey ?? 0x45))} para ir…". Desligado, a tecla continua valendo (e aparece ao lado do ícone das teclas).</small></div>${chaveMotor("/character/seatBubble", p.seatBubble !== false, !ligado)}</div>
       <div class="ajuste"><div><b>Ir para a cama</b><small>Desligue em caminhão sem cama (cabine curta).</small></div>${chaveMotor("/character/bed", p.bed !== false, !ligado)}</div>
       <div class="ajuste"><div><b>Distância da cama</b><small>Quanto atrás do banco do motorista você senta na cama. Ajuste se a câmera ficar fora do lugar.</small></div>
         <div class="lado"><input type="range" id="distancia-cama" min="20" max="100" step="5" value="${cama}" ${ligado && p.bed !== false ? "" : "disabled"} /><b id="distancia-cama-valor">${cama} cm</b></div></div>

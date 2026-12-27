@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { create } from 'zustand'
 import { createAsking } from '../asking'
+import { chosenVolume } from '../fade'
 import {
   type AppleMusicAnswers,
   type AppleMusicCommand,
@@ -627,7 +628,7 @@ export function receivePlayback(playback: AppleMusicPlayback | null): void {
       preview: playback.preview,
       shuffle: playback.shuffle,
       repeat: playback.repeat,
-      volume: playback.volume,
+      volume: chosenVolume('apple music', playback.volume, was?.volume),
       direction,
     },
     // What Apple Music says of the song's favourite is the latest (not said: what was known stays).

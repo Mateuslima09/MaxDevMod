@@ -219,6 +219,8 @@ struct State {
     restore: Option<ID3D11Texture2D>,
     /// The latest of the app's screen frames (`screens::refresh` passes it on).
     app_frame: Option<ID3D11Texture2D>,
+    /// The frame a truck's screen last gave it in (0: never).
+    app_frame_at: u64,
     /// What composing is done with, made on the first present it's wanted; `Err` once that failed.
     drawing: Option<Result<Drawing, ()>>,
     /// The screen composed: its texture, the frame it was made in, how many have been made.
@@ -544,18 +546,29 @@ pub unsafe fn on_ps_resources(context: *mut c_void, count: u32, views: *const *m
 /// The app's latest screen frame (`screens::refresh`), for the next composing.
 pub fn note_frame(frame: &ID3D11Texture2D) {
     let mut state = state();
+    state.0.app_frame_at = FRAME.load(Ordering::Relaxed).max(1);
     if state.0.app_frame.as_ref() != Some(frame) {
         state.0.app_frame = Some(frame.clone());
     }
 }
 
-/// The app's frame from the floating screen (`float_screen`), taken only if no screen gave one: in a truck whose own
-/// screen isn't WestPlay's the reversing camera is composed for the floating screen alone.
+/// The app's frame from the floating screen (`float_screen`), taken while no truck's screen gives one: in a truck whose
+/// own screen isn't WestPlay's the reversing camera is composed for the floating screen alone. A screen's frame is only
+/// brought up to date while that screen is drawn: from a truck with one into a truck without, the last one stayed for
+/// good, over the camera (owner 2026-12-22: the camera stuck on the YouTube video's picture).
 pub fn note_frame_if_none(frame: &ID3D11Texture2D) {
     let mut state = state();
-    if state.0.app_frame.is_none() {
+    if screen_gives(state.0.app_frame_at, FRAME.load(Ordering::Relaxed)) {
+        return;
+    }
+    if state.0.app_frame.as_ref() != Some(frame) {
         state.0.app_frame = Some(frame.clone());
     }
+}
+
+/// Whether a truck's screen, which last gave the app's frame at `given` (0: never), still gives it at `now`.
+fn screen_gives(given: u64, now: u64) -> bool {
+    given != 0 && now.saturating_sub(given) <= COMPOSED_FOR_FRAMES
 }
 
 /// The screen composed with the mirrors, and a number that changes with every one made, while it's fresh.
@@ -1055,6 +1068,14 @@ fn blob_bytes(blob: &ID3DBlob) -> &[u8] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_floating_screens_frame_is_taken_once_the_trucks_screen_stops() {
+        assert!(!screen_gives(0, 500));
+        assert!(screen_gives(500, 500) && screen_gives(500, 501));
+        // Into a truck without a screen of its own: the old frame isn't kept.
+        assert!(!screen_gives(500, 510));
+    }
 
     #[test]
     fn its_shaders_compile() {

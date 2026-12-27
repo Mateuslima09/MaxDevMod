@@ -68,12 +68,39 @@ Falta descobrir como o MaxDevMod sabe o **próprio** nome e `client_id` (o log l
 nome do perfil pode servir. O `client_id` próprio talvez não apareça, e aí a conferência fica só com os nomes, de
 um lado para o outro.
 
+**Quem abre o Convoy no próprio PC (teste com o amigo, 2026-12-23):** o log dele não tem `Game server joined`, e sim
+`[MP] Lobby created.`, e o próprio nome vem com `client_id = 1 [you]`. O mod achava que o anfitrião estava fora da sessão
+(`na sessão=false`) e nem procurava ninguém, com ou sem sala. Corrigido em `convoy.rs` (0.5.2).
+
+**Quem entra no Convoy aberto por um amigo (relatório do amigo, 2026-12-23):** o jogo escreve `[MP] Lobby joined.` (o texto está no
+`eurotrucks2.exe`), que o mod também não conhecia: até a 0.5.4 o PC do convidado **nunca começou a procurar**. No relatório dele a
+sessão acaba (`na sessão=false`) sem o "saiu da sala" que a busca sempre escreve ao parar. Num servidor dedicado (`Game server
+joined`) os dois já eram reconhecidos. Corrigido na 0.5.5 (`Lobby joined`, e `Session running` vale sozinho). Os testes com o GitHub
+não pegaram isso porque não passam pelo jogo.
+
+- [ ] No jogo: o dono abre o Convoy, o amigo (0.5.5) entra, e os dois se ligam.
+
+**Sala por código direto (dono, 2026-12-24: "quando eu criar a sala que for pelo código, já tentar forçar"):** com um código, a
+busca começa com o jogo aberto, sem esperar o log dizer que há um Convoy (`Roster::name_in`, 0.5.5). Sem código, segue esperando a
+sessão. Fora de um Convoy os dois também se ligam: cada um no seu mundo, veem o personagem e ouvem a voz do outro se estiverem no
+mesmo lugar do mapa. Quem está claramente em outro servidor (listas de 4 nomes ou mais, nenhum em comum) segue de fora.
+
 ### Quantas pessoas (2026-12-21, beta)
 
 O jogador escolhe na tela Multijogador: 5, **10** (padrão), 15 ou 20, as mais perto, tanto para a voz como para os
 personagens (`MultiplayerSettings::nearest`). O teto é `MOST_TALKERS` (20), que faz parte da ponte: por isso a Bridge foi
 para a **v78**. A voz vai em separado para cada pessoa, então agora só é mandada a quem está a até 70 m (ela some aos 45 m).
 O peso de 15 ou 20 pessoas no jogo ainda não foi medido.
+
+### Voz em Opus, botão do volante e aviso de outro servidor (2026-12-21)
+
+- **Voz:** agora em **Opus** (48 kHz, 32 kbit/s, crate `unsafe-libopus`, BSD), no lugar do µ-law de 16 kHz: som mais limpo
+  com um quarto da internet. Cada quadro é numerado (datagrama `O`): até 3 perdidos seguidos são preenchidos, e os
+  atrasados são descartados. Versões antigas de teste não ouvem as novas: todos precisam da mesma versão.
+- **Apertar para falar:** além da tecla e do mouse, um botão do volante ou controle (`voice.pad`), opcional. O jogo
+  continua recebendo esse botão.
+- **Aviso na sala privada:** quem tem o código certo mas está em outro servidor de Convoy aparece na tela Multijogador
+  (`room_elsewhere`). Só dá para saber com pelo menos 4 nomes na lista de cada um.
 
 ### Sala privada por código (decisão do dono, 2026-12-20)
 
@@ -245,6 +272,10 @@ Ainda não é para programar, só anotado.
   ([referencias/radio-px-2.png](referencias/radio-px-2.png)). Tem mais cara de rádio de caminhoneiro e o visor aceso
   aparece bem na cabine à noite. Proposta: o tamanho e o microfone da primeira, com o visor aceso e os dois botões de
   girar da segunda (um para volume, outro para chiado).
+- **Prévia em 3D (2026-12-21, aprovada pelo dono em 2026-12-22; primeira versão no jogo em `crates/plugin/src/radio_px`; a voz por canal, uma pessoa por vez, em `crates/host/src/mp.rs`):** [de dia](radio/radio-dia.png) e
+  [à noite](radio/radio-noite.png), feitas no Blender 3.6 por `radio/radio.py`
+  (`blender -b --factory-startup --python radio.py -- saida.png 48 [noite]`; a placa trava ao carregar o OptiX, use a CPU).
+  É só a imagem: para o jogo o modelo precisa ser simplificado e convertido.
 - **Botões pequenos (ideia do dono, 2026-12-20):** um deles troca o **bipe de fim de fala** (o "roger beep"), o
   barulhinho que toca quando a pessoa solta o botão, entre alguns modelos, como nos rádios PX de verdade. O bipe
   escolhido é o que os outros ouvem quando **você** termina de falar. **Cerca de 10 variantes.** Os bipes são tons
@@ -310,6 +341,11 @@ Ainda não é para programar, só anotado.
   desenhos do jogo em 10 quadros seguidos é menu aberto, e `telemetry::paused()` responde como pausado até o mundo
   voltar.
 
+- **2026-12-23 — personagem congelado ao descer no Convoy:** a pé, num lugar vazio, o próprio mundo dá de 780 a 1.400
+  desenhos por quadro, e o mod achava que era menu: a descida parava (21 s numa delas) e só soltava apertando a tecla de
+  novo. Agora o menu também exige que o mundo 3D tenha sumido (menos de 30 desenhos na passada dele). Conferido no registro
+  do teste do dono no mesmo dia: desceu em 1,8 s, nenhum menu falso, e o Esc deu 0 desenhos do mundo. Falta o mapa.
+
 - **2026-12-21 — voz pelo microfone (etapa 4):** `mic.rs`. Com a sonda Multijogador ligada e o jogador numa
   sessão, o Launcher abre o microfone padrão do Windows (`waveIn`, 16 kHz) e manda a voz só enquanto a pessoa fala:
   um filtro de nível abre na fala (acima de 700 de 32.768; o ruído da sala do dono dá 67) e fica aberto 300 ms
@@ -349,6 +385,73 @@ Ainda não é para programar, só anotado.
   (`multiplayer.voiceCard`) e o **tamanho do Convoy** 8 ou 128 (`uset g_max_convoy_size` no `config.cfg`, só
   com o jogo fechado: `crates/setup/src/convoy_size.rs`). O jogador de teste fica no Administrador.
 
+### A hora da internet, não a do PC (dono, 2026-12-23, na 0.5.4)
+
+A busca (`distributed-topic-tracker`) procura pelo **minuto** em que se está: lê o minuto atual e o anterior. Medido entre
+dois programas, na rede de verdade: 1 minuto de diferença, acham-se em 26 s; **10 minutos, não se acham**; 10 minutos com
+a hora da internet, em 17 s. O motor pergunta a hora (`crates/host/src/clock.rs`, SNTP: Cloudflare, pool.ntp.org, Microsoft;
+nada do jogador vai junto) e conta dali em diante sem o relógio do PC; sem resposta, usa o do PC. O `app.log` diz quanto o
+relógio do PC está errado. A biblioteca é uma cópia nossa em `crates/terceiros`, com `set_time` a mais. Os **dois** precisam
+da 0.5.4. Que era essa a causa no PC do amigo **não está confirmado**. Teste: `meets_a_player_on_another_pc`.
+
+### Testado com outro PC, no GitHub (2026-12-23, 23:22; ideia do dono: testar sem depender do amigo)
+
+O PC do dono e um Windows do GitHub Actions (outra internet), sala inventada, o teste `meets_a_player_on_another_pc` nos dois
+(`MAXDEV_SALA` igual, `MAXDEV_NOME` diferente, `MAXDEV_ESPERA` em segundos). Ramo temporário só com o `.exe` do teste e o
+workflow, apagado no fim. No GitHub, mudar o relógio do Windows não vale (ele se acerta sozinho): use `MAXDEV_ATRASO`.
+
+| O PC de lá | Resultado |
+|---|---|
+| Normal | ligados em 12 s |
+| Firewall do Windows bloqueando a **entrada** | ligados em 12 s: não atrapalha |
+| Relógio 10 min atrasado, como até a 0.5.3 | **não se acham** (200 s) |
+| Relógio 10 min atrasado, com a hora da internet (0.5.4) | ligados em 11 s |
+| **Saída UDP** bloqueada (firewall, antivírus ou rede que barra) | **não se acham** (200 s) |
+
+- No relatório de quem tem o UDP bloqueado aparece "sem a hora da internet, usando a do PC": é o sinal desse caso.
+- O segundo caminho, sem UDP, está em teste (abaixo).
+
+### Teste: se acharem por site, sem UDP (2026-12-23, pedido do dono: "só um teste", só o personagem, sem voz)
+
+`host/web_find.rs`, atrás da chave "Conexão por site (Convoy)" (`Probe::WebPath`, 18), desligada; **os dois** precisam ligar.
+Cada jogador deixa o endereço do seu nó num bilhete assinado no serviço público da n0 (`dns.iroh.link`, HTTPS, de graça, sem
+servidor nosso), sob uma chave feita do segredo da sala e do seu nome no Convoy. Quem está na mesma sala, com esse nome na lista da
+sessão, faz a mesma chave e lê. A ligação vai pelo relay da n0, também por HTTPS. Quem foi achado só assim não recebe nem toca voz;
+quando a busca normal também o acha, a voz volta. A busca normal segue igual, ao mesmo tempo.
+
+No PC do dono, dois processos, `meets_a_player_on_another_pc` com `MAXDEV_SITE` e `MAXDEV_OUTRO` (nome do outro); confere o
+personagem que chega (lugar e pessoa):
+
+| Caso | Resultado |
+|---|---|
+| Só por site, sem a busca normal (`MAXDEV_SEM_BUSCA`) | ligados em 3 s, com o personagem |
+| Um lado sem nenhum UDP (`MAXDEV_SEM_UDP`), chave ligada | ligados em 4 s, com o personagem |
+| O mesmo, chave desligada | não se acham (55 s) |
+| Chave desligada, rede normal | como antes: 16 s |
+
+- [ ] No GitHub, com a saída UDP bloqueada de verdade pelo firewall (o caso que falhou na 0.5.4).
+- [ ] No jogo, com o amigo: a chave ligada nos dois, um vê o personagem do outro a pé.
+- O serviço e os relays da n0 são gratuitos, com limite de uso e sem garantia: dá para um grupo pequeno.
+
+### Ideia do dono: ver quem está conectado (2026-12-23, para mais adiante, depois do teste com o amigo)
+
+"Pra saber quem tá conectado na sala junto, que o plugin consegue identificar que conectou junto."
+
+- **Feito em 2026-12-23 (depois da 0.5.2)**: na tela Multijogador do Launcher, o cartão "Quem está na sala" ("Quem está
+  conectado" sem sala) lista cada pessoa ligada, a pé ou no caminhão, e a distância, a cada 2 s (`room_status`,
+  `sala_situacao`, `14-multijogador.js`). Conferido na prévia e na rede de verdade com o jogador de teste; falta no jogo.
+- **Feito em 2026-12-23 (depois da 0.5.2)**: no cartão de voz do jogo, por 5 s cada, "Multijogador procurando amigos",
+  "Fulano conectou" e "Fulano saiu" (`mp_notice.rs`, `voice_hud.rs`). Vai no último lugar de `Talkers`, que ninguém lia:
+  a ponte continua na v78. Só sai como "saiu" depois de 8 s sem ligação. Visto em imagem; falta no jogo.
+- **Falta**: a mesma lista no celular.
+- **Mudou em 2026-12-24 (0.5.5, dono: "um HUDzinho lá no topo da tela")**: o aviso saiu do cartão de voz para um cartão próprio, maior, no meio
+  do topo: "Procurando jogadores…" enquanto procura, até 30 s; "Jogador encontrado" em verde, com o nome, 6 s; ou "Não foi possível
+  encontrar nenhum jogador", 6 s. A busca continua depois disso, e quem chegar mais tarde aparece em verde. "Procurar de novo" na
+  tela Multijogador (só com ninguém achado) recomeça a busca e o aviso (`mp::search_again`, `mp_notice.rs`, `voice_hud.rs`).
+- O aviso e o personagem dos outros não dependem mais de o jogo dizer ao plugin que está num Convoy (`multiplayer_time_offset`):
+  quem decide é só o app.
+- [ ] No jogo: o aviso no topo nos três casos, sem tapar nada do jogo; o botão.
+
 ### Ideia do dono: tamanho do Convoy (2026-12-20)
 
 Servidores grandes, como o do RBR, só aparecem na lista do jogo quando `config.cfg` (pasta do jogo em Documentos)
@@ -377,3 +480,15 @@ por padrão (regra do projeto).
 - A busca só roda com o jogo aberto, numa sessão de Convoy e fora do TruckersMP. Antes, um jogo que fechasse mal
   deixava a sessão como aberta no `game.log.txt` e a busca seguia sem ele.
 - O jogador de teste não solta mais o bipe (dono, 2026-12-21): só repete o que ele fala.
+
+## Antes do primeiro teste com dois PCs (2026-12-22)
+
+Corrigido, com um teste na rede de verdade (`two_friends_meet_in_a_private_room_and_again_after_one_leaves`: dois
+jogadores numa sala privada, um sai e volta; ligados em 17 s, religados em 13 s, no mesmo PC):
+
+- Uma ligação que caía e voltava era apagada pelo fim da antiga: um ouvia e o outro não. Vale a mais nova.
+- Quem falhava ao entrar na sala não tentava de novo. Agora tenta depois de 15 s.
+- O jogador de teste sai quando um jogador de verdade se liga, e os outros Launchers da sala o ignoram.
+- Quem volta com a chave nova não aparece duas vezes. O rádio junta 160 ms antes de tocar (oscilação da internet).
+
+Roteiro: `TESTE_COM_AMIGO.md`. Entre duas casas ainda não foi testado.

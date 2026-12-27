@@ -251,6 +251,11 @@ impl Calibration {
     }
 }
 
+/// How far behind its guessed rear the coupled trailer really ends (metres), once measured.
+pub fn trailer_behind() -> Option<f32> {
+    STATE.lock().unwrap_or_else(|e| e.into_inner()).calibration.behind.map(|b| b as f32)
+}
+
 /// The last batch's readings: each sensor's nearest thing (metres; `None`: nothing in its range).
 #[derive(Clone, Copy, Debug, Default)]
 struct Readings {
@@ -561,6 +566,47 @@ unsafe fn cast_ground(state: &State, world: usize, original: Casing) {
     }
 }
 
+/// Where the fuel pump is (owner 2026-12-26: "the hose comes out of the pump"): the rays `character::refuel` asks for,
+/// out from the truck's sides at a pump, and how far each went to the first fixed thing. Cast as the ground's are.
+struct PumpRays {
+    ask: Option<Vec<Ray>>,
+    answer: Option<Vec<Option<f32>>>,
+}
+
+static PUMP: Mutex<PumpRays> = Mutex::new(PumpRays { ask: None, answer: None });
+
+/// Asks for these rays (from, to: world metres), all in one go.
+pub fn pump_ask(rays: &[([f64; 3], [f64; 3])]) {
+    let ask = rays.iter().map(|(from, to)| {
+        let d: [f64; 3] = std::array::from_fn(|i| to[i] - from[i]);
+        let length = d.iter().map(|v| v * v).sum::<f64>().sqrt().max(0.05);
+        Ray { from: *from, along: d.map(|v| v / length), length }
+    });
+    if let Ok(mut pump) = PUMP.lock() {
+        pump.ask = Some(ask.collect());
+    }
+}
+
+/// Their answer, taken: how far each went, none where nothing was met.
+pub fn pump_answer() -> Option<Vec<Option<f32>>> {
+    PUMP.lock().ok()?.answer.take()
+}
+
+/// The pump's rays, if asked, in `world` if it's a checked one.
+///
+/// # Safety
+/// As [`after_game_ray`].
+unsafe fn cast_pump(state: &State, world: usize, original: Casing) {
+    if !state.worlds.iter().any(|(w, ground)| *w == world && ground.is_some()) {
+        return;
+    }
+    let Ok(mut pump) = PUMP.try_lock() else { return };
+    let Some(rays) = pump.ask.take() else { return };
+    // SAFETY: as this function's contract says.
+    let hits = rays.into_iter().map(|ray| unsafe { cast(original, world, ray, FIXED_WORLD) }.map(|(d, _)| d));
+    pump.answer = Some(hits.collect());
+}
+
 /// The game's casing, hooked: the game's own ray, then the plugin's (if a frame asked), from inside it.
 unsafe extern "system" fn casing_detour(
     world: *mut u8,
@@ -622,6 +668,16 @@ unsafe fn after_game_ray(world: usize, original: Casing) {
         CASTING.with(|c| c.set(true));
         // SAFETY: as this function's contract says.
         unsafe { cast_ground(&state, world, original) };
+        CASTING.with(|c| c.set(false));
+    }
+    // SAFETY: reads guarded.
+    if state.guard == Guard::Confirmed
+        && PUMP.try_lock().is_ok_and(|p| p.ask.is_some())
+        && unsafe { scene_is_known(&state, world) }
+    {
+        CASTING.with(|c| c.set(true));
+        // SAFETY: as this function's contract says.
+        unsafe { cast_pump(&state, world, original) };
         CASTING.with(|c| c.set(false));
     }
     if state.request.is_none() {

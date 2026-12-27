@@ -127,6 +127,7 @@ export const words: CompanionWords = {
       stout: 'Bamse',
       builder: 'Ingeniøren',
       maxdevmod: 'MaxDevMod',
+      base: 'New (test)',
     },
     personNote: 'Gjelder neste gang du går ut.',
     restartNote: 'Spillet er åpent: start det på nytt for at byttet av figur skal tre i kraft.',

@@ -697,7 +697,11 @@ unsafe fn on_device_state(device: *mut c_void, size: u32, state: *mut u8) {
         // While walking (`character`), its keys are kept from the game.
         if matches!(kind, DeviceKind::Keyboard) && size == KEYBOARD_STATE_SIZE {
             for scancode in (0..KEYBOARD_STATE_SIZE)
-                .filter(|&code| crate::character::takes_scancode(code) || crate::speaker_place::takes_scancode(code))
+                .filter(|&code| {
+                    crate::character::takes_scancode(code)
+                        || crate::speaker_place::takes_scancode(code)
+                        || crate::radio_px::takes_scancode(code)
+                })
             {
                 *state.add(scancode as usize) = 0;
             }
@@ -828,6 +832,32 @@ unsafe fn on_device_state(device: *mut c_void, size: u32, state: *mut u8) {
                     if let Some(offset) = layout.buttons[1]
                         && offset < size
                     {
+                        *state.add(offset as usize) = 0;
+                    }
+                }
+            } else if crate::cab_mouse::taken() {
+                // The PX radio's buttons used with the mouse: all of it is the radio's, the look stays.
+                let buffered = BUFFERED_READ.lock().unwrap_or_else(|e| e.into_inner()).get(&(device as usize)).copied();
+                let moves = immediate_moves(buffered, Instant::now());
+                let mut by = [0i32; 3];
+                for (by, offset) in by.iter_mut().zip([layout.x, layout.y, layout.wheel]) {
+                    if let Some(offset) = offset
+                        && offset + 4 <= size
+                    {
+                        let at = state.add(offset as usize) as *mut i32;
+                        *by = at.read_unaligned();
+                        at.write_unaligned(0);
+                    }
+                }
+                if moves {
+                    crate::cab_mouse::moved(by[0], by[1]);
+                    crate::cab_mouse::wheel(by[2]);
+                }
+                for (index, offset) in layout.buttons.iter().take(2).enumerate() {
+                    if let Some(offset) = *offset
+                        && offset < size
+                    {
+                        crate::cab_mouse::button(index, *state.add(offset as usize) & 0x80 != 0);
                         *state.add(offset as usize) = 0;
                     }
                 }
@@ -1024,6 +1054,7 @@ unsafe fn on_device_data(
                     (!typing || typing::stays_the_games_scancode(offset))
                         && !crate::character::takes_scancode(offset)
                         && !crate::speaker_place::takes_scancode(offset)
+                        && !crate::radio_px::takes_scancode(offset)
                 })
             }
             DeviceKind::Joy(_) | DeviceKind::Other => return,
@@ -1132,6 +1163,22 @@ unsafe fn on_device_data(
                         }
                         _ => {}
                     }
+                }
+            } else if crate::cab_mouse::taken() {
+                for at in (0..kept).map(|index| index * size) {
+                    let word = |from: usize| u32::from_le_bytes(events[from..from + 4].try_into().unwrap());
+                    let value = word(at + 4);
+                    match layout.object(word(at)) {
+                        Some(MouseObject::X) if !peek => crate::cab_mouse::moved(value as i32, 0),
+                        Some(MouseObject::Y) if !peek => crate::cab_mouse::moved(0, value as i32),
+                        Some(MouseObject::Wheel) if !peek => crate::cab_mouse::wheel(value as i32),
+                        Some(MouseObject::Button(index @ (0 | 1))) if !peek => {
+                            crate::cab_mouse::button(index, value & 0x80 != 0);
+                        }
+                        Some(MouseObject::X | MouseObject::Y | MouseObject::Wheel | MouseObject::Button(0 | 1)) => {}
+                        _ => continue,
+                    }
+                    events[at + 4..at + 8].copy_from_slice(&0u32.to_le_bytes());
                 }
             } else if crate::air_hose::is_grabbed() {
                 let aim = crate::air_hose::takes_mouse_aim();

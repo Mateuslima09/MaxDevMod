@@ -276,6 +276,9 @@ fn fov_of(config: &str) -> Option<f64> {
 
 /// The cab camera's vertical field of view (radians), the game's (read again every few seconds).
 pub(crate) fn fov_y() -> f64 {
+    if let Some(drawn) = crate::float_screen::cab_fov_y() {
+        return drawn;
+    }
     static READ: std::sync::Mutex<Option<(std::time::Instant, f64)>> = std::sync::Mutex::new(None);
     let mut read = READ.lock().unwrap_or_else(|e| e.into_inner());
     let now = std::time::Instant::now();

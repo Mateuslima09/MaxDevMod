@@ -61,7 +61,24 @@ async function chamar(comando, args) {
   const escolhido = SIMULADOS[document.getElementById("previa-estado").value];
   switch (comando) {
     case "sala_situacao":
-      return { fase: "naSala", pessoas: ["Tr Pereira", "MarcosAP"] };
+      return { fase: "naSala", pessoas: [{ nome: "Tr Pereira", metros: 12, aPe: true }, { nome: "MarcosAP", metros: 2350, aPe: false }, { nome: "Novato", metros: null, aPe: false }], emOutroServidor: ["Zé do Truck"] };
+    case "ajustes_situacao": {
+      const quando = Math.floor(Date.now() / 1000) - 600;
+      return { pasta: "%USERPROFILE%\\Documents\\MaxDevMod Configurações", jogoAberto: !!escolhido.jogoAberto, arquivos: [
+        { nome: "MaxDevMod-Configuracoes-Automatico.json", quando, launcher: "0.5.6", automatico: true, novo: CAPTURA.has("oferta") },
+        { nome: "MaxDevMod-Configuracoes.json", quando: quando - 86400, launcher: "0.5.6", automatico: false, novo: false },
+      ] };
+    }
+    case "ajustes_salvar":
+      return "MaxDevMod-Configuracoes-2.json";
+    case "ajustes_trazer":
+      return "MaxDevMod-Configuracoes.json";
+    case "ajustes_recuperar":
+    case "ajustes_ignorar":
+    case "ajustes_abrir_pasta":
+      return null;
+    case "sala_procurar":
+      return null;
     case "convoy_tamanho":
       return 128;
     case "definir_convoy_tamanho":
@@ -264,7 +281,7 @@ let previaMotor = {
 };
 let previaCfgMotor = {
   screen: { truckStrip: "off", split: "off", resolution: "gameDefault", keepScreenOn: false }, graphics: { gpu: null },
-  character: { enabled: true, sensitivity: 20, key: 119, cameraKey: 86, person: 6, hints: true, hintsKey: 0, papers: true, coupling: true, refuel: true, payAttendant: true,
+  character: { enabled: true, sensitivity: 20, key: 119, cameraKey: 86, gestureKey: 71, person: 6, hints: true, hintsKey: 0, papers: true, coupling: true, refuel: true, payAttendant: true,
     seats: true, seatBubble: true, seatKey: 69, bed: true, bedBack: 55, passengerDoor: true, seatsWhileMoving: false },
   launchWithGame: true, look: { wallpaper: null, iconSet: null },
   cabSpeakers: { layouts: { "volvo.fh16_2012": [{ kind: "mid", at: [-1, 0.5, -0.6], level: 0 }, { kind: "bass", at: [0, 1.8, 0.4], level: 0 }] } },
@@ -290,11 +307,11 @@ let previaConfig = {
     character: { key: 53, withInteractionKey: true }, hints: { key: 54, withInteractionKey: true },
     roughRoad: { key: 55, withInteractionKey: true }, backpack: { key: 73, withInteractionKey: false },
   },
-  character: { enabled: true, key: 119, cameraKey: 86, hints: true, seats: true, seatKey: 69, seatBubble: true, bed: true, passengerDoor: true, seatsWhileMoving: false },
-  voice: { pushToTalk: false, key: 20 },
+  character: { enabled: true, key: 119, cameraKey: 86, gestureKey: 71, hints: true, seats: true, seatKey: 69, seatBubble: true, bed: true, passengerDoor: true, seatsWhileMoving: false },
+  voice: { pushToTalk: false, key: 20, pad: null },
   multiplayer: { enabled: false, voiceVolume: 100, voiceCard: true, nameTags: true, nearest: 10, room: "", roomPassword: "" },
   cursorSize: "small", brakeFade: true, brakeSmoke: true, brakeHud: true, policeInspection: true, rainDropsDryS: 0, gearHud: { enabled: true }, suspensionAuto: true,
-  hintsItems: { getOut: true, screen: true, phone: true, character: true, backpack: true, hideBar: true, camera: true },
+  hintsItems: { getOut: true, screen: true, phone: true, character: true, backpack: true, hideBar: true, camera: true, place: "bottom", size: 0 },
 };
 
 // Na prévia, a instalação anda sozinha pelas 8 etapas, com os mesmos eventos do Launcher real.

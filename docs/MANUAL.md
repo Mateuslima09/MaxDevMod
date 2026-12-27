@@ -1,417 +1,382 @@
 # Manual do MaxDevMod
 
-O MaxDevMod (antigo WestPlay) coloca uma central multimídia no estilo CarPlay na tela do caminhão, no **American Truck
-Simulator** e no **Euro Truck Simulator 2**. Ele também traz um celular dentro do jogo, a câmera de ré e o Modo
-Personagem, para descer do caminhão e andar a pé.
+O MaxDevMod coloca música, vídeo, GPS e um celular na cabine do **Euro Truck Simulator 2** e do **American Truck Simulator**. Ele também deixa você descer do caminhão e andar a pé. Quem instala, atualiza e liga tudo é o **MaxDevMod Launcher**.
 
-Este manual vale para a versão **2.4.2 beta**. O que tem a marca **(beta)** é novo e ainda está em teste: pode ter
-falhas. Se algo não funcionar, veja a parte [7. Problemas comuns](#7-problemas-comuns).
+Este manual vale para a versão **0.5.7**. O que tem a marca **(em teste)** é novo e pode falhar.
 
-**Sumário**
+## 1. Começar
 
-1. [Começando](#1-começando)
-2. [A tela do caminhão](#2-a-tela-do-caminhão)
-3. [O celular do jogo](#3-o-celular-do-jogo)
-4. [Modo Personagem (beta)](#4-modo-personagem-beta)
-5. [Volante pelo celular (beta)](#5-volante-pelo-celular-beta)
-6. [Teclas e atalhos](#6-teclas-e-atalhos)
-7. [Problemas comuns](#7-problemas-comuns)
+### Do que você precisa
 
----
-
-## 1. Começando
+- Windows 10 ou 11, de 64 bits.
+- Euro Truck Simulator 2 ou American Truck Simulator, pela Steam. A tela **Configurações** do Launcher mostra a versão do jogo já testada.
 
 ### Instalar
 
 1. Feche o jogo.
-2. Baixe o instalador na página de [versões](https://github.com/Mateuslima09/MaxDevMod/releases) e rode.
-3. O app do MaxDevMod abre e guia você: acha o jogo, instala o plugin e o mod de telas e monta o seu mapa. A montagem
-   do mapa só acontece com o jogo fechado.
-4. Pronto. Abra o jogo e entre num caminhão.
+2. Baixe o Launcher em [maxdevmod.com.br](https://maxdevmod.com.br/#baixar) e abra o arquivo.
+3. No Launcher, vá em **Instalação → No jogo** e instale no jogo que você tem. O Windows pede permissão uma vez, para a pasta do jogo.
+4. Volte para **Visão geral** e clique em **Jogar ETS2** ou **Jogar ATS**.
+5. Entre no caminhão e ligue a parte elétrica. A tela da cabine acende.
 
-**Requisitos:** Windows 10 ou 11 (64 bits) e o ATS e/ou o ETS2 na versão 1.61 (outras podem funcionar; o app avisa
-quando uma não foi testada).
+> O Windows avisou que o arquivo é desconhecido? É normal com programas novos. Se você baixou do site oficial, clique em **Mais informações → Executar assim mesmo**.
 
-### O aviso do Windows
+### Primeiros minutos no jogo
 
-O instalador não é assinado. Se aparecer a tela azul "O Windows protegeu o computador", clique em **Mais
-informações** e depois em **Executar assim mesmo**.
+1. **Segure Alt** (o da esquerda) e mexa o mouse: um cursor aparece na tela do caminhão. Clique para usar e solte o Alt para voltar a olhar a cabine.
+2. Aperte **Alt+4** para pegar o celular do jogo. Aperte de novo para guardar.
+3. Pare, puxe o freio de mão e aperte **F8** para descer do caminhão.
+4. Aperte **Alt+6** para ver a lista de teclas, sempre que precisar.
 
-### Abra o app antes do jogo
+### Atualizar
 
-O app do MaxDevMod no PC é quem faz tudo funcionar. **Abra o app primeiro e depois o jogo**, e deixe o app aberto
-enquanto joga. Sem ele, a tela, o celular e o Modo Personagem (F8) não funcionam.
+O Launcher procura versão nova ao abrir e a cada 6 horas. Em **Configurações** você escolhe se ele instala sozinho, com o jogo fechado, ou se só avisa. Cada versão vem assinada, e o Launcher guarda a anterior para voltar se algo der errado.
 
-### Os dois jogos (ETS2 e ATS)
+## 2. As telas do Launcher
 
-- O app configura primeiro o jogo que encontrar.
-- Para usar também no outro: no app, vá em **Configuração → Outros jogos** e clique em **Instalar**.
-- Configurado nos dois, o MaxDevMod troca sozinho para o jogo que você abrir.
-
-### As páginas do app no PC
-
-| Página | Para que serve |
+| Tela | Para que serve |
 |---|---|
-| **Tela do caminhão** | Liga e desliga o MaxDevMod, mostra se o jogo está conectado e tem os QR Codes do celular e do volante. |
-| **Controles** | A tecla de usar a tela, a velocidade do ponteiro e todos os atalhos. |
-| **Personagem** | O Modo Personagem, quem anda, a sensibilidade do mouse e as partes que ligam e desligam. |
-| **Personalizar** | Seus papéis de parede e ícones. |
-| **Contas** | Entrar no YouTube, Spotify, Apple Music e TikTok. |
-| **Mapa** | O seu mapa, feito a partir do seu jogo. |
-| **Configuração** | Onde está instalado, **Reinstalar**, **Desinstalar** e **Outros jogos**. |
-| **Sobre** | Sua versão e um relatório para copiar se algo der errado. |
+| **Visão geral** | Abrir o jogo e ver se está tudo certo. |
+| **Tela do caminhão** | Ligar e desligar a tela, dividir com o mapa do jogo, escolher a resolução e deixar sempre ligada. |
+| **Celular e volante** | Os códigos para usar o seu celular de verdade como painel, como celular do jogo ou como volante. |
+| **Mapas** | Escolher de onde vem o mapa do GPS e montar o mapa. |
+| **Personagem** | Ligar o Modo Personagem, escolher quem desce do caminhão e mudar os assentos da cabine. |
+| **Som da cabine** | Escolher onde ficam as caixas de som, para a música soar em 3D. |
+| **Instalação** | Instalar o MaxDevMod no jogo. |
+| **Atualizações** | Ver e instalar a versão nova. |
+| **Contas** | Entrar nas suas contas de música e vídeo, com teclado de verdade. |
+| **Multimídia** | O visual da tela, como o papel de parede. |
+| **Controles** | Teclas, botões do volante, HUDs e recursos do jogo. |
+| **Multijogador** | Ver e ouvir os amigos no Convoy. |
+| **Reparar** | Conferir se o que está instalado no jogo está certo. |
+| **Histórico** | O que o Launcher já fez. |
+| **Configurações** | Atualizações, animação de entrada e o relatório para o suporte. |
+| **Minhas configurações** | Salvar e recuperar os seus ajustes. |
+| **Administrador** | Ferramentas de teste. Você não precisa mexer nela. |
+| **Desinstalar** | Tirar o MaxDevMod do PC. |
 
----
+### Minhas configurações
 
-## 2. A tela do caminhão
+O Launcher guarda sozinho uma cópia dos seus ajustes sempre que algo muda: HUDs, teclas, Rádio PX, tela flutuante, luz da cabine, celular e mais.
+
+- **Para salvar:** clique em **Salvar minhas configurações**. A pasta abre com o arquivo.
+- **Para recuperar:** feche o jogo, coloque o arquivo na pasta **Documentos › MaxDevMod Configurações** e clique em **Recuperar**. O Launcher reinicia sozinho.
+
+O **Desinstalar** não apaga essa pasta. Se for formatar o PC, leve o arquivo num pen drive ou na nuvem. Contas, sala privada, papéis de parede seus e mapas ficam de fora.
+
+### Mapas
+
+- **Automático** (recomendado): usa o Mapa Vivo quando já existe um; até lá, usa o mapa do jogo.
+- **Mapa do jogo**: lido dos arquivos do jogo e dos seus mods.
+- **Mapa Vivo**: lido enquanto você joga. É o que serve para os mapas protegidos.
+
+## 3. A tela da cabine
 
 ### Onde ela aparece
 
-- **Na tela do próprio caminhão**, nos caminhões que têm tela no painel (Scania S e R, DAF 2021, Volvo FH, Cascadia,
-  T680, VNL e outros) e nos caminhões de mod com tela de GPS. Não precisa fazer nada.
-- **No tablet do MaxDevMod**, nos outros caminhões: coloque o tablet na oficina, em Acessórios.
-- **Na tela flutuante** (beta), em qualquer caminhão: veja abaixo.
+- **Na tela do próprio caminhão**, nos caminhões que já têm uma.
+- **No tablet do MaxDevMod**, que você compra na oficina, em Acessórios.
+- **Na tela flutuante**, em qualquer caminhão.
 
-### Os apps da tela
+### Usar a tela
 
-Mapas (com a rota e a busca de destino, que manda a rota para o GPS do jogo), Painel, Música (Apple Music, Spotify e
-YouTube Music), YouTube e Ajustes. Para entrar nas suas contas de música, use **Contas** no app do PC.
+Segure **Alt** e use o mouse. Prefere apertar uma vez só? Em **Controles → Tela do caminhão**, escolha **Apertar liga/desliga**. Ali também ficam a tecla, a velocidade do mouse e o tamanho do cursor.
 
-### Usar com o mouse
+Na tela você tem mapas com rota, painel do caminhão, música e vídeo. Entre nas suas contas em **Contas**, no Launcher.
 
-1. **Segure Alt esquerdo** (a tecla de interação).
-2. Mexa o mouse: uma **bolinha** aparece na tela do caminhão e segue o mouse.
-3. Clique para tocar nos botões.
-4. Solte o Alt para voltar a olhar em volta da cabine.
+### Tela flutuante
 
-Dicas:
+1. No celular do jogo, abra o app **Tela** e ligue a **Tela flutuante**.
+2. Use **Mover**, **Girar** e **Tamanho** para deixar no lugar.
+3. Cada caminhão guarda o seu lugar. **Voltar ao lugar padrão** desfaz tudo.
 
-- Prefere não segurar? Em **Controles**, ligue **Pressionar uma vez em vez de segurar**: aperte Alt para usar a tela e
-  aperte de novo para sair.
-- A tecla pode ser trocada em **Controles → Segure para usar a tela**.
-- O tamanho da bolinha muda no celular do jogo: **Ajustes → Bolinha do mouse** (Pequena, Normal, Grande, Muito
-  grande).
-- A tela ficou torta ou cortada num caminhão de mod? Use **Ajustar Tela** nos Ajustes da tela, ou pelo celular em
-  **Ajustes → Tela do veículo** (bordas, proporção, tamanho e formato).
+### Câmera de ré
 
-### A tela flutuante (beta)
+Engate a **ré** e a tela vira câmera, com linhas guia e um bipe que acelera quando você chega perto de algo. Vermelho é 1 metro, amarelo é 2 e verde é 3. A imagem é um desenho feito a partir do mapa, não uma filmagem do jogo.
 
-Uma tela do MaxDevMod "flutuando" na cabine de qualquer caminhão, sem acessório.
+- Ligar ou desligar cada parte: **Ajustes → Câmera de Ré**, na tela do caminhão.
+- Mudar a posição da câmera: app **Câmera de Ré**, no celular.
 
-1. No celular do jogo, abra o app **Tela**.
-2. Ligue a **Tela flutuante**.
-3. Use **Mover**, **Girar** e **Tamanho** para colocar ela no lugar. Cada caminhão guarda o seu lugar.
-   **Voltar ao lugar padrão** desfaz tudo.
+### Aviso de radar
 
-Dicas: para diminuir, use **Tamanho**, não "Frente" (empurrada para frente, ela fica atrás do painel). Com o caminhão
-desligado, a tela fica preta, como a do caminhão, e acende de novo quando você liga a parte elétrica. Ela ainda não
-some atrás de objetos da cabine.
+Avisa com bipe e voz quando há um radar à frente, e de novo se você passar do limite. Ligue, desligue ou mude em **Ajustes → Radar**, na tela do caminhão.
 
-### A câmera de ré e os sensores (beta)
+### Som 3D na cabine
 
-- Engate a **ré**: a tela vira câmera de ré, na traseira da carreta (se tiver uma engatada) ou do caminhão.
-- **Linhas guia** no chão: vermelha (1 m), amarela (2 m) e verde (3 m). Elas curvam com o volante.
-- **Sensores de estacionamento**: o bipe fica mais rápido e mais alto conforme você chega perto de algo, e vira um tom
-  contínuo quando é para parar. A distância aparece ao lado da imagem.
-- A imagem é desenhada a partir do mapa do seu jogo; não é a imagem do próprio jogo.
-- Ela some pouco depois de você tirar a ré, ou na hora se andar para frente.
-- Para ligar ou desligar cada parte (câmera, bipe, linhas): **Ajustes → Câmera de Ré**, na tela do caminhão.
-- Para mudar a posição da câmera: app **Câmera de Ré** no celular do jogo (distância, altura, inclinação, giro e campo
-  de visão). Melhor ajustar de ré, olhando a tela da cabine.
+A música sai das caixas do caminhão, então muda conforme você vira a cabeça. Para mudar as caixas de lugar, use **Som da cabine**, no Launcher.
 
----
+## 4. O celular do jogo
 
-## 3. O celular do jogo
-
-### Abrir e usar
-
-- **Alt+4** tira e guarda o celular.
-- **Segure Alt** e use o mouse para mexer nele, como na tela do caminhão.
-- Ele se guarda sozinho quando você abre o menu do jogo.
-- Os apps têm duas páginas: use as setas nos cantos para trocar.
-
-### No seu celular de verdade
-
-O mesmo celular também abre no seu celular de verdade:
-
-1. Deixe o celular na **mesma rede Wi-Fi** do PC.
-2. No app do PC, abra **Tela do caminhão**.
-3. Escaneie um dos QR Codes com a câmera do celular: um abre o celular do jogo, o outro abre a tela do caminhão
-   inteira (com o celular deitado).
-
-### Os apps
+**Alt+4** pega e guarda. **Segure Alt** para usar o mouse nele. Segure um ícone até tremer para mudar de lugar.
 
 | App | O que faz |
 |---|---|
-| **Mapas** | O mapa com a rota. |
-| **Música**, **YT Music**, **Spotify** | O que está tocando, com volume e controles. |
-| **Comandos** | Vidros, giroflex, pisca-alerta, eixo, luz da cabine, buzinas, freio de mão, carreta, ignição e motor. Os vidros sobem e descem enquanto você segura o botão. |
-| **Frete** | A carga, o peso, de onde para onde, quanto falta e o prazo. |
-| **Caminhão** | Velocidade, diesel, autonomia, piloto automático, motor, freio de mão e faróis. |
-| **Suspensão** (beta) | A suspensão a ar do caminhão e da carreta (veja abaixo). |
-| **Câmera de Ré** (beta) | Ajusta a posição da câmera de ré. |
-| **Tela** (beta) | A tela flutuante. |
-| **Nupay** | O saldo da sua conta no jogo: fretes, multas, pedágios, balsas e combustível. Em dólar, real ou euro. |
-| **Serviços** | Abre a janela de serviços do jogo (guincho, oficina) e estaciona rápido. |
-| **Personagem** | Escolhe quem desce do caminhão, pela foto. Abre direto com **Alt+5**. |
-| **TikTok** | O site do TikTok: feed, curtir, seguir, comentar. |
-| **Ajustes** | As opções do celular (veja abaixo). |
+| **Mapas** | O mapa com a sua rota. |
+| **Música, YT Music, Spotify, YouTube, TikTok** | Música e vídeo. |
+| **Cargas** | Procurar e pegar um frete. Em **Ver detalhes** aparece o mapa com o caminho da carga: arraste para mover e use a roda do mouse, a pinça ou os botões **+** e **−** para aproximar. |
+| **Frete** | A carga atual, o peso, quanto falta e o prazo. |
+| **Empresa** | Os seus caminhões, carretas e garagens. |
+| **Nupay** | O dinheiro da sua conta no jogo, com o que entrou e saiu. |
+| **Caminhão** | Velocidade, diesel, sujeira e gotas de chuva. |
+| **Comandos** | Vidros, buzinas, luzes, eixo, freio de mão, ignição e motor. |
+| **Suspensão** | Subir e baixar o caminhão e a carreta, ou deixar no automático. |
+| **Freios** e **Câmbio** | Os HUDs de temperatura dos freios e de marcha. |
+| **Faróis** | Faróis e luz de teto da cabine. |
+| **Tela** | A tela flutuante. |
+| **Mangueira** | A mangueira de ar da cabine. |
+| **Rádio PX** | O rádio da cabine. |
+| **Câmera de Ré** | A posição da câmera de ré. |
+| **Serviços** | Guincho, oficina e estacionamento rápido. |
+| **Personagem** | Escolher quem desce do caminhão. |
+| **Câmera** e **Fotos** | Tirar e ver fotos do jogo. |
+| **CNH Digital** | A sua carteira de motorista no jogo. |
+| **Central** | O rastreador do caminhão: avisa e bloqueia se você passar do limite ou parar fora de hora, conforme as suas regras. |
+| **Telefone** | Ligar para a central, por exemplo. |
+| **Ajustes** | Aparência, unidades, volume, notificações e mais. |
 
-### Suspensão (beta)
+### Mochila
 
-O desenho do caminhão mostra a altura de cada mola ao vivo.
+Aperte **I** para abrir a mochila. Dentro do caminhão, ela abre também o porta-luvas.
 
-- Escolha o que mexer: **Caminhão**, **Dianteira**, **Traseira** ou **Carreta**.
-- **Subir** e **Baixar** mexem enquanto você segura. **Máxima**, **Nivelar** e **Mínima** vão direto.
-- Só funciona com o **motor ligado**. Desligado, o app avisa (ligue em Comandos → Ignição).
-- Cada caminhão sobe e desce até onde a suspensão a ar dele vai.
+## 5. O seu celular de verdade
 
-**Suspensão automática** (ligue no próprio app):
+### Como painel ou celular do jogo
 
-- Um tempo acima de 80 km/h, ela baixa um pouco; abaixo de 60 km/h, volta ao normal.
-- Em estrada ruim, ela sobe e fica em cima até a estrada ficar lisa um bom tempo.
-- Freando forte por um tempo, ela sobe um pouquinho e volta quando você solta o freio.
-- Engatando uma carreta pesada parado, ela sobe a traseira de volta para onde estava.
-- Mexer você mesmo pausa a automática por 1 minuto.
-- Funciona melhor com **Voltar ao normal sozinha** desligado.
+1. Deixe o celular na **mesma rede Wi-Fi** do PC.
+2. No Launcher, abra **Celular e volante**.
+3. Aponte a câmera do celular para o código que você quer.
 
-Outras opções do app (valem na próxima vez que o jogo abrir):
+### Como volante
 
-- **Frente mais baixa que o jogo**: Normal, Baixa ou Máxima.
-- **Amortecedor**: Macio, Firme ou Muito firme.
-- **Voltar ao normal sozinha**: ligado, o jogo volta a suspensão para a altura normal quando você anda.
+1. Escaneie o código do **volante**.
+2. O navegador avisa sobre o certificado. Toque em **Avançado → Continuar**: ele foi criado pelo seu próprio PC.
+3. Toque em **Tocar para começar** e segure o celular deitado, como um volante. No iPhone, permita o sensor de movimento.
+4. Use **Centralizar** para zerar a direção. O freio fica à esquerda e o acelerador à direita.
 
-### Ajustes do celular
+Virou ao contrário? Toque em **Ajustes → Inverter direção**. Se o Wi-Fi cair ou o celular bloquear, o volante solta na hora.
 
-- **Aparência** (Auto, Claro, Escuro), **Unidades** (Km ou Milhas), **Moeda do Nupay**, **Papel de parede**,
-  **Volume**.
-- **Tela do veículo**: o Ajustar Tela pelo celular.
-- **Bolinha do mouse**: o tamanho dela.
-- **Espelhos virtuais**: Nenhum, Esquerdo, Direito ou Os dois.
-- **Tela ligada (caminhão desligado)**: deixa a central ligada com o caminhão desligado.
-- **Nota fiscal e engate manual**, **Abastecimento manual** e **Pagar no frentista**: as partes do Modo Personagem.
-- **Notificações do jogo** e **Notificações da LIVE do TikTok**.
+> No iPhone ficou em "Conectando…"? Abra no Safari o endereço da página trocando o final por **/volante.cer**, instale o perfil e confie nele em **Ajustes → Geral → Sobre → Ajustes de Confiança de Certificados**.
 
-### Notificações (beta)
+## 6. Descer do caminhão: Modo Personagem
 
-- **Do jogo**: pagamentos recebidos e feitos, multas, combustível (reserva, pagar o frentista), dano no caminhão,
-  descanso e fretes. Cada grupo liga e desliga em **Ajustes → Notificações do jogo**. Use **Testar notificações do
-  jogo** para ver como ficam.
-- **Da LIVE do TikTok**: entre no TikTok em **Contas → TikTok**, no app do PC. Enquanto você faz live, quem segue,
-  manda presente, compartilha ou se inscreve aparece no celular, com som.
-- Com o celular guardado, só o topo dele sobe no canto da tela para mostrar o aviso.
+Ligue em **Personagem**, no Launcher. Na primeira vez, feche e abra o jogo. Ele não funciona no TruckersMP.
 
----
-
-## 4. Modo Personagem (beta)
-
-Desça do caminhão e ande a pé, em primeira ou terceira pessoa. Completo no ETS2; no ATS ainda falta uma parte.
-**Só no single player** (não funciona no TruckersMP), e o app do PC precisa estar aberto.
-
-Para ligar ou desligar: app do PC → **Personagem → Modo Personagem**. Ligar ativa o modo desenvolvedor do jogo: vale
-a partir da próxima vez que o jogo abrir.
+Com o personagem **Novo (teste)** escolhido, a mesma tela mostra **Personalizar**: cor da pele, cabelo, chapéu e boné, barba, óculos, camisa e moletom, calça e calção, calçado, relógio, corrente e tatuagens. Algumas peças têm cores, logo abaixo delas. A cor do cabelo e a da barba mudam juntas. A botina aparece só com calça ou calção, e o capuz do moletom esconde o chapéu. A troca aparece na hora em quem está a pé.
 
 ### Descer e subir
 
-1. Pare o caminhão e puxe o **freio de mão**.
-2. Aperte **F8** para descer.
-3. Para subir: vá até a porta do motorista e aperte **F8**. De qualquer lugar: **segure F8 por 2 segundos**.
-
-A tecla F8 pode ser trocada em **Personagem → Tecla de descer e entrar**, no app do PC.
+- **Descer:** pare, puxe o freio de mão e aperte **F8**.
+- **Subir:** vá até a porta e aperte **F8**.
+- **Voltar de qualquer lugar:** segure **F8** por 2 segundos.
 
 ### Andar
 
-| Tecla | Ação |
+| Tecla | O que faz |
 |---|---|
 | **W A S D** | Andar |
 | **Shift** | Correr |
 | **Espaço** | Pular |
 | **Ctrl** | Agachar |
-| **V** | Trocar entre 1ª e 3ª pessoa (a câmera lembra a sua escolha) |
-| **-** e **=** | Mouse mais lento / mais rápido |
-| **E** | Interagir (conferente, quinta roda, pés da carreta, tanque, frentista) |
+| **V** | Trocar entre primeira e terceira pessoa |
+| **F** | Ligar e desligar a lanterna. Com ela ligada, o botão direito do mouse muda o foco. |
+| **G** | Roleta de gestos |
+| **E** | Interagir com o que estiver perto |
+| **-** e **=** | Mouse mais lento ou mais rápido |
 
-- Uma **barra de teclas** embaixo da tela mostra o que dá para fazer naquele momento. **Alt+6** esconde e mostra.
-- O celular vai na mão quando você está a pé.
-- Se um carro atropelar você, a tela escurece e você volta para o lado do caminhão.
-- Quem anda: escolha pela foto em **Personagem** (no app do PC ou no celular do jogo, Alt+5). Vale na próxima vez que
-  você descer.
-- A lanterna ainda não está disponível nesta versão.
+### Roleta de gestos
 
-### Nota fiscal com o conferente (beta)
+Segure **G**, aponte com o mouse e solte. São 8 gestos: acenar, joinha, vem cá, bater palma, continência, rendido, mãos na cabeça e encostar na parede. Todos funcionam andando, menos o de encostar.
 
-Só em frete com o **seu caminhão** (o frete rápido continua como sempre).
+### Nota fiscal
 
-1. Na coleta, um **conferente** espera perto da carreta.
-2. Desça (F8), chegue nele e aperte **E**.
-3. A nota fiscal aparece grande na tela. Assine com o mouse (segure o botão e desenhe). **Limpar** apaga.
-4. Clique em **Assinar**. O conferente carimba. Clique em **Coletar**.
-5. Só agora o engate é liberado.
-6. Na entrega, pare: o destinatário aparece ao lado da carreta. Aperte **E** nele, ele assina e carimba o canhoto, e
-   você coleta. Só então dá para finalizar a entrega.
+Vale nos fretes com o seu próprio caminhão.
 
-### Engate à mão (beta)
+1. Na coleta, desça e vá até o **conferente**, perto da carreta. Aperte **E**.
+2. Assine com o mouse, clique em **Assinar** e depois em **Coletar**. Só então dá para engatar.
+3. Na entrega, faça o mesmo com o destinatário para finalizar.
 
-A tecla de engatar (T) não engata mais de dentro da cabine. Os passos são como na vida real:
+No carregamento dinâmico, aquele com a porcentagem na tela, dá para assinar enquanto a carreta carrega ou depois, antes de sair. Na entrega, assine antes de a descarga terminar.
 
-**Para engatar:**
+### Engatar a carreta
 
-1. Encoste a quinta roda sob o pino da carreta e desça.
-2. Vá até a quinta roda e aperte **E**.
-3. **Trava**: segure o puxador vermelho com o mouse e arraste **para dentro** até o fim. Ele fica verde com um "clack".
-4. Vá até os **pés da carreta** (na lateral dela) e aperte **E**.
-5. **Manivela**: segure a manopla vermelha e gire em círculos com o mouse, **4 voltas no sentido anti-horário**, para
-   subir os pés. A carreta engata.
+1. Encoste o caminhão na carreta e desça.
+2. Na **quinta roda**, aperte **E** e arraste o puxador vermelho para dentro, até o fim.
+3. Nos **pés da carreta**, aperte **E** e gire a manivela **10 voltas no sentido anti-horário**. O personagem gira junto com você.
 
-**Para desengatar:**
+Para **desengatar**, faça ao contrário: gire a manivela **10 voltas no sentido horário** para baixar os pés e depois puxe a trava da quinta roda para fora.
 
-1. Desça, vá até os pés da carreta e aperte **E**.
-2. Gire a manivela **4 voltas no sentido horário** para baixar os pés.
-3. Vá até a quinta roda, aperte **E** e arraste o puxador **para fora** até o fim.
-4. Saia com o caminhão.
+### Abastecer
 
-Dicas: soltando o puxador antes do fim, ele volta. O **×** fecha sem fazer nada. Se você sair andando com a trava
-fechada mas sem subir os pés, a trava abre de novo.
+1. Pare na bomba, desligue o motor e desça.
+2. Vá até a bomba, onde aparece um balãozinho, e aperte **Enter** para pegar a mangueira.
+3. Leve a mangueira até o tanque e aperte **E** para ligar a mira.
+4. Mire no tanque. Quando a mira ficar verde, clique com o **botão direito do mouse** para encaixar o bico.
+5. **Segure o botão esquerdo do mouse** para abastecer. Aperte **E** para tirar o bico.
+6. Volte até a bomba e aperte **Enter** para devolver a mangueira.
+7. O **frentista** aparece na frente do caminhão. Vá até ele, aperte **E** e pague pelo Nupay.
 
-Liga e desliga em: celular do jogo → **Ajustes → Nota fiscal e engate manual** (ou na página Personagem do app).
+A mangueira estica até uns 10 metros. Se você for mais longe, ela volta sozinha para a bomba.
 
-### Abastecimento à mão e pagamento (beta)
+> Apareceu "A bomba não abasteceu"? Ande um pouco com o caminhão e pare de novo na bomba. Pode acontecer quando você carrega o jogo já parado ali.
 
-Na bomba, o Enter dentro da cabine não abastece mais.
+### Lavar o caminhão
 
-1. Pare na bomba e desça.
-2. Vá até o tanque, ao lado do caminhão, atrás da cabine.
-3. **Segure E (ou Enter)** para abastecer. **Solte** para parar. Se encher, para sozinho com "Tanque cheio".
-4. Depois aparece o aviso para pagar. O **frentista** espera na frente do caminhão.
-5. Chegue nele e aperte **E**: o Nupay abre com litros, preço e total. Clique em **Pagar**.
-6. O pagamento entra no histórico do Nupay como **Posto de combustível**.
+No posto, na garagem ou na oficina, a pé, aperte **L** para pegar a lavadora. O botão esquerdo solta o jato e o direito troca entre água e sabão. Aperte **L** de novo para guardar.
 
-Se você sair sem pagar, o jogo avisa "Você saiu sem pagar o abastecimento!" (o jogo já descontou o diesel ao encher).
+### Trocar de assento
 
-Liga e desliga em: celular do jogo → **Ajustes → Abastecimento manual** e **Pagar no frentista**. Com o pagamento
-desligado, já fica pago.
+Dentro da cabine, olhe para outro banco ou para a cama e aperte **E**. Em **Personagem**, no Launcher, você pode permitir isso com o caminhão andando.
 
----
+> Prefere o jeito original do jogo? Em **Personagem → O que fazer a pé**, desligue a nota fiscal, o engate, o abastecimento ou o frentista, um por um.
 
-## 5. Volante pelo celular (beta)
+## 7. Na cabine
 
-Use o seu celular de verdade como volante: você gira o celular e o caminhão vira.
+### Rádio PX
 
-### Conectar
+1. No celular, abra o **Rádio PX** e ligue. O rádio só acende com a chave do caminhão ligada.
+2. **Segure Insert** para falar. O microfone vem até a boca e o bipe toca quando você solta.
+3. Aperte **Home** para mexer no rádio com o mouse: clique nos botões e gire com a rodinha.
 
-1. Celular e PC na **mesma rede Wi-Fi**.
-2. No app do PC, abra **Tela do caminhão** e escaneie o QR Code **Volante**.
-3. Na primeira vez, o navegador avisa sobre o certificado. Toque em **Avançado → Continuar**: é um certificado que o
-   seu próprio PC criou.
-4. Toque em **Tocar para começar**. No iPhone, aceite a permissão de movimento.
-5. Segure o celular **deitado**, como um volante, com a tela virada para você.
-6. O ponto fica verde com **Conectado**.
+São 40 canais e 12 bipes. Só ouve quem está no **mesmo canal**, um de cada vez. No app você muda o lugar, o chiado, o volume e as teclas.
 
-**iPhone ficou em "Conectando…" para sempre?** Abra no Safari o endereço que aparece na página, trocando o final por
-`/volante.cer` (fica `https://<ip do PC>:47801/volante.cer`). Instale o perfil em **Ajustes → Geral → VPN e
-Gerenciamento de Dispositivos** e ative a confiança em **Ajustes → Geral → Sobre → Ajustes de Confiança de
-Certificados** ("MaxDevMod Volante (este PC)"). Depois recarregue a página.
+**Falar pelo rádio do jogo** é uma opção para o comboio: o personagem usa o microfone, mas a voz sai pelo rádio do próprio jogo.
 
-### Calibrar
+### Mangueira de ar
 
-- **Centralizar**: zera a direção na posição em que o celular está agora.
-- Virou ao contrário? **Ajustes → Inverter direção**.
+Ligue no app **Mangueira**. Aperte **E** para pegar ou guardar, o **botão esquerdo** para soprar e o **direito** para mirar só o bico. Com **F9** você muda ela de lugar usando o mouse, e **F10** mostra ou esconde.
 
-### Pedais e botões
+### Luz de teto
 
-- **Acelerador** à direita e **Freio** à esquerda. Tocar mais **alto** no pedal dá mais força. Dá para usar os dois
-  ao mesmo tempo.
-- Embaixo do volante: **Ligar/Desligar** (segure Ligar para dar a partida), a marcha e **R**, **N**, **D** (câmbio
-  automático do jogo), setas, pisca-alerta, freio de mão, **Farol**, **Alto**, **Ignição**, **Câmera ⟲** e **Câm.
-  segue**.
-- Botão **⛶** no topo: tela cheia.
+Fica no app **Faróis → Luz de teto**. Dá para mudar a força, a cor e o lugar. Cada caminhão guarda a sua.
 
-### Ajustes
+### Freios, sujeira e chuva
 
-Toque em **Ajustes** na página do volante:
+- **Fadiga de freio:** os freios esquentam, soltam fumaça e perdem força. Use o freio motor nas descidas.
+- **Sujeira:** o caminhão suja conforme a estrada e a chuva. Escolha o quanto no app **Caminhão**.
+- **Gotas de chuva:** ficam na lataria e secam aos poucos.
+- **Fiscalização da PRF:** na balança, o policial pode conferir a CNH, os documentos e o peso.
 
-- **Direção**: sensibilidade, giro do celular até o fim, suavização, zona morta, curva, inverter direção e **Direção
-  no jogo** (deixe em **Teclado/controle**, o padrão).
-- **Pedais**: modo dos pedais (**Altura do toque**, **Inclinar o celular** ou **Liga/desliga**), sensibilidade, curva,
-  largura e altura dos pedais.
-- **Vibração** e **Acessibilidade** (canhoto, botões grandes, alto contraste, preencher a tela).
-- **Voltar ao padrão** fica no topo.
+Os freios, os HUDs, a suspensão automática e a fiscalização ligam e desligam em **Controles → Recursos**, no Launcher.
 
-Segurança: se você bloquear o celular, trocar de app, perder o Wi-Fi ou fechar o app do PC, o volante e os pedais
-soltam na hora. O teclado e o volante de verdade continuam funcionando.
+## 8. Multijogador (em teste)
 
----
+Quem usa o MaxDevMod no mesmo servidor de **Convoy** vê o personagem do outro a pé e ouve a voz dele. Não funciona no TruckersMP, e todos precisam da mesma versão.
 
-## 6. Teclas e atalhos
+### Jogar com os amigos
 
-Os atalhos com Alt são o Alt esquerdo (a tecla de interação). Todos podem ser trocados em **Controles → Atalhos**, no
-app do PC.
+1. No Launcher, abra **Multijogador** e ligue.
+2. Clique em **Criar sala** e mande o código para os amigos. A senha é opcional.
+3. Os amigos clicam em **Entrar numa sala** e colam o código.
+4. Entrem todos no **mesmo servidor de Convoy**.
+5. No topo da tela aparece **Jogador encontrado**, em verde.
 
-| Tecla | Onde | O que faz |
-|---|---|---|
-| **Segurar Alt** | Cabine | Usar a tela do caminhão e o celular com o mouse |
-| **Alt+1** | Qualquer lugar | Diminuir volume |
-| **Alt+2** | Qualquer lugar | Tocar / pausar |
-| **Alt+3** | Qualquer lugar | Aumentar volume |
-| **Alt+4** | Qualquer lugar | Tirar / guardar o celular |
-| **Alt+5** | Qualquer lugar | Abrir o app Personagem no celular |
-| **Alt+6** | Qualquer lugar | Esconder / mostrar a barra de teclas |
-| **F8** | Parado, com freio de mão | Descer do caminhão |
-| **F8** | Na porta do motorista | Subir no caminhão |
-| **Segurar F8 (2 s)** | A pé, em qualquer lugar | Voltar para a cabine |
-| **W A S D** | A pé | Andar |
-| **Shift** | A pé | Correr |
-| **Espaço** | A pé | Pular |
-| **Ctrl** | A pé | Agachar |
-| **V** | A pé | 1ª / 3ª pessoa |
-| **-** / **=** | A pé | Mouse mais lento / mais rápido |
-| **E** | A pé | Interagir: conferente, quinta roda, pés da carreta, frentista |
-| **Segurar E (ou Enter)** | A pé, no tanque | Abastecer (solte para parar) |
-| **Ré** | Dirigindo | Câmera de ré |
+Não achou em 30 segundos? Clique em **Procurar de novo**, na mesma tela. Sem sala, o MaxDevMod procura todos do servidor que também usam o mod.
 
----
+> Não poste o código da sala em canal aberto. Quem tem o código (e a senha, se houver) pode entrar na sua sala.
 
-## 7. Problemas comuns
+### Voz
 
-**O app não vê o jogo / a tela não aparece**
+- De perto, a voz some depois de uns 45 metros. Pelo **Rádio PX**, chega de longe.
+- Em **Multijogador** você escolhe entre microfone aberto e **apertar para falar**, a tecla, o volume e quantas pessoas ver e ouvir.
+- Servidores grandes só aparecem na lista com o **Tamanho do Convoy** em 128.
 
-- Abra o **app do MaxDevMod antes do jogo** e deixe aberto.
-- **Depois de atualizar o MaxDevMod, feche e abra o jogo de novo.** O app e o plugin do jogo precisam ser da mesma
-  versão; com o jogo aberto, o plugin antigo continua carregado.
-- Não abra o jogo "como administrador": o MaxDevMod não consegue falar com ele.
-- Entre na cabine com a parte elétrica ligada. A página **Tela do caminhão** diz o que está faltando ("Esperando o
-  jogo", "Entre no seu caminhão"...).
-- O caminhão não tem tela? Coloque o **tablet do MaxDevMod** na oficina, ou use a **tela flutuante**.
-- A tela está desligada? Em **Tela do caminhão**, confira **Mostrar o MaxDevMod**.
-- Ainda não deu? **Configuração → Reinstalar** (com o jogo fechado).
+## 9. Todas as teclas
 
-**A tela fica preta com o caminhão desligado**
+Estas são as teclas de fábrica.
 
-É normal. Para deixar ligada, use **Ajustes → Tela ligada (caminhão desligado)** no celular do jogo.
+### Em qualquer lugar
 
-**O celular de verdade não conecta**
+| Tecla | O que faz |
+|---|---|
+| **Segurar Alt** | Usar a tela e o celular com o mouse |
+| **Alt+1** | Diminuir o volume |
+| **Alt+2** | Tocar ou pausar |
+| **Alt+3** | Aumentar o volume |
+| **Alt+4** | Pegar ou guardar o celular |
+| **Alt+5** | Abrir o app Personagem |
+| **Alt+6** | Abrir ou fechar a lista de teclas |
+| **Alt+7** | Suspensão de emergência, para estrada ruim |
+| **I** | Mochila |
 
-- Celular e PC na mesma rede Wi-Fi (não use os dados móveis).
-- Escaneie o QR Code de novo na página **Tela do caminhão**.
-- O Firewall do Windows pode pedir permissão para o MaxDevMod: permita na rede privada.
-- Volante: aceite o aviso do certificado (veja a [parte 5](#5-volante-pelo-celular-beta)).
-- Depois de atualizar o MaxDevMod: **Ajustes → Atualizar página** no celular.
+### Na cabine
 
-**O F8 não faz nada**
+| Tecla | O que faz |
+|---|---|
+| **F8** | Descer do caminhão, parado e com o freio de mão |
+| **E** | Trocar de assento, olhando para ele |
+| **Segurar Insert** | Falar no Rádio PX |
+| **Home** | Mexer no Rádio PX com o mouse |
+| **E** | Pegar ou guardar a mangueira de ar, se estiver ligada |
+| **F9** | Mudar a mangueira de lugar |
+| **F10** | Mostrar ou esconder a mangueira |
 
-- O app do PC precisa estar aberto.
-- O caminhão precisa estar parado e com o freio de mão puxado.
-- Não funciona no TruckersMP.
-- Acabou de ligar o Modo Personagem? Feche e abra o jogo.
+### A pé
 
-**Smart App Control (Controle Inteligente de Aplicativos)**
+| Tecla | O que faz |
+|---|---|
+| **W A S D** | Andar |
+| **Shift**, **Espaço**, **Ctrl** | Correr, pular, agachar |
+| **V** | Primeira ou terceira pessoa |
+| **F** | Lanterna |
+| **Segurar G** | Roleta de gestos |
+| **E** | Interagir |
+| **Enter** | Pegar e devolver a mangueira, na bomba do posto |
+| **L** | Lavadora, onde dá para lavar |
+| **F8** | Subir, na porta. Segure 2 segundos para voltar de qualquer lugar. |
 
-O Windows 11 pode ter o Controle Inteligente de Aplicativos ligado. Ele bloqueia alguns programas não assinados, como
-o MaxDevMod, sem a opção "Executar assim mesmo". Se isso acontecer, avise o autor no
-[GitHub](https://github.com/Mateuslima09/MaxDevMod) e use a versão anterior enquanto isso. Desligar esse
-recurso é escolha sua: ele fica em **Segurança do Windows → Controle de aplicativos e do navegador**, e depois de
-desligado o Windows não deixa religar sem reinstalar o sistema.
+### Onde trocar
 
-**Algo deu errado e quero ajuda**
+- **Atalhos com Alt, mochila, F8, V, G e assento:** Launcher, em **Controles**. Os atalhos também aceitam um botão do volante ou do controle.
+- **Tecla para falar no multijogador:** Launcher, em **Multijogador**.
+- **Rádio PX e mangueira:** no app de cada um, no celular do jogo.
 
-No app do PC, abra **Sobre** e copie o relatório. Mande junto com o que aconteceu.
+## 10. Problemas comuns
+
+### A tela não aparece
+
+- Entre no caminhão com a parte elétrica ligada.
+- Confira se a tela está ligada em **Tela do caminhão**, no Launcher.
+- O caminhão não tem tela? Use o tablet ou a tela flutuante.
+- Acabou de atualizar? Feche e abra o jogo.
+- Não abra o jogo como administrador.
+- Em **Reparar**, veja se está tudo certo.
+
+### O F8 não faz nada
+
+- Pare o caminhão e puxe o freio de mão.
+- Confira se o Modo Personagem está ligado, em **Personagem**.
+- Se acabou de ligar, feche e abra o jogo.
+- No TruckersMP ele fica desligado.
+
+### O jogo ficou lento
+
+- Diminua a **Resolução da tela** em **Tela do caminhão**.
+- Desligue o que não usa em **Controles → Recursos**, como a fumaça dos freios.
+- No Convoy, diminua **Quantas pessoas ver e ouvir**.
+
+### Não encontro o meu amigo
+
+- Os dois precisam da mesma versão e do mesmo servidor de Convoy.
+- Confira se o código e a senha são iguais.
+- Quando o Windows perguntar, permita o MaxDevMod na rede.
+- Clique em **Procurar de novo**.
+
+### O meu celular não conecta
+
+- Celular e PC precisam estar na mesma rede Wi-Fi.
+- Permita o MaxDevMod no Firewall do Windows, na rede privada.
+- Escaneie o código de novo.
+
+### Funciona no TruckersMP?
+
+A tela da cabine funciona. O Modo Personagem, o multijogador, os fretes e a garagem ao vivo ficam desligados.
+
+### Quero ajuda
+
+1. No Launcher, abra **Configurações** e clique em **Gerar relatório**.
+2. Entre no [Discord do MaxDevMod](https://discord.gg/846fYMvBv6) e conte no canal **erros** o que aconteceu.
+3. Mande o relatório e, se tiver, um print ou vídeo. Dê uma olhada no arquivo antes de enviar num canal aberto.
+
+### Quero desinstalar
+
+Salve os seus ajustes em **Minhas configurações** e depois abra **Desinstalar**. O Launcher mostra a lista do que vai sair. Os saves e perfis do jogo ficam.

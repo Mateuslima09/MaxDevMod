@@ -29,9 +29,10 @@ iroh-gossip = "0.103"
 distributed-topic-tracker = "0.3.8"
 ed25519-dalek = "3"
 anyhow = "1.0.105"
-tokio = { version = "1.55.0", features = ["macros", "rt-multi-thread", "time"] }
+tokio = { version = "1.55.0", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
 bytes = "1"
 blake3 = "1"
+unsafe-libopus = "0.2.0"
 
 [lints]
 workspace = true

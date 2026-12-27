@@ -29,8 +29,6 @@ use crate::log;
 
 /// Height above the attendant's ground feet where the speech bubble anchors (metres).
 const HEAD_OFFSET_Y: f64 = 2.08;
-/// Vertical FOV of camera 0 (radians, matches Prism3D's default free-camera projection).
-const CAMERA_FOV_Y_DEG: f32 = 55.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BubbleKind {
@@ -42,6 +40,9 @@ pub enum BubbleKind {
     FreightDelivery,
     /// Police / Weigh-station officer waiting to inspect CNH, CRV, DANFE, and weight.
     PoliceInspection,
+    /// The fuel pump, on foot: Enter takes its hose, or puts it back.
+    PumpTake,
+    PumpPut,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -66,10 +67,41 @@ pub struct BubbleState {
 }
 
 static STATE: Mutex<Option<BubbleState>> = Mutex::new(None);
+/// The cameras of the last frames (place, yaw, pitch), newest last: the picture shown may be a frame or two behind the
+/// game's, and the bubble slid about as the camera turned (owner 2026-12-26: "the little balloon moves with the camera").
+static CAMERAS: Mutex<Vec<([f64; 3], f32, f32)>> = Mutex::new(Vec::new());
+const CAMERAS_KEPT: usize = 5;
+
+/// `state` seen by the picture's own camera, the picture's turn (`turn`, world -> view) being one of the last frames'.
+fn as_pictured(mut state: BubbleState, turn: Option<[[f32; 3]; 3]>) -> BubbleState {
+    let Some(turn) = turn else { return state };
+    let cameras = CAMERAS.lock().unwrap_or_else(|e| e.into_inner());
+    let off = |yaw: f32, pitch: f32| -> f32 {
+        let view = crate::hose_draw::view_of(yaw, pitch);
+        view.iter().flatten().zip(turn.iter().flatten()).map(|(a, b)| (a - b).powi(2)).sum()
+    };
+    let best = cameras.iter().rev().map(|c| (off(c.1, c.2), c)).min_by(|a, b| a.0.total_cmp(&b.0));
+    // Another camera altogether (the game's own, a mirror's): as it was.
+    if let Some((_, &(at, yaw, pitch))) = best.filter(|(off, _)| *off < 0.01) {
+        (state.cam_pos, state.cam_yaw, state.cam_pitch) = (at, yaw, pitch);
+    }
+    state
+}
 static START_TIME: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
 
 /// Updates or clears the floating payment speech bubble (called from game thread).
 pub fn set(next: Option<BubbleState>) {
+    let mut cameras = CAMERAS.lock().unwrap_or_else(|e| e.into_inner());
+    match &next {
+        Some(state) => {
+            if cameras.len() >= CAMERAS_KEPT {
+                cameras.remove(0);
+            }
+            cameras.push((state.cam_pos, state.cam_yaw, state.cam_pitch));
+        }
+        None => cameras.clear(),
+    }
+    drop(cameras);
     let mut guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
     *guard = next;
 }
@@ -137,6 +169,15 @@ fn paint_bubble(key: &PaintKey) -> Option<(u32, u32, Vec<u8>)> {
         (BubbleKind::PoliceInspection, "es", false) => ("CONTROL VIAL · PRF", ""),
         (BubbleKind::PoliceInspection, _, true) => ("POLICE INSPECTION", "E · DOCUMENTS"),
         (BubbleKind::PoliceInspection, _, false) => ("POLICE INSPECTION", ""),
+        (BubbleKind::PumpTake, "pt", true) => ("BOMBA DE COMBUSTÍVEL", "ENTER · PEGAR"),
+        (BubbleKind::PumpTake, "es", true) => ("SURTIDOR", "ENTER · TOMAR"),
+        (BubbleKind::PumpTake, _, true) => ("FUEL PUMP", "ENTER · TAKE"),
+        (BubbleKind::PumpPut, "pt", true) => ("BOMBA DE COMBUSTÍVEL", "ENTER · GUARDAR"),
+        (BubbleKind::PumpPut, "es", true) => ("SURTIDOR", "ENTER · GUARDAR"),
+        (BubbleKind::PumpPut, _, true) => ("FUEL PUMP", "ENTER · PUT BACK"),
+        (BubbleKind::PumpTake | BubbleKind::PumpPut, "pt", false) => ("BOMBA DE COMBUSTÍVEL", ""),
+        (BubbleKind::PumpTake | BubbleKind::PumpPut, "es", false) => ("SURTIDOR", ""),
+        (BubbleKind::PumpTake | BubbleKind::PumpPut, _, false) => ("FUEL PUMP", ""),
     };
     let badge_text = if !action_badge.is_empty() {
         action_badge.to_owned()
@@ -229,7 +270,7 @@ fn paint_bubble(key: &PaintKey) -> Option<(u32, u32, Vec<u8>)> {
             BubbleKind::FuelPayment => BORDER_GOLD,
             BubbleKind::FreightPickup => BORDER_BLUE,
             BubbleKind::FreightDelivery => BORDER_ORANGE,
-            BubbleKind::PoliceInspection => BORDER_GOLD,
+            BubbleKind::PoliceInspection | BubbleKind::PumpTake | BubbleKind::PumpPut => BORDER_GOLD,
         };
         let accent = if key.in_range { BORDER_GREEN } else { base_accent };
         let radius = (em * 1.1).round() as i32;
@@ -301,6 +342,13 @@ fn paint_bubble(key: &PaintKey) -> Option<(u32, u32, Vec<u8>)> {
             let stripe_brush = CreateSolidBrush(COLORREF(CARD_STRIPE));
             FillRect(dc, &stripe_rect, stripe_brush);
             let _ = DeleteObject(HGDIOBJ(stripe_brush.0));
+        } else if matches!(key.kind, BubbleKind::PumpTake | BubbleKind::PumpPut) {
+            // A little pump inside the circle: its body, its display, its hose down the side.
+            let at = |f: f32| (icon_sz as f32 * f).round() as i32;
+            draw_round(ix + at(0.28), iy + at(0.22), ix + at(0.60), iy + at(0.78), 3, CARD_BODY);
+            draw_round(ix + at(0.34), iy + at(0.29), ix + at(0.54), iy + at(0.43), 2, CARD_STRIPE);
+            draw_round(ix + at(0.60), iy + at(0.36), ix + at(0.72), iy + at(0.41), 1, CARD_BODY);
+            draw_round(ix + at(0.67), iy + at(0.36), ix + at(0.72), iy + at(0.70), 1, CARD_BODY);
         } else {
             // Mini Nota Fiscal document sheet inside the circle.
             let dw = (icon_sz as f32 * 0.48).round() as i32;
@@ -407,7 +455,9 @@ static DRAWING: Mutex<Option<Result<Renderer, ()>>> = Mutex::new(None);
 /// Projects world position `target` through camera `(cam_pos, cam_yaw, cam_pitch)` into screen pixels `(sx, sy)`
 /// plus `arrow_dir`: `0` = visible on screen, `-1` = clamped left edge, `+1` = clamped right edge.
 fn project_to_screen(state: &BubbleState, width: f32, height: f32) -> (f32, f32, i8, f32) {
-    let target = [state.world[0], state.world[1] + HEAD_OFFSET_Y, state.world[2]];
+    // (A pump is taller than a person.)
+    let taller = if matches!(state.kind, BubbleKind::PumpTake | BubbleKind::PumpPut) { 0.22 } else { 0.0 };
+    let target = [state.world[0], state.world[1] + HEAD_OFFSET_Y + taller, state.world[2]];
     let dx = target[0] - state.cam_pos[0];
     let dy = target[1] - state.cam_pos[1];
     let dz = target[2] - state.cam_pos[2];
@@ -430,7 +480,7 @@ fn project_to_screen(state: &BubbleState, width: f32, height: f32) -> (f32, f32,
     let y_cam = dx * up[0] + dy * up[1] + dz * up[2];
 
     let aspect = (width / height.max(1.0)) as f64;
-    let tan_half_y = (f64::from(CAMERA_FOV_Y_DEG).to_radians() * 0.5).tan();
+    let tan_half_y = (crate::brake_smoke::walking_fov_y() * 0.5).tan();
     let tan_half_x = tan_half_y * aspect;
 
     let dist = (dx * dx + dy * dy + dz * dz).sqrt().max(0.5) as f32;
@@ -468,6 +518,7 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
     let Some(state) = STATE.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
         return;
     };
+    let state = as_pictured(state, crate::brake_smoke::picture_turn());
 
     // SAFETY: live swap chain on the game's render thread (caller's contract).
     unsafe {
@@ -518,7 +569,8 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
 
         // Gentle floating bobbing animation.
         let t = START_TIME.get_or_init(Instant::now).elapsed().as_secs_f32();
-        let bob_px = (t * 3.4).sin() * (sh * 0.0055);
+        let still = matches!(renderer.cached.as_ref().map(|c| c.key.kind), Some(BubbleKind::PumpTake | BubbleKind::PumpPut));
+        let bob_px = if still { 0.0 } else { (t * 3.4).sin() * (sh * 0.0055) };
         let pulse = if state.in_range { 1.0 + (t * 5.0).sin() * 0.025 } else { 1.0 };
 
         let bw = tex.size.0 as f32 * scale * pulse;
@@ -551,6 +603,30 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_bubble_is_seen_by_the_pictures_camera() {
+        let state = |yaw: f32| BubbleState {
+            kind: BubbleKind::PumpTake,
+            world: [0.0, 0.0, -5.0],
+            cam_pos: [0.0, 1.6, 0.0],
+            cam_yaw: yaw,
+            cam_pitch: 0.0,
+            detail_text: String::new(),
+            language: "pt".into(),
+            in_range: true,
+            distance_m: 5.0,
+        };
+        for yaw in [0.0, 0.1, 0.2] {
+            set(Some(state(yaw)));
+        }
+        // The picture is a frame behind.
+        let shown = as_pictured(state(0.2), Some(crate::hose_draw::view_of(0.1, 0.0)));
+        assert_eq!(shown.cam_yaw, 0.1);
+        assert_eq!(as_pictured(state(0.2), Some(crate::hose_draw::view_of(2.0, 0.0))).cam_yaw, 0.2);
+        assert_eq!(as_pictured(state(0.2), None).cam_yaw, 0.2);
+        set(None);
+    }
 
     #[test]
     fn bubble_projects_in_front_and_clamps_behind() {

@@ -11,11 +11,15 @@ name = "maxdev_motor"
 path = "src/lib.rs"
 
 [dependencies]
+flate2 = "1"
 serde = { version = "1", features = ["derive"] }
 tauri = { version = "2" }
 westplay-host = { path = "../host" }
 westplay-mapdata = { path = "../mapdata" }
 westplay-setup = { path = "../setup" }
+
+[build-dependencies]
+flate2 = "1"
 
 [dev-dependencies]
 serde_json = "1"

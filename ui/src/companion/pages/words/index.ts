@@ -9,7 +9,7 @@
  * The translations other than English and Turkish were written without a native speaker's review yet.
  */
 /** MaxDevMod's own people, by who they are (their cards' names). */
-export type PersonName = 'tattooed' | 'madam' | 'farmer' | 'gunslinger' | 'stout' | 'builder' | 'maxdevmod'
+export type PersonName = 'tattooed' | 'madam' | 'farmer' | 'gunslinger' | 'stout' | 'builder' | 'maxdevmod' | 'base'
 
 export interface CompanionWords {
   sections: Record<SectionId, string>

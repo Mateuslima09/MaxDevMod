@@ -25,12 +25,12 @@ use windows::Win32::Graphics::Direct3D::{D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST, ID
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_BIND_CONSTANT_BUFFER, D3D11_BIND_DEPTH_STENCIL, D3D11_BIND_VERTEX_BUFFER, D3D11_BLEND_DESC,
     D3D11_BLEND_INV_SRC_ALPHA, D3D11_BLEND_ONE, D3D11_BLEND_OP_ADD, D3D11_BLEND_SRC_ALPHA, D3D11_BUFFER_DESC,
-    D3D11_CLEAR_DEPTH, D3D11_COLOR_WRITE_ENABLE_ALL, D3D11_COMPARISON_LESS_EQUAL, D3D11_CPU_ACCESS_WRITE,
+    D3D11_CLEAR_DEPTH, D3D11_COLOR_WRITE_ENABLE_ALL, D3D11_COMPARISON_GREATER_EQUAL, D3D11_CPU_ACCESS_WRITE,
     D3D11_CULL_NONE, D3D11_DEPTH_STENCIL_DESC, D3D11_DEPTH_WRITE_MASK_ALL, D3D11_DEPTH_WRITE_MASK_ZERO,
     D3D11_FILL_SOLID, D3D11_INPUT_ELEMENT_DESC, D3D11_INPUT_PER_VERTEX_DATA, D3D11_MAP_WRITE_DISCARD,
     D3D11_MAPPED_SUBRESOURCE, D3D11_RASTERIZER_DESC, D3D11_RENDER_TARGET_BLEND_DESC, D3D11_TEXTURE2D_DESC,
     D3D11_USAGE_DEFAULT, D3D11_USAGE_DYNAMIC, D3D11_VIEWPORT, ID3D11BlendState, ID3D11Buffer,
-    ID3D11DepthStencilState, ID3D11DepthStencilView, ID3D11Device, ID3D11InputLayout, ID3D11PixelShader,
+    ID3D11DepthStencilState, ID3D11DepthStencilView, ID3D11Device, ID3D11DeviceContext, ID3D11InputLayout, ID3D11PixelShader,
     ID3D11RasterizerState, ID3D11RenderTargetView, ID3D11Texture2D, ID3D11VertexShader,
 };
 use windows::Win32::Graphics::Dxgi::Common::{
@@ -44,6 +44,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::core::{Interface, PCSTR, s};
 
 use crate::dirt_render::{M4, invert_m4};
+use crate::air_hose_place as place;
 use crate::log;
 
 /// Whether the 3D cabin air hose is visible/enabled (off until the owner turns it on in the phone app: owner, 2026-12-19).
@@ -61,6 +62,12 @@ static AIM_DY: AtomicI32 = AtomicI32::new(0);
 static HUD_KEY_GRAB: AtomicI32 = AtomicI32::new(0x45);
 static HUD_KEY_BLOW: AtomicI32 = AtomicI32::new(0x01);
 static HUD_KEY_AIM: AtomicI32 = AtomicI32::new(0x02);
+static HUD_KEY_EDIT: AtomicI32 = AtomicI32::new(0x78);
+
+/// The resting nozzle: to the windshield, a little to the left so it's seen to be a nozzle (owner 2026-12-23).
+const NOZZLE_YAW: f32 = -15.0;
+/// How far from the driver's head each may be: the least and the most across, up and back.
+const REACH: [(f32, f32); 3] = [(-1.8, 2.6), (-1.6, 1.0), (-2.2, 1.0)];
 
 const VK_E_DEFAULT: i32 = 0x45;
 const VK_Q: i32 = 0x51;
@@ -73,6 +80,16 @@ const MAX_DUST: usize = 160;
 
 pub fn is_on() -> bool {
     ON.load(Ordering::Relaxed)
+}
+
+/// Whether the cab's depth is needed: its place being measured, or moved with the mouse.
+pub fn needs_depth() -> bool {
+    is_on() && place::needs_depth()
+}
+
+/// The position mode's key while its mouse is in use, for the hints.
+pub fn editing_key() -> Option<u32> {
+    (is_on() && place::takes_mouse()).then(|| HUD_KEY_EDIT.load(Ordering::Relaxed).max(0) as u32)
 }
 
 pub fn show_on_hud() -> bool {
@@ -280,7 +297,7 @@ impl Default for Config {
         Self {
             base: [0.34, -0.44, -0.52],
             gun: [0.18, -0.34, -0.50],
-            gun_yaw: 0.0,
+            gun_yaw: NOZZLE_YAW,
             gun_pitch: 0.0,
             scale: 1.0,
             flip: false,
@@ -301,6 +318,14 @@ struct State {
     edit_mode: bool,
     /// 0 = editing Base mount, 1 = editing Nozzle/Pistol rest position & rotation.
     edit_target: u8,
+    /// Against the cab's panel as they're moved (base, pistol), and still to be measured for it.
+    at_panel: [bool; 2],
+    to_measure: [bool; 2],
+    /// Moved with the arrows in the position mode: measured once it's left.
+    by_keys: [bool; 2],
+    placing: place::Placing,
+    /// The truck they were last measured in.
+    truck: String,
     grab_blend: f32,
     trigger_pull: f32,
     blowing: bool,
@@ -318,9 +343,11 @@ struct State {
     was_esc: bool,
     was_r: bool,
     was_tab: bool,
+    read_once: bool,
     /// Native Win32 key-capture mode triggered from the in-game phone app (`"grab"`, `"blow"`, `"aim"`).
     listen_mode: Option<u8>, // 1=grab, 2=blow, 3=aim
     listen_ready_at: Instant,
+    choice: crate::key_choice::Choice,
     puffs: Vec<AirPuff>,
     dust: Vec<DustMote>,
     rng: u32,
@@ -336,6 +363,11 @@ impl State {
             last_cfg_mtime: None,
             edit_mode: false,
             edit_target: 0,
+            at_panel: [true; 2],
+            to_measure: [true; 2],
+            by_keys: [false; 2],
+            placing: place::Placing::new(),
+            truck: String::new(),
             grab_blend: 0.0,
             trigger_pull: 0.0,
             blowing: false,
@@ -353,8 +385,10 @@ impl State {
             was_esc: false,
             was_r: false,
             was_tab: false,
+            read_once: false,
             listen_mode: None,
             listen_ready_at: now,
+            choice: Default::default(),
             puffs: Vec::with_capacity(MAX_PUFFS),
             dust: Vec::with_capacity(MAX_DUST),
             rng: 0x1337_cafe,
@@ -384,40 +418,51 @@ impl State {
             self.save();
             return;
         };
+        let was = [self.cfg.base, self.cfg.gun];
+        let first = !self.read_once;
+        self.read_once = true;
+        let (mut nozzle_fixed, mut edit) = (false, false);
         for line in text.lines() {
             if let Some((k, v)) = line.split_once('=') {
                 let v = v.trim();
                 match k.trim() {
+                    "bico" => nozzle_fixed = true,
+                    "base_panel" => self.at_panel[0] = v != "0",
+                    "gun_panel" => self.at_panel[1] = v != "0",
+                    "base_ask" => self.to_measure[0] = v != "0",
+                    "gun_ask" => self.to_measure[1] = v != "0",
+                    "truck" => self.truck = v.to_string(),
+                    "edit" => edit = v == "1",
                     "on" => ON.store(v != "0" && v != "false", Ordering::Relaxed),
                     "show_hud" => SHOW_HUD.store(v != "0" && v != "false", Ordering::Relaxed),
                     "base_x" | "x" => {
                         if let Ok(val) = v.parse::<f32>() {
-                            self.cfg.base[0] = val.clamp(-1.5, 1.8);
+                            self.cfg.base[0] = val.clamp(REACH[0].0, REACH[0].1);
                         }
                     }
                     "base_y" | "y" => {
                         if let Ok(val) = v.parse::<f32>() {
-                            self.cfg.base[1] = val.clamp(-1.3, 0.8);
+                            self.cfg.base[1] = val.clamp(REACH[1].0, REACH[1].1);
                         }
                     }
                     "base_z" | "z" => {
                         if let Ok(val) = v.parse::<f32>() {
-                            self.cfg.base[2] = val.clamp(-1.6, 0.8);
+                            self.cfg.base[2] = val.clamp(REACH[2].0, REACH[2].1);
                         }
                     }
                     "gun_x" => {
                         if let Ok(val) = v.parse::<f32>() {
-                            self.cfg.gun[0] = val.clamp(-1.5, 1.8);
+                            self.cfg.gun[0] = val.clamp(REACH[0].0, REACH[0].1);
                         }
                     }
                     "gun_y" => {
                         if let Ok(val) = v.parse::<f32>() {
-                            self.cfg.gun[1] = val.clamp(-1.3, 0.8);
+                            self.cfg.gun[1] = val.clamp(REACH[1].0, REACH[1].1);
                         }
                     }
                     "gun_z" => {
                         if let Ok(val) = v.parse::<f32>() {
-                            self.cfg.gun[2] = val.clamp(-1.6, 0.8);
+                            self.cfg.gun[2] = val.clamp(REACH[2].0, REACH[2].1);
                         }
                     }
                     "gun_yaw" => {
@@ -480,6 +525,7 @@ impl State {
                         };
                         if mode.is_some() && self.listen_mode != mode {
                             self.listen_mode = mode;
+                            self.choice = crate::key_choice::Choice::asked(|key| key_down(key as i32));
                             self.listen_ready_at = Instant::now() + std::time::Duration::from_millis(350);
                             log!("air_hose: listening for any PC key (mode={v})");
                         } else if mode.is_none() {
@@ -493,6 +539,65 @@ impl State {
         HUD_KEY_GRAB.store(self.cfg.key_grab, Ordering::Relaxed);
         HUD_KEY_BLOW.store(self.cfg.key_blow, Ordering::Relaxed);
         HUD_KEY_AIM.store(self.cfg.key_aim, Ordering::Relaxed);
+        HUD_KEY_EDIT.store(self.cfg.key_edit, Ordering::Relaxed);
+        for (i, now) in [self.cfg.base, self.cfg.gun].into_iter().enumerate() {
+            if !first && (0..3).any(|k| (now[k] - was[i][k]).abs() > 0.002) {
+                self.placing.forget(i);
+                self.to_measure[i] = self.at_panel[i];
+            }
+        }
+        // Kept from before the nozzle looked ahead: turned once, and both put against the panel.
+        if !nozzle_fixed {
+            (self.cfg.gun_yaw, self.cfg.gun_pitch) = (NOZZLE_YAW, 0.0);
+            (self.at_panel, self.to_measure) = ([true; 2], [true; 2]);
+            log!("air_hose: nozzle turned to the windshield, base and pistol to go against the panel");
+        }
+        // Asked in the phone: the mouse is taken once the phone is closed.
+        if edit && !first {
+            self.start_edit();
+        }
+        if !nozzle_fixed || edit {
+            self.save();
+        }
+    }
+
+    fn start_edit(&mut self) {
+        self.edit_mode = true;
+        self.by_keys = [false; 2];
+        GRABBED.store(false, Ordering::Release);
+        AIMING_NOZZLE.store(false, Ordering::Release);
+        self.blowing = false;
+        crate::character::air_hose_loop(false, 0.0);
+    }
+
+    fn end_edit(&mut self) {
+        self.edit_mode = false;
+        self.placing.leave();
+        for i in 0..2 {
+            if std::mem::take(&mut self.by_keys[i]) && self.at_panel[i] {
+                self.placing.forget(i);
+                self.to_measure[i] = true;
+            }
+        }
+        self.save();
+    }
+
+    fn set_spot(&mut self, which: usize, to: [f32; 3]) {
+        let to = std::array::from_fn(|i| to[i].clamp(REACH[i].0, REACH[i].1));
+        if which == place::BASE { self.cfg.base = to } else { self.cfg.gun = to }
+    }
+
+    /// Another truck: its panel is elsewhere.
+    fn poll_truck(&mut self) {
+        let truck = crate::bridge::get().and_then(|b| b.plugin.truck.read()).map(|t| t.id.as_str().to_string()).unwrap_or_default();
+        if !truck.is_empty() && truck != self.truck {
+            self.truck = truck;
+            for i in 0..2 {
+                self.placing.forget(i);
+                self.to_measure[i] = self.at_panel[i];
+            }
+            self.save();
+        }
     }
 
     fn poll_hot_reload(&mut self) {
@@ -505,6 +610,9 @@ impl State {
             return;
         }
         self.last_cfg_check = Instant::now();
+        if ON.load(Ordering::Relaxed) {
+            self.poll_truck();
+        }
         let path = Self::config_path();
         if let Ok(meta) = std::fs::metadata(&path)
             && let Ok(mtime) = meta.modified()
@@ -516,7 +624,7 @@ impl State {
 
     fn save(&mut self) {
         let body = format!(
-            "on={}\nshow_hud={}\nbase_x={:.3}\nbase_y={:.3}\nbase_z={:.3}\ngun_x={:.3}\ngun_y={:.3}\ngun_z={:.3}\ngun_yaw={:.1}\ngun_pitch={:.1}\nscale={:.2}\nflip={}\nkey_grab={}\nkey_blow={}\nkey_aim={}\nkey_edit={}\nkey_toggle={}\n",
+            "on={}\nshow_hud={}\nbase_x={:.3}\nbase_y={:.3}\nbase_z={:.3}\ngun_x={:.3}\ngun_y={:.3}\ngun_z={:.3}\ngun_yaw={:.1}\ngun_pitch={:.1}\nscale={:.2}\nflip={}\nkey_grab={}\nkey_blow={}\nkey_aim={}\nkey_edit={}\nkey_toggle={}\nbico=1\nbase_panel={}\ngun_panel={}\nbase_ask={}\ngun_ask={}\ntruck={}\n",
             if ON.load(Ordering::Relaxed) { 1 } else { 0 },
             if SHOW_HUD.load(Ordering::Relaxed) { 1 } else { 0 },
             self.cfg.base[0],
@@ -534,6 +642,11 @@ impl State {
             self.cfg.key_aim,
             self.cfg.key_edit,
             self.cfg.key_toggle,
+            u8::from(self.at_panel[0]),
+            u8::from(self.at_panel[1]),
+            u8::from(self.to_measure[0]),
+            u8::from(self.to_measure[1]),
+            self.truck,
         );
         let path = Self::config_path();
         if std::fs::write(&path, body).is_ok()
@@ -736,7 +849,7 @@ impl Renderer {
             let ds_solid_desc = D3D11_DEPTH_STENCIL_DESC {
                 DepthEnable: true.into(),
                 DepthWriteMask: D3D11_DEPTH_WRITE_MASK_ALL,
-                DepthFunc: D3D11_COMPARISON_LESS_EQUAL,
+                DepthFunc: D3D11_COMPARISON_GREATER_EQUAL,
                 ..Default::default()
             };
             let mut ds_solid = None;
@@ -746,7 +859,7 @@ impl Renderer {
             let ds_jet_desc = D3D11_DEPTH_STENCIL_DESC {
                 DepthEnable: true.into(),
                 DepthWriteMask: D3D11_DEPTH_WRITE_MASK_ZERO,
-                DepthFunc: D3D11_COMPARISON_LESS_EQUAL,
+                DepthFunc: D3D11_COMPARISON_GREATER_EQUAL,
                 ..Default::default()
             };
             let mut ds_jet = None;
@@ -803,6 +916,89 @@ impl Renderer {
             self.depth = Some(((w, h), tex, dsv?));
         }
         self.depth.as_ref().map(|(_, _, dsv)| dsv)
+    }
+
+    /// The hose, then its air, over the picture.
+    ///
+    /// # Safety
+    /// The device's own context and view, on its thread.
+    unsafe fn draw(
+        &mut self,
+        ctx: &ID3D11DeviceContext,
+        rtv: &ID3D11RenderTargetView,
+        size: (u32, u32),
+        solid: &[Vertex],
+        jet: &[Vertex],
+        (mvp, mv): (&M4, &M4),
+        params: [f32; 4],
+    ) {
+        // SAFETY: as the caller says.
+        unsafe {
+        let Some(dsv) = self.ensure_depth(size.0, size.1).cloned() else { return };
+        let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+        if ctx.Map(&self.solid_vb, 0, D3D11_MAP_WRITE_DISCARD, 0, Some(&mut mapped)).is_ok() {
+            std::ptr::copy_nonoverlapping(solid.as_ptr(), mapped.pData as *mut Vertex, solid.len());
+            ctx.Unmap(&self.solid_vb, 0);
+        }
+        if ctx.Map(&self.solid_cb, 0, D3D11_MAP_WRITE_DISCARD, 0, Some(&mut mapped)).is_ok() {
+            *(mapped.pData as *mut SolidCB) = SolidCB {
+                mvp: *mvp,
+                mv: *mv,
+                light_dir: [0.35, 0.78, 0.52, 0.0],
+                params,
+            };
+            ctx.Unmap(&self.solid_cb, 0);
+        }
+
+        let vp = D3D11_VIEWPORT {
+            TopLeftX: 0.0,
+            TopLeftY: 0.0,
+            Width: size.0 as f32,
+            Height: size.1 as f32,
+            MinDepth: 0.0,
+            MaxDepth: 1.0,
+        };
+        // The game's projection is reversed Z: 0 the farthest, the greater nearer. Compared the other way round, the nozzle
+        // was painted over the pistol and looked turned to the driver's face (owner 2026-12-24).
+        ctx.ClearDepthStencilView(&dsv, D3D11_CLEAR_DEPTH.0 as u32, 0.0, 0);
+        ctx.OMSetRenderTargets(Some(&[Some(rtv.clone())]), &dsv);
+        ctx.RSSetViewports(Some(&[vp]));
+        ctx.RSSetState(&self.raster);
+        ctx.IASetInputLayout(&self.layout);
+        ctx.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+
+        let stride = std::mem::size_of::<Vertex>() as u32;
+        let offset = 0u32;
+        ctx.OMSetBlendState(&self.opaque_blend, None, 0xFFFF_FFFF);
+        ctx.OMSetDepthStencilState(&self.ds_solid, 0);
+        ctx.VSSetShader(&self.solid_vs, None);
+        ctx.PSSetShader(&self.solid_ps, None);
+        ctx.VSSetConstantBuffers(0, Some(&[Some(self.solid_cb.clone())]));
+        ctx.PSSetConstantBuffers(0, Some(&[Some(self.solid_cb.clone())]));
+        ctx.IASetVertexBuffers(0, 1, Some(&Some(self.solid_vb.clone())), Some(&stride), Some(&offset));
+        ctx.Draw(solid.len() as u32, 0);
+
+        if !jet.is_empty() {
+            if ctx.Map(&self.jet_vb, 0, D3D11_MAP_WRITE_DISCARD, 0, Some(&mut mapped)).is_ok() {
+                std::ptr::copy_nonoverlapping(jet.as_ptr(), mapped.pData as *mut Vertex, jet.len());
+                ctx.Unmap(&self.jet_vb, 0);
+            }
+            if ctx.Map(&self.jet_cb, 0, D3D11_MAP_WRITE_DISCARD, 0, Some(&mut mapped)).is_ok() {
+                *(mapped.pData as *mut JetCB) = JetCB { mvp: *mvp, params: [params[0], 1.0, 0.0, 0.0] };
+                ctx.Unmap(&self.jet_cb, 0);
+            }
+            ctx.OMSetBlendState(&self.alpha_blend, None, 0xFFFF_FFFF);
+            ctx.OMSetDepthStencilState(&self.ds_jet, 0);
+            ctx.VSSetShader(&self.jet_vs, None);
+            ctx.PSSetShader(&self.jet_ps, None);
+            ctx.VSSetConstantBuffers(0, Some(&[Some(self.jet_cb.clone())]));
+            ctx.PSSetConstantBuffers(0, Some(&[Some(self.jet_cb.clone())]));
+            ctx.IASetVertexBuffers(0, 1, Some(&Some(self.jet_vb.clone())), Some(&stride), Some(&offset));
+            ctx.Draw(jet.len() as u32, 0);
+        }
+
+        ctx.OMSetRenderTargets(None, None);
+        }
     }
 }
 
@@ -1484,6 +1680,23 @@ fn build_air_jet(
     }
 }
 
+/// Where the resting nozzle points: yaw 0 is straight ahead (-Z in the cab), more of it to the right.
+fn nozzle_way(yaw: f32, pitch: f32) -> [f32; 3] {
+    let (yaw, pitch) = (yaw.to_radians(), pitch.to_radians());
+    norm3([yaw.sin() * pitch.cos(), pitch.sin(), -yaw.cos() * pitch.cos()])
+}
+
+/// Where the nozzle points in the hand, seen from the eyes (-Z ahead): away from the driver, a little to the left, and
+/// after the aim.
+fn held_way(aim_x: f32, aim_y: f32) -> [f32; 3] {
+    norm3([(-0.14 + aim_x * 0.50).clamp(-0.65, 0.65), (-0.04 + aim_y * 0.40).clamp(-0.55, 0.55), -1.0])
+}
+
+/// A turn in degrees, kept within half a round each way.
+fn turned(yaw: f32, by: f32) -> f32 {
+    (yaw + by + 180.0).rem_euclid(360.0) - 180.0
+}
+
 fn key_down(vk: i32) -> bool {
     if vk <= 0 {
         return false;
@@ -1521,20 +1734,8 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
                 st.save();
                 log!("air_hose: key capture cancelled");
             } else {
-                // Scan all keyboard & mouse virtual keys (skip LMB unless binding blow, skip modifier duplicates)
-                let mut picked = None;
-                for vk in 0x01i32..=0xFE {
-                    if vk == 0x1B || matches!(vk, 0xA0..=0xA5) {
-                        continue;
-                    }
-                    if vk == 0x01 && mode != 2 {
-                        continue;
-                    }
-                    if key_down(vk) {
-                        picked = Some(vk);
-                        break;
-                    }
-                }
+                // The left mouse button only for blowing.
+                let picked = st.choice.pressed(if mode == 2 { 0x01 } else { 0x02 }, |key| key_down(key as i32)).map(|vk| vk as i32);
                 if let Some(vk) = picked {
                     match mode {
                         1 => st.cfg.key_grab = vk,
@@ -1563,6 +1764,7 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
             GRABBED.store(false, Ordering::Release);
             AIMING_NOZZLE.store(false, Ordering::Release);
             st.edit_mode = false;
+            st.placing.leave();
             st.blowing = false;
             crate::character::air_hose_loop(false, 0.0);
         }
@@ -1571,7 +1773,9 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
     }
     st.was_toggle = toggle_now;
 
+    place::set_measuring(st.to_measure[0] || st.to_measure[1]);
     if !ON.load(Ordering::Relaxed) || cab.is_none() {
+        st.placing.leave();
         if GRABBED.swap(false, Ordering::AcqRel) {
             AIMING_NOZZLE.store(false, Ordering::Release);
         }
@@ -1603,14 +1807,10 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
     // Position Mode key (default F9)
     let edit_now = can_input && key_down(st.cfg.key_edit);
     if edit_now && !st.was_edit {
-        st.edit_mode = !st.edit_mode;
         if st.edit_mode {
-            GRABBED.store(false, Ordering::Release);
-            AIMING_NOZZLE.store(false, Ordering::Release);
-            st.blowing = false;
-            crate::character::air_hose_loop(false, 0.0);
+            st.end_edit();
         } else {
-            st.save();
+            st.start_edit();
         }
         log!("air_hose: edit_mode={} target={}", st.edit_mode, st.edit_target);
     }
@@ -1620,8 +1820,7 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
     let esc_now = can_input && key_down(VK_ESCAPE.0 as i32);
     if esc_now && !st.was_esc {
         if st.edit_mode {
-            st.edit_mode = false;
-            st.save();
+            st.end_edit();
         } else if GRABBED.swap(false, Ordering::AcqRel) {
             AIMING_NOZZLE.store(false, Ordering::Release);
             st.blowing = false;
@@ -1641,25 +1840,33 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
         }
         st.was_tab = tab_now;
 
+        let which = usize::from(st.edit_target);
+        if [VK_LEFT, VK_RIGHT, VK_PRIOR, VK_NEXT].iter().any(|k| key_down(k.0 as i32)) {
+            st.by_keys[which] = true;
+        }
+        // Nearer or further by hand: it stays where it's put.
+        if [VK_UP, VK_DOWN].iter().any(|k| key_down(k.0 as i32)) {
+            (st.at_panel[which], st.to_measure[which]) = (false, false);
+        }
         let move_spd = 0.42 * dt;
         let target = if st.edit_target == 0 { &mut st.cfg.base } else { &mut st.cfg.gun };
         if key_down(VK_LEFT.0 as i32) {
-            target[0] = (target[0] - move_spd).clamp(-1.5, 1.8);
+            target[0] = (target[0] - move_spd).clamp(REACH[0].0, REACH[0].1);
         }
         if key_down(VK_RIGHT.0 as i32) {
-            target[0] = (target[0] + move_spd).clamp(-1.5, 1.8);
+            target[0] = (target[0] + move_spd).clamp(REACH[0].0, REACH[0].1);
         }
         if key_down(VK_UP.0 as i32) {
-            target[2] = (target[2] - move_spd).clamp(-1.6, 0.8);
+            target[2] = (target[2] - move_spd).clamp(REACH[2].0, REACH[2].1);
         }
         if key_down(VK_DOWN.0 as i32) {
-            target[2] = (target[2] + move_spd).clamp(-1.6, 0.8);
+            target[2] = (target[2] + move_spd).clamp(REACH[2].0, REACH[2].1);
         }
         if key_down(VK_PRIOR.0 as i32) {
-            target[1] = (target[1] + move_spd).clamp(-1.3, 0.8);
+            target[1] = (target[1] + move_spd).clamp(REACH[1].0, REACH[1].1);
         }
         if key_down(VK_NEXT.0 as i32) {
-            target[1] = (target[1] - move_spd).clamp(-1.3, 0.8);
+            target[1] = (target[1] - move_spd).clamp(REACH[1].0, REACH[1].1);
         }
         if st.edit_target == 1 {
             // Rotate resting nozzle yaw with Q / E
@@ -1735,37 +1942,71 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
     let Some(cab_inv) = invert_m4(&cab_mv) else { return };
     let mvp = mul_m4(&proj, &cab_mv);
 
+    // SAFETY: the game's live swap chain (the caller's contract).
+    let picture = unsafe { IDXGISwapChain::from_raw_borrowed(&swapchain).and_then(|sc| sc.GetDesc().ok()) };
+    let mut pointer = None;
+    if let Some(desc) = picture {
+        let view = place::View {
+            picture: [desc.BufferDesc.Width.max(1) as f32, desc.BufferDesc.Height.max(1) as f32],
+            projection: &proj,
+            modelview: &cab_mv,
+            from_view: &cab_inv,
+        };
+        let spots = [st.cfg.base, st.cfg.gun];
+        if st.edit_mode && can_input {
+            let chosen = usize::from(st.edit_target);
+            // SAFETY: on the game's render thread (the caller's contract).
+            let moved = unsafe { st.placing.mouse(spots, chosen, dt, &view) };
+            st.edit_target = moved.chosen as u8;
+            pointer = Some(moved.pointer);
+            if let Some((to, on_panel)) = moved.to {
+                st.set_spot(moved.chosen, to);
+                (st.at_panel[moved.chosen], st.to_measure[moved.chosen]) = (on_panel, false);
+                st.by_keys[moved.chosen] = false;
+            }
+            if moved.notches != 0 && moved.chosen == place::GUN {
+                st.cfg.gun_yaw = turned(st.cfg.gun_yaw, moved.notches as f32 * 5.0);
+            }
+        } else {
+            st.placing.leave();
+            for i in 0..2 {
+                if st.edit_mode || !st.to_measure[i] {
+                    continue;
+                }
+                // SAFETY: as above.
+                if let Some(done) = unsafe { st.placing.measure(i, spots[i], &view) } {
+                    if let Some(to) = done {
+                        st.set_spot(i, to);
+                    }
+                    st.to_measure[i] = false;
+                    st.save();
+                    log!("air_hose: {} {}: {:.3?}", ["base", "pistol"][i], if done.is_some() { "against the panel" } else { "left, no panel behind it" }, [st.cfg.base, st.cfg.gun][i]);
+                }
+            }
+        }
+    }
+
     let base = st.cfg.base;
     let scale = st.cfg.scale;
     let side = if st.cfg.flip { 1.0f32 } else { -1.0f32 };
 
     // Independent resting pose for the nozzle in cab space (with user yaw/pitch + gentle sway)
-    let rest_origin = [
-        st.cfg.gun[0] + st.sway_pos[0] * 0.65,
-        st.cfg.gun[1],
-        st.cfg.gun[2] + st.sway_pos[1] * 0.65,
-    ];
-    let yaw_r = st.cfg.gun_yaw.to_radians();
-    let pitch_r = st.cfg.gun_pitch.to_radians();
-    // yaw=0 points straight forward (-Z in cab space)!
-    let rest_fwd = norm3([yaw_r.sin() * pitch_r.cos(), pitch_r.sin(), -yaw_r.cos() * pitch_r.cos()]);
+    // (It only leans with the truck: its place stays, as the radio's.)
+    let rest_origin = st.cfg.gun;
+    let rest_fwd = nozzle_way(st.cfg.gun_yaw, st.cfg.gun_pitch);
     let rest_up_ref = norm3([st.sway_pos[0] * 1.8, 1.0, st.sway_pos[1] * 1.8]);
     let rest_right = norm3(cross3(rest_fwd, rest_up_ref));
     let rest_up = norm3(cross3(rest_right, rest_fwd));
 
     // Held pose: natural right-hand position with the rear knob facing the driver and the
-    // tapered silver nozzle pointing straight into the dashboard (-Z), slightly angled left (~12 deg).
+    // tapered silver nozzle pointing into the dashboard (-Z), slightly angled left (~8 deg).
     let recoil_x = if blow_down { (st.rand01() - 0.5) * 0.0025 } else { 0.0 };
     let recoil_y = if blow_down { (st.rand01() - 0.5) * 0.0025 } else { 0.0 };
     let hand_view = [0.16 + st.aim_x + recoil_x, -0.14 + st.aim_y + recoil_y, -0.38];
     let hand_origin = transform_point(&cab_inv, hand_view);
 
-    // From +0.16 on the right, (0.06, -0.04, -1.0) points straight into the dashboard and ~12 deg left in perspective!
-    let v_fwd = norm3([
-        (0.06 + st.aim_x * 0.50).clamp(-0.65, 0.65),
-        (-0.04 + st.aim_y * 0.40).clamp(-0.55, 0.55),
-        -1.0,
-    ]);
+    // Into the windshield, a little to the left as at rest.
+    let v_fwd = held_way(st.aim_x, st.aim_y);
     let v_right = norm3(cross3(v_fwd, [0.0, 1.0, 0.0]));
     let v_up = norm3(cross3(v_right, v_fwd));
 
@@ -1791,6 +2032,10 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
     build_anchor_mount(&mut solid_verts, base, scale, st.edit_mode, st.edit_target == 0);
     if st.edit_mode {
         build_edit_ring(&mut solid_verts, st.cfg.gun, scale, st.edit_target == 1);
+    }
+    if let Some(at) = pointer {
+        let b = Basis { origin: at, right: [1.0, 0.0, 0.0], up: [0.0, 1.0, 0.0], fwd: [0.0, 0.0, 1.0], scale: 1.0 };
+        push_ellipsoid(&mut solid_verts, &b, [0.0; 3], [0.0026; 3], 6, 10, [0.98, 0.55, 0.10, 0.0]);
     }
     let (fitting_pos, nozzle_tip, nozzle_dir) = build_blow_gun(&mut solid_verts, &gun_basis, st.trigger_pull);
     build_coiled_hose(&mut solid_verts, base, fitting_pos, scale);
@@ -1912,7 +2157,6 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
             }
         }
         let Some(Ok(r)) = guard.as_mut() else { return };
-        let Some(dsv) = r.ensure_depth(desc.Width, desc.Height).cloned() else { return };
 
         let mut rtv: Option<ID3D11RenderTargetView> = None;
         if device.CreateRenderTargetView(&back, None, Some(&mut rtv)).is_err() {
@@ -1920,66 +2164,103 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
         }
         let Some(rtv) = rtv else { return };
 
-        let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
-        if ctx.Map(&r.solid_vb, 0, D3D11_MAP_WRITE_DISCARD, 0, Some(&mut mapped)).is_ok() {
-            std::ptr::copy_nonoverlapping(solid_verts.as_ptr(), mapped.pData as *mut Vertex, solid_verts.len());
-            ctx.Unmap(&r.solid_vb, 0);
-        }
-        if ctx.Map(&r.solid_cb, 0, D3D11_MAP_WRITE_DISCARD, 0, Some(&mut mapped)).is_ok() {
-            *(mapped.pData as *mut SolidCB) = SolidCB {
-                mvp,
-                mv: cab_mv,
-                light_dir: [0.35, 0.78, 0.52, 0.0],
-                params: [time_s, edit_f, blow_f, 0.0],
+        r.draw(&ctx, &rtv, (desc.Width, desc.Height), &solid_verts, &jet_verts, (&mvp, &cab_mv), [time_s, edit_f, blow_f, 0.0]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_WARP;
+    use windows::Win32::Graphics::Direct3D11::*;
+    use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R8G8B8A8_UNORM;
+
+    #[test]
+    fn the_nozzle_looks_at_the_windshield_a_little_to_the_side() {
+        let cfg = Config::default();
+        let way = nozzle_way(cfg.gun_yaw, cfg.gun_pitch);
+        assert!(way[2] < -0.9, "ahead: {way:?}");
+        assert!((0.1..0.45).contains(&way[0].abs()), "a little aside: {way:?}");
+        assert!((turned(-178.0, -5.0) - 177.0).abs() < 1e-3);
+    }
+
+    /// Drawn on Windows' own software device, seen from the driver's eyes (`AIR_HOSE_DUMP`: raw, into that folder).
+    #[test]
+    fn the_hose_is_drawn() {
+        let (w, h) = (1280u32, 720u32);
+        // The game's lens: reversed Z, the near greater.
+        let lens: M4 = [[1.4, 0.0, 0.0, 0.0], [0.0, 2.49, 0.0, 0.0], [0.0, 0.0, 0.0, 0.05], [0.0, 0.0, -1.0, 0.0]];
+        let shoot = |name: &str, solid: &[Vertex], mv: M4| {
+            // SAFETY: a device of this test's own.
+            let bytes = unsafe {
+                let (mut device, mut context) = (None, None);
+                D3D11CreateDevice(None, D3D_DRIVER_TYPE_WARP, Default::default(), D3D11_CREATE_DEVICE_FLAG(0), None, D3D11_SDK_VERSION, Some(&mut device), None, Some(&mut context)).unwrap();
+                let (device, context): (ID3D11Device, ID3D11DeviceContext) = (device.unwrap(), context.unwrap());
+                let texture = |usage, bind: i32, cpu: i32| {
+                    let mut made = None;
+                    device.CreateTexture2D(&D3D11_TEXTURE2D_DESC { Width: w, Height: h, MipLevels: 1, ArraySize: 1, Format: DXGI_FORMAT_R8G8B8A8_UNORM, SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 }, Usage: usage, BindFlags: bind as u32, CPUAccessFlags: cpu as u32, ..Default::default() }, None, Some(&mut made)).unwrap();
+                    made.unwrap()
+                };
+                let picture: ID3D11Texture2D = texture(D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET.0, 0);
+                let staging: ID3D11Texture2D = texture(D3D11_USAGE_STAGING, 0, D3D11_CPU_ACCESS_READ.0);
+                let mut over = None;
+                device.CreateRenderTargetView(&picture, None, Some(&mut over)).unwrap();
+                let over = over.unwrap();
+                context.ClearRenderTargetView(&over, &[0.55, 0.57, 0.6, 1.0]);
+                Renderer::new(&device).unwrap().draw(&context, &over, (w, h), solid, &[], (&mul_m4(&lens, &mv), &mv), [0.0; 4]);
+                context.CopyResource(&staging, &picture);
+                let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+                context.Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped)).unwrap();
+                let mut bytes = Vec::new();
+                for y in 0..h {
+                    bytes.extend_from_slice(std::slice::from_raw_parts((mapped.pData as *const u8).add((y * mapped.RowPitch) as usize), w as usize * 4));
+                }
+                context.Unmap(&staging, 0);
+                if let Ok(folder) = std::env::var("AIR_HOSE_DUMP") {
+                    std::fs::write(format!("{folder}/{name}.rgba"), &bytes).unwrap();
+                }
+                assert!(bytes.chunks(4).filter(|p| p[..3] != bytes[..3]).count() > 3_000, "{name}: seen");
+                bytes
             };
-            ctx.Unmap(&r.solid_cb, 0);
-        }
-
-        let vp = D3D11_VIEWPORT {
-            TopLeftX: 0.0,
-            TopLeftY: 0.0,
-            Width: desc.Width as f32,
-            Height: desc.Height as f32,
-            MinDepth: 0.0,
-            MaxDepth: 1.0,
+            bytes
         };
-        ctx.ClearDepthStencilView(&dsv, D3D11_CLEAR_DEPTH.0 as u32, 1.0, 0);
-        ctx.OMSetRenderTargets(Some(&[Some(rtv.clone())]), &dsv);
-        ctx.RSSetViewports(Some(&[vp]));
-        ctx.RSSetState(&r.raster);
-        ctx.IASetInputLayout(&r.layout);
-        ctx.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-
-        let stride = std::mem::size_of::<Vertex>() as u32;
-        let offset = 0u32;
-        ctx.OMSetBlendState(&r.opaque_blend, None, 0xFFFF_FFFF);
-        ctx.OMSetDepthStencilState(&r.ds_solid, 0);
-        ctx.VSSetShader(&r.solid_vs, None);
-        ctx.PSSetShader(&r.solid_ps, None);
-        ctx.VSSetConstantBuffers(0, Some(&[Some(r.solid_cb.clone())]));
-        ctx.PSSetConstantBuffers(0, Some(&[Some(r.solid_cb.clone())]));
-        ctx.IASetVertexBuffers(0, 1, Some(&Some(r.solid_vb.clone())), Some(&stride), Some(&offset));
-        ctx.Draw(solid_verts.len() as u32, 0);
-
-        if !jet_verts.is_empty() {
-            if ctx.Map(&r.jet_vb, 0, D3D11_MAP_WRITE_DISCARD, 0, Some(&mut mapped)).is_ok() {
-                std::ptr::copy_nonoverlapping(jet_verts.as_ptr(), mapped.pData as *mut Vertex, jet_verts.len());
-                ctx.Unmap(&r.jet_vb, 0);
-            }
-            if ctx.Map(&r.jet_cb, 0, D3D11_MAP_WRITE_DISCARD, 0, Some(&mut mapped)).is_ok() {
-                *(mapped.pData as *mut JetCB) = JetCB { mvp, params: [time_s, 1.0, 0.0, 0.0] };
-                ctx.Unmap(&r.jet_cb, 0);
-            }
-            ctx.OMSetBlendState(&r.alpha_blend, None, 0xFFFF_FFFF);
-            ctx.OMSetDepthStencilState(&r.ds_jet, 0);
-            ctx.VSSetShader(&r.jet_vs, None);
-            ctx.PSSetShader(&r.jet_ps, None);
-            ctx.VSSetConstantBuffers(0, Some(&[Some(r.jet_cb.clone())]));
-            ctx.PSSetConstantBuffers(0, Some(&[Some(r.jet_cb.clone())]));
-            ctx.IASetVertexBuffers(0, 1, Some(&Some(r.jet_vb.clone())), Some(&stride), Some(&offset));
-            ctx.Draw(jet_verts.len() as u32, 0);
-        }
-
-        ctx.OMSetRenderTargets(None, None);
+        let look = |name: &str, yaw: f32, pitch: f32| {
+            let cfg = Config { gun_yaw: yaw, gun_pitch: pitch, ..Default::default() };
+            let fwd = nozzle_way(yaw, pitch);
+            let right = norm3(cross3(fwd, [0.0, 1.0, 0.0]));
+            let b = Basis { origin: cfg.gun, right, up: norm3(cross3(right, fwd)), fwd, scale: 1.0 };
+            let mut solid = Vec::new();
+            build_anchor_mount(&mut solid, cfg.base, 1.0, false, false);
+            let (fitting, _, _) = build_blow_gun(&mut solid, &b, 0.0);
+            build_coiled_hose(&mut solid, cfg.base, fitting, 1.0);
+            // The look a little down and to the right.
+            let (down, aside) = (30f32.to_radians(), 25f32.to_radians());
+            let ry: M4 = [[aside.cos(), 0.0, aside.sin(), 0.0], [0.0, 1.0, 0.0, 0.0], [-aside.sin(), 0.0, aside.cos(), 0.0], [0.0, 0.0, 0.0, 1.0]];
+            let rx: M4 = [[1.0, 0.0, 0.0, 0.0], [0.0, down.cos(), -down.sin(), 0.0], [0.0, down.sin(), down.cos(), 0.0], [0.0, 0.0, 0.0, 1.0]];
+            let mv = mul_m4(&rx, &ry);
+            shoot(name, &solid, mv);
+        };
+        look("agora", NOZZLE_YAW, 0.0);
+        look("antes", -60.0, 85.0);
+        // In the hand, as the driver sees it: its back to them, the nozzle on the far side.
+        let still: M4 = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
+        let held = held_way(0.0, 0.0);
+        let right = norm3(cross3(held, [0.0, 1.0, 0.0]));
+        let b = Basis { origin: [0.16, -0.14, -0.38], right, up: norm3(cross3(right, held)), fwd: held, scale: 1.24 };
+        let mut solid = Vec::new();
+        let (fitting, _, _) = build_blow_gun(&mut solid, &b, 0.0);
+        build_coiled_hose(&mut solid, [-0.5, 0.5, -0.9], fitting, 1.24);
+        shoot("na_mao", &solid, still);
+        // Whatever is nearer covers what's further, drawn after it too.
+        let ball = |solid: &mut Vec<Vertex>, z: f32, colour: [f32; 4]| {
+            let b = Basis { origin: [0.0, 0.0, z], right: [1.0, 0.0, 0.0], up: [0.0, 1.0, 0.0], fwd: [0.0, 0.0, 1.0], scale: 1.0 };
+            push_ellipsoid(solid, &b, [0.0; 3], [0.1; 3], 8, 12, colour);
+        };
+        let mut solid = Vec::new();
+        ball(&mut solid, -0.5, [0.9, 0.0, 0.0, 0.0]);
+        ball(&mut solid, -1.0, [0.0, 0.0, 0.9, 0.0]);
+        let bytes = shoot("perto_cobre", &solid, still);
+        let middle = &bytes[((h / 2 * w + w / 2) * 4) as usize..][..4];
+        assert!(middle[0] > middle[2], "the near one over the far one: {middle:?}");
     }
 }

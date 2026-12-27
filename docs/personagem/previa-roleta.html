@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Prévia da roleta de animações</title>
+<style>
+  :root { --red:#D71920; --ink:#101010; --graphite:#25282C; --silver:#AEB4BA; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--ink); color:#fff; font:15px/1.5 "Segoe UI",system-ui,sans-serif; }
+  main { max-width:1100px; margin:0 auto; padding:16px; }
+  #stage { position:relative; width:100%; aspect-ratio:16/10; min-height:430px; overflow:hidden; border-radius:12px;
+    background:linear-gradient(#5d7387 0 52%,#4a4d50 52% 100%); touch-action:none; user-select:none; -webkit-user-select:none; cursor:pointer; }
+  #stage.open { cursor:none; }
+  svg { display:block; }
+  #scene { position:absolute; inset:0; width:100%; height:100%; }
+  #wheel { position:absolute; left:50%; top:50%; width:min(400px,94%); transform:translate(-50%,-50%) scale(.94); opacity:0;
+    transition:opacity .12s,transform .12s; pointer-events:none; }
+  #wheel.small { width:min(270px,48%); left:75%; }
+  .open #wheel { opacity:1; transform:translate(-50%,-50%) scale(1); }
+  #tip { position:absolute; left:50%; bottom:14px; transform:translateX(-50%); width:max-content; max-width:94%; padding:7px 14px;
+    border-radius:8px; background:rgba(16,16,16,.85); text-align:center; }
+  kbd { padding:1px 8px; border-radius:5px; background:var(--red); font:600 14px "Segoe UI",sans-serif; }
+  .bar { display:flex; flex-wrap:wrap; gap:8px 20px; align-items:center; margin-top:14px; }
+  .bar span { color:var(--silver); }
+  button { font:inherit; color:#fff; background:var(--graphite); border:1px solid #454a50; border-radius:8px; padding:7px 14px; cursor:pointer; }
+  button[aria-pressed=true] { border-color:var(--red); box-shadow:inset 0 0 0 1px var(--red); }
+  button:focus-visible { outline:2px solid #fff; outline-offset:2px; }
+  @media (prefers-reduced-motion:reduce) { #wheel { transition:none; } }
+</style>
+</head>
+<body>
+<main>
+  <div id="stage">
+    <svg id="scene" viewBox="0 0 800 500" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <rect x="0" y="120" width="330" height="190" fill="#d9dcdf"/><rect x="0" y="262" width="330" height="48" fill="#30467a"/>
+      <circle cx="70" cy="325" r="30" fill="#191a1b"/><circle cx="142" cy="325" r="30" fill="#191a1b"/>
+      <ellipse cx="400" cy="425" rx="62" ry="10" fill="#000" opacity=".28"/>
+      <g id="person" transform="translate(400 235) scale(2.1)"></g>
+    </svg>
+    <svg id="wheel" viewBox="-200 -200 400 400" aria-hidden="true"></svg>
+    <div id="tip" aria-live="polite"></div>
+  </div>
+  <div class="bar">
+    <span>Formato</span>
+    <button data-size="big" aria-pressed="true">Grande, no centro</button>
+    <button data-size="small" aria-pressed="false">Pequena, ao lado</button>
+  </div>
+</main>
+<script>
+const $ = s => document.querySelector(s), rad = d => d * Math.PI / 180;
+// Each arm: the angle of the upper arm and of the forearm; 0 is down, 90 is out to the side, 180 is up.
+const REST = { l:[8,4], r:[8,4] };
+const MOVES = [
+  ['Acenar',      t => ({ l:REST.l, r:[112,172 + 24 * Math.sin(t * 9)], hand:'palm' })],
+  ['Joinha',      t => ({ l:REST.l, r:[42,122 + 3 * Math.sin(t * 5)], hand:'thumb' })],
+  ['Apontar',     t => ({ l:REST.l, r:[88,90], hand:'point' })],
+  ['Vem cá',      t => ({ l:REST.l, r:[62,140 + 38 * Math.sin(t * 7)], hand:'palm' })],
+  ['Comemorar',   t => ({ l:[146,168 + 10 * Math.sin(t * 11)], r:[146,168 + 10 * Math.sin(t * 11)], jump:Math.abs(Math.sin(t * 6)) * 5 })],
+  ['Bater palma', t => ({ l:[30,-128 + 16 * Math.sin(t * 14)], r:[30,-128 + 16 * Math.sin(t * 14)] })],
+  ['Pare',        t => ({ l:REST.l, r:[92,176], hand:'palm' })],
+  ['Continência', t => ({ l:REST.l, r:[102,-118] })],
+];
+const N = MOVES.length, STEP = 360 / N;
+
+function figure(p, legs) {
+  const line = (a, b, w) => `<path d="M${a[0].toFixed(1)} ${a[1].toFixed(1)}L${b[0].toFixed(1)} ${b[1].toFixed(1)}" stroke-width="${w}"/>`;
+  const go = (from, side, angle, len) => [from[0] + side * Math.sin(rad(angle)) * len, from[1] + Math.cos(rad(angle)) * len];
+  let out = '';
+  for (const [side, arm, hand] of [[-1, p.l, ''], [1, p.r, p.hand]]) {
+    const shoulder = [side * 13, 2], elbow = go(shoulder, side, arm[0], 20), wrist = go(elbow, side, arm[1], 19);
+    out += line(shoulder, elbow, 7) + line(elbow, wrist, 6);
+    if (hand === 'thumb') out += `<circle cx="${wrist[0]}" cy="${wrist[1]}" r="3.4" fill="currentColor"/>` + line(wrist, [wrist[0], wrist[1] - 10], 4);
+    if (hand === 'point') out += line(wrist, go(wrist, side, arm[1], 9), 3);
+    if (hand === 'palm') for (const f of [-24, 0, 24]) out += line(wrist, go(wrist, side, arm[1] + f, 8), 2.6);
+  }
+  if (legs) out += line([-7, 44], [-10, 88], 10) + line([7, 44], [10, 88], 10);
+  return `<g transform="translate(0 ${-(p.jump || 0)})" stroke="currentColor" fill="none" stroke-linecap="round">${out}
+    <path d="M-13 3L13 3L9 ${legs ? 44 : 34}L-9 ${legs ? 44 : 34}Z" fill="currentColor" stroke-width="5" stroke-linejoin="round"/>
+    <circle cx="0" cy="-17" r="10" fill="currentColor" stroke="none"/></g>`;
+}
+const at = (r, a) => `${(r * Math.sin(rad(a))).toFixed(1)} ${(-r * Math.cos(rad(a))).toFixed(1)}`;
+$('#wheel').innerHTML = MOVES.map(([name, pose], i) => {
+  const a = i * STEP - STEP / 2 + 1, b = a + STEP - 2, m = i * STEP;
+  const [x, y] = at(136, m).split(' ');
+  return `<g class="slot"><path class="bg" d="M${at(80, a)}L${at(194, a)}A194 194 0 0 1 ${at(194, b)}L${at(80, b)}A80 80 0 0 0 ${at(80, a)}Z"/>
+    <g color="#fff" transform="translate(${x} ${+y - 2}) scale(.82)">${figure(pose(.9))}</g></g>`;
+}).join('') + `<circle r="74" fill="#101010" fill-opacity=".92"/><text id="name" text-anchor="middle" y="2" fill="#fff" font-size="20" font-weight="600"></text>
+  <text id="sub" text-anchor="middle" y="24" fill="#AEB4BA" font-size="13"></text><circle id="dot" r="6" fill="#fff" stroke="#101010" stroke-width="2"/>`;
+
+const stage = $('#stage'), slots = [...document.querySelectorAll('.slot .bg')];
+let open = false, picked = -1, last = -1, x = 0, y = 0, playing = -1, since = 0, openedAt = 0, px = 0, py = 0;
+const tip = html => { $('#tip').innerHTML = html; };
+const HELP = 'Segure <kbd>G</kbd> (ou o clique) e leve o mouse até a animação';
+function paint() {
+  slots.forEach((s, i) => { s.setAttribute('fill', i === picked ? '#D71920' : '#25282C'); s.setAttribute('fill-opacity', i === picked ? .97 : .86); });
+  $('#name').textContent = picked < 0 ? 'Cancelar' : MOVES[picked][0];
+  $('#sub').textContent = picked < 0 ? 'solte aqui' : 'solte para fazer';
+  $('#dot').setAttribute('transform', `translate(${x} ${y})`);
+  $('#dot').style.display = picked < 0 && !x && !y ? 'none' : '';
+}
+function show() { if (open) return; open = true; openedAt = performance.now(); x = y = 0; picked = -1; stage.classList.add('open'); tip('Solte para escolher. No meio, cancela.'); paint(); }
+function move(dx, dy) {
+  if (!open) return;
+  x += dx; y += dy;
+  const d = Math.hypot(x, y); if (d > 176) { x *= 176 / d; y *= 176 / d; }
+  picked = d < 40 ? -1 : Math.round((Math.atan2(x, -y) * 180 / Math.PI + 360) / STEP) % N;
+  paint();
+}
+function hide(cancel) {
+  if (!open) return;
+  open = false; stage.classList.remove('open');
+  const tap = picked < 0 && !x && !y && performance.now() - openedAt < 220;
+  const choice = cancel ? -1 : tap ? last : picked;
+  if (choice >= 0) { last = playing = choice; since = performance.now(); tip(`${MOVES[choice][0]}. Toque rápido em <kbd>G</kbd> repete`); } else tip(HELP);
+}
+addEventListener('keydown', e => { if (e.repeat) return; if (e.key.toLowerCase() === 'g') show(); if (e.key === 'Escape') hide(true); });
+addEventListener('keyup', e => { if (e.key.toLowerCase() === 'g') hide(); });
+addEventListener('blur', () => hide(true));
+stage.addEventListener('pointerdown', e => { if (e.button) return hide(true); px = e.clientX; py = e.clientY; stage.setPointerCapture(e.pointerId); show(); });
+addEventListener('pointermove', e => { move(e.clientX - px, e.clientY - py); px = e.clientX; py = e.clientY; });
+stage.addEventListener('pointerup', () => hide());
+stage.addEventListener('pointercancel', () => hide(true));
+stage.addEventListener('contextmenu', e => e.preventDefault());
+document.querySelectorAll('[data-size]').forEach(b => b.onclick = () => {
+  document.querySelectorAll('[data-size]').forEach(o => o.setAttribute('aria-pressed', o === b));
+  $('#wheel').classList.toggle('small', b.dataset.size === 'small');
+});
+const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
+function frame(now) {
+  let p = { ...REST };
+  if (playing >= 0) {
+    const t = (now - since) / 1000, k = Math.max(0, Math.min(1, t / .3, (2.6 - t) / .3)), to = MOVES[playing][1](t);
+    p = { l:mix(REST.l, to.l, k), r:mix(REST.r, to.r, k), hand:k > .5 ? to.hand : '', jump:(to.jump || 0) * k };
+    if (t > 2.6) playing = -1;
+  }
+  $('#person').innerHTML = `<g color="#e9e4da">${figure(p, true)}</g>`;
+  requestAnimationFrame(frame);
+}
+tip(HELP); paint(); requestAnimationFrame(frame);
+</script>
+</body>
+</html>

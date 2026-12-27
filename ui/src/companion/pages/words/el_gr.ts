@@ -128,6 +128,7 @@ export const words: CompanionWords = {
       stout: 'Χοντρούλης',
       builder: 'Μηχανικός',
       maxdevmod: 'MaxDevMod',
+      base: 'New (test)',
     },
     personNote: 'Ισχύει την επόμενη φορά που θα κατέβεις.',
     restartNote: 'Το παιχνίδι είναι ανοιχτό: επανεκκίνησέ το για να εφαρμοστεί η αλλαγή χαρακτήρα.',

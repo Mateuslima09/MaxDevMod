@@ -48,6 +48,8 @@ export interface MapData {
   /** The speed cameras (radar/radars.ts): the file's address, `null` without one (a map built before they were
    * read). */
   radars?: string | null
+  /** Read from the game as it runs (Mapa Vivo), without the coasts a map's files have. */
+  live?: boolean
   /** No map of the player's: [`NO_MAP`]. */
   blank?: boolean
 }
@@ -122,6 +124,7 @@ function load(base: string, built: number | null): Promise<MapData | null> {
               labels: manifest.labels ?? [],
               places: manifest.places ? `${base}/${manifest.places}` : null,
               countries: manifest.countries ? `${base}/${manifest.countries}` : null,
+              live: manifest.live === true,
               radars: manifest.radars ? `${base}/${manifest.radars}` : null,
             }
           : null,

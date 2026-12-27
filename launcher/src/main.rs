@@ -4,10 +4,12 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod boas_vindas;
+mod ajustes;
 mod botoes;
 mod janelas;
 mod motor_aqui;
 mod modo_admin;
+mod uma_so;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -279,7 +281,19 @@ async fn gerar_diagnostico() -> Result<maxdev_motor::diagnostics::DiagnosticRepo
             env!("CARGO_PKG_VERSION"),
             if deteccao::pasta_launcher().is_some() { "instalado" } else { "cópia solta" },
         );
-        let mut extras = Vec::new();
+        let ler = |p: Option<PathBuf>| {
+            p.and_then(|p| std::fs::read(p).ok()).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default()
+        };
+        let ajustes = maxdev_launcher::config_app::pasta().map(|d| westplay_host::settings::SettingsFile::in_dir(&d).load());
+        let mut extras = vec![(
+            "MULTIJOGADOR",
+            maxdev_motor::diagnostics::multiplayer(
+                ajustes.as_ref().map(|a| &a.multiplayer),
+                &ler(westplay_host::log::place().map(Into::into)),
+                &westplay_host::log::earlier().into_iter().map(|p| ler(Some(p))).collect::<Vec<_>>(),
+                &ler(westplay_setup::places::game_documents().map(|d| d.join("game.log.txt"))),
+            ),
+        )];
         for nome in ["launcher.1.log", "launcher.log"] {
             let Some(texto) = registro::pasta().and_then(|d| std::fs::read_to_string(d.join(nome)).ok()) else { continue };
             let linhas: Vec<&str> = texto.lines().collect();
@@ -341,6 +355,8 @@ async fn desinstalar_tudo(app: AppHandle, admin: bool, estado: State<'_, Atualiz
         return Err("jogoAberto".into());
     }
     registro::linha(&format!("desinstalar: começando (admin={admin})"));
+    // As configurações vão para a cópia de recuperação, que fica no PC; daqui em diante ela não é mais mexida.
+    maxdev_launcher::copia_config::ultima_antes_de_desinstalar();
     // O motor deste Launcher segura as contas e os mapas: desligado antes de apagar.
     maxdev_motor::stop_host(&app);
     let relatorio = tauri::async_runtime::spawn_blocking(move || {
@@ -472,8 +488,13 @@ fn main() {
     // Aberto pelo plugin, junto com o jogo: fica na bandeja, sem roubar o foco do jogo.
     let do_jogo = args.iter().any(|a| a == "--from-game");
     if ja_esta_aberto(args.iter().any(|a| a == DEPOIS_DE_ATUALIZAR)) {
+        // Clicado pela pessoa: a janela do que já está aberto. Pelo jogo, nada (ele está com o jogo na frente).
+        if !do_jogo {
+            uma_so::mostrar_o_aberto();
+        }
         return;
     }
+    let pedidos = uma_so::Pedidos::criar();
     // Antes da primeira linha do registro: é ele que diz se o Launcher já foi aberto antes desta versão.
     boas_vindas::decidir();
     registro::linha(&format!("launcher {} iniciado{}", env!("CARGO_PKG_VERSION"), if do_jogo { " pelo jogo" } else { "" }));
@@ -517,6 +538,14 @@ fn main() {
                 });
             }
             bandeja(app);
+            if let Some(pedidos) = pedidos {
+                let handle = app.handle().clone();
+                pedidos.ouvir(move || {
+                    registro::linha("aberto de novo pelo ícone: janela mostrada");
+                    let mostrada = handle.clone();
+                    let _ = handle.run_on_main_thread(move || mostrar(&mostrada));
+                });
+            }
             motor_aqui::ouvir(app.handle());
             // O motor liga depois da mudança das pastas (na primeira vez ela copia os dados; nas outras, nada).
             let handle = app.handle().clone();
@@ -528,6 +557,7 @@ fn main() {
                         registro::linha(&format!("motor: falhou ao ligar: {e}"));
                     }
                 });
+                maxdev_launcher::copia_config::manter_em_dia();
             });
             if !do_jogo {
                 mostrar(app.handle());
@@ -580,6 +610,12 @@ fn main() {
             janelas::remover_papel,
             janelas::escolher_papel,
             janelas::preferencias,
+            ajustes::ajustes_situacao,
+            ajustes::ajustes_salvar,
+            ajustes::ajustes_trazer,
+            ajustes::ajustes_recuperar,
+            ajustes::ajustes_ignorar,
+            ajustes::ajustes_abrir_pasta,
             boas_vindas::boas_vindas,
             boas_vindas::boas_vindas_vista,
             janelas::salvar_preferencias,
@@ -588,6 +624,7 @@ fn main() {
             janelas::nome_tecla,
             janelas::convoy_tamanho,
             janelas::sala_situacao,
+            janelas::sala_procurar,
             janelas::definir_convoy_tamanho,
             botoes::escutar_botao,
             botoes::parar_escuta_botao,

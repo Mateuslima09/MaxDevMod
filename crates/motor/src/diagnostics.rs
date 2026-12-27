@@ -7,7 +7,7 @@
 
 use std::fmt::Write as _;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -40,7 +40,8 @@ pub fn generate_with(live_summary: &str, extras: &[(&str, String)]) -> Result<Di
     let _ = writeln!(out, " Versao do app: {}", env!("CARGO_PKG_VERSION"));
     let _ = writeln!(out, "================================================================\n");
 
-    let docs = dirs_documents();
+    // Windows' own Documents: with OneDrive it isn't `%USERPROFILE%\Documents`, and the game's log was left out.
+    let docs = westplay_setup::places::documents();
     let westplay_dir = docs.as_ref().map(|d| d.join(westplay_setup::names::DOCUMENTS_FOLDER));
     let logs_dir = westplay_dir
         .as_ref()
@@ -282,6 +283,52 @@ pub fn generate_with(live_summary: &str, extras: &[(&str, String)]) -> Result<Di
     })
 }
 
+/// The multiplayer's part of the report (owner, 2026-12-23): the settings, and every line about it, which the logs' last
+/// 100 lines may leave out. Never the room's code or password: a mark, to compare with the friend's.
+/// `earlier`: the app's logs of the times before, the newest first.
+pub fn multiplayer(
+    settings: Option<&westplay_host::settings::MultiplayerSettings>,
+    app_log: &str,
+    earlier: &[String],
+    game_log: &str,
+) -> String {
+    let mut out = String::new();
+    match settings {
+        Some(s) => {
+            let _ = writeln!(out, "Multijogador: {}", if s.enabled { "ligado" } else { "DESLIGADO" });
+            let _ = match s.room_mark().as_str() {
+                "" => writeln!(out, "Sala: sem sala privada (automatico)"),
+                mark => writeln!(out, "Sala: privada, marca {mark} (tem de ser igual a do amigo)"),
+            };
+        }
+        None => out.push_str("Multijogador: ajustes nao encontrados\n"),
+    }
+    // Who spoke when only hides the rest.
+    let ours = |l: &&str| l.contains("multijogador:") && !l.contains("você falou");
+    let mut parts = vec![
+        ("Conexao (app.log)".to_owned(), app_log.lines().filter(ours).collect::<Vec<_>>()),
+        ("Convoy (game.log.txt)".to_owned(), game_log.lines().filter(|l| l.contains("[MP]")).collect()),
+    ];
+    for (n, log) in (1..).zip(earlier) {
+        let lines: Vec<&str> = log.lines().filter(ours).collect();
+        if !lines.is_empty() {
+            // Its first line says the day.
+            let day = log.lines().next().and_then(|l| l.split_once("started on ")).map_or("", |(_, day)| day);
+            parts.push((format!("Conexao de antes (app.{n}.log) {day}"), lines));
+        }
+    }
+    for (title, lines) in parts {
+        let _ = writeln!(out, "\n--- {title} ---");
+        if lines.is_empty() {
+            out.push_str("(nada registrado)\n");
+        }
+        for line in &lines[lines.len().saturating_sub(200)..] {
+            let _ = writeln!(out, "{line}");
+        }
+    }
+    out
+}
+
 /// `text` with the user's folder (`C:\Users\<name>`, any case, either slash) written as `%USERPROFILE%`.
 fn without_user(text: &str) -> String {
     match std::env::var("USERPROFILE") {
@@ -317,7 +364,25 @@ fn without_folder(text: &str, folder: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::without_folder;
+    use super::{multiplayer, without_folder};
+    use westplay_host::settings::MultiplayerSettings;
+
+    #[test]
+    fn the_multiplayers_part_never_has_the_rooms_code() {
+        let app = "1  multijogador: hora da internet; o relógio do PC está 600 s atrasado\n2  outra coisa\n3  multijogador: você falou 2 s";
+        let mine = MultiplayerSettings { enabled: true, room: "abcde-23456".into(), room_password: "segredo".into(), ..Default::default() };
+        let text = multiplayer(Some(&mine), app, &["1  started on 2026-12-22\n2  multijogador: antes".into(), "1  nada".into()], "00 : [MP] Session running.\n00 : [ui] x");
+        assert!(text.contains("ligado") && text.contains("600 s atrasado") && text.contains("Session running"), "{text}");
+        assert!(text.contains("(app.1.log) 2026-12-22") && text.contains("multijogador: antes") && !text.contains("app.2"), "{text}");
+        assert!(!text.contains("outra coisa") && !text.contains("falou") && !text.contains("[ui]"), "{text}");
+        assert!(!text.to_uppercase().contains("ABCDE") && !text.contains("segredo"), "{text}");
+        // The same room, typed another way, has the same mark; another password, another.
+        let friend = MultiplayerSettings { room: "ABCDE23456".into(), ..mine.clone() };
+        assert_eq!(mine.room_mark(), friend.room_mark());
+        assert_ne!(mine.room_mark(), MultiplayerSettings { room_password: String::new(), ..mine }.room_mark());
+        let off = multiplayer(Some(&MultiplayerSettings::default()), "", &[], "");
+        assert!(off.contains("DESLIGADO") && off.contains("sem sala") && off.contains("nada registrado"), "{off}");
+    }
 
     #[test]
     fn hides_the_user_folder() {
@@ -327,10 +392,6 @@ mod tests {
             r"%USERPROFILE%\Documents\x.txt e %USERPROFILE%\AppData e %USERPROFILE%/y e C:\Users\Mariana"
         );
     }
-}
-
-fn dirs_documents() -> Option<PathBuf> {
-    std::env::var_os("USERPROFILE").map(|p| PathBuf::from(p).join("Documents"))
 }
 
 fn last_lines(text: &str, max: usize) -> String {

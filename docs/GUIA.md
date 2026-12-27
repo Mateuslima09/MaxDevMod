@@ -85,10 +85,11 @@ A pasta do código hoje é **`Documents\MaxDevMod\etapa7`**, branch **`mapa/vivo
 | `crates/host` | O **motor de verdade** (crate `westplay-host`): WebView2 offscreen, captura GPU, serviços de música/vídeo, servidor do celular/volante, simulações (freio, suspensão, faróis), mensagens com as páginas | 30 mil |
 | `crates/motor` | **`maxdev-motor`**: a camada que liga o `host` a uma janela Tauri (lugares das pastas, iniciar/parar, abrir/fechar com o jogo, mapas, personagens, diagnóstico, comandos Tauri). Usado pelo Launcher **e** pelo app antigo | 2,2 mil |
 | `crates/setup` | Achar ETS2/ATS (Steam, VDF, Documents), gerar o `westplay.scs`, instalar/remover o plugin | 10 mil |
+| `crates/terceiros` | Bibliotecas de fora com uma mudança nossa (cada uma com `MUDANCAS.md`); hoje só a busca do multijogador | 4 mil |
 | `crates/mapdata` | Ler arquivos do jogo (HashFS, ZIP, SII, saves criptografados) e gerar o mapa (base do **Mapa Vivo**) | 19 mil |
 | `launcher` | **MaxDevMod Launcher** (compila como `maxdev-launcher.exe`, instalado como `MaxDevMod.exe` desde a Etapa 5; Tauri 2): a porta de entrada e, desde a Etapa 4, quem roda o motor | 5 mil Rust + `ui/` |
 | `launcher/ui` | Interface do Launcher: `index.html`, `estilo.css`, `mapas.css` e `js/NN-nome.js` (uma parte por arquivo, carregadas em ordem) | — |
-| `launcher/tools` | `etapa.ps1` (instalar/voltar com backup), `servir.mjs` (prévia no navegador), `testar-atualizacao.ps1`, `instalador.ps1`, `publicar-launcher.ps1` | — |
+| `launcher/tools` | `etapa.ps1` (instalar/voltar com backup), `servir.mjs` (prévia no navegador), `testar-atualizacao.ps1`, `instalador.ps1`, `publicar-launcher.ps1`, `avisar-discord.ps1` (aviso de versão no Discord) | — |
 | `app` | **App antigo** `westplay.exe` (janela "companion", bandeja, atualizador). Em saída: hoje só janela + bandeja, o resto está no `motor` | 0,4 mil |
 | `ui` | Páginas React desenhadas dentro do jogo: `cabin` (central), `handset` (celular/iPad), `phone` (celular real), `wheel` (volante), `companion` (janela do app antigo, em saída), `shared` (protocolo) | 83 mil |
 | `site` | Site maxdevmod.com.br (lê as releases do GitHub para o botão de download) | — |
@@ -132,7 +133,8 @@ Documentos na raiz: `README.md` (página do GitHub, para jogadores), `CHANGELOG.
 
 1. O jogador abre o jogo. O plugin lê `Documents\MaxDevMod\auto_launch.txt` e, se não houver motor rodando, abre o
    programa indicado com `--from-game`. Hoje esse arquivo aponta para o **Launcher** (Etapa 4 da migração).
-2. Com `--from-game`, o Launcher liga o motor e fica **escondido** (só na bandeja). Aberto pelo atalho, mostra a janela.
+2. Com `--from-game`, o Launcher liga o motor e fica **escondido** (só na bandeja). Aberto pelo atalho, mostra a janela;
+   se já estava aberto (na bandeja), o segundo clique traz a janela do primeiro (`launcher/src/uma_so.rs`).
 3. Fechar pelo **X** esconde a janela quando o motor está ligado. Fechar o jogo fecha o Launcher **só se a janela
    estiver escondida**.
 4. Segunda instância: avisa a primeira e sai.
@@ -145,7 +147,7 @@ Documentos na raiz: `README.md` (página do GitHub, para jogadores), `CHANGELOG.
 | `%APPDATA%\app.westplay` (depois da Etapa 6: `%APPDATA%\MaxDevMod`) | `settings.json` (preferências), `setup.json` |
 | `%LOCALAPPDATA%\app.westplay` (depois da Etapa 6: `%LOCALAPPDATA%\MaxDevMod Dados`) | Mapas gerados, perfis WebView2 (logins das contas), carteira |
 | `Documents\MaxDevMod` (antes da Etapa 7: `Documents\WestPlay`, que fica como cópia; + `\ets2` para o ETS2; a raiz é do ATS) | `auto_launch.txt`, `job_market.json`, `fleet.json`, `mod_screens.txt`, `maxdevmod.scs` (telas de mod, tablet, personagens…; o plugin monta sozinho), `maxdevmod_suspensao.scs`, `maxdevmod_farois.scs`, logs do plugin, `fotos\` (a foto de cada caminhão e carreta do jogador, pela placa, escolhida no app Fotos ou em "Trocar foto" na Garagem; `fotos\galeria\`: as fotos do app Câmera do celular, tiradas do jogo pelo plugin em `photo_camera.rs` e reveladas em JPG pelo app em `host/src/gallery.rs`; o app Fotos mostra também as capturas do próprio jogo, `Documents\<jogo>\screenshot`; `fotos\marcas\<marca>.jpg`: a imagem do jogador para uma marca, nos cartões da Garagem sem foto própria, o nome da marca em minúsculas e com hífen, como `mercedes-benz.jpg`; sem ela, o logo da marca (`ui/public/fleet/logos/<marca>-light.png` e `-dark.png`, um para o tema claro e outro para o escuro do celular; as 12 marcas de `LOGOS` em `fleetPhotos.ts`), e para marca sem logo um caminhão desenhado na cor dela, `BrandTruckArt.tsx`). O Desinstalar tira só esses arquivos quando há outras coisas na pasta (no PC do dono, o código do projeto também fica em `Documentos\MaxDevMod`) |
-| `%LOCALAPPDATA%\WestPlay\personagem` | Arquivos dos personagens (vêm **embutidos no exe** e são extraídos ao abrir) |
+| `%LOCALAPPDATA%\WestPlay\personagem` | Arquivos dos personagens (vêm **embutidos no exe**, compactados, e são extraídos ao abrir se faltarem) |
 | `%LOCALAPPDATA%\MaxDevMod Launcher\registro` | Registro de operações do Launcher |
 | Pasta do jogo `bin\win_x64\plugins` | `maxdevmod.dll` (o `westplay.dll` antigo fica ao lado como `westplay.dll.antigo`, que o jogo não carrega) |
 | `Documents\<jogo>\mod` | Nada nosso hoje. Só o WestPlay 1.2 punha um `westplay.scs` aqui; se ele existir, o plugin não monta o mod (seriam dois) |
@@ -161,10 +163,18 @@ compatibilidade com instalações existentes se feito sem cuidado.
 |---|---|
 | Uma tela nova no Launcher | A função da tela num arquivo `launcher/ui/js/NN-nome.js`, registrada na tabela `TELAS` (`10-navegacao.js`; uma parte posterior pode redefinir uma entrada, como `11-mapas.js` faz com `TELAS.mapas`), a tag `<script>` na ordem certa em `launcher/ui/index.html`, comandos em `launcher/src/*.rs` + `generate_handler!` em `launcher/src/main.rs`. Comando Tauri não pode ser `pub` na raiz de uma lib: ponha num módulo (ex.: `motor::comandos`) |
 | Uma configuração que o Launcher muda | `launcher/src/config_app.rs` (lista `PERMITIDAS`); com o motor ligado ela vale na hora por `maxdev_motor::aplicar` |
+| O que vai no arquivo de configurações (tela Minhas configurações) | `launcher/src/copia_config.rs` (`DO_PLUGIN`: arquivos que o plugin guarda em Documentos) e `crates/host/src/kept_page.rs` (`KEYS`: o que a tela e o celular guardam no navegador); os comandos em `launcher/src/ajustes.rs`, a tela em `launcher/ui/js/15-minhas-configuracoes.js`. `settings.json` vai inteiro, menos a sala privada e as sondas. Um arquivo ou uma chave nova de ajuste só entra na cópia se for posta nessas listas. Nada de conta, senha ou dado pessoal |
 | Um app no celular do jogo | `ui/src/handset/framework/registry.ts` (`MOBILE_APPS`) + a pasta do app em `ui/src/handset/` (o YouTube está em `ui/src/handset/youtube/`: tela, player, listas, CSS próprio; o estado do vídeo é o mesmo da cabine, `ui/src/cabin/apps/youtube/youtube.ts`, e o player de verdade roda no motor, `crates/host/src/youtube.rs` + `youtube.js`) |
 | A arrumação dos ícones da tela inicial (segurar até tremer e arrastar; Ajustes > Restaurar arrumação padrão) | `ui/src/handset/homeLayout.ts` (onde cabe cada app, a troca de lugar) + `Home.tsx` (`useArrange`); guardada nas preferências do celular (`homePhone`/`homeIpad`). Um app novo entra sozinho na última tela com espaço |
+| O **Rádio PX** da cabine (app Rádio PX no celular; voz entre jogadores por canal, um de cada vez) | `crates/plugin/src/radio_px/`: `state.rs` (canal, botões, teclas, lugar por caminhão), `cord.rs` (física do fio), `lcd.rs` (visor), `draw.rs` (desenho), `mod.rs` (teclas, mouse, microfone; com o Home: botão esquerdo encosta no painel, direito move solto, rodinha dá zoom). O modelo é `crates/plugin/assets/radio_px.bin`, feito por `docs/multiplayer/radio/radio_jogo.py` no Blender. App em `ui/src/handset/RadioPxApp.tsx`, ligado por `crates/host/src/radio_px.rs` com dois arquivos. Os 12 bipes, o som de rádio da voz e a memória que liga o plugin ao Launcher: `crates/shared/src/radio/` (`beeps.rs`, `voice.rs`, `link.rs`); a rede: `crates/host/src/mp.rs` (`Heard::Radio`, `Air`) na pasta do jogo: `radio-px.txt` (o plugin escreve) e `radio-px-app.txt` (os toques do app). "Falar pelo rádio do jogo" (`radio_jogo`, desligado por padrão): o microfone vem com a tecla de falar do jogo (`mpptt` do `controls.sii`), que o jogo também recebe, e o app não manda a voz (`Radio::game`). Desligado por padrão e no TruckersMP |
+| O que é desenhado na cabine some atrás do volante (tela flutuante e Rádio PX) | `crates/plugin/src/cab_depth.rs`: lê a profundidade do interior guardada por `brake_smoke` logo depois do G-buffer (`SAVED_CAB_DEPTH`, a mesma da luz de teto; a do fim do quadro vem furada); `Reader` diz a que distância está o que fica sob o mouse |
+| A tela flutuante encosta no painel, para não andar com a cabeça | `crates/plugin/src/float_panel.rs` (mede o painel atrás dela com `cab_depth::Reader`) + `float_screen.rs` (`farther`, `put_at_panel`) |
+| A mangueira de ar da cabine: base e pistola encostadas no painel, movidas com o mouse (F9 ou "Mover com o mouse" no celular), bico para o vidro | `crates/plugin/src/air_hose.rs` (desenho, teclas, `mangueira-ar.txt`), `air_hose_place.rs` (lugar e mouse), `cab_mouse.rs` (o mouse é do rádio ou da mangueira) |
+| O abastecimento a pé: mangueira da bomba, mira, bico no tanque | `crates/plugin/src/character/refuel.rs` (acha a bomba pela profundidade da imagem do jogo, `pump_eye.rs`, com os raios de `ray.rs` só de reserva; ritmo do abastecimento em `Flow`, `PACE_OF_GAMES`/`PACE`; painel em `fuel_meter.rs`; quem liga a bomba do jogo é `character/station.rs`, pelo sinal dela e não pela tecla "ativar", que podia abrir o descanso; som contínuo da bomba em `pump_sound.rs`, pelo FMOD do jogo, só ETS2; teclas: Enter pega e guarda, E mira e tira o bico, botão direito encaixa, esquerdo abastece), `pump_hose.rs` (física da mangueira), `hose_draw.rs` (desenho dela e da mira), `character/hose_end.rs` (onde a mangueira sai do bico na mão), `person.rs` (poses 27 e 28), `crates/setup/src/nozzle.rs` (o bico solto); testes em `docs/abastecimento/TESTES.md` |
+| O nome em cima dos outros jogadores | `crates/plugin/src/name_tags.rs`: na cabine usa a câmera do próprio quadro desenhado (`float_screen::cab_this_frame`), nunca o `g_fov` do jogo (diz 72°, desenha 56°) |
 | A luz de teto da cabine (app Faróis > Luz de teto; só com a câmera dentro da cabine) | `crates/plugin/src/cab_light.rs` (lugar, alcance, força, cor; guardado por caminhão em `luz-cabine.txt`) + `flashlight_mode.rs` (`render_lamp_on_present`, a mesma luz da lanterna) + `float_screen.rs` (`cab_this_frame`: onde está a cabine) + `ui/src/handset/CabLightSection.tsx`; os comandos vão pelos mesmos toques da tela flutuante (`CAB_LIGHT_*`) |
 | Algo na central da cabine | `ui/src/cabin/` (estado em Zustand) |
+| Marcas de pneu na estrada de terra (desligado, para depois) | `crates/plugin/src/tire_tracks.rs`; estudo e testes em `docs/estrada-de-terra/` |
 | A sujeira 3D (quanto suja, perfis, lama depois da chuva, texturas) | Simulação em `crates/plugin/src/dirt.rs` (`Rates`, `AfterRain`), desenho em `dirt_render.rs` + `dirt_tex.rs`; as situações e perfis em `crates/shared/src/dirt_rates.rs` (iguais em `ui/src/shared/dirtRates.ts`); a tela no celular, app Caminhão, `ui/src/handset/DirtRates.tsx`; o que muda e como testar em `docs/sujeira/AJUSTES.md` |
 | Uma mensagem nova entre motor e página | `crates/host/src/protocol.rs` (Rust) e `ui/src/shared/protocol/*.ts` (TypeScript) |
 | Um dado novo do jogo para o motor | Campo em `crates/shared/src/bridge.rs` (**sobe `BRIDGE_VERSION`**), escrita no plugin, leitura no host |
@@ -202,7 +212,9 @@ Armadilhas:
   `compile_error!`). Use `npx.cmd @tauri-apps/cli build --no-bundle --config app/tauri.release.conf.json`.
 - O Launcher compila com `cargo build --release -p maxdev-launcher` (a feature `custom-protocol` embute `launcher/ui`).
 - Os personagens são empacotados no exe pelo `crates/motor/build.rs`: confira o aviso do build antes de um release.
-- `target/` cresce muito (dezenas de GB). Está combinado limpar quando o trabalho do Mapa Vivo terminar.
+- `target/` cresce muito: cada compilação deixa cópias novas em `target/debug` e `target/release/build` (62 GB em
+  2026-12-24, apagados com o OK do dono). Só essas duas são sobra, refeitas na próxima compilação; `target/release/publicar`
+  tem os pacotes já publicados. Medir de vez em quando e perguntar ao dono antes de limpar.
 
 ### 6.2 Testar
 
@@ -248,11 +260,16 @@ essencial, entra no **roteiro rápido** de `docs/TESTES.md`. Diga ao dono, em um
   A "Latest" fica com o Launcher: uma release do app como Latest deixa os Launchers sem achar o manifesto.
 - **Launcher** (desde a 0.4.1 ele se atualiza sozinho): suba a versão, escreva `launcher/notas/<versao>.md` e rode
   `powershell -ExecutionPolicy Bypass -File launcher\tools\publicar-launcher.ps1 -Notas launcher\notas\<versao>.md`.
+  No fim ela chama `launcher\tools\avisar-discord.ps1`, que põe as novidades no canal do Discord do dono; quem publicar só com a
+  parte de assinar (`assinar-0NN.ps1`) chama o mesmo script no fim. O webhook é segredo: só o dono o cola (`-Guardar`), fica
+  cifrado em `%USERPROFILE%\.tauri`, fora do projeto.
   Ele compila, monta instalador + pacote + manifesto, **o dono digita a senha da chave** para assinar, e publica a tag
   `launcher-v<versao>` como **Latest** (é dela que os Launchers instalados leem a atualização e o site tira o
   instalador). Detalhes em `docs/launcher/UPDATE-PROTOCOL.md`.
 - **Site**: `cd site; npx.cmd vercel deploy --prod` (projeto Vercel `maxdevmod-launcher`). O `.vercelignore` deixa de
   fora `.env*` e `servir.mjs`.
+  O login do Vercel se perdeu na formatação do PC (25/12/2026): rode `npx.cmd vercel login` antes, ou publique pelo
+  conector do Vercel no Claude (versão de teste, conferir os arquivos, depois `target: production`).
 
 ---
 
@@ -328,5 +345,5 @@ essencial, entra no **roteiro rápido** de `docs/TESTES.md`. Diga ao dono, em um
 | `docs/TESTES.md` | O que falta testar no jogo |
 | `docs/personagem/INCLUIR_PERSONAGEM.md` | Como incluir um personagem |
 | `docs/gps/` | Estudo e fases do Mapa Vivo |
-| `docs/MANUAL.md` | Manual do jogador |
+| `docs/MANUAL.md` | Manual do jogador. Vira a página `site/manual.html` com `node tools/manual-site.mjs` (não edite a página à mão). Mudou uma tecla, tela ou recurso: corrija o manual junto. O `MANUAL.pdf` é da 2.4.2, antigo |
 | `CHANGELOG.md`, `ROADMAP.md` | Histórico de versões e planos |

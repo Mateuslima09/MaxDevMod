@@ -404,7 +404,7 @@ function cartaoDiagnostico() {
     : "";
   return `<article class="cartao">
       <div class="cartao-topo"><h3>Relatório para o suporte</h3>${etiqueta("marca", "Diagnóstico")}</div>
-      <p class="suave">Deu erro? Gere o relatório e mande o arquivo para o suporte do MaxDevMod. Ele junta, num arquivo só, o registro do Launcher, os logs do plugin e do app, o log e o crash do jogo, e confere os problemas mais comuns. Seu nome de usuário sai dos caminhos, e nada é enviado sozinho.</p>
+      <p class="suave">Deu erro? Gere o relatório e mande o arquivo para o suporte do MaxDevMod. Ele junta, num arquivo só, o registro do Launcher, os logs do plugin e do app, a conexão do multijogador (sem o código da sala), o log e o crash do jogo, e confere os problemas mais comuns. Seu nome de usuário sai dos caminhos, e nada é enviado sozinho.</p>
       ${d.erro ? nota("erro", "Não deu para gerar o relatório", esc(d.erro)) : ""}
       ${r ? nota("info", "Relatório pronto", `A pasta abriu com o arquivo selecionado: é só anexar e mandar.<br><small>${esc(r.path)}</small>`) + problemas : ""}
       <div class="linha-botoes">

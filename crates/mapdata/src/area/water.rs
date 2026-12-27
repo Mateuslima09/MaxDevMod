@@ -67,7 +67,7 @@ impl Painter {
         let (jobs, waiting) = std::sync::mpsc::channel::<PaintJob>();
         let (done, painted) = std::sync::mpsc::channel::<Painted>();
         let waiting = std::sync::Arc::new(std::sync::Mutex::new(waiting));
-        let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+        let threads = crate::export::worker_threads();
         let workers = (0..threads)
             .map(|_| {
                 let (waiting, done, stop) = (waiting.clone(), done.clone(), stop.clone());

@@ -127,6 +127,7 @@ export const words: CompanionWords = {
       stout: 'Товстун',
       builder: 'Інженерка',
       maxdevmod: 'MaxDevMod',
+      base: 'New (test)',
     },
     personNote: 'Діятиме, коли ви вийдете наступного разу.',
     restartNote: 'Гра відкрита: перезапустіть її, щоб зміна персонажа набула чинності.',

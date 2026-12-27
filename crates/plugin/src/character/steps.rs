@@ -25,7 +25,7 @@ use crate::log;
 /// The recorded steps, walking and running, one after another, each `*_STEP` samples at `RATE` (mono, 16 bits).
 const WALK: &[u8] = include_bytes!("../../assets/steps_walk.raw");
 const RUN: &[u8] = include_bytes!("../../assets/steps_run.raw");
-const RATE: u32 = 24_000;
+pub(crate) const RATE: u32 = 24_000;
 const WALK_STEP: usize = 8_640;
 const RUN_STEP: usize = 6_240;
 const WALKS: usize = WALK.len() / 2 / WALK_STEP;
@@ -147,6 +147,22 @@ pub(crate) fn air_hose_loop(blowing: bool, volume: f32) {
 pub(crate) fn air_hose_click() {
     let sound = WALKS + RUNS + 6;
     send(sound, 0, 0.52);
+}
+
+/// The PX radio's (`radio_px`): a button or the microphone's key pressed.
+pub(crate) fn radio_click(volume: f32) {
+    send(WALKS + RUNS + 6, 0, volume.clamp(0.0, 1.0));
+}
+
+/// Its open squelch's noise at `volume` (0: none).
+pub(crate) fn radio_static(volume: f32) {
+    let sound = WALKS + RUNS + 8;
+    if volume > 0.0 { send(sound, LOOP, volume.min(1.0)) } else { send(sound, STOP, 0.0) }
+}
+
+/// Its roger beep `index` (from 0).
+pub(crate) fn radio_beep(index: usize, volume: f32) {
+    send(WALKS + RUNS + 9 + index, 0, volume.clamp(0.0, 1.0));
 }
 
 /// One of the brake fade's sounds now, at `volume` (0..1); how long it lasts.
@@ -271,6 +287,29 @@ fn mix(sounds: &[Vec<f32>], voices: &mut Vec<Voice>, out: &mut [i16]) {
     });
 }
 
+/// Samples made just now (-1..1, `RATE`), played to their end on a stream of their own, while `go_on`; whether there
+/// was a device. Waits: from a thread of its own.
+pub(crate) fn play_made(samples: &[f32], go_on: impl Fn() -> bool) -> bool {
+    // SAFETY: the stream closed below, after its last use.
+    unsafe {
+        let Some(mut stream) = Stream::open() else { return false };
+        let mut at = 0;
+        // The buffers' length past the end: all of it heard.
+        while at < samples.len() + BUFFERS * BUFFER && go_on() {
+            stream.feed(|out| {
+                for (k, sample) in out.iter_mut().enumerate() {
+                    let s = samples.get(at + k).copied().unwrap_or(0.0);
+                    *sample = (s.clamp(-1.0, 1.0) * f32::from(i16::MAX)) as i16;
+                }
+                at += out.len();
+            });
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        stream.close();
+    }
+    true
+}
+
 /// The plugin's sound stream: a `waveOut` device and its buffers, refilled as each is played.
 struct Stream {
     device: HWAVEOUT,
@@ -354,6 +393,9 @@ fn recorded() -> Vec<Vec<f32>> {
     sounds.push(synth_wap_impact());
     sounds.push(synth_flashlight_click());
     sounds.push(synth_air_hose_jet());
+    // The PX radio's: its noise, then each beep (`radio_px::beeps`).
+    sounds.push(crate::radio_px::static_noise(RATE));
+    sounds.extend((0..crate::radio_px::BEEPS.len()).map(|index| crate::radio_px::beep_samples(index, RATE)));
     sounds
 }
 
@@ -567,9 +609,9 @@ mod tests {
         assert_eq!(RUN.len() % (2 * RUN_STEP), 0);
         assert_eq!((WALKS, RUNS), (10, 12));
         let sounds = recorded();
-        // The steps, the doors' two, the brake fade's two, then the three made here (the washer's jet and impact, the
-        // flashlight's click): never silent, never past full scale.
-        assert_eq!(sounds.len(), WALKS + RUNS + 4 + 4);
+        // The steps, the doors' two, the brake fade's two, then those made here (the washer's jet and impact, the
+        // flashlight's click, the hose's jet, the PX radio's noise and beeps): never silent, never past full scale.
+        assert_eq!(sounds.len(), WALKS + RUNS + 4 + 4 + 1 + crate::radio_px::BEEPS.len());
         for s in &sounds[WALKS + RUNS + 4..] {
             let loudest = s.iter().fold(0.0f32, |m, v| m.max(v.abs()));
             assert!(!s.is_empty() && loudest > 0.05 && loudest <= 1.0, "{loudest}");

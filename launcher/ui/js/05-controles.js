@@ -19,7 +19,7 @@ const ATALHOS = [
   ["volumeUp", "Aumentar volume"],
   ["phone", "Celular", "Pega ou guarda o celular no jogo"],
   ["character", "Celular no app Personagem"],
-  ["hints", "Dicas de teclas", "Mostra ou esconde a barra de dicas"],
+  ["hints", "Lista de teclas", "Abre ou fecha a lista de teclas no jogo"],
   ["roughRoad", "Suspensão de emergência", "Levanta a suspensão na estrada ruim"],
   ["backpack", "Mochila", "Abre a mochila (e o porta-luvas dentro do caminhão)"],
 ];
@@ -43,12 +43,23 @@ function secagemGotas(c, bloq) {
 const ITENS_HUD = [
   ["/hintsItems/getOut", "Sair do caminhão", "Mostra o atalho F8 quando o caminhão está parado"],
   ["/hintsItems/screen", "Usar a tela", "Mostra o atalho da multimídia na cabine"],
-  ["/hintsItems/phone", "Abrir celular", "Mostra o atalho do celular na barra"],
+  ["/hintsItems/phone", "Abrir celular", "Mostra o atalho do celular na lista"],
   ["/hintsItems/character", "Personagem", "Mostra o atalho do app Personagem"],
   ["/hintsItems/backpack", "Mochila", "Mostra o atalho da mochila / porta-luvas"],
-  ["/hintsItems/hideBar", "Ocultar HUD", "Mostra o atalho para esconder a barra de dicas"],
-  ["/hintsItems/camera", "Trocar câmera", "Mostra o atalho de 1ª / 3ª pessoa na barra ao andar a pé"],
+  ["/hintsItems/camera", "Trocar câmera", "Mostra o atalho de 1ª / 3ª pessoa na lista ao andar a pé"],
 ];
+
+// O ícone que abre a lista de teclas no jogo (dono, 2026-12-22: aparecer ou não, tamanho e canto).
+const LUGARES_ICONE = [["bottom", "Embaixo, no meio (padrão)"], ["right", "Lado direito, no meio"], ["topRight", "Em cima, à direita"], ["bottomRight", "Embaixo, à direita"], ["left", "Lado esquerdo, no meio"], ["topLeft", "Em cima, à esquerda"], ["bottomLeft", "Embaixo, à esquerda (junto dos freios)"], ["top", "Em cima, no meio"]];
+function iconeTeclas(c, bloq) {
+  const { place, size } = c.hintsItems ?? {};
+  const tamanho = Number(size) || 100;
+  return `<div class="ajuste"><div><b>Mostrar o ícone</b><small>O ícone de teclado na tela. Desligado, a tecla continua abrindo a lista.</small></div>${chave("/hintsItems/hideBar", bloq)}</div>
+    <div class="ajuste"><div><b>Lugar na tela</b><small>A lista de teclas abre ao lado do ícone.</small></div>
+      <select data-cfg="/hintsItems/place" aria-label="Lugar do ícone na tela" ${bloq}>${LUGARES_ICONE.map(([v, n]) => `<option value="${v}" ${(place ?? "bottom") === v ? "selected" : ""}>${n}</option>`).join("")}</select></div>
+    <div class="ajuste"><div><b>Tamanho</b><small>${tamanho}% (vale para o ícone e para a lista)</small></div>
+      <input type="range" min="60" max="200" step="10" value="${tamanho}" data-cfg="/hintsItems/size" data-numero="1" aria-label="Tamanho do ícone" ${bloq} /></div>`;
+}
 
 const ler = (obj, caminho) => caminho.split("/").slice(1).reduce((o, k) => o?.[k], obj);
 function gravar(obj, caminho, valor) {
@@ -105,6 +116,9 @@ function botaoControle(k, pad, bloq) {
     + `<button type="button" class="tirar-controle" data-acao="tirarBotao" data-atalho="${k}" title="Tirar o botão" ${bloq}>×</button></span>`;
 }
 
+// De quem é o botão: um atalho, ou "voz" (apertar para falar, na tela Multijogador).
+const donoDoBotao = (k) => (k === "voz" ? estado.cfgEdit.voice : estado.cfgEdit.keybinds[k]);
+
 async function escutarBotao(k) {
   if (estado.escutandoBotao === k) { pararEscutaBotao(); return; }
   estado.escutandoBotao = k;
@@ -116,7 +130,7 @@ async function escutarBotao(k) {
   estado.escutandoBotao = null;
   if (r) {
     NOMES_BOTAO.set(chaveBotao(r), r);
-    estado.cfgEdit.keybinds[k].pad = { button: r.button, device: r.device };
+    donoDoBotao(k).pad = { button: r.button, device: r.device };
     estado.cfgAviso = null;
   }
   desenhar();
@@ -151,6 +165,14 @@ function chave(caminho, bloq) {
 function botaoTecla(caminho, valor) {
   const ouvindo = estado.escutando === caminho;
   return `<button type="button" class="tecla ${ouvindo ? "escutando" : ""}" data-acao="escutar" data-caminho="${caminho}">${ouvindo ? "Aperte…" : esc(nomeTecla(valor))}</button>`;
+}
+
+// A tecla da roleta igual a outra que já vale a pé: andar (W A S D, Shift, Ctrl, espaço), lanterna (F), lavar (L),
+// números das câmeras, descer/subir e trocar de câmera.
+const TECLAS_A_PE = [0x57, 0x41, 0x53, 0x44, 0x46, 0x4c, 0x20, 0x10, 0x11, 0xa0, 0xa1, 0xa2, 0xa3];
+function teclaDeGestoOcupada({ character: p }) {
+  const k = p.gestureKey ?? 0x47;
+  return TECLAS_A_PE.includes(k) || (k >= 0x30 && k <= 0x39) || k === p.key || k === (p.cameraKey ?? 0x56);
 }
 
 function telaControles() {
@@ -234,12 +256,15 @@ function telaControles() {
         <div class="ajuste"><div><b>Modo Personagem</b><small>Descer do caminhão e andar.</small></div>${chave("/character/enabled", bloq)}</div>
         <div class="ajuste"><div><b>Tecla para descer / subir</b></div>${botaoTecla("/character/key", c.character.key)}</div>
         <div class="ajuste"><div><b>Tecla para trocar de câmera</b><small>Alterna entre 1ª e 3ª pessoa andando a pé.</small></div>${botaoTecla("/character/cameraKey", c.character.cameraKey ?? 0x56)}</div>
+        <div class="ajuste"><div><b>Tecla da roleta de gestos</b><small>A pé: segure, escolha com o mouse e solte.</small>${teclaDeGestoOcupada(c) ? `<small class="aviso-tecla">Essa tecla já faz outra coisa a pé.</small>` : ""}</div>${botaoTecla("/character/gestureKey", c.character.gestureKey ?? 0x47)}</div>
         <div class="ajuste"><div><b>Dicas na tela</b></div>${chave("/character/hints", bloq)}</div>
       </div>
     </article>
     <article class="cartao">
-      <div class="cartao-topo"><h3>Itens na barra HUD</h3></div>
-      <p class="miudo">Escolha exatamente quais atalhos aparecem na barra inferior dentro do jogo.</p>
+      <div class="cartao-topo"><h3>Ícone e lista de teclas</h3></div>
+      <p class="miudo">No jogo, um ícone pequeno mostra a tecla que abre a lista de atalhos. O que dá para fazer na hora, como engatar, aparece sozinho ao lado dele.</p>
+      <div class="ajustes">${iconeTeclas(c, bloq)}</div>
+      <p class="miudo">Quais atalhos aparecem na lista:</p>
       <div class="ajustes">${itensHud}</div>
     </article>
     <article class="cartao">

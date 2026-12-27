@@ -128,6 +128,7 @@ export const words: CompanionWords = {
       stout: 'Robusto',
       builder: 'Ingegnera',
       maxdevmod: 'MaxDevMod',
+      base: 'New (test)',
     },
     personNote: 'Vale dalla prossima volta che scendi.',
     restartNote: 'Il gioco è aperto: riavvialo per applicare il cambio di personaggio.',

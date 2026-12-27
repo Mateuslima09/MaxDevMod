@@ -82,7 +82,9 @@ if (-not (Test-Path "$manifesto.sig")) { throw 'A assinatura não foi gerada.' }
 $arquivos = @($setup.FullName, $zip, $manifesto, "$manifesto.sig") | ForEach-Object { Join-Path $release (Split-Path $_ -Leaf) }
 Write-Host "Vai publicar $tag em $repo como Latest, com:"
 $arquivos | ForEach-Object { Write-Host "  $(Split-Path $_ -Leaf)  ($([math]::Round((Get-Item $_).Length / 1MB, 1)) MB)" }
-if ((Read-Host 'Publicar agora? (s/n)') -ne 's') { Write-Host "Nada publicado. Os arquivos ficam em $release"; return }
+if ((Read-Host 'Publicar agora e avisar no Discord? (s/n)') -ne 's') { Write-Host "Nada publicado. Os arquivos ficam em $release"; return }
 gh release create $tag @arquivos -R $repo --title "MaxDevMod Launcher $versao" --notes-file $Notas --latest
 if ($LASTEXITCODE -ne 0) { throw 'A release não foi criada.' }
 Write-Host "Publicada: https://github.com/$repo/releases/tag/$tag"
+# 5. Avisar no Discord (só se o dono guardou o webhook). Uma falha aqui não desfaz a publicação.
+& (Join-Path $PSScriptRoot 'avisar-discord.ps1') -Versao $versao -Notas $Notas

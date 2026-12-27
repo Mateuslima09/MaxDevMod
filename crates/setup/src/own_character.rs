@@ -28,7 +28,7 @@ pub struct Person {
 
 /// WestPlay's own people, in the order the player chooses among them (`westplay_shared::CHARACTER_PEOPLE`: each
 /// one's walking mover, `<prefix>_walk`).
-pub const PEOPLE: [Person; 7] = [
+pub const PEOPLE: [Person; 8] = [
     // The tattooed man (owner 2026-11-06, in place of the first man, `wp`).
     Person {
         dir: "model/westplay/tatuado",
@@ -101,6 +101,17 @@ pub const PEOPLE: [Person; 7] = [
         nozzle_body: "wx_nzbody.pmd",
         prefix: "wx",
     },
+    // The base man whose clothes will change (owner 2026-12-25, `docs/personagem/BASE.md`): a test with one outfit, on
+    // the MaxDevMod man's skeleton, bone for bone, with his animations.
+    Person {
+        dir: "model/westplay/base",
+        model: "wb_player.pmd",
+        body: "wb_body.pmd",
+        phone: "wb_phone.pmd",
+        phone_body: "wb_phbody.pmd",
+        nozzle_body: "wb_nzbody.pmd",
+        prefix: "wb",
+    },
 ];
 
 /// The materials' folder (the converter's, for every model).
@@ -110,13 +121,27 @@ const MATERIALS: &str = "automat";
 /// (the woman's: owner 2026-11-05); and
 /// walking into standing, one piece for each eighth of the walk's cycle (`tools/personagem/transicao_parar.py`:
 /// owner 2026-11-06, "no sudden change to standing").
-const ANIMATIONS: [&str; 14] = [
+const ANIMATIONS: [&str; 29] = [
+    // The wheel's gestures (`gestos.py`, 2026-12-24): from standing and back to it, and the gestures themselves.
+    "gesture1", "gesture2",
+    // Walking with them (`gestos_andando.py`, 2026-12-24): raised and lowered, walked with, set off with and stopped with.
+    "gwalk1", "gwalk2", "gwalk3",
+    // From standing into a gait, and the phone into the pocket (`sair_e_guardar.py`, 2026-12-22).
+    "go", "putin", "putout",
+    // Cranking the trailer's legs (`girar_manivela.py`, 2026-12-24): to the crank and from it, a turn up, a turn down.
+    "crank", "crup", "crdown",
+    // The phone out of it (`pegar_celular.py`, 2026-12-23).
+    "take", "raise",
+    // From one gait to another on the move (`passo_v3.py`, 2026-12-22).
+    "shift",
     "walk", "idle", "run", "stop", "text", "txwalk", "jumprun", "crouch", "settle", "cwalk", "cstart", "csettle", "work",
     // Filling the tank on foot, the nozzle in the hand (`tools/personagem/abastecer.py`): seen in first person.
     "fuel",
+    // And walking with it.
+    "nzwalk",
 ];
 /// The phone's animations: standing with it and walking with it.
-const PHONE_ANIMATIONS: [&str; 2] = ["text", "txwalk"];
+const PHONE_ANIMATIONS: [&str; 4] = ["text", "txwalk", "putin", "raise"];
 
 /// The folder the converted files are read from: `%LOCALAPPDATA%\WestPlay\personagem`, laid out as the game's file
 /// system (`model/westplay/<person>/…`, `automat/…`), as SCS's converter leaves them (its `@cache`).
@@ -124,10 +149,25 @@ pub fn dir() -> Option<PathBuf> {
     Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("WestPlay").join("personagem"))
 }
 
-/// The people's files for the mod (paths in the game's file system): the converted ones in [`dir`], and their
-/// movers. None if no model is there.
-pub fn files() -> Vec<(String, Vec<u8>)> {
-    dir().map_or_else(Vec::new, |dir| files_in(&dir))
+/// The people's files for the mod: the converted ones in [`dir`], each by its path in the game's file system and where
+/// it is on this PC (some 480 MB together: read one at a time, never all held; owner 2026-12-24, "using so much
+/// memory"), and their movers (path, text). None if no model is there.
+pub struct People {
+    pub files: Vec<(String, PathBuf)>,
+    pub movers: (String, Vec<u8>),
+}
+
+/// The people on this PC ([`People`]).
+pub fn people() -> Option<People> {
+    people_in(&dir()?)
+}
+
+/// Whether the mod in `ours` has every one of the people's files as it is now, each read and compared by itself.
+pub fn current(ours: &westplay_mapdata::files::GameFiles) -> bool {
+    let Some(people) = people() else { return true };
+    let same = |path: &str, bytes: &[u8]| ours.read(path).ok().flatten().as_deref() == Some(bytes);
+    same(&people.movers.0, &people.movers.1)
+        && people.files.iter().all(|(path, file)| std::fs::read(file).is_ok_and(|bytes| same(path, &bytes)))
 }
 
 /// Every file in [`dir`] by its size and when it was changed: a person re-exported (new animations, a model fixed)
@@ -153,12 +193,12 @@ pub fn stamp() -> Vec<(PathBuf, u64, Option<std::time::SystemTime>)> {
     out
 }
 
-/// [`files`], from `dir`.
-fn files_in(dir: &Path) -> Vec<(String, Vec<u8>)> {
+/// [`people`], from `dir`.
+fn people_in(dir: &Path) -> Option<People> {
     let present: Vec<&Person> =
         PEOPLE.iter().filter(|person| dir.join(person.dir).join(person.model).is_file()).collect();
     if present.is_empty() {
-        return Vec::new();
+        return None;
     }
     let mut files = Vec::new();
     for person in &present {
@@ -178,12 +218,16 @@ fn files_in(dir: &Path) -> Vec<(String, Vec<u8>)> {
             // The phone's animations with the phone in the hand, if that model is there.
             let there = |model: &str| dir.join(person.dir).join(model).is_file();
             let phone = PHONE_ANIMATIONS.contains(&name);
+            let nozzle = format!("{}_nozzle.pmd", person.prefix);
             let (model, body) = match phone {
                 true => (
                     if there(person.phone) { person.phone } else { person.model },
                     if there(person.phone_body) { person.phone_body } else { person.body },
                 ),
-                false if name == "fuel" && there(person.nozzle_body) => (person.model, person.nozzle_body),
+                // The nozzle in the hand: seen by others too where that model was made (`wb`, owner 2026-12-26).
+                false if ["fuel", "nzwalk"].contains(&name) && there(person.nozzle_body) => {
+                    (if there(&nozzle) { &nozzle } else { person.model }, person.nozzle_body)
+                }
                 false => (person.model, person.body),
             };
             text += &mover(person.dir, model, person.prefix, name);
@@ -194,36 +238,55 @@ fn files_in(dir: &Path) -> Vec<(String, Vec<u8>)> {
         }
     }
     // The game reads the `mover.*.sii` of `/def/world/` (the flashlight's is `mover.westplay.sii`).
-    files.push(("def/world/mover.westplay_player.sii".into(), (text + "}\n").into_bytes()));
-    files
+    Some(People { files, movers: ("def/world/mover.westplay_player.sii".into(), (text + "}\n").into_bytes()) })
 }
 
-/// The tattooed man's animations in pieces, the plugin seeking into each (`character/animation.rs`: `WT_SETTLE`,
-/// `WT_CROUCH_WALKING`), and the frames it counts on in them.
-const TATTOOED_PIECES: [(&str, u32); 2] = [("settle", 32 * 44), ("csettle", 8 * 34)];
+/// The frames the plugin counts on in the animations in pieces, seeking into each (`character/animation.rs`:
+/// `MAN_SETTLE`, `Shift`, `CROUCH_WALKING`); the tattooed man has his own crouch (`WT_CROUCH_WALKING`, its way in too).
+fn pieces(prefix: &str, name: &str) -> Option<u32> {
+    let tattooed = prefix == "wt";
+    match name {
+        "settle" => Some(32 * 44),
+        "shift" => Some(if tattooed { 64 * 28 } else { 32 * 28 }),
+        "csettle" => Some(if tattooed { 8 * 40 } else { 8 * 10 }),
+        "go" => Some(64 * 43),
+        "putin" => Some(40 * 28),
+        "putout" => Some(40 * 25),
+        "take" => Some(48 * 28),
+        "raise" => Some(48 * 25),
+        "crank" => Some(32 * 42 + 16 * 32),
+        "crup" | "crdown" => Some(61),
+        "gesture1" => Some(2384),
+        "gesture2" => Some(716),
+        "gwalk1" => Some(3296),
+        "gwalk2" => Some(448),
+        "gwalk3" => Some(5198),
+        "cstart" => Some(if tattooed { 12 } else { 10 }),
+        _ => None,
+    }
+}
 
 /// Whether the plugin can play this animation: an older file of the pieces' has fewer frames, and the plugin seeking
 /// past its end showed any pose at all, a teleport at each stop (owner 2026-12-21: the files from before 2026-12-11
 /// had come back with the PC's formatting). Such a file gets no mover: the person stops without it.
 fn plays(person: &Person, name: &str, file: &Path) -> bool {
-    let Some(&(_, frames)) = TATTOOED_PIECES.iter().find(|(piece, _)| person.prefix == "wt" && *piece == name) else {
-        return true;
-    };
+    let Some(frames) = pieces(person.prefix, name) else { return true };
     // A `.pma`: its version, then its frames (u32 each).
-    let has = std::fs::read(file).ok().and_then(|b| Some(u32::from_le_bytes(b.get(4..8)?.try_into().ok()?)));
-    has == Some(frames)
+    let mut start = [0u8; 8];
+    let read = std::fs::File::open(file).and_then(|mut file| std::io::Read::read_exact(&mut file, &mut start));
+    read.is_ok() && start[4..] == frames.to_le_bytes()
 }
 
 /// Every file under `at`, by its path from `root` (with `/`).
-fn gather(root: &Path, at: &Path, files: &mut Vec<(String, Vec<u8>)>) {
+fn gather(root: &Path, at: &Path, files: &mut Vec<(String, PathBuf)>) {
     let Ok(entries) = std::fs::read_dir(at) else { return };
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
             gather(root, &path, files);
-        } else if let (Ok(relative), Ok(bytes)) = (path.strip_prefix(root), std::fs::read(&path)) {
+        } else if let Ok(relative) = path.strip_prefix(root) {
             let name = relative.components().map(|part| part.as_os_str().to_string_lossy()).collect::<Vec<_>>();
-            files.push((name.join("/"), bytes));
+            files.push((name.join("/"), path.clone()));
         }
     }
 }
@@ -238,6 +301,14 @@ fn mover(dir: &str, model: &str, prefix: &str, animation: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The people's files in `dir`, read, their movers last.
+    fn files_in(dir: &Path) -> Vec<(String, Vec<u8>)> {
+        people_in(dir).map_or_else(Vec::new, |people| {
+            let read = people.files.into_iter().map(|(path, file)| (path, std::fs::read(file).unwrap()));
+            read.chain([people.movers]).collect()
+        })
+    }
 
     #[test]
     fn the_people_the_player_walks_as_are_ours_walking() {
@@ -286,7 +357,7 @@ mod tests {
     fn each_persons_converted_files_and_a_mover_per_animation() {
         let dir = std::env::temp_dir().join("westplay_own_character_some");
         let _ = std::fs::remove_dir_all(&dir);
-        let [man, woman, _cowboy, _hat, _stout, _builder, _maxdevmod] = &PEOPLE;
+        let [man, woman, _cowboy, _hat, _stout, _builder, _maxdevmod, _base] = &PEOPLE;
         for person in [man, woman] {
             std::fs::create_dir_all(dir.join(person.dir).join("anim")).unwrap();
             std::fs::write(dir.join(person.dir).join(person.model), b"pmd").unwrap();

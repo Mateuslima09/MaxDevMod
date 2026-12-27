@@ -265,6 +265,18 @@ impl Archive {
         }
     }
 
+    /// A file as a zip archive keeps it, deflated (to put it in another as it is), or `None` if it isn't kept so.
+    pub fn read_deflated(&self, path: &str) -> Result<Option<Vec<u8>>, ArchiveError> {
+        match self.entries.get(&self.hash(path)) {
+            Some(Entry { directory: false, content: Content::Stored(stored) })
+                if matches!(stored.compression, Compression::ZipDeflate) =>
+            {
+                self.stored_bytes(*stored).map(Some)
+            }
+            _ => Ok(None),
+        }
+    }
+
     /// A texture's image (a `.tobj` path), or `None` if the archive has no texture at `path`.
     pub fn read_texture(&self, path: &str) -> Result<Option<Texture>, ArchiveError> {
         let hash = self.hash(path);
@@ -321,7 +333,8 @@ impl Archive {
         }
     }
 
-    fn unpack(&self, hash: u64, Stored { offset, size, stored, compression }: Stored) -> Result<Vec<u8>, ArchiveError> {
+    /// An entry's bytes as they're stored, still packed.
+    fn stored_bytes(&self, Stored { offset, stored, compression, .. }: Stored) -> Result<Vec<u8>, ArchiveError> {
         // A zip's entry: its data starts after its local header (whose name and extra field vary).
         let offset = match compression {
             Compression::ZipStored | Compression::ZipDeflate => {
@@ -334,13 +347,18 @@ impl Archive {
             }
             _ => offset,
         };
+        Ok(read_exact(&self.file, offset, stored as usize)?)
+    }
+
+    fn unpack(&self, hash: u64, packed: Stored) -> Result<Vec<u8>, ArchiveError> {
+        let Stored { size, stored, compression, .. } = packed;
         // Nothing, said to unpack to nothing: empty, whatever its compression (protected mods mark emptied
         // directories, `/` and `/def` among them, compressed; nothing isn't a stream, and the game reads them as
         // empty: Crni Kal 1.61, 2026-10-24).
         if stored == 0 && size == 0 {
             return Ok(Vec::new());
         }
-        let data = read_exact(&self.file, offset, stored as usize)?;
+        let data = self.stored_bytes(packed)?;
         let unpacked = match compression {
             Compression::None if size == stored => return Ok(data),
             Compression::None => return Err(ArchiveError::Corrupt("unpacked entry's sizes differ")),

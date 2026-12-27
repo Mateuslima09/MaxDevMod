@@ -161,6 +161,10 @@ fn count_frame() {
     if frames >= 30 {
         FRAMES.store(0, Relaxed);
         let (draws, quads) = (DRAWS.swap(0, Relaxed), QUADS.swap(0, Relaxed));
-        log!("game menu probe: {} draws a frame, {} of them quads", draws / frames, quads / frames);
+        log!("game menu probe: {} draws a frame, {} of them quads, {} of the world's in the last",
+            draws / frames,
+            quads / frames,
+            crate::game_menu::world_draws()
+        );
     }
 }

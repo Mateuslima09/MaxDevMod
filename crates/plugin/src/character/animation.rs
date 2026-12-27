@@ -80,6 +80,8 @@ pub(super) struct Stop {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Phone {
     pub back: f32,
+    /// Where typing goes back from: after it Mixamo's puts the phone down by itself (a jump of 59 cm each ~17 s).
+    pub end: f32,
     pub length: f32,
 }
 
@@ -154,6 +156,831 @@ impl Settle {
     }
 }
 
+/// A gait on the move: walking, running, or walking crouched.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Pace {
+    Walk,
+    Run,
+    Low,
+}
+
+/// From one gait to another on the move (owner 2026-12-22: "running, I let go and just go on walking: the animation
+/// freezes, a harsh switch"): the engine blends no animations, so they come blended
+/// (`tools/personagem/passo_v3.py`, `<prefix>_shift`): for each way ([`Shift::way`]) 16 pieces, one for each
+/// sixteenth of the cycle of the gait left, both gaits at the same foot all along.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Shift {
+    /// How many ways it has: 2 (running and walking), or 4 with walking crouched.
+    pub ways: usize,
+}
+
+/// Changing gait as it goes: from one to another, `at` seconds into the piece starting at `start` in the animation
+/// (a little under 0 or over it as it begins: exactly where the gait left was), walking's cycle at `phase` at the
+/// piece's first frame; `started` once its clock is there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Shifting {
+    pub from: Pace,
+    pub to: Pace,
+    pub start: f32,
+    pub at: f32,
+    pub phase: f32,
+    pub started: bool,
+}
+
+impl Shift {
+    /// A piece (its first frame to its last), and what is before it (the gait left) and after (the gait come to).
+    pub(super) const PIECE: f32 = 13.0 / 30.0;
+    const LEAD: f32 = 4.0 / 30.0;
+    const BLOCK: f32 = 28.0 / 30.0;
+    const WAYS: usize = 16;
+
+    /// The way from `from` toward `to`, and the gait it comes to: between running and walking crouched, by walking.
+    fn way(from: Pace, to: Pace) -> Option<(usize, Pace)> {
+        match (from, to) {
+            (Pace::Run, Pace::Walk | Pace::Low) => Some((0, Pace::Walk)),
+            (Pace::Walk, Pace::Run) => Some((1, Pace::Run)),
+            (Pace::Walk, Pace::Low) => Some((2, Pace::Low)),
+            (Pace::Low, Pace::Walk | Pace::Run) => Some((3, Pace::Walk)),
+            _ => None,
+        }
+    }
+
+    /// Leaving `from` toward `to`, the gait left at `fraction` of its cycle (`cycle` seconds), its phase after
+    /// walking's `offset`: the nearest piece, from the very point where the gait is.
+    pub(super) fn begin(&self, from: Pace, to: Pace, fraction: f32, cycle: f32, offset: f32) -> Option<Shifting> {
+        let (way, to) = Self::way(from, to).filter(|(way, _)| *way < self.ways)?;
+        let fraction = fraction.rem_euclid(1.0);
+        let nearest = (fraction * Self::WAYS as f32).round();
+        let piece = nearest as usize % Self::WAYS;
+        Some(Shifting {
+            from,
+            to,
+            start: Self::region(way) + piece as f32 * Self::BLOCK + Self::LEAD,
+            at: (fraction - nearest / Self::WAYS as f32) * cycle,
+            phase: piece as f32 / Self::WAYS as f32 - offset,
+            started: false,
+        })
+    }
+
+    /// Where in the animation a way's pieces start (seconds).
+    fn region(way: usize) -> f32 {
+        (way * Self::WAYS) as f32 * Self::BLOCK
+    }
+
+    /// Where its person waits, going at `pace`: before the pieces it would play next (an animation is sent on frame
+    /// by frame, `person::STEP`: from its end it would be hundreds in one).
+    pub(super) fn waits(&self, pace: Pace) -> f32 {
+        Self::region(match pace {
+            Pace::Run => 0,
+            Pace::Walk => 1,
+            Pace::Low => 3.min(self.ways - 1),
+        })
+    }
+
+    /// The whole animation's length (seconds), as the game loops it.
+    pub(super) fn length(&self) -> f32 {
+        Self::region(self.ways) - 1.0 / 30.0
+    }
+}
+
+impl Shifting {
+    /// Walking's cycle (a fraction) as it is now, the cycles `from` and `to` (seconds): the cadence going from one's
+    /// to the other's as the pieces were made (`passo_v3.py`: smootherstep).
+    pub(super) fn phase(&self, from: f32, to: f32) -> f32 {
+        let u = (self.at / Shift::PIECE).clamp(0.0, 1.0);
+        // How much of the time was the other gait's: the smootherstep's integral.
+        let other = Shift::PIECE * (u.powi(6) - 3.0 * u.powi(5) + 2.5 * u.powi(4)) + (self.at - Shift::PIECE).max(0.0);
+        self.phase + (self.at - other) / from + other / to
+    }
+
+    /// Whether it looks like `pace` now (the nearer of the two).
+    pub(super) fn nearer(&self, pace: Pace) -> bool {
+        pace == if self.at < Shift::PIECE / 2.0 { self.from } else { self.to }
+    }
+}
+
+/// Setting off from standing (owner 2026-12-22, "the way out smooth too"; `sair_e_guardar.py`, `<prefix>_go`): 32 points
+/// of standing, each into walking and into running, the planted foot held, the other one taking the first step. Each
+/// piece is followed by the same backwards: the key let go halfway, the foot goes back. Walking's cycle at its first
+/// frame, for each gait (running's less `Profile::run_phase`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Go {
+    pub walk: f32,
+    pub run: f32,
+}
+
+/// Setting off as it goes: `at` seconds from its first frame (a little under 0: standing still), `back` once let go.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Going {
+    pub piece: usize,
+    pub to: Pace,
+    pub at: f32,
+    pub back: bool,
+}
+
+impl Go {
+    /// From standing to the gait (seconds, 14 frames); past `TURNS` it goes on to its end though the key's let go.
+    pub(super) const PIECE: f32 = 13.0 / 30.0;
+    pub(super) const TURNS: f32 = 8.0 / 30.0;
+    const POINTS: usize = 32;
+    /// Its blocks' frames, and the whole animation's length (seconds), as the game loops it.
+    const BLOCK: f32 = 43.0;
+    pub(super) const LENGTH: f32 = (64.0 * Self::BLOCK - 1.0) / 30.0;
+
+    /// Setting off `to` a gait, standing's animation at `clock` (of `idle` seconds): from the nearest point of it.
+    pub(super) fn begin(clock: f32, idle: f32, to: Pace) -> Going {
+        let points = clock.rem_euclid(idle) / idle * Self::POINTS as f32;
+        let nearest = points.round();
+        let off = (points - nearest) / Self::POINTS as f32 * idle;
+        Going { piece: nearest as usize % Self::POINTS, to, at: off.clamp(-4.0 / 30.0, 3.0 / 30.0), back: false }
+    }
+
+    /// Where its person waits, standing at `clock`: a frame before the earliest it would begin.
+    pub(super) fn waits(clock: f32, idle: f32) -> f32 {
+        Going { at: -5.0 / 30.0, ..Self::begin(clock, idle, Pace::Walk) }.clock()
+    }
+}
+
+impl Going {
+    /// Where in the animation it is (seconds).
+    pub(super) fn clock(&self) -> f32 {
+        let block = (self.piece * 2 + usize::from(self.to == Pace::Run)) as f32 * Go::BLOCK;
+        if self.back { (block + 38.0) / 30.0 - self.at } else { (block + 7.0) / 30.0 + self.at }
+    }
+
+    /// Let go, or pressed again: the same pose going the other way. Always further on in the animation (they only go
+    /// forward): pressed again, at the next point of standing.
+    pub(super) fn turn(&mut self) {
+        if self.back {
+            self.piece = (self.piece + 1) % Go::POINTS;
+        }
+        self.back = !self.back;
+    }
+
+    pub(super) fn go_on(&mut self, seconds: f32) {
+        self.at += if self.back { -seconds } else { seconds };
+    }
+
+    /// In the gait, its first step taken; or stood again.
+    pub(super) fn done(&self) -> bool {
+        !self.back && self.at >= Go::PIECE
+    }
+    pub(super) fn stood(&self) -> bool {
+        self.back && self.at <= 0.0
+    }
+
+    /// Standing's clock (of `idle` seconds) as it stands again.
+    pub(super) fn standing(&self, idle: f32) -> f32 {
+        self.piece as f32 / Go::POINTS as f32 * idle
+    }
+
+    /// Walking's cycle (a fraction) as it is now, `cycle` that of the gait it goes to: the cadence growing from a part
+    /// of the gait's own (`RATE` in the script) as the smootherstep.
+    pub(super) fn phase(&self, go: Go, cycle: f32) -> f32 {
+        let (start, slow) = if self.to == Pace::Run { (go.run, 0.35) } else { (go.walk, 0.5) };
+        let u = (self.at / Go::PIECE).clamp(0.0, 1.0);
+        let grown = u.powi(6) - 3.0 * u.powi(5) + 2.5 * u.powi(4);
+        start + (Go::PIECE * (slow * u + (1.0 - slow) * grown) + (self.at - Go::PIECE).max(0.0)) / cycle
+    }
+}
+
+/// Walking again in the middle of a stop: the walk's frame (of 31) nearest to each of the 32 pieces of [`Settle`],
+/// every 3 frames of it (measured in Blender, `sair_e_guardar.py`: VOLTA). Later than these it stands: [`Go`].
+const WALK_AGAIN: [[u8; 6]; 32] = [
+    [0, 1, 2, 2, 2, 1],
+    [2, 3, 3, 3, 2, 2],
+    [4, 5, 4, 3, 3, 2],
+    [6, 6, 5, 3, 3, 3],
+    [8, 8, 5, 3, 3, 3],
+    [10, 10, 4, 3, 3, 2],
+    [12, 13, 15, 2, 2, 2],
+    [14, 14, 16, 17, 17, 17],
+    [16, 16, 17, 17, 17, 17],
+    [17, 18, 18, 18, 18, 17],
+    [19, 20, 20, 18, 18, 18],
+    [21, 23, 20, 20, 19, 18],
+    [23, 24, 20, 20, 19, 18],
+    [25, 26, 20, 18, 18, 18],
+    [27, 28, 0, 18, 18, 18],
+    [29, 30, 1, 1, 17, 17],
+    [1, 13, 13, 5, 3, 2],
+    [13, 10, 9, 5, 4, 2],
+    [11, 10, 9, 4, 3, 2],
+    [10, 10, 13, 3, 3, 3],
+    [10, 12, 14, 3, 3, 3],
+    [12, 12, 16, 16, 2, 2],
+    [12, 14, 0, 18, 17, 16],
+    [14, 16, 30, 20, 19, 18],
+    [16, 29, 26, 24, 19, 0],
+    [28, 26, 24, 25, 26, 29],
+    [26, 26, 26, 21, 20, 18],
+    [26, 26, 27, 19, 19, 19],
+    [26, 27, 29, 18, 18, 19],
+    [26, 28, 0, 0, 0, 18],
+    [27, 30, 1, 2, 1, 0],
+    [30, 1, 3, 4, 3, 2],
+];
+
+/// Walking's cycle (a fraction) to go on from, `seconds` into `piece` of the stop; none: it's nearly standing.
+pub(super) fn walk_again(piece: usize, seconds: f32) -> Option<f32> {
+    let at = (seconds.max(0.0) * 10.0).round() as usize;
+    WALK_AGAIN.get(piece)?.get(at).map(|&frame| f32::from(frame) / 31.0)
+}
+
+/// Putting the phone in the pocket (owner 2026-12-22, "a harsh cut"; `sair_e_guardar.py`): the hand down with the phone
+/// (`<prefix>_putin`, the model with it), then out of the pocket without it (`_putout`). 28 points of standing with the
+/// phone, 12 of walking with it. `at`: seconds from its first frame (a little under 0: still typing).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Putting {
+    pub walking: bool,
+    pub piece: usize,
+    pub at: f32,
+}
+
+impl Putting {
+    /// The whole gesture (30 frames), and from when it's the hand without the phone.
+    pub(super) const PIECE: f32 = 29.0 / 30.0;
+    pub(super) const POCKET: f32 = 16.0 / 30.0;
+    /// The two animations' lengths (seconds), as the game loops them.
+    pub(super) const IN_LENGTH: f32 = 1119.0 / 30.0;
+    pub(super) const OUT_LENGTH: f32 = 999.0 / 30.0;
+    const STANDING: usize = 28;
+    const STROLLING: usize = 12;
+    /// Walking with the phone's cycle (seconds): three of walking's, from the same foot.
+    pub(super) const STROLL: f32 = 99.0 / 30.0;
+
+    fn begin(walking: bool, piece: usize, off: f32) -> Self {
+        Self { walking, piece, at: off.clamp(-6.0 / 30.0, 2.0 / 30.0) }
+    }
+
+    /// Standing with the phone, `at` seconds into its animation.
+    pub(super) fn standing(at: f32) -> Self {
+        const RAISING: [f32; 4] = [5.0, 12.0, 19.0, 26.0];
+        const EVERY: f32 = 493.0 / 24.0;
+        let now = at * 30.0 + 1.0;
+        if now < 28.5 {
+            let near = |i: &usize| (now - RAISING[*i]).abs();
+            let piece = (0..4).min_by(|a, b| near(a).total_cmp(&near(b))).unwrap_or(0);
+            return Self::begin(false, piece, (now - RAISING[piece]) / 30.0);
+        }
+        let nearest = ((now - 31.0) / EVERY).round();
+        Self::begin(false, 4 + nearest.max(0.0) as usize % 24, (now - 31.0 - nearest * EVERY) / 30.0)
+    }
+
+    /// Walking with the phone, its animation at `clock`.
+    pub(super) fn strolling(clock: f32) -> Self {
+        let points = clock.rem_euclid(Self::STROLL) / Self::STROLL * Self::STROLLING as f32;
+        let nearest = points.round();
+        let off = (points - nearest) / Self::STROLLING as f32 * Self::STROLL;
+        Self::begin(true, nearest as usize % Self::STROLLING, off)
+    }
+
+    /// Setting off meanwhile: the same moment of the gesture walking, the feet side by side as standing has them
+    /// (walking's cycle at `side_by_side`, of `cycle` seconds).
+    pub(super) fn set_off(&mut self, side_by_side: f32, cycle: f32) {
+        self.walking = true;
+        let far = |piece: &usize| {
+            let phase = Self { piece: *piece, ..*self }.phase(cycle);
+            ((phase - side_by_side + 0.5).rem_euclid(1.0) - 0.5).abs()
+        };
+        self.piece = (0..4).min_by(|a, b| far(a).total_cmp(&far(b))).unwrap_or(0);
+    }
+
+    fn place(&self) -> f32 {
+        (self.piece + if self.walking { Self::STANDING } else { 0 }) as f32
+    }
+
+    pub(super) fn pocketed(&self) -> bool {
+        self.at >= Self::POCKET
+    }
+
+    /// Where it is in each of the two animations (seconds).
+    pub(super) fn in_clock(&self) -> f32 {
+        (self.place() * 28.0 + 8.0) / 30.0 + self.at
+    }
+    pub(super) fn out_clock(&self) -> f32 {
+        (self.place() * 25.0 + 3.0) / 30.0 + self.at - Self::POCKET
+    }
+
+    /// Where their people wait: before the earliest they would begin.
+    pub(super) fn waits(&self) -> (f32, f32) {
+        (Self { at: -7.0 / 30.0, ..*self }.in_clock(), Self { at: Self::POCKET - 2.0 / 30.0, ..*self }.out_clock())
+    }
+
+    /// Walking's cycle (a fraction, of `cycle` seconds) as it is now, on the move.
+    pub(super) fn phase(&self, cycle: f32) -> f32 {
+        let own = if self.at < 0.0 { 3.0 / Self::STROLL } else { 1.0 / cycle };
+        self.piece as f32 / 4.0 + self.at * own
+    }
+
+    /// The phone asked for again meanwhile: the hand goes back, from about the same pose.
+    pub(super) fn turned(&self, cycle: f32) -> Taking {
+        let at = Self::PIECE - self.at.max(0.0);
+        let piece = if self.walking { nearest_phase(16, self.phase(cycle) - at / cycle) } else { 0 };
+        Taking { walking: self.walking, piece, at }
+    }
+}
+
+/// Which of `points` round a cycle is nearest to `phase` (a fraction of it).
+fn nearest_phase(points: usize, phase: f32) -> usize {
+    (phase.rem_euclid(1.0) * points as f32).round() as usize % points
+}
+
+/// Taking the phone out of the pocket (owner 2026-12-23, "the same cut taking it"; `pegar_celular.py`): the empty hand
+/// down to the pocket (`<prefix>_take`), then up with the phone (`_raise`, the model with it), into typing's loop or
+/// walking with it. 32 points of standing, 16 of walking. `at` as in [`Putting`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Taking {
+    pub walking: bool,
+    pub piece: usize,
+    pub at: f32,
+}
+
+impl Taking {
+    pub(super) const PIECE: f32 = Putting::PIECE;
+    pub(super) const TAKE_LENGTH: f32 = 1343.0 / 30.0;
+    pub(super) const RAISE_LENGTH: f32 = 1199.0 / 30.0;
+    const STANDING: usize = 32;
+    const WALKING: usize = 16;
+
+    fn begin(walking: bool, points: usize, fraction: f32, cycle: f32) -> Self {
+        let at = fraction.rem_euclid(1.0) * points as f32;
+        let off = (at - at.round()) / points as f32 * cycle;
+        Self { walking, piece: at.round() as usize % points, at: off.clamp(-6.0 / 30.0, 2.0 / 30.0) }
+    }
+
+    /// From standing, its animation (`idle` seconds) at `clock`.
+    pub(super) fn standing(clock: f32, idle: f32) -> Self {
+        Self::begin(false, Self::STANDING, clock / idle, idle)
+    }
+
+    /// From walking, its cycle (`cycle` seconds) at `phase`.
+    pub(super) fn walking(phase: f32, cycle: f32) -> Self {
+        Self::begin(true, Self::WALKING, phase, cycle)
+    }
+
+    /// Setting off, or stopping, meanwhile: the same moment of the gesture; walking, with the feet side by side.
+    pub(super) fn change(&mut self, walking: bool, side_by_side: f32, cycle: f32) {
+        self.piece = if walking { nearest_phase(Self::WALKING, side_by_side - self.at / cycle) } else { 0 };
+        self.walking = walking;
+    }
+
+    /// Put away again meanwhile.
+    pub(super) fn turned(&self, cycle: f32) -> Putting {
+        let at = Self::PIECE - self.at.max(0.0);
+        let piece = if self.walking { nearest_phase(4, self.phase(cycle) - at / cycle) } else { 4 };
+        Putting { walking: self.walking, piece, at }
+    }
+
+    fn place(&self) -> f32 {
+        (self.piece + if self.walking { Self::STANDING } else { 0 }) as f32
+    }
+
+    /// Whether the phone is in the hand by now.
+    pub(super) fn has_it(&self) -> bool {
+        self.at >= Putting::POCKET
+    }
+
+    pub(super) fn take_clock(&self) -> f32 {
+        (self.place() * 28.0 + 8.0) / 30.0 + self.at
+    }
+    pub(super) fn raise_clock(&self) -> f32 {
+        (self.place() * 25.0 + 3.0) / 30.0 + self.at - Putting::POCKET
+    }
+
+    pub(super) fn waits(&self) -> (f32, f32) {
+        (Self { at: -7.0 / 30.0, ..*self }.take_clock(), Self { at: Putting::POCKET - 2.0 / 30.0, ..*self }.raise_clock())
+    }
+
+    /// Walking's cycle (a fraction) as it is now.
+    pub(super) fn phase(&self, cycle: f32) -> f32 {
+        self.piece as f32 / Self::WALKING as f32 + self.at / cycle
+    }
+
+    /// Where walking with the phone goes on from at its end (its animation's seconds: three strides).
+    pub(super) fn stroll_clock(&self, cycle: f32) -> f32 {
+        Self { at: self.at.max(Self::PIECE), ..*self }.phase(cycle) / 3.0 * Putting::STROLL
+    }
+}
+
+/// Cranking the trailer's legs (owner 2026-12-24; `girar_manivela.py`): from standing to the crank, turning it (a loop
+/// for each way, `<prefix>_crup` and `_crdown`), and back to standing from a sixteenth of the turn (`_crank` holds
+/// both). `at`: seconds into the reach, below 0 still standing; `turned`: turns since the crank was taken.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Crank {
+    Taking { piece: usize, at: f32 },
+    Turning { turned: f32 },
+    Letting { piece: usize, at: f32 },
+}
+
+impl Crank {
+    pub(super) const LENGTH: f32 = 1855.0 / 30.0;
+    /// A turn's loop (seconds of it).
+    pub(super) const TURN: f32 = 2.0;
+    const REACH: f32 = 24.0 / 30.0;
+    /// Standing's points it's taken from, their blocks (frames), and how many of standing they begin with.
+    const FROM: usize = 32;
+    const FROM_BLOCK: usize = 42;
+    const STANDS: f32 = 13.0 / 30.0;
+    /// The turn's points it's let go at, their blocks, and which the crank is taken at.
+    const POINTS: usize = 16;
+    const TO_BLOCK: usize = 32;
+    const TAKEN_AT: i32 = 12;
+    /// The most it turns on by itself to a point it can be let go at (turns a second).
+    pub(super) const LEAVES_AT: f32 = 0.4;
+
+    /// From standing, its animation (`idle` seconds) at `clock`: at the next of the points, standing until it.
+    pub(super) fn taking(clock: f32, idle: f32) -> Self {
+        let at = clock.rem_euclid(idle) / idle * Self::FROM as f32;
+        let next = at.ceil();
+        let off = (at - next) / Self::FROM as f32 * idle;
+        Self::Taking { piece: next as usize % Self::FROM, at: off.max(-Self::STANDS) }
+    }
+
+    /// Where the next one would wait, standing at `clock`.
+    pub(super) fn waits(clock: f32, idle: f32) -> f32 {
+        match Self::taking(clock, idle) {
+            Self::Taking { piece, .. } => Self::Taking { piece, at: -Self::STANDS }.clock(),
+            _ => 0.0,
+        }
+    }
+
+    /// Let go after `turned` turns (a whole number of sixteenths), `up` or down.
+    pub(super) fn letting(turned: f32, up: bool) -> Self {
+        let points = (turned * Self::POINTS as f32).round() as i32;
+        let piece = (Self::TAKEN_AT + if up { points } else { -points }).rem_euclid(Self::POINTS as i32);
+        Self::Letting { piece: piece as usize, at: 0.0 }
+    }
+
+    /// The next place it can be let go at, from `turned`.
+    pub(super) fn leaves(turned: f32) -> f32 {
+        (turned * Self::POINTS as f32 - 1e-3).ceil() / Self::POINTS as f32
+    }
+
+    pub(super) fn done(&self) -> bool {
+        match *self {
+            Self::Taking { at, .. } | Self::Letting { at, .. } => at >= Self::REACH,
+            Self::Turning { .. } => false,
+        }
+    }
+
+    /// Where it is in its animation (seconds): the reaches' or the turn's.
+    pub(super) fn clock(&self) -> f32 {
+        match *self {
+            Self::Taking { piece, at } => (piece * Self::FROM_BLOCK) as f32 / 30.0 + Self::STANDS + at,
+            Self::Turning { turned } => (turned * Self::TURN).rem_euclid(Self::TURN),
+            Self::Letting { piece, at } => {
+                (Self::FROM * Self::FROM_BLOCK + piece * Self::TO_BLOCK + 2) as f32 / 30.0 + at
+            }
+        }
+    }
+}
+
+/// A gesture of the wheel (owner 2026-12-24; `gesture_wheel`, `gestos.py`): from standing to standing's first frame, the
+/// gesture itself from there (`<prefix>_gesture2`: raised, then its loop), and back from an eighth of it
+/// (`_gesture1` holds both ways). `at`: seconds into each; below 0, still standing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Gesture {
+    pub which: usize,
+    pub now: Gesturing,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Gesturing {
+    Coming { piece: usize, at: f32 },
+    Doing { at: f32 },
+    Going { eighth: usize, at: f32 },
+}
+
+impl Gesture {
+    /// Frames each takes to be raised and to be lowered, and whether it's kept until the player does something else.
+    const RAISE: [usize; 8] = [18, 18, 18, 18, 18, 26, 28, 44];
+    const LOWER: [usize; 8] = [18, 18, 18, 18, 18, 24, 26, 30];
+    const KEPT: [bool; 8] = [false, false, false, false, true, true, true, true];
+    const LOOP: usize = 64;
+    const EIGHTH: usize = Self::LOOP / 8;
+    /// Those not kept end by themselves here, short of the loop's end (their lowerings follow one another in the file).
+    const ENDS: usize = 7 * Self::EIGHTH;
+    /// The way from standing: its points, their blocks (frames), of which standing, and to standing's first frame.
+    const FROM: usize = 32;
+    const FROM_BLOCK: usize = 20;
+    const STANDS: f32 = 13.0 / 30.0;
+    const EASE: f32 = 6.0 / 30.0;
+    /// The two animations' lengths (seconds): the ways from and to standing, and the gestures.
+    pub(super) const WAYS_LENGTH: f32 = 2383.0 / 30.0;
+    pub(super) const MOVES_LENGTH: f32 = 715.0 / 30.0;
+
+    /// From standing, its animation (`idle` seconds) at `clock`: at the next of the points, standing until it.
+    pub(super) fn coming(which: usize, clock: f32, idle: f32) -> Self {
+        let at = clock.rem_euclid(idle) / idle * Self::FROM as f32;
+        let next = at.ceil();
+        let off = (at - next) / Self::FROM as f32 * idle;
+        let piece = next as usize % Self::FROM;
+        Self { which, now: Gesturing::Coming { piece, at: off.max(-Self::STANDS) } }
+    }
+
+    /// Where the ways' animation would wait, standing at `clock`.
+    pub(super) fn waits(clock: f32, idle: f32) -> f32 {
+        match Self::coming(0, clock, idle).now {
+            Gesturing::Coming { piece, .. } => (piece * Self::FROM_BLOCK) as f32 / 30.0,
+            _ => 0.0,
+        }
+    }
+
+    /// Where the gesture itself begins in its animation (seconds).
+    pub(super) fn starts(which: usize) -> f32 {
+        Self::RAISE[..which].iter().map(|raise| raise + Self::LOOP + 2).sum::<usize>() as f32 / 30.0
+    }
+
+    /// Where the way back from an eighth of it begins in the ways' animation (seconds).
+    pub(super) fn goes(which: usize, eighth: usize) -> f32 {
+        let before: usize = Self::LOWER[..which].iter().map(|lower| 8 * (lower + 6)).sum();
+        (Self::FROM * Self::FROM_BLOCK + before + eighth * (Self::LOWER[which] + 6) + 1) as f32 / 30.0
+    }
+
+    /// Where it is in its animation (seconds).
+    pub(super) fn clock(&self) -> f32 {
+        match self.now {
+            Gesturing::Coming { piece, at } => (piece * Self::FROM_BLOCK) as f32 / 30.0 + Self::STANDS + at,
+            Gesturing::Doing { at } => Self::starts(self.which) + at,
+            Gesturing::Going { eighth, at } => Self::goes(self.which, eighth) + at,
+        }
+    }
+
+    /// The eighth it can be let go at next, `at` seconds into it, and when that is. One kept is as good as still.
+    pub(super) fn leaves(&self, at: f32) -> (usize, f32) {
+        let raised = Self::RAISE[self.which] as f32 / 30.0;
+        if Self::KEPT[self.which] {
+            return (0, at.max(raised));
+        }
+        let eighth = ((at - raised) * 30.0 / Self::EIGHTH as f32 - 1e-3).ceil().clamp(0.0, 7.0) as usize;
+        (eighth, raised + (eighth * Self::EIGHTH) as f32 / 30.0)
+    }
+
+    /// Where it stops going on: the loop's end for one kept (held there), its own end for the others.
+    fn last(&self) -> f32 {
+        let of_loop = if Self::KEPT[self.which] { Self::LOOP } else { Self::ENDS };
+        (Self::RAISE[self.which] + of_loop) as f32 / 30.0
+    }
+
+    /// `seconds` later; `stop`: to be let go; `ready`: its way back (from `leaves`) is in its place. None: standing again.
+    pub(super) fn after(self, seconds: f32, stop: bool, ready: bool) -> Option<Self> {
+        let now = match self.now {
+            Gesturing::Coming { at, .. } if at + seconds >= Self::EASE => Gesturing::Doing { at: 0.0 },
+            Gesturing::Coming { piece, at } => Gesturing::Coming { piece, at: at + seconds },
+            Gesturing::Doing { at } => {
+                let ends = stop || !Self::KEPT[self.which] && at >= self.last() - 1e-3;
+                let (eighth, when) = self.leaves(at);
+                if ends && at >= when - 1e-3 && ready {
+                    Gesturing::Going { eighth, at: 0.0 }
+                } else {
+                    let most = if stop { when } else { self.last() };
+                    Gesturing::Doing { at: (at + seconds).min(most.max(at)) }
+                }
+            }
+            Gesturing::Going { at, .. } if at + seconds >= Self::LOWER[self.which] as f32 / 30.0 => return None,
+            Gesturing::Going { eighth, at } => Gesturing::Going { eighth, at: at + seconds },
+        };
+        Some(Self { which: self.which, now })
+    }
+}
+
+/// A gesture of the wheel walked with (owner 2026-12-24: "hands on the head walking, the thumbs up walking";
+/// `gestos_andando.py`): the legs are walking's, the arms the gesture's, tied to walking's cycle, so its phase says the
+/// whole pose. `with`: seconds it's been walked with (one not kept ends by itself); `cycle`: the person's walking's
+/// (seconds).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Strolled {
+    pub which: usize,
+    pub now: Strolling,
+    pub with: f32,
+    pub cycle: f32,
+}
+
+/// `at`: seconds into the piece; a little under 0, still as it was before it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Strolling {
+    /// Raised and lowered walking, from an eighth of the cycle (`<prefix>_gwalk1`).
+    Raising { eighth: usize, at: f32 },
+    Lowering { eighth: usize, at: f32 },
+    /// Walked with, walking's cycle at `phase` (two cycles in the file, `_gwalk2`).
+    With { phase: f32 },
+    /// Set off from the gesture stood still, and stopped with it from a sixteenth of the cycle (`_gwalk3`).
+    Setting { point: usize, at: f32 },
+    Stopping { piece: usize, at: f32 },
+}
+
+/// What a gesture walked with goes on as.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Strolls {
+    On(Strolled),
+    /// Lowered: walking, its cycle here.
+    Walking(f32),
+    /// Stopped: standing from its first frame, or the gesture kept, stood still.
+    Standing,
+    Held,
+}
+
+impl Strolled {
+    /// The gestures it's for: all but leaning on the wall (the last).
+    pub(super) const WHICH: usize = 7;
+    /// Frames each takes to be raised and lowered walking, and those before and after each piece.
+    const RAISE: [usize; 7] = [18, 18, 18, 18, 18, 24, 24];
+    const LOWER: [usize; 7] = [18, 18, 18, 18, 18, 22, 22];
+    const BEFORE: usize = 4;
+    const AFTER: usize = 6;
+    const EIGHTHS: usize = 8;
+    const WITH_BLOCK: usize = 64;
+    /// One not kept is walked with for two cycles.
+    const FOR: f32 = 2.0;
+    /// Setting off: from every `EVERY` frames of its raising, then its loop (any point of one kept, else each eighth).
+    const EVERY: usize = 6;
+    const SET_BLOCK: usize = 22;
+    const SET: f32 = 13.0 / 30.0;
+    const PIECES: usize = 16;
+    const STOP_BLOCK: usize = 36;
+    const STOP: f32 = 25.0 / 30.0;
+    /// One not kept can be walked with again only this soon into stopping: its arms go down.
+    const AGAIN: f32 = 0.2;
+    /// The three animations' lengths (seconds).
+    pub(super) const TIES_LENGTH: f32 = 3295.0 / 30.0;
+    pub(super) const WITH_LENGTH: f32 = 447.0 / 30.0;
+    pub(super) const ENDS_LENGTH: f32 = 5197.0 / 30.0;
+
+    /// Raised walking, its cycle at `phase` (a fraction): from the next eighth, walking until it.
+    pub(super) fn raising(which: usize, phase: f32, cycle: f32) -> Self {
+        let (eighth, at) = Self::next_eighth(phase, cycle);
+        Self { which, now: Strolling::Raising { eighth, at }, with: 0.0, cycle }
+    }
+
+    fn next_eighth(phase: f32, cycle: f32) -> (usize, f32) {
+        let eighths = phase.rem_euclid(1.0) * Self::EIGHTHS as f32;
+        let next = (eighths - 1e-3).ceil();
+        (next as usize % Self::EIGHTHS, (eighths - next) / Self::EIGHTHS as f32 * cycle)
+    }
+
+    fn raised_points(which: usize) -> usize {
+        (Gesture::RAISE[which] - 1) / Self::EVERY
+    }
+
+    fn points(which: usize) -> usize {
+        Self::raised_points(which) + if Gesture::KEPT[which] { 1 } else { Self::EIGHTHS }
+    }
+
+    /// Where the gesture stood still, `at` seconds into it, can be set off with next: the point, and when that is.
+    pub(super) fn sets_off(which: usize, at: f32) -> (usize, f32) {
+        let raised = Gesture::RAISE[which] as f32 / 30.0;
+        let next = ((at * 30.0 / Self::EVERY as f32 - 1e-3).ceil() as usize).max(1);
+        if at < raised && next <= Self::raised_points(which) {
+            return (next - 1, (next * Self::EVERY) as f32 / 30.0);
+        }
+        let (eighth, when) = Gesture { which, now: Gesturing::Doing { at } }.leaves(at);
+        (Self::raised_points(which) + eighth, when)
+    }
+
+    /// Set off with it, from one of those points, `at` seconds into the gesture stood still.
+    pub(super) fn setting(which: usize, point: usize, at: f32, cycle: f32) -> Self {
+        let with = (at - Gesture::RAISE[which] as f32 / 30.0).max(0.0);
+        Self { which, now: Strolling::Setting { point, at: 0.0 }, with, cycle }
+    }
+
+    /// Where each gesture's part begins (seconds): raising, or lowering, in the first animation; and in the third
+    /// setting off, or stopping.
+    pub(super) fn ties(which: usize, lowering: bool) -> f32 {
+        let blocks = |frames: &[usize]| frames.iter().map(|n| Self::EIGHTHS * (Self::BEFORE + n + Self::AFTER)).sum::<usize>();
+        let before = if lowering { blocks(&Self::RAISE) + blocks(&Self::LOWER[..which]) } else { blocks(&Self::RAISE[..which]) };
+        before as f32 / 30.0
+    }
+    pub(super) fn ends(which: usize, stopping: bool) -> f32 {
+        let sets = |which: usize| Self::points(which) * Self::SET_BLOCK;
+        let before: usize = (0..which).map(|n| sets(n) + Self::PIECES * Self::STOP_BLOCK).sum();
+        (before + if stopping { sets(which) } else { 0 }) as f32 / 30.0
+    }
+    /// Where it's walked with begins in the second (seconds).
+    pub(super) fn starts(which: usize) -> f32 {
+        (which * Self::WITH_BLOCK) as f32 / 30.0
+    }
+
+    /// Where it is in its animation (seconds).
+    pub(super) fn clock(&self) -> f32 {
+        let lead = Self::BEFORE as f32 / 30.0;
+        let tie = |eighth: usize, frames: usize| (eighth * (Self::BEFORE + frames + Self::AFTER)) as f32 / 30.0 + lead;
+        match self.now {
+            Strolling::Raising { eighth, at } => Self::ties(self.which, false) + tie(eighth, Self::RAISE[self.which]) + at,
+            Strolling::Lowering { eighth, at } => Self::ties(self.which, true) + tie(eighth, Self::LOWER[self.which]) + at,
+            Strolling::With { phase } => Self::starts(self.which) + phase * self.cycle,
+            Strolling::Setting { point, at } => {
+                Self::ends(self.which, false) + (point * Self::SET_BLOCK) as f32 / 30.0 + lead + at
+            }
+            Strolling::Stopping { piece, at } => {
+                Self::ends(self.which, true) + (piece * Self::STOP_BLOCK) as f32 / 30.0 + lead + at
+            }
+        }
+    }
+
+    /// Walking's cycle (a fraction) as it is now, `go` its setting off's; none stopping.
+    pub(super) fn phase(&self, go: Go) -> Option<f32> {
+        match self.now {
+            Strolling::Raising { eighth, at } | Strolling::Lowering { eighth, at } => {
+                Some(eighth as f32 / Self::EIGHTHS as f32 + at / self.cycle)
+            }
+            Strolling::With { phase } => Some(phase),
+            Strolling::Setting { at, .. } => {
+                Some(Going { piece: 0, to: Pace::Walk, at, back: false }.phase(go, self.cycle))
+            }
+            Strolling::Stopping { .. } => None,
+        }
+    }
+
+    /// On its way to be walked with, or down from it: the step goes on to its end though the key's let go.
+    pub(super) fn carries(&self) -> bool {
+        matches!(self.now, Strolling::Raising { .. } | Strolling::Lowering { .. } | Strolling::Setting { .. })
+    }
+
+    /// Stopping, whether it can still be walked with again: walking's cycle to go on from.
+    pub(super) fn again(&self) -> Option<f32> {
+        match self.now {
+            Strolling::Stopping { piece, at } if Gesture::KEPT[self.which] || at < Self::AGAIN => walk_again(piece, at),
+            _ => None,
+        }
+    }
+
+    /// `seconds` later; `moving`: walking still, or (stopping) asked to again; `stop`: to be lowered.
+    pub(super) fn after(self, seconds: f32, moving: bool, stop: bool, go: Go) -> Strolls {
+        let kept = Gesture::KEPT[self.which];
+        let with = |phase: f32, with: f32| {
+            Strolls::On(Self { now: Strolling::With { phase: phase.rem_euclid(2.0) }, with, ..self })
+        };
+        let on = |now| Strolls::On(Self { now, ..self });
+        match self.now {
+            Strolling::Raising { eighth, at } => {
+                let next = Self { now: Strolling::Raising { eighth, at: at + seconds }, ..self };
+                let ended = at + seconds >= Self::RAISE[self.which] as f32 / 30.0;
+                if ended { with(next.phase(go).unwrap_or(0.0), 0.0) } else { Strolls::On(next) }
+            }
+            Strolling::Setting { point, at } => {
+                let next = Self { now: Strolling::Setting { point, at: at + seconds }, ..self };
+                if at + seconds >= Self::SET { with(next.phase(go).unwrap_or(0.0), self.with) } else { Strolls::On(next) }
+            }
+            Strolling::Lowering { eighth, at } => {
+                let next = Self { now: Strolling::Lowering { eighth, at: at + seconds }, ..self };
+                let ended = at + seconds >= Self::LOWER[self.which] as f32 / 30.0;
+                if ended { Strolls::Walking(next.phase(go).unwrap_or(0.0).rem_euclid(1.0)) } else { Strolls::On(next) }
+            }
+            Strolling::With { phase } if !moving => {
+                let sixteenths = phase.rem_euclid(1.0) * Self::PIECES as f32;
+                let nearest = sixteenths.round();
+                let at = (sixteenths - nearest) / Self::PIECES as f32 * self.cycle;
+                on(Strolling::Stopping { piece: nearest as usize % Self::PIECES, at })
+            }
+            Strolling::With { phase } => {
+                let phase = phase + seconds / self.cycle;
+                if stop || !kept && self.with + seconds >= Self::FOR * self.cycle {
+                    let (eighth, at) = Self::next_eighth(phase, self.cycle);
+                    return on(Strolling::Lowering { eighth, at });
+                }
+                with(phase, self.with + seconds)
+            }
+            Strolling::Stopping { piece, at } => match self.again().filter(|_| moving) {
+                Some(phase) => with(phase, self.with),
+                None if at + seconds < Self::STOP => on(Strolling::Stopping { piece, at: at + seconds }),
+                None if kept => Strolls::Held,
+                None => Strolls::Standing,
+            },
+        }
+    }
+
+    /// The gesture stood still, as one kept is once it's stopped with: at its loop's start.
+    pub(super) fn held(which: usize) -> Gesture {
+        Gesture { which, now: Gesturing::Doing { at: Gesture::RAISE[which] as f32 / 30.0 } }
+    }
+}
+
+/// Where the eyes go crouching (parts of their height): how far down and ahead of the feet on the knee, and walking
+/// crouched, with how far to the right there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct CrouchedEyes {
+    pub knee_drop: f32,
+    pub knee_ahead: f32,
+    pub walk_drop: f32,
+    pub walk_ahead: f32,
+    pub walk_right: f32,
+}
+
+/// Mixamo's crouch and "Crouched Walking" (measured in Blender 2026-11-06): on the knee the woman's head 0.71 m down of
+/// 1.42, 0.31 m ahead of her 1.56 (the man's 0.39 of 1.64); walking crouched ahead 0.30 / 0.34, to the right 0.21 / 0.23.
+const MIXAMO_CROUCHED: CrouchedEyes =
+    CrouchedEyes { knee_drop: 0.5, knee_ahead: 0.22, walk_drop: 0.22, walk_ahead: 0.2, walk_right: 0.14 };
+/// The tattooed man's own (`agachar_v3.py`, measured by `medir_agachar.py` 2026-12-22): upright on one knee, and
+/// walking crouched straight ahead.
+const WT_CROUCHED: CrouchedEyes =
+    CrouchedEyes { knee_drop: 0.28, knee_ahead: -0.03, walk_drop: 0.14, walk_ahead: 0.07, walk_right: 0.0 };
+
+/// The eyes crouching of the person walking as `walking`; the game's people as Mixamo's.
+pub(super) fn crouched_eyes(walking: &str) -> CrouchedEyes {
+    profile(walking).map_or(MIXAMO_CROUCHED, |person| person.crouched)
+}
+
 /// One of WestPlay's own people, all the plugin knows of them (`docs/personagem/INCLUIR_PERSONAGEM.md`, step 8):
 /// the first part of their movers' names (`mover.<prefix>_walk`, `_idle`, `_run`, `_jump`, `_jumprun`, `_crouch`,
 /// `_stop`, `_text`, `_txwalk`: `westplay_setup::own_character`), how high their eyes are (metres: the Head bone's
@@ -180,6 +1007,17 @@ pub(super) struct Profile {
     /// The capsule's walking limit (m/s) for this person, if not the usual (`WALK_SPEED`): the body then goes at
     /// its feet's pace (padrão v1.1, owner 2026-12-11; the game adds ~0.55 m/s to the limit: `TRANSICOES.md` §7.8).
     pub walk_speed: Option<f32>,
+    /// From one gait to another on the move ([`Shift`]).
+    pub shift: Option<Shift>,
+    /// Setting off from standing ([`Go`]), and putting the phone in the pocket ([`Putting`]).
+    pub go: Option<Go>,
+    pub puts_away: bool,
+    /// Turning the crank of the trailer's legs ([`Crank`]).
+    pub cranks: bool,
+    /// The wheel's gestures ([`Gesture`]).
+    pub gestures: bool,
+    /// Where the eyes go crouching.
+    pub crouched: CrouchedEyes,
 }
 
 /// Running's cycle after walking's, the same foot ([`Profile::run_phase`]): the man's walking (left heel down at
@@ -190,6 +1028,9 @@ const WOMAN_RUN_PHASE: f32 = 0.06;
 /// The tattooed man's walking limit: his walk's feet go 1.45-1.52 m/s (measured 2026-12-11 in Blender), the body
 /// ~0.55 m/s over the limit set: 0.95 for ~1.5 m/s. To confirm in the log (`measure:`).
 const WT_WALK_SPEED: f32 = 0.95;
+/// The women's, the same way (measured 2026-12-22: the woman's feet go 1.29 m/s, the one in the vest's 1.46).
+const WM_WALK_SPEED: f32 = 0.8;
+const WO_WALK_SPEED: f32 = 0.9;
 
 /// The capsule's walking limit for the person walking as `walking`, if its own ([`Profile::walk_speed`]).
 pub(super) fn walk_speed(walking: &str) -> Option<f32> {
@@ -256,15 +1097,14 @@ const CROUCH_WALKING: CrouchWalk = CrouchWalk {
     start: frame(10.0),
     settle: Settle { piece: frame(10.0), idle: 0.0, pieces: PIECES, per_gait: PIECES, lead: 0.0, tail: 0.0 },
 };
-/// The tattooed man's, padrão v1.1 (owner 2026-12-11, the crouch "horrible, all buggy";
-/// `tools/personagem/agachar_v2.py`): the same walk lower and in the crouch's posture, its way into the crouch in
-/// pieces of 16 frames (0.5 s: the planted foot held, the other stepping), the crouch itself with the feet where
-/// standing has them.
+/// The tattooed man's (owner 2026-12-22, of the one before: "very odd, not natural at all"; `agachar_v3.py`): down on
+/// one knee, upright; walking crouched is his own walk, lower, in step with it; into it in 12 frames, out of it in
+/// pieces of 22 (0.7 s: one foot to its place, then the other).
 const WT_CROUCH_WALKING: CrouchWalk = CrouchWalk {
     cycle: 31.0 / 30.0,
-    start: frame(10.0),
+    start: frame(12.0),
     settle: Settle {
-        piece: frame(16.0),
+        piece: frame(22.0),
         idle: 0.0,
         pieces: PIECES,
         per_gait: PIECES,
@@ -277,7 +1117,7 @@ const WT_CROUCH_WALKING: CrouchWalk = CrouchWalk {
 const STOPPING: Stop = Stop { from: frame(31.0), length: frame(47.0) };
 /// "Texting" (557 frames: the phone up to the chest by frame 31, then typing) and "Texting And Walking", the
 /// phone in the right hand (the person's phone models).
-const TEXTING: Phone = Phone { back: frame(31.0), length: frame(557.0) };
+const TEXTING: Phone = Phone { back: frame(31.0), end: frame(524.0), length: frame(557.0) };
 /// Working with the hands at something low in front (`tools/personagem/engatar.py`, made in Blender from each
 /// person's own crouch: no Mixamo animation): down on the knee by frame 20, the hands at work to 80, up again by
 /// 100, standing's first frame. Played once, start to end, never sent back nor on (owner 2026-11-11: looped in its
@@ -289,19 +1129,14 @@ pub(super) const WORK_LENGTH: f32 = frame(100.0);
 /// is 100 frames of 1/30 s, as the crouch's 40). Its person is new each time (from its first frame: nothing sent).
 pub(super) const WORK_RATE: f32 = 0.5;
 
-/// Walking into standing: pieces of 10 frames (from the first to the last: 0.3 s), into the first man's standing
-/// ("Standing W_Briefcase Idle", 419 frames) or the woman's ("Idle", 500).
-const MAN_SETTLE: Settle =
-    Settle { piece: frame(10.0), idle: frame(419.0), pieces: PIECES, per_gait: PIECES, lead: 0.0, tail: 0.0 };
-const WOMAN_SETTLE: Settle =
-    Settle { piece: frame(10.0), idle: frame(500.0), pieces: PIECES, per_gait: PIECES, lead: 0.0, tail: 0.0 };
-/// The tattooed man's, padrão de animação v1.1 (owner 2026-12-11: stopping "I can see the switch … no natural
+/// Walking and running into standing, padrão de animação v1.1 (owner 2026-12-11: stopping "I can see the switch … no natural
 /// braking", walking and running): `transicao_parar_v2.py`, 26 frames a piece (0.83 s), the body carrying on and
 /// braking, the planted foot held on the ground, the other one stepping to its place in standing; 16 pieces walking,
-/// then 16 running.
+/// then 16 running. The tattooed man's first; everyone's since 2026-12-22 (owner: "excellent, wonderful; apply it to the
+/// others"), into the men's standing ("Standing W_Briefcase Idle", 419 frames) or the women's ("Idle", 500).
 /// Each piece held 6 frames before and 12 after ([`Settle::lead`], `tail`): the game may draw it up to 0.4 s ahead and
 /// still show standing (`MARGEM_ANTES`, `MARGEM_DEPOIS` in the Blender scripts).
-const WT_SETTLE: Settle = Settle {
+const MAN_SETTLE: Settle = Settle {
     piece: frame(26.0),
     idle: frame(419.0),
     pieces: 32,
@@ -309,12 +1144,13 @@ const WT_SETTLE: Settle = Settle {
     lead: MARGIN_BEFORE,
     tail: MARGIN_AFTER,
 };
-/// The margins of the tattooed man's ways into standing and into the crouch (seconds: 6 and 12 frames).
+const WOMAN_SETTLE: Settle = Settle { idle: frame(500.0), ..MAN_SETTLE };
+/// The margins of the ways into standing and into the crouch (seconds: 6 and 12 frames).
 const MARGIN_BEFORE: f32 = 6.0 / 30.0;
 const MARGIN_AFTER: f32 = 12.0 / 30.0;
 
 /// WestPlay's own people, in the order the player chooses among them (`westplay_shared::CHARACTER_PEOPLE`).
-pub(super) const PEOPLE: [Profile; 7] = [
+pub(super) const PEOPLE: [Profile; 8] = [
     // The tattooed man (`wt_`, owner 2026-11-06, in place of the first man, `wp_`): the first man's walking,
     // running and standing (a man's), the woman's other animations (`reaproveitar_animacoes.py`).
     Profile {
@@ -327,10 +1163,16 @@ pub(super) const PEOPLE: [Profile; 7] = [
         crouch: Some(SQUATTING),
         stop: Some(STOPPING),
         phone: Some(TEXTING),
-        settle: Some(WT_SETTLE),
+        settle: Some(MAN_SETTLE),
         crouch_walk: Some(WT_CROUCH_WALKING),
         run_phase: MAN_RUN_PHASE,
         walk_speed: Some(WT_WALK_SPEED),
+        shift: Some(Shift { ways: 4 }),
+        go: Some(Go { walk: 0.4950, run: 0.4125 }),
+        puts_away: true,
+        cranks: true,
+        gestures: true,
+        crouched: WT_CROUCHED,
     },
     // The woman (`wm_`, owner 2026-11-05).
     Profile {
@@ -346,7 +1188,13 @@ pub(super) const PEOPLE: [Profile; 7] = [
         settle: Some(WOMAN_SETTLE),
         crouch_walk: Some(CROUCH_WALKING),
         run_phase: WOMAN_RUN_PHASE,
-        walk_speed: None,
+        walk_speed: Some(WM_WALK_SPEED),
+        shift: Some(Shift { ways: 2 }),
+        go: Some(Go { walk: 0.5275, run: 0.3975 }),
+        puts_away: true,
+        cranks: true,
+        gestures: true,
+        crouched: MIXAMO_CROUCHED,
     },
     // The cowboy (`wc_`, owner 2026-11-06): his own Mixamo rig ("3 Chain Fingers": the ring fingers turn as the
     // index, `anelar_como_indicador.py`), at the man's height, with all the tattooed man's animations
@@ -364,7 +1212,13 @@ pub(super) const PEOPLE: [Profile; 7] = [
         settle: Some(MAN_SETTLE),
         crouch_walk: Some(CROUCH_WALKING),
         run_phase: MAN_RUN_PHASE,
-        walk_speed: None,
+        walk_speed: Some(WT_WALK_SPEED),
+        shift: Some(Shift { ways: 2 }),
+        go: Some(Go { walk: 0.4950, run: 0.4150 }),
+        puts_away: true,
+        cranks: true,
+        gestures: true,
+        crouched: MIXAMO_CROUCHED,
     },
     // The man in black with the wide hat (`wh_`, owner 2026-11-14): made as the cowboy (his own "3 Chain Fingers"
     // rig, the tattooed man's animations): his timings.
@@ -381,7 +1235,13 @@ pub(super) const PEOPLE: [Profile; 7] = [
         settle: Some(MAN_SETTLE),
         crouch_walk: Some(CROUCH_WALKING),
         run_phase: MAN_RUN_PHASE,
-        walk_speed: None,
+        walk_speed: Some(WT_WALK_SPEED),
+        shift: Some(Shift { ways: 2 }),
+        go: Some(Go { walk: 0.4950, run: 0.4125 }),
+        puts_away: true,
+        cranks: true,
+        gestures: true,
+        crouched: MIXAMO_CROUCHED,
     },
     // The stout man (`wg_`, owner 2026-11-14): made as the man in black (his own "3 Chain Fingers" rig, the
     // tattooed man's animations): his timings.
@@ -398,7 +1258,13 @@ pub(super) const PEOPLE: [Profile; 7] = [
         settle: Some(MAN_SETTLE),
         crouch_walk: Some(CROUCH_WALKING),
         run_phase: MAN_RUN_PHASE,
-        walk_speed: None,
+        walk_speed: Some(WT_WALK_SPEED),
+        shift: Some(Shift { ways: 2 }),
+        go: Some(Go { walk: 0.4975, run: 0.4175 }),
+        puts_away: true,
+        cranks: true,
+        gestures: true,
+        crouched: MIXAMO_CROUCHED,
     },
     // The woman in the hard hat and safety vest (`wo_`, owner 2026-11-20): her own "2 Chain Fingers" rig at the
     // woman's height, with the woman's animations (`reaproveitar_animacoes.py`): the woman's timings.
@@ -415,7 +1281,13 @@ pub(super) const PEOPLE: [Profile; 7] = [
         settle: Some(WOMAN_SETTLE),
         crouch_walk: Some(CROUCH_WALKING),
         run_phase: WOMAN_RUN_PHASE,
-        walk_speed: None,
+        walk_speed: Some(WO_WALK_SPEED),
+        shift: Some(Shift { ways: 2 }),
+        go: Some(Go { walk: 0.5250, run: 0.3925 }),
+        puts_away: true,
+        cranks: true,
+        gestures: true,
+        crouched: MIXAMO_CROUCHED,
     },
     // The MaxDevMod branded man (`wx_`, owner 2026-11-29): his own "3 Chain Fingers" rig at the man's height,
     // with the tattooed man's animations (`reaproveitar_animacoes.py`): his timings.
@@ -432,11 +1304,290 @@ pub(super) const PEOPLE: [Profile; 7] = [
         settle: Some(MAN_SETTLE),
         crouch_walk: Some(CROUCH_WALKING),
         run_phase: MAN_RUN_PHASE,
-        walk_speed: None,
+        walk_speed: Some(WT_WALK_SPEED),
+        shift: Some(Shift { ways: 2 }),
+        go: Some(Go { walk: 0.4950, run: 0.4125 }),
+        puts_away: true,
+        cranks: true,
+        gestures: true,
+        crouched: MIXAMO_CROUCHED,
+    },
+    // The base man (`wb_`, owner 2026-12-25): the MaxDevMod man's skeleton and animations, so his timings.
+    Profile {
+        prefix: "wb",
+        eyes: 1.64,
+        walk: MAN_WALK,
+        run: Some(MAN_RUN),
+        jump: None,
+        jumprun: Some(LEAPING),
+        crouch: Some(SQUATTING),
+        stop: Some(STOPPING),
+        phone: Some(TEXTING),
+        settle: Some(MAN_SETTLE),
+        crouch_walk: Some(CROUCH_WALKING),
+        run_phase: MAN_RUN_PHASE,
+        walk_speed: Some(WT_WALK_SPEED),
+        shift: Some(Shift { ways: 2 }),
+        go: Some(Go { walk: 0.4950, run: 0.4125 }),
+        puts_away: true,
+        cranks: true,
+        gestures: true,
+        crouched: MIXAMO_CROUCHED,
     },
 ];
 
 /// The profile of the person walking as `walking` (`<prefix>_walk`), if they're one of WestPlay's own.
 pub(super) fn profile(walking: &str) -> Option<&'static Profile> {
     PEOPLE.iter().find(|person| walking.strip_suffix("_walk") == Some(person.prefix))
+}
+
+#[cfg(test)]
+mod taking_tests {
+    use super::*;
+
+    #[test]
+    fn the_phone_comes_out_from_where_the_person_is() {
+        let (idle, cycle) = (418.0 / 30.0, 31.0 / 30.0);
+        for k in 0..200 {
+            let clock = k as f32 / 200.0 * idle;
+            let taking = Taking::standing(clock, idle);
+            assert!(taking.piece < 32 && taking.at.abs() <= 6.6 / 30.0, "{clock}: {taking:?}");
+            let walking = Taking::walking(k as f32 / 50.0, cycle);
+            let far = (walking.phase(cycle) - k as f32 / 50.0 + 0.5).rem_euclid(1.0) - 0.5;
+            assert!(walking.piece < 16 && far.abs() < 1e-3, "{walking:?}");
+        }
+        let last = Taking { walking: true, piece: 15, at: Taking::PIECE };
+        assert!(last.take_clock() < Taking::TAKE_LENGTH + 1.0 && last.raise_clock() < Taking::RAISE_LENGTH);
+        let pocket = Taking { at: Putting::POCKET, ..last };
+        assert!(pocket.has_it() && (pocket.raise_clock() * 30.0 - (47.0 * 25.0 + 3.0)).abs() < 1e-2);
+        assert!((pocket.take_clock() * 30.0 - (47.0 * 28.0 + 24.0)).abs() < 1e-2);
+    }
+
+    #[test]
+    fn turned_halfway_it_goes_back_from_the_same_moment() {
+        let cycle = 31.0 / 30.0;
+        for at in [0.1, 0.4, 0.6, 0.9] {
+            for (walking, piece) in [(false, 9), (true, 5)] {
+                let taking = Taking { walking, piece, at };
+                let back = taking.turned(cycle);
+                assert!((back.at - (Putting::PIECE - at)).abs() < 1e-5 && back.walking == walking);
+                assert_eq!(back.turned(cycle).walking, walking);
+                if walking {
+                    let far = (back.phase(cycle) - taking.phase(cycle) + 0.5).rem_euclid(1.0) - 0.5;
+                    assert!(far.abs() <= 0.126, "the feet about where they were: {far}");
+                }
+            }
+        }
+        let mut taking = Taking { walking: false, piece: 20, at: 0.5 };
+        taking.change(true, 0.495, cycle);
+        assert!(((taking.phase(cycle) - 0.495 + 0.5).rem_euclid(1.0) - 0.5).abs() < 0.04);
+    }
+}
+
+#[cfg(test)]
+mod crank_tests {
+    use super::*;
+
+    #[test]
+    fn the_crank_is_taken_from_where_the_person_stands() {
+        let idle = 419.0 / 30.0;
+        for k in 0..500 {
+            let clock = k as f32 / 100.0 * idle;
+            let taking = Crank::taking(clock, idle);
+            let Crank::Taking { piece, at } = taking else { panic!() };
+            assert!(piece < 32 && at <= 0.0 && at >= -13.1 / 30.0, "{taking:?}");
+            // Standing's own moment, kept: the point less what's left to it.
+            let there = (piece as f32 / 32.0 * idle + at - clock + idle / 2.0).rem_euclid(idle) - idle / 2.0;
+            assert!(there.abs() < 0.01, "{clock}: {there}");
+            // It waits before it, a few frames.
+            let ahead = taking.clock() - Crank::waits(clock, idle);
+            assert!((0.0..=13.1 / 30.0).contains(&ahead), "{ahead}");
+        }
+    }
+
+    #[test]
+    fn it_is_let_go_where_the_turn_is() {
+        assert_eq!(Crank::letting(3.0, true), Crank::Letting { piece: 12, at: 0.0 });
+        assert_eq!(Crank::letting(3.0, false), Crank::Letting { piece: 12, at: 0.0 });
+        assert_eq!(Crank::letting(0.25, true), Crank::Letting { piece: 0, at: 0.0 });
+        assert_eq!(Crank::letting(0.25, false), Crank::Letting { piece: 8, at: 0.0 });
+        assert!((Crank::leaves(0.26) - 0.3125).abs() < 1e-6 && (Crank::leaves(0.25) - 0.25).abs() < 1e-6);
+        let last = Crank::Letting { piece: 15, at: Crank::REACH };
+        assert!(last.done() && last.clock() < Crank::LENGTH);
+        assert!((Crank::Turning { turned: 2.5 }.clock() - 1.0).abs() < 1e-6);
+    }
+}
+
+#[cfg(test)]
+mod gesture_tests {
+    use super::*;
+
+    #[test]
+    fn the_files_are_as_long_as_the_gestures() {
+        let last = Gesture::goes(7, 7) + (Gesture::LOWER[7] + 4) as f32 / 30.0;
+        assert!((last - Gesture::WAYS_LENGTH).abs() < 1e-3, "{last}");
+        let last = Gesture::starts(7) + (Gesture::RAISE[7] + Gesture::LOOP + 1) as f32 / 30.0;
+        assert!((last - Gesture::MOVES_LENGTH).abs() < 1e-3, "{last}");
+    }
+
+    #[test]
+    fn a_gesture_comes_from_standing_and_goes_back_to_it() {
+        let idle = 419.0 / 30.0;
+        for which in 0..8 {
+            for k in 0..60 {
+                let clock = k as f32 * 0.231;
+                let mut now = Gesture::coming(which, clock, idle);
+                let (Gesturing::Coming { at, .. }, waits) = (now.now, Gesture::waits(clock, idle)) else { panic!() };
+                assert!(at <= 0.0 && (0.0..0.44).contains(&(now.clock() - waits)));
+                let (mut time, mut done, mut left) = (0.0, false, None);
+                loop {
+                    // One kept is let go when asked (here after 5 s); the others end by themselves.
+                    let stop = Gesture::KEPT[which] && time > 5.0;
+                    let was = now;
+                    match now.after(1.0 / 60.0, stop, true) {
+                        Some(next) => now = next,
+                        None => break,
+                    }
+                    if let (Gesturing::Doing { at }, Gesturing::Going { eighth, .. }) = (was.now, now.now) {
+                        assert_eq!(eighth, if Gesture::KEPT[which] { 0 } else { 7 });
+                        left = Some(at);
+                    }
+                    done |= matches!(now.now, Gesturing::Doing { .. });
+                    time += 1.0 / 60.0;
+                    assert!(time < 9.0, "{which}: it ends");
+                }
+                assert!(done && left.is_some(), "{which}");
+            }
+        }
+    }
+
+    #[test]
+    fn let_go_early_it_goes_from_the_next_eighth_once_the_way_is_ready() {
+        let mut now = Gesture { which: 0, now: Gesturing::Doing { at: (18.0 + 10.0) / 30.0 } };
+        for _ in 0..30 {
+            now = now.after(1.0 / 60.0, true, false).unwrap();
+        }
+        let Gesturing::Doing { at } = now.now else { panic!("{now:?}") };
+        assert!((at - (18.0 + 16.0) / 30.0).abs() < 1e-3, "it waits at the second eighth: {at}");
+        assert_eq!(now.after(1.0 / 60.0, true, true).unwrap().now, Gesturing::Going { eighth: 2, at: 0.0 });
+        // Not raised yet: raised first.
+        let early = Gesture { which: 5, now: Gesturing::Doing { at: 0.2 } };
+        assert!(matches!(early.after(0.1, true, true).unwrap().now, Gesturing::Doing { .. }));
+    }
+
+    /// The pieces are where `gestos_andando.py` writes them, and each way through them goes on frame after frame.
+    #[test]
+    fn a_gesture_is_walked_with_piece_by_piece() {
+        let go = Go { walk: 0.4950, run: 0.4125 };
+        let frames = |seconds: f32| (seconds * 30.0).round() as usize;
+        assert_eq!(frames(Strolled::ties(6, true)) + 8 * 32, 3296);
+        assert_eq!(frames(Strolled::ends(6, true)) + 16 * 36, 5198);
+        assert_eq!(frames(Strolled::starts(6)) + 64, 448);
+        // The men's walk and the women's.
+        for (which, cycle) in (0..Strolled::WHICH).flat_map(|which| [(which, MAN_WALK.cycle), (which, WOMAN_WALK.cycle)]) {
+            for fps in [30.0, 60.0, 144.0] {
+                let dt = 1.0 / fps;
+                for start in 0..13 {
+                    // Raised from any point of the walk, walked with, lowered: the same step all along.
+                    let mut phase = start as f32 / 13.0;
+                    let mut now = Strolled::raising(which, phase, cycle);
+                    let mut lowered = false;
+                    for frame in 0..(6.0 * fps) as usize {
+                        let at = now.phase(go).unwrap();
+                        let off = (at - phase + 0.5).rem_euclid(1.0) - 0.5;
+                        assert!(off.abs() < 0.01, "{which} at {fps}, frame {frame}: {off} of a step");
+                        phase += dt / cycle;
+                        match now.after(dt, true, frame as f32 > 3.0 * fps, go) {
+                            Strolls::On(next) => now = next,
+                            Strolls::Walking(at) => {
+                                let off = (at - phase + 0.5).rem_euclid(1.0) - 0.5;
+                                assert!(off.abs() < 0.01, "{which}: {off} of a step as it ends");
+                                lowered = true;
+                                break;
+                            }
+                            other => panic!("{which}: {other:?}"),
+                        }
+                    }
+                    assert!(lowered, "{which}");
+                }
+                // Stopped with, and set off with again from wherever the gesture stood still is.
+                let mut now = Strolled { which, now: Strolling::With { phase: 0.3 }, with: 0.0, cycle };
+                let end = loop {
+                    match now.after(dt, false, false, go) {
+                        Strolls::On(next) => now = next,
+                        end => break end,
+                    }
+                };
+                assert_eq!(end, if Gesture::KEPT[which] { Strolls::Held } else { Strolls::Standing });
+                for tenth in 0..25 {
+                    let at = tenth as f32 / 10.0;
+                    let (point, when) = Strolled::sets_off(which, at);
+                    assert!(point < Strolled::points(which) && when >= at - 1e-3 || at > 2.4, "{which} {at}: {point} {when}");
+                    assert!(when - at < 0.28, "{which} {at}: waits {}", when - at);
+                }
+            }
+        }
+    }
+
+    /// What the file's poses are compared by (`conferir_gestos_andando.py`): each frame's animation and place in it.
+    #[test]
+    #[ignore = "writes a list for the Blender check"]
+    fn the_walked_gestures_frames() {
+        use std::fmt::Write;
+        // The person the list is for (`GESTOS_QUEM`, their prefix; the tattooed man if none).
+        let who = std::env::var("GESTOS_QUEM").unwrap_or("wt".into());
+        let person = PEOPLE.iter().find(|person| person.prefix == who).unwrap();
+        let (go, cycle) = (person.go.unwrap(), person.walk.cycle);
+        let steps = (cycle * 30.0).round();
+        let mut text = String::new();
+        for which in 0..Strolled::WHICH {
+            for case in 0..6 {
+                writeln!(text, "# {which} {case}").unwrap();
+                let (mut held, mut now, mut phase) = (None, None, case as f32 / 6.0 + 0.03);
+                if case < 3 {
+                    for _ in 0..6 {
+                        writeln!(text, "andar {}", 1.0 + phase.rem_euclid(1.0) * steps).unwrap();
+                        phase += 1.0 / steps;
+                    }
+                    now = Some(Strolled::raising(which, phase, cycle));
+                } else {
+                    held = Some([0.13, 0.41, 1.7][case - 3]);
+                }
+                for frame in 0..170 {
+                    if let Some(at) = held {
+                        writeln!(text, "gesto_2 {}", 1.0 + (Gesture::starts(which) + at) * 30.0).unwrap();
+                        let (point, when) = Strolled::sets_off(which, at);
+                        if at >= when - 1e-3 && frame < 60 {
+                            (held, now) = (None, Some(Strolled::setting(which, point, at, cycle)));
+                        } else {
+                            held = Some(if frame < 60 { (at + 1.0 / 30.0).min(when) } else { at });
+                        }
+                    } else if let Some(stroll) = now {
+                        let action = match stroll.now {
+                            Strolling::Raising { .. } | Strolling::Lowering { .. } => "gandar_1",
+                            Strolling::With { .. } => "gandar_2",
+                            _ => "gandar_3",
+                        };
+                        writeln!(text, "{action} {}", 1.0 + stroll.clock() * 30.0).unwrap();
+                        let moving = case % 3 != 1 || frame < 45;
+                        match stroll.after(1.0 / 30.0, moving, case % 3 == 2 && frame > 50, go) {
+                            Strolls::On(next) => now = Some(next),
+                            Strolls::Held => (held, now) = (Some(Gesture::RAISE[which] as f32 / 30.0), None),
+                            Strolls::Standing => {
+                                writeln!(text, "parado 1").unwrap();
+                                break;
+                            }
+                            Strolls::Walking(at) => {
+                                for i in 0..5 {
+                                    writeln!(text, "andar {}", 1.0 + (at * steps + i as f32).rem_euclid(steps)).unwrap();
+                                }
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        std::fs::write(std::env::var("GESTOS_LISTA").unwrap(), text).unwrap();
+    }
 }

@@ -200,11 +200,13 @@ B -b "<saída>_celular.blend" --python T/exportar_scs.py -- <nome> <pasta> xx_ph
 
 (A textura do celular vira TGA do mesmo jeito: `xx_phone_tex.tga` + `xx_phone_tex.tobj`.)
 
-Depois converta (PowerShell). `linked_wp` é uma junção, criada uma vez, de `SCS Conversion Tools\rsrc\linked_wp`
-para `personagem_scs\base`:
+Só animações (sem mexer no modelo): `exportar_anim.py` e `pia_para_pma.js`, sem as ferramentas da SCS (`TRANSICOES.md` 13). O modelo:
+converta (PowerShell). O conversor é a versão 2.20, oficial, em `C:\Users\User\scs-conversion-tools-2.20\programa` (baixado em
+2026-12-25 de download.eurotrucksimulator2.com, com o OK do dono). `linked_wp` fica direto em `programa\linked_wp` (não em `rsrc`) e é
+uma cópia ou junção de `personagem_scs\base`. Provado: o Pistoleiro convertido sai idêntico, byte a byte, ao instalado:
 
 ```
-cd "$env:LOCALAPPDATA\Programs\SCS Conversion Tools\bin\win_x64\tools"; .\resconvert.exe -update -root linked_wp
+cd "$env:USERPROFILE\scs-conversion-tools-2.20\programa\bin\win_x64\tools"; .\resconvert.exe -update -root linked_wp
 ```
 
 Os arquivos do jogo saem em `rsrc\linked_wp\@cache`, junto com uma pasta `automat\`, que também vai. Para

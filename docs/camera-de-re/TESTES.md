@@ -320,3 +320,12 @@ direita**: arraste para subir e descer; um toque acima ou abaixo dela pula uma t
 - [ ] Em página que cabe inteira, a barra não aparece.
 
 Voltar atrás: `westplay.exe.antes-barra-rolagem` e `ui.antes-barra-rolagem` no MaxDevMod.
+
+## Câmera de ré travada na imagem do YouTube (2026-12-22, só o plugin)
+
+Ao trocar de um caminhão com tela do MaxDevMod para um sem (só a tela flutuante), a câmera era montada com a última
+imagem da tela do caminhão anterior (o vídeo parado) por cima. Agora usa a da tela flutuante (`mirror::note_frame_if_none`).
+
+- [ ] Entrar num caminhão com tela própria, pôr um vídeo, trocar para o Scania 113 e engatar a ré: aparece a câmera.
+- [ ] Sair da ré: o vídeo volta. Repetir algumas vezes.
+- [ ] No caminhão com tela própria, com vídeo tocando, a ré continua normal.

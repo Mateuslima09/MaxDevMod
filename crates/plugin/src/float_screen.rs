@@ -19,7 +19,8 @@
 //! in front of it in the cab (the steering wheel) doesn't hide it yet.
 //!
 //! Its place: where it goes by itself, in front of the driver over the dashboard's middle and turned to face the
-//! head ([`default_place`]), moved by the player from the phone's Tela app (`HostBlock::float_screen`), kept for
+//! head ([`default_place`]), then against the panel behind it so it doesn't slide as the head moves (`float_panel`),
+//! moved by the player from the phone's Tela app (`HostBlock::float_screen`), kept for
 //! each truck in `Documents\WestPlay\<game>\tela-flutuante.txt` with whether it's on.
 
 use std::ffi::c_void;
@@ -126,7 +127,23 @@ pub fn is_on() -> bool {
 /// Whether the cab is looked for in the draws: for the screen, or for the cab's ceiling light (`cab_light`), which is
 /// placed by the same cab.
 fn finding() -> bool {
-    ON.load(Ordering::Relaxed) || crate::cab_light::is_on() || crate::air_hose::is_on()
+    ON.load(Ordering::Relaxed) || crate::cab_light::is_on() || crate::air_hose::is_on() || crate::radio_px::is_on()
+        || crate::name_tags::any()
+}
+
+/// The cab camera's vertical field of view (radians, its bits), read from what the game drew; 0 before the first.
+static CAB_FOV: AtomicU32 = AtomicU32::new(0);
+
+/// The same, once the cab was found: the one it really draws with (the options' number isn't: 72° there, 56° drawn,
+/// measured 2026-12-22).
+pub fn cab_fov_y() -> Option<f64> {
+    let fov = f32::from_bits(CAB_FOV.load(Ordering::Relaxed));
+    (fov > 0.0).then_some(f64::from(fov))
+}
+
+/// Whether this frame can show the cab's inside at all (not a menu, on foot or the outside camera).
+pub fn cab_possible() -> bool {
+    !SKIP_FRAME.load(Ordering::Relaxed)
 }
 
 /// The cab found this frame (its interior's modelview and the projection), taken at [`begin_present`].
@@ -220,7 +237,7 @@ pub fn showing() -> bool {
 const BLACK_VERSION: u64 = u64::MAX - 1;
 
 /// Whether the truck's electrics are on (not known yet: on, as the truck's own screen takes it).
-fn powered() -> bool {
+pub fn powered() -> bool {
     bridge::get().is_none_or(|b| b.plugin.telemetry.read().is_none_or(|t| t.electric_enabled))
 }
 
@@ -247,6 +264,59 @@ struct Kept {
 
 static KEPT: Mutex<Kept> =
     Mutex::new(Kept { seen: None, loaded: false, by_truck: std::collections::BTreeMap::new(), truck: None });
+/// Whether it's put against the panel as it's moved (`encostada` in the file; the first move forward or back by hand
+/// ends it), and the measuring for it.
+static AT_PANEL: AtomicBool = AtomicBool::new(true);
+static PANEL: Mutex<crate::float_panel::Snap> = Mutex::new(crate::float_panel::Snap::new("tela flutuante"));
+
+fn panel() -> std::sync::MutexGuard<'static, crate::float_panel::Snap> {
+    PANEL.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// After a press: whether it stays against the panel from now on, and whether it's to be put there now.
+fn panel_after(press: u32, at_panel: bool, on: bool) -> (bool, bool) {
+    use westplay_shared::{FLOAT_BACK, FLOAT_FORWARD, FLOAT_PANEL, FLOAT_RESET};
+    let stays = match press {
+        FLOAT_PANEL | FLOAT_RESET => true,
+        FLOAT_FORWARD | FLOAT_BACK => false,
+        _ => at_panel,
+    };
+    (stays, stays && on)
+}
+
+/// The pose of the screen `times` as far from `eye` (the cab's space) and as big: the same from there.
+fn farther(head: [f32; 3], pose: Pose, times: f32, eye: [f32; 3]) -> Pose {
+    let size = ((1.0 + pose[6] / 100.0) * times - 1.0) * 100.0;
+    let kept = size.clamp(SIZE_LEAST, SIZE_MOST);
+    let now = placement(head, pose);
+    let by: [f32; 3] = std::array::from_fn(|i| (now[i][3] - eye[i]) * (times - 1.0));
+    let metres = |v: f32| (v.clamp(-MOVE_MOST, MOVE_MOST) * 1000.0).round() / 1000.0;
+    let mut p = pose;
+    (p[0], p[1], p[2]) = (metres(p[0] + by[0]), metres(p[1] + by[1]), metres(p[2] - by[2]));
+    p[6] = (kept * 10.0).round() / 10.0;
+    p
+}
+
+/// Put against the panel: its new place in this truck kept, and in use from now.
+fn put_at_panel(head: [f32; 3], times: f32, eye: [f32; 3]) {
+    let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(key) = kept.truck.clone() else { return };
+    let p = farther(head, kept.by_truck.get(&key).copied().unwrap_or([0.0; 7]), times, eye);
+    for (slot, value) in POSE_NOW.iter().zip(p) {
+        slot.store(value.to_bits(), Ordering::Relaxed);
+    }
+    log!("tela flutuante: against the panel ({times:.2} times as far) for {key}: {p:?}");
+    kept.by_truck.insert(key, p);
+    keep(ON.load(Ordering::Relaxed), &kept.by_truck);
+}
+
+fn keep(on: bool, by_truck: &std::collections::BTreeMap<String, Pose>) {
+    let text = write_kept(on, AT_PANEL.load(Ordering::Relaxed), by_truck);
+    if let Err(e) = std::fs::write(kept_file(), text) {
+        log!("tela flutuante: not kept ({e})");
+    }
+}
+
 /// The pose in use now (f32 bits), for the drawing.
 static POSE_NOW: [AtomicU32; 7] = [const { AtomicU32::new(0) }; 7];
 
@@ -281,8 +351,8 @@ fn read_kept(text: &str) -> (bool, std::collections::BTreeMap<String, Pose>) {
     (on, by_truck)
 }
 
-fn write_kept(on: bool, by_truck: &std::collections::BTreeMap<String, Pose>) -> String {
-    let mut text = format!("ligada {}\n", u8::from(on));
+fn write_kept(on: bool, at_panel: bool, by_truck: &std::collections::BTreeMap<String, Pose>) -> String {
+    let mut text = format!("ligada {}\nencostada {}\n", u8::from(on), u8::from(at_panel));
     for (key, p) in by_truck {
         text.push_str(&format!("{key} {} {} {} {} {} {} {}\n", p[0], p[1], p[2], p[3], p[4], p[5], p[6]));
     }
@@ -333,6 +403,7 @@ pub fn published(_t: &westplay_shared::Telemetry) -> (bool, bool, [f32; 6]) {
         if let Ok(text) = std::fs::read_to_string(kept_file()) {
             let (on, by_truck) = read_kept(&text);
             ON.store(on, Ordering::Relaxed);
+            AT_PANEL.store(!text.lines().any(|line| line.trim() == "encostada 0"), Ordering::Relaxed);
             kept.by_truck = by_truck;
             log!("tela flutuante: {} ({} trucks kept)", if on { "on" } else { "off" }, kept.by_truck.len());
         }
@@ -343,9 +414,8 @@ pub fn published(_t: &westplay_shared::Telemetry) -> (bool, bool, [f32; 6]) {
         let before = kept.truck.replace(key.clone());
         if before.is_some_and(|before| before != key) && ON.swap(false, Ordering::Relaxed) {
             log!("tela flutuante: switched off (another truck: {key})");
-            if let Err(e) = std::fs::write(kept_file(), write_kept(false, &kept.by_truck)) {
-                log!("tela flutuante: not kept ({e})");
-            }
+            keep(false, &kept.by_truck);
+            panel().drop_it();
         }
     }
     let mut pose = kept.by_truck.get(&key).copied().unwrap_or([0.0; 7]);
@@ -367,9 +437,17 @@ pub fn published(_t: &westplay_shared::Telemetry) -> (bool, bool, [f32; 6]) {
             }
             log!("tela flutuante: moved for {key}: {p:?} (right, up, forward, turn, tilt, roll, size %)");
         }
-        if let Err(e) = std::fs::write(kept_file(), write_kept(ON.load(Ordering::Relaxed), &kept.by_truck)) {
-            log!("tela flutuante: not kept ({e})");
+        // The ceiling light's presses come the same way: none of the screen's business.
+        if press <= westplay_shared::FLOAT_PANEL {
+            let (stays, now) = panel_after(press, AT_PANEL.load(Ordering::Relaxed), ON.load(Ordering::Relaxed));
+            AT_PANEL.store(stays, Ordering::Relaxed);
+            if now {
+                panel().ask();
+            } else {
+                panel().drop_it();
+            }
         }
+        keep(ON.load(Ordering::Relaxed), &kept.by_truck);
     }
     for (slot, value) in POSE_NOW.iter().zip(pose) {
         slot.store(value.to_bits(), Ordering::Relaxed);
@@ -991,19 +1069,21 @@ fn probe_present(presents: u64, head: [f32; 3]) {
 // `picture.xy` wide and tall round the middle; corners rounded `picture.z` outside and `picture.w` of the picture;
 // the logo in `logo` (left, top, width, height).
 const SHADERS: &str = r"
-cbuffer Place : register(b0) { row_major float4x4 mvp; float4 outer; float4 picture; float4 logo; };
-struct Vertex { float4 position : SV_Position; float2 local : TEXCOORD0; };
+cbuffer Place : register(b0) { row_major float4x4 mvp; float4 outer; float4 picture; float4 logo; float4 cab_size; float4 cab_lens; float4 light; };
+struct Vertex { float4 position : SV_Position; float2 local : TEXCOORD0; float away : TEXCOORD1; };
 Vertex vs(uint id : SV_VertexID) {
     float2 corner = float2(id & 1, id >> 1);
     float2 local = lerp(outer.xy, outer.zw, corner);
     Vertex v;
     v.position = mul(mvp, float4(local, 0, 1));
     v.local = local;
+    v.away = v.position.w;
     return v;
 }
 Texture2D screen : register(t0);
 Texture2D brand : register(t1);
 Texture2D under : register(t2);
+Texture2D<float> cab_depth : register(t3);
 SamplerState smooth : register(s0);
 float rounded(float2 p, float2 half_size, float r) {
     float2 q = abs(p) - half_size + r;
@@ -1020,7 +1100,8 @@ float4 ps(Vertex v) : SV_Target {
     float2 logo_uv = float2((p.x - logo.x) / logo.z, (logo.y - p.y) / logo.w);
     float4 mark = brand.Sample(smooth, saturate(logo_uv));
     float in_logo = all(logo_uv >= 0) && all(logo_uv <= 1) ? 1 : 0;
-    color = color * (1 - mark.a * in_logo) + mark.rgb * in_logo;
+    // As light as the cab is: the frame isn't lit, only the picture is.
+    color = (color * (1 - mark.a * in_logo) + mark.rgb * in_logo) * light.x;
     float2 uv = float2(0.5 + p.x / picture.x, 0.5 - p.y / picture.y);
     float4 fg = screen.Sample(smooth, saturate(uv));
     float2 bg_uv = float2(saturate(uv.x + 0.13), saturate(uv.y * 0.84));
@@ -1029,9 +1110,14 @@ float4 ps(Vertex v) : SV_Target {
     float inside = rounded(p, picture.xy * 0.5, picture.w);
     float cover = saturate(0.5 - inside / max(fwidth(inside), 1e-5));
     color = lerp(color, shown, cover);
+    // Behind the steering wheel and the hands (`cab_depth`); 8 cm let into the dashboard still shows.
+    alpha *= cab_open(cab_depth, cab_size, cab_lens, v.position.xy, v.away, 0.08);
     return float4(color * alpha, alpha);
 }
 ";
+
+/// The shaders with the cab depth's part, compiled as one.
+static SOURCE: LazyLock<String> = LazyLock::new(|| format!("{}{SHADERS}", crate::cab_depth::HLSL));
 
 struct Drawing {
     device: ID3D11Device,
@@ -1192,7 +1278,14 @@ pub fn begin_present() {
     for (i, slot) in HEAD_OFFSET.iter().enumerate() {
         slot.store((now[i] - head[i] + seat[i]).to_bits(), Ordering::Relaxed);
     }
-    *FRAME_CAB.lock().unwrap_or_else(|e| e.into_inner()) = take_cab();
+    let cab = take_cab();
+    if let Some((_, projection)) = &cab {
+        let fov = 2.0 * (1.0 / projection[1][1].abs().max(1e-3)).atan();
+        if (0.35..2.1).contains(&fov) {
+            CAB_FOV.store(fov.to_bits(), Ordering::Relaxed);
+        }
+    }
+    *FRAME_CAB.lock().unwrap_or_else(|e| e.into_inner()) = cab;
     // Decide once per frame whether the next frame can possibly show the cab interior; skipping outside cameras,
     // on-foot mode, and the pause/main menu eliminates 100% of constant-buffer `Map`/`Unmap` stalls there.
     let skip = !finding() || crate::telemetry::paused() || crate::character::walking() || camera_outside_cab();
@@ -1222,6 +1315,18 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
     unsafe {
         let Some(swapchain) = IDXGISwapChain::from_raw_borrowed(&swapchain) else { return };
         let Ok(device) = swapchain.GetDevice::<ID3D11Device>() else { return };
+        if let (Ok(desc), Some(from_view)) = (swapchain.GetDesc(), affine_inverse(&modelview)) {
+            let picture = [desc.BufferDesc.Width.max(1) as f32, desc.BufferDesc.Height.max(1) as f32];
+            let [left, bottom, right, top, ..] = frame_layout(WIDTH * SCREEN_HEIGHT as f32 / SCREEN_WIDTH as f32);
+            let eye = [from_view[0][3], from_view[1][3], from_view[2][3]];
+            // Its own lock let go before the kept places' one is taken (`published` takes them the other way round).
+            let done = panel().step(picture, &projection, &place, [left, bottom, right, top], eye);
+            match done {
+                Some(crate::float_panel::Done::Scaled(times, eye)) => put_at_panel(head, times, eye),
+                Some(crate::float_panel::Done::Nothing) => log!("tela flutuante: no panel behind it, left where it is"),
+                None => {}
+            }
+        }
         let mut drawing = DRAWING.lock().unwrap_or_else(|e| e.into_inner());
         if matches!(&*drawing, Some(Ok(made)) if made.device != device) {
             *drawing = None;
@@ -1236,7 +1341,7 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
         let Some(Ok(made)) = drawing.as_mut() else { return };
         // The truck's electrics off: the frame stays, its picture black (owner 2026-11-21: "not the screen gone,
         // the picture on it: black with the truck off, and on again as our screen comes on, MaxDevMod first").
-        match made.draw(swapchain, &mvp, !powered()) {
+        match made.draw(swapchain, &mvp, &projection, !powered()) {
             Ok(drawn) => {
                 if drawn && FAILURES.swap(0, Ordering::Relaxed) > 0 {
                     log!("tela flutuante: drawn again");
@@ -1314,7 +1419,7 @@ impl Drawing {
             let mut place = None;
             device.CreateBuffer(
                 &D3D11_BUFFER_DESC {
-                    ByteWidth: 112,
+                    ByteWidth: 160,
                     Usage: D3D11_USAGE_DEFAULT,
                     BindFlags: D3D11_BIND_CONSTANT_BUFFER.0 as u32,
                     ..Default::default()
@@ -1387,7 +1492,7 @@ impl Drawing {
     ///
     /// # Safety
     /// As [`on_present`]: the game's swap chain, of this drawing's device.
-    unsafe fn draw(&mut self, swapchain: &IDXGISwapChain, mvp: &M4, black: bool) -> windows::core::Result<bool> {
+    unsafe fn draw(&mut self, swapchain: &IDXGISwapChain, mvp: &M4, projection: &M4, black: bool) -> windows::core::Result<bool> {
         // SAFETY: the game's live device, context and back buffer, on its render thread; the game's context state is
         // swapped back as it was before this returns.
         unsafe {
@@ -1521,6 +1626,8 @@ impl Drawing {
                 view,
                 logo_view,
                 under.as_ref(),
+                crate::cab_depth::this_frame(back_desc.Width as f32, back_desc.Height as f32, projection),
+                frame_light(),
             )?;
             Ok(true)
         }
@@ -1542,16 +1649,23 @@ impl Drawing {
         view: &ID3D11ShaderResourceView,
         logo_view: &ID3D11ShaderResourceView,
         under_view: Option<&ID3D11ShaderResourceView>,
+        cab: Option<(crate::cab_depth::CabDepth, ID3D11ShaderResourceView)>,
+        light: f32,
     ) -> windows::core::Result<()> {
         // SAFETY: as the caller says; the context's state is swapped back as it was before this returns.
         unsafe {
             let (back_width, back_height) = (width, height);
             let height = WIDTH * SCREEN_HEIGHT as f32 / SCREEN_WIDTH as f32;
-            let mut place = [0f32; 28];
+            let mut place = [0f32; 40];
+            place[36] = light;
             for r in 0..4 {
                 place[r * 4..r * 4 + 4].copy_from_slice(&mvp[r]);
             }
             place[16..28].copy_from_slice(&frame_layout(height));
+            if let Some((numbers, _)) = &cab {
+                place[28..32].copy_from_slice(&numbers.size);
+                place[32..36].copy_from_slice(&numbers.lens);
+            }
             context.UpdateSubresource(&self.place, 0, None, place.as_ptr().cast(), 0, 0);
             let _state_guard = crate::d3d::D3dStateGuard::save(context);
             context.OMSetRenderTargets(Some(&[Some(target.clone())]), None);
@@ -1574,16 +1688,27 @@ impl Drawing {
             context.PSSetConstantBuffers(0, Some(&[Some(self.place.clone())]));
             context.PSSetShaderResources(
                 0,
-                Some(&[Some(view.clone()), Some(logo_view.clone()), under_view.cloned()]),
+                Some(&[Some(view.clone()), Some(logo_view.clone()), under_view.cloned(), cab.map(|(_, depth)| depth)]),
             );
             context.PSSetSamplers(0, Some(&[Some(self.sampler.clone())]));
             context.Draw(4, 0);
             // Let go of the game's back buffer: it's resized only once nothing holds it.
             context.OMSetRenderTargets(Some(&[None]), None);
-            context.PSSetShaderResources(0, Some(&[None, None, None]));
+            context.PSSetShaderResources(0, Some(&[None, None, None, None]));
             Ok(())
         }
     }
+}
+
+/// How light the frame round the picture is, 0..1: the day's light, or the ceiling light's at night (owner 2026-12-25:
+/// at night the frame stayed light in the dark cab).
+fn frame_light() -> f32 {
+    let day = crate::bridge::get().map_or(1.0, |b| (crate::brake_smoke::daylight_now(b) - 0.2) / 0.8);
+    frame_light_of(day, crate::cab_light::is_on())
+}
+
+fn frame_light_of(day: f32, lamp: bool) -> f32 {
+    (0.12 + 0.88 * day.clamp(0.0, 1.0)).max(if lamp { 0.5 } else { 0.0 })
 }
 
 /// `e` said with the step it came from (for the log).
@@ -1662,11 +1787,11 @@ unsafe fn logo_texture(device: &ID3D11Device) -> windows::core::Result<ID3D11Tex
 /// Compiled once on this PC and kept (shaders.rs): from then on handed over without compiling on the game's
 /// render thread (owner 2026-12-01: the game hitched entering the cab).
 fn compile(entry: PCSTR, target: PCSTR) -> windows::core::Result<ID3DBlob> {
-    if let Some(blob) = crate::shaders::cached(SHADERS.as_bytes(), entry, target) {
+    if let Some(blob) = crate::shaders::cached(SOURCE.as_bytes(), entry, target) {
         return Ok(blob);
     }
     let blob = compile_uncached(entry, target)?;
-    crate::shaders::keep(SHADERS.as_bytes(), entry, target, &blob);
+    crate::shaders::keep(SOURCE.as_bytes(), entry, target, &blob);
     Ok(blob)
 }
 
@@ -1676,8 +1801,8 @@ fn compile_uncached(entry: PCSTR, target: PCSTR) -> windows::core::Result<ID3DBl
     // SAFETY: the source is a static string of the length given; the blobs out are locals.
     let compiled = unsafe {
         D3DCompile(
-            SHADERS.as_ptr().cast(),
-            SHADERS.len(),
+            SOURCE.as_ptr().cast(),
+            SOURCE.len(),
             s!("westplay-float-screen"),
             None,
             None,
@@ -1730,6 +1855,13 @@ mod tests {
         assert!(!is_camera_outside(to_world([-0.30, 2.68, -1.81]), truck_pos, heading, pitch, roll, head));
         // Leaning out the left driver's window (-0.50 m further left)
         assert!(is_camera_outside(to_world([-1.22, 2.68, -1.81]), truck_pos, heading, pitch, roll, head));
+    }
+
+    #[test]
+    fn the_frame_is_as_light_as_the_cab() {
+        assert!((frame_light_of(1.0, false) - 1.0).abs() < 1e-6);
+        assert!(frame_light_of(0.0, false) < 0.15);
+        assert!(frame_light_of(0.0, true) > 0.4);
     }
 
     #[test]
@@ -1866,6 +1998,20 @@ mod tests {
             let projection: M4 = [[0.943, 0.0, 0.0, 0.0], [0.0, 1.676, 0.0, 0.0], [0.0, 0.0, 0.0066, 0.1], [0.0, 0.0, -1.0, 0.0]];
             let place: M4 = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, -0.6], [0.0, 0.0, 0.0, 1.0]];
             let mvp = product(&projection, &place);
+            // The interior's depth: a steering wheel 0.4 m away over the left half, the dashboard 0.55 m on the right
+            // (the screen 5 cm into it: still seen).
+            let raw = |away: f32| 0.9 + (0.1 / away - 0.0066) * 0.1;
+            let depths: Vec<u8> = (0..size * size)
+                .flat_map(|i| raw(if i % size < size * 3 / 8 { 0.4 } else { 0.55 }).to_le_bytes())
+                .collect();
+            let wheel = texture(
+                windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R32_FLOAT,
+                D3D11_BIND_SHADER_RESOURCE.0 as u32,
+                Some(&depths),
+            );
+            let mut wheel_view = None;
+            device.CreateShaderResourceView(&wheel, None, Some(&mut wheel_view)).unwrap();
+            let cab = crate::cab_depth::numbers(size as f32, size as f32, (size, size), 0.9, &projection);
             drawing
                 .render(
                     &context,
@@ -1876,6 +2022,8 @@ mod tests {
                     view.as_ref().unwrap(),
                     logo_view.as_ref().unwrap(),
                     None,
+                    Some((cab, wheel_view.unwrap())),
+                    1.0,
                 )
                 .unwrap();
             let staging = {
@@ -1918,6 +2066,7 @@ mod tests {
             let middle = pixel(size / 2, size / 2);
             let corner = pixel(2, 2);
             assert_eq!(corner, [0, 0, 0, 0], "outside the frame left alone");
+            assert_eq!(pixel(size * 5 / 16, size / 2), [0, 0, 0, 0], "behind the steering wheel");
             assert!(middle[1] > 200 && middle[0] < 30 && middle[3] > 200, "the picture in the middle: {middle:?}");
         }
     }
@@ -2038,6 +2187,36 @@ mod tests {
         }
     }
 
+    /// Taken to the panel, each of its corners is seen where it was.
+    #[test]
+    fn against_the_panel_it_looks_the_same_from_the_eyes() {
+        let head = [-0.68f32, 2.7, -1.86];
+        let pose = [0.34, -0.12, 0.32, -2.0, 0.0, 3.0, -20.0];
+        let eye = [0.05f32, 0.02, -0.11];
+        let there = farther(head, pose, 1.3, eye);
+        assert!((there[6] - 4.0).abs() < 0.06, "{there:?}");
+        let seen = |p: Pose, x: f32, y: f32| {
+            let m = placement(head, p);
+            let v: [f32; 3] = std::array::from_fn(|r| m[r][0] * x + m[r][1] * y + m[r][3] - eye[r]);
+            [v[0] / v[2], v[1] / v[2]]
+        };
+        for (x, y) in [(-0.16, -0.11), (0.16, -0.11), (-0.16, 0.09), (0.16, 0.09)] {
+            let (a, b) = (seen(pose, x, y), seen(there, x, y));
+            assert!((a[0] - b[0]).abs() < 2e-3 && (a[1] - b[1]).abs() < 2e-3, "{a:?} {b:?}");
+        }
+        assert!(placement(head, there)[2][3] < placement(head, pose)[2][3] - 0.2, "farther ahead");
+    }
+
+    #[test]
+    fn moved_by_hand_forward_it_leaves_the_panel_till_asked() {
+        use westplay_shared::{FLOAT_FORWARD, FLOAT_LEFT, FLOAT_PANEL, FLOAT_TOGGLE};
+        assert_eq!(panel_after(FLOAT_TOGGLE, true, true), (true, true));
+        assert_eq!(panel_after(FLOAT_TOGGLE, true, false), (true, false));
+        assert_eq!(panel_after(FLOAT_FORWARD, true, true), (false, false));
+        assert_eq!(panel_after(FLOAT_LEFT, false, true), (false, false));
+        assert_eq!(panel_after(FLOAT_PANEL, false, true), (true, true));
+    }
+
     /// The logo is read whole, and sits in the chin, under the picture, within the frame.
     #[test]
     fn the_logo_sits_in_the_chin() {
@@ -2054,7 +2233,7 @@ mod tests {
         let mut by_truck = std::collections::BTreeMap::new();
         by_truck.insert("truck:vehicle.scania.s_2016".to_string(), [0.02, -0.04, 0.1, 4.0, -2.0, 0.0, -20.0]);
         by_truck.insert("truck:vehicle.man.tgx".to_string(), [0.32, -0.6, 0.74, 26.0, 0.0, -2.0, 0.0]);
-        let (on, read) = read_kept(&write_kept(true, &by_truck));
+        let (on, read) = read_kept(&write_kept(true, true, &by_truck));
         assert!(on);
         assert_eq!(read, by_truck);
         assert_eq!(moved([0.0; 7], westplay_shared::FLOAT_FORWARD).unwrap()[2], MOVE_STEP);

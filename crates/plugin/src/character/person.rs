@@ -3,7 +3,8 @@
 //!
 //! The game makes its bus passengers on the spot: an owner object (0x110 bytes, made by its constructor) holding
 //! a scene node (`+0x90`: local placement at `+0x20`, parent at `+0x40`), a "placed" flag (`+0x88`), the
-//! mover's model (`+0xf8`), its look (`+0x100`) and the mover instance (`+0x108`). Its spawn makes the instance
+//! mover's model (`+0xf8`), its levels of detail (`+0x100`) and the mover instance (`+0x108`); its look it says by a
+//! virtual (`LOOK_SLOT`). Its spawn makes the instance
 //! from a `mover_model`/`mover_model_group` unit and hangs it under the owner's node; moving the node (the
 //! game's set_world) moves the person. Its release lets the instance go. The plugin does the same with an owner
 //! of its own, made by the game's constructor (so its virtuals are the game's), and a model the game finds by
@@ -13,7 +14,7 @@
 //! found, nothing done (the log says what).
 
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 use windows::Win32::System::Threading::GetCurrentThreadId;
 
@@ -66,6 +67,76 @@ fn headless(name: &str) -> String {
     name.replacen('_', "f_", 1)
 }
 
+/// The owner's virtuals: how many the spawn may call, and the one saying the variant (the one before says
+/// the look; ETS2 1.61's log told them apart: "Unknown variant name 'p4410111'").
+const OWNER_VIRTUALS: usize = 11;
+const LOOK_SLOT: usize = 6;
+const VARIANT_SLOT: usize = 7;
+/// Both as the game has them, saying none: `mov rax, [none]; mov [rdx], rax; mov rax, rdx; ret`.
+const SAYS_NONE: [(usize, u8); 10] = [
+    (0, 0x48),
+    (1, 0x8b),
+    (2, 0x05),
+    (7, 0x48),
+    (8, 0x89),
+    (9, 0x02),
+    (10, 0x48),
+    (11, 0x8b),
+    (12, 0xc2),
+    (13, 0xc3),
+];
+/// The look [`given_look`] says (the outfit's colours), and the variant [`given_variant`] does (its pieces).
+static LOOK: AtomicU64 = AtomicU64::new(0);
+static VARIANT: AtomicU64 = AtomicU64::new(0);
+
+/// Our answer to the game asking an owner's look.
+unsafe extern "system" fn given_look(_owner: *mut u8, look: *mut u64) -> *mut u64 {
+    // SAFETY: the game's room for the answer.
+    unsafe { look.write(LOOK.load(Ordering::Acquire)) };
+    look
+}
+
+/// The same for its variant.
+unsafe extern "system" fn given_variant(_owner: *mut u8, variant: *mut u64) -> *mut u64 {
+    // SAFETY: the game's room for the answer.
+    unsafe { variant.write(VARIANT.load(Ordering::Acquire)) };
+    variant
+}
+
+/// The owner's virtuals (`vtable`, its type's pointer before them) with the look's and the variant's ours, if
+/// they're as known.
+///
+/// # Safety
+/// `vtable` in the game's constants.
+unsafe fn dressed_virtuals(vtable: usize) -> Option<Box<[usize; OWNER_VIRTUALS + 1]>> {
+    let mut table = Box::new([0usize; OWNER_VIRTUALS + 1]);
+    for (i, slot) in table.iter_mut().enumerate() {
+        // SAFETY: read guarded.
+        *slot = unsafe { read::<usize>(vtable - 8 + i * 8) }?;
+    }
+    let look = table[LOOK_SLOT + 1];
+    // SAFETY: read guarded.
+    let known = look == table[VARIANT_SLOT + 1]
+        && SAYS_NONE.iter().all(|&(at, byte)| unsafe { read::<u8>(look + at) } == Some(byte));
+    table[LOOK_SLOT + 1] = given_look as *const () as usize;
+    table[VARIANT_SLOT + 1] = given_variant as *const () as usize;
+    known.then_some(table)
+}
+
+/// Whether a mover (`mover.wb_walk`, `mover.wbf_walk`) is of the person with pieces to choose.
+fn has_pieces(unit: &str) -> bool {
+    let person = westplay_shared::CHARACTER_PEOPLE[westplay_shared::CHARACTER_DRESSED];
+    let prefix = person.split('_').next().unwrap_or(person);
+    unit.strip_prefix("mover.").and_then(|name| name.strip_prefix(prefix)).is_some_and(|rest| {
+        rest.split('_').next().is_some_and(|kind| kind.len() <= 1)
+    })
+}
+
+/// Whether that person's mover (`mover.wbf_walk`) is of a model without a head: its variants don't name the head's pieces.
+fn is_headless(unit: &str) -> bool {
+    unit.split('_').next().is_some_and(|prefix| prefix.ends_with('f'))
+}
+
 /// A `mover_model`'s unit name, as the game looks one up (`mover.<name>`, NUL-ended).
 fn unit_name(name: &str) -> Vec<u8> {
     format!("mover.{name}\0").into_bytes()
@@ -88,6 +159,15 @@ type Gather = unsafe extern "system" fn(*mut u8, *mut u8) -> usize;
 /// The person's mover instance to draw (0: none), the game's draw, and the thread the plugin's frame runs on: the
 /// hooked gathering draws the person only there (where `show` and `hide` run, so never while it's let go).
 static DRAWN: AtomicUsize = AtomicUsize::new(0);
+/// What the player's person was made wearing, and what the one being made wears (`westplay_shared::Outfit`, packed; 0 the
+/// model's own look): the player's, but for another player's while `show_remote` makes them.
+static PLAYER_WEARS: AtomicU32 = AtomicU32::new(0);
+static WEARS: AtomicU32 = AtomicU32::new(0);
+
+/// What the player's person was last made wearing.
+pub(super) fn worn() -> u32 {
+    PLAYER_WEARS.load(Ordering::Relaxed)
+}
 /// Whether the twins of `probe::Twins` were made this session.
 static TWINS_MADE: AtomicBool = AtomicBool::new(false);
 /// A thing of the player's drawn too (the flashlight's mover: its light is drawn with it), 0: none.
@@ -158,12 +238,17 @@ pub(super) struct Game {
     release: Release,
     set_world: SetWorld,
     find_unit: FindUnit,
-    /// Offsets in the owner: the "placed" flag, the node, the look, the instance.
+    /// Offsets in the owner: the "placed" flag, the node, the levels of detail, the instance.
     placed: usize,
     node: usize,
-    look: usize,
+    lod: usize,
+    /// The owner's virtuals with its look's ours ([`given_look`]), its type's pointer first; none if this game's
+    /// aren't as known (then every outfit is the model's own look).
+    dressed: Option<Box<[usize; OWNER_VIRTUALS + 1]>>,
     instance: usize,
     update: Update,
+    /// Whether the update is the one known to start an animation at a random moment ([`start_at_zero`]).
+    random_start: bool,
 }
 
 // SAFETY: addresses in the game's executable, used only on its main thread.
@@ -207,9 +292,13 @@ pub(super) struct Body {
     /// The stop (its start and length), how far into it while it plays and whether started, and whether the person
     /// was walking last frame (a stop plays as it stops).
     stopping: Option<(Person, f32, f32)>,
-    /// The phone's people (standing, its loop start and length; walking), and how far into standing with it.
-    texting: Option<(Person, f32, f32)>,
+    /// The phone's people (standing, its timings; walking), and how far into standing with it.
+    texting: Option<(Person, Phone)>,
     txwalking: Option<Person>,
+    /// The pump's nozzle in the hand (`super::refuel`, owner 2026-12-26): its people's movers (standing, walking), and
+    /// they, made at a pump and let go away from it, with how many frames they've been.
+    nozzle_models: Option<[Vec<u8>; 2]>,
+    holding: Option<(Person, Person, u8)>,
     text: Option<(f32, bool)>,
     stop: Option<(f32, bool)>,
     was_moving: bool,
@@ -227,6 +316,30 @@ pub(super) struct Body {
     /// Two running people made alike, never drawn, for the log (`probe::Twins`), once a session.
     twins: Option<(Person, Person, super::probe::Twins)>,
     settle: Option<Settling>,
+    /// Changing gait on the move ([`Shift`]): its person and timings, where in it it is, and the gait it goes at (none
+    /// standing, jumping, on the knee…).
+    shifter: Option<(Person, Shift)>,
+    shift: Option<Shifting>,
+    pace: Option<Pace>,
+    /// Setting off from standing ([`Go`]): its person and timings, and where in it it is.
+    goer: Option<(Person, Go)>,
+    go: Option<Going>,
+    /// Putting the phone in the pocket ([`Putting`]): its people (with the phone, without), and where in it it is.
+    putter: Option<(Person, Person)>,
+    /// Taking it out ([`Taking`]): its people (without the phone, with it), and where in it it is.
+    taker: Option<(Person, Person)>,
+    take: Option<Taking>,
+    put: Option<Putting>,
+    /// Cranking the trailer's legs ([`Crank`]): its people (to it and from it, a turn up, a turn down), and where in
+    /// it it is.
+    cranker: Option<(Person, Person, Person)>,
+    crank: Option<Crank>,
+    /// The wheel's gestures ([`Gesture`]): their people (the ways from and to standing, the gestures), and the one going on.
+    gesturer: Option<(Person, Person)>,
+    gesture: Option<Gesture>,
+    /// Walking with them ([`Strolled`]): their people (raised and lowered, walked with, set off and stopped with), and it.
+    stroller: Option<(Person, Person, Person)>,
+    stroll: Option<Strolled>,
     gaits: (Gait, Option<Gait>),
     /// Running's cycle after walking's at the same foot (`Profile::run_phase`).
     run_phase: f32,
@@ -242,6 +355,19 @@ impl Body {
     /// For the log: the standing person's owner, model unit and mover instance.
     pub(super) fn parts(&mut self, game: &Game) -> (usize, usize, usize) {
         self.standing.as_mut().or(self.walking.as_mut()).map_or((0, 0, 0), |person| person.parts(game))
+    }
+
+    /// The hose's end at the nozzle in its hand, this frame (its place and the way the hose leaves it, in the person's
+    /// own space: right, up, back); none when it isn't shown holding it.
+    pub(super) fn nozzle_end(&self) -> Option<[f32; 6]> {
+        match self.shown {
+            Some(HOLDING) => Some(super::hose_end::STANDING),
+            Some(HOLDING_WALKING) => {
+                let (_, walker, _) = self.holding.as_ref()?;
+                Some(super::hose_end::walking(walker.clock / self.gaits.0.cycle))
+            }
+            _ => None,
+        }
     }
 
     /// Whether it runs with a running animation of its own (else the walking one, played faster).
@@ -262,7 +388,23 @@ impl Body {
             self.stopping.is_some(),
             self.texting.is_some(),
             self.txwalking.is_some(),
+            self.holding.is_some(),
+            self.holding.is_some(),
             self.settling.is_some(),
+            self.shifter.is_some(),
+            self.goer.is_some(),
+            self.putter.is_some(),
+            self.putter.is_some(),
+            self.taker.is_some(),
+            self.taker.is_some(),
+            self.cranker.is_some(),
+            self.cranker.is_some(),
+            self.cranker.is_some(),
+            self.gesturer.is_some(),
+            self.gesturer.is_some(),
+            self.stroller.is_some(),
+            self.stroller.is_some(),
+            self.stroller.is_some(),
         ]
         .into_iter()
         .filter(|&made| made)
@@ -272,6 +414,11 @@ impl Body {
     /// Whether it has a jump of its own (standing, or `moving`).
     pub(super) fn jumps(&self, moving: bool) -> bool {
         self.jumping.is_some() || (moving && self.leaping.is_some())
+    }
+
+    /// Whether it sets off with a step of its own (the body's speed grows with it).
+    pub(super) fn sets_off(&self) -> bool {
+        self.goer.is_some()
     }
 
     /// Whether it's walking crouched now (or going into it from the knee): the eyes higher than on the knee.
@@ -314,6 +461,10 @@ impl Body {
         }
     }
 }
+
+/// The nozzle in the hand: which ones they are among those shown (`Body::shown`).
+const HOLDING: usize = 27;
+const HOLDING_WALKING: usize = 28;
 
 impl Person {
     fn instance(&mut self, game: &Game) -> usize {
@@ -374,6 +525,11 @@ pub(super) fn locate(image: &Image, base: usize) -> Option<Game> {
         if u32_at(update + 18)? != MODEL_INSTANCE {
             return None;
         }
+        let random_start = image.code_at(update + STARTED_CHECK.0, 7) == Some(&STARTED_CHECK.1[..])
+            && image.code_at(update + RANDOM_READ.0, 6) == Some(&RANDOM_READ.1[..]);
+        if !random_start {
+            log!("character: the game's start of an animation isn't as known (the ways between animations may miss)");
+        }
         let draw_site = image.unique_masked(&pattern(DRAW_SITE))?;
         let draw = rel(image, draw_site + 16).filter(|&f| image.in_code(f))?;
         let gather_fn = image.function_start(draw_site)?;
@@ -392,8 +548,13 @@ pub(super) fn locate(image: &Image, base: usize) -> Option<Game> {
                 return None;
             }
         }
-        // The look follows the model, as the owner's own getters keep them (`+0xf8`, `+0x100`).
-        let look = 0x100;
+        // The levels of detail follow the model, as the owner's own getters keep them (`+0xf8`, `+0x100`).
+        let lod = 0x100;
+        // SAFETY: the game's constants, read guarded.
+        let dressed = unsafe { dressed_virtuals(vtable) };
+        if dressed.is_none() {
+            log!("character: the game's looks aren't as known: the person always in their own clothes");
+        }
         log!(
             "character: found the game's people (owner +{:#x}, spawn +{:#x}, set_world +{:#x})",
             ctor - base,
@@ -411,9 +572,11 @@ pub(super) fn locate(image: &Image, base: usize) -> Option<Game> {
                 find_unit: std::mem::transmute::<usize, FindUnit>(find_unit),
                 placed,
                 node,
-                look,
+                lod,
+                dressed,
                 instance,
                 update: std::mem::transmute::<usize, Update>(update),
+                random_start,
             }
         })
     })();
@@ -433,9 +596,12 @@ pub(super) unsafe fn show(
     game: &Game,
     placement: &Placement,
     person: usize,
+    outfit: u32,
     first: bool,
 ) -> Result<Body, &'static str> {
     use westplay_shared::{CHARACTER_GAME_PERSON, CHARACTER_PEOPLE, CHARACTER_PERSON};
+    PLAYER_WEARS.store(outfit, Ordering::Relaxed);
+    WEARS.store(outfit, Ordering::Relaxed);
     // SAFETY: as `show_one` (the caller's contract).
     unsafe {
         let chosen = CHARACTER_PEOPLE.get(person).copied().unwrap_or(CHARACTER_PEOPLE[CHARACTER_PERSON]);
@@ -518,8 +684,11 @@ unsafe fn show_as(game: &Game, placement: &Placement, walking: &str, first: bool
                 .ok()
         };
         let texting =
-            phoning.as_ref().and_then(|(text, _, phone)| phone_person(text).map(|p| (p, phone.back, phone.length)));
+            phoning.as_ref().and_then(|(text, _, phone)| phone_person(text).map(|p| (p, *phone)));
         let txwalking = phoning.as_ref().and_then(|(_, walk, _)| phone_person(walk));
+        let nozzle_models = own
+            .filter(|person| person.prefix == "wb")
+            .and_then(|_| Some([mover(&named("fuel")?), mover(&named("nzwalk")?)]));
         let stopping = stopping_name.and_then(|(name, stop)| {
             show_one(game, placement, &[mover(&name)])
                 .inspect_err(|why| log!("character: no stopping person ({name}): {why}"))
@@ -543,6 +712,95 @@ unsafe fn show_as(game: &Game, placement: &Placement, walking: &str, first: bool
                 .inspect_err(|why| log!("character: no way into standing ({name}): {why}"))
                 .ok()
                 .map(|person| (person, settle))
+        });
+        let shifter = own.and_then(|person| Some((named("shift")?, person.shift?))).and_then(|(name, shift)| {
+            show_one(game, placement, &[mover(&name)])
+                .inspect_err(|why| log!("character: no way between walking and running ({name}): {why}"))
+                .ok()
+                .map(|person| (person, shift))
+        });
+        let goer = own.and_then(|person| Some((named("go")?, person.go?))).and_then(|(name, go)| {
+            show_one(game, placement, &[mover(&name)])
+                .inspect_err(|why| log!("character: no setting off ({name}): {why}"))
+                .ok()
+                .map(|person| (person, go))
+        });
+        let putter = own.filter(|person| person.puts_away).and_then(|_| {
+            let into = phone_person(&named("putin")?)?;
+            match phone_person(&named("putout")?) {
+                Some(out) => Some((into, out)),
+                None => {
+                    hide_one(game, into);
+                    None
+                }
+            }
+        });
+        let taker = own.filter(|person| person.puts_away).and_then(|_| {
+            let take = show_one(game, placement, &[mover(&named("take")?)])
+                .inspect_err(|why| log!("character: no taking the phone out: {why}"))
+                .ok()?;
+            match named("raise").and_then(|name| phone_person(&name)) {
+                Some(raise) => Some((take, raise)),
+                None => {
+                    hide_one(game, take);
+                    None
+                }
+            }
+        });
+        // Cranking the trailer's legs: its three people, all or none.
+        let cranker = own.filter(|person| person.cranks).and_then(|_| {
+            let mut made = Vec::new();
+            for animation in ["crank", "crup", "crdown"] {
+                let name = named(animation)?;
+                match show_one(game, placement, &[mover(&name)]) {
+                    Ok(person) => made.push(person),
+                    Err(why) => {
+                        log!("character: no cranking ({name}): {why}");
+                        for person in made {
+                            hide_one(game, person);
+                        }
+                        return None;
+                    }
+                }
+            }
+            let down = made.pop()?;
+            let up = made.pop()?;
+            Some((made.pop()?, up, down))
+        });
+        // The wheel's gestures: their two people, both or none.
+        let gesturer = own.filter(|person| person.gestures).and_then(|_| {
+            let (ways, moves) = (named("gesture1")?, named("gesture2")?);
+            let ways = show_one(game, placement, &[mover(&ways)])
+                .map_err(|why| log!("character: no gestures ({ways}): {why}"))
+                .ok()?;
+            match show_one(game, placement, &[mover(&moves)]) {
+                Ok(moves) => Some((ways, moves)),
+                Err(why) => {
+                    log!("character: no gestures ({moves}): {why}");
+                    hide_one(game, ways);
+                    None
+                }
+            }
+        });
+        // Walking with a gesture: its three people, all or none.
+        let stroller = own.filter(|person| person.gestures && person.go.is_some() && gesturer.is_some()).and_then(|_| {
+            let mut made = Vec::new();
+            for animation in ["gwalk1", "gwalk2", "gwalk3"] {
+                let name = named(animation)?;
+                match show_one(game, placement, &[mover(&name)]) {
+                    Ok(person) => made.push(person),
+                    Err(why) => {
+                        log!("character: no walking with a gesture ({name}): {why}");
+                        for person in made {
+                            hide_one(game, person);
+                        }
+                        return None;
+                    }
+                }
+            }
+            let ends = made.pop()?;
+            let with = made.pop()?;
+            Some((made.pop()?, with, ends))
         });
         // Walking crouched: its three people, all or none.
         let crouch_walking = own.and_then(|person| person.crouch_walk).and_then(|timing| {
@@ -607,10 +865,27 @@ unsafe fn show_as(game: &Game, placement: &Placement, walking: &str, first: bool
             crouch_move: None,
             twins,
             settle: None,
+            shifter,
+            shift: None,
+            pace: None,
+            goer,
+            go: None,
+            putter,
+            put: None,
+            taker,
+            take: None,
+            cranker,
+            crank: None,
+            gesturer,
+            gesture: None,
+            stroller,
+            stroll: None,
             stopping,
             stop: None,
             texting,
             txwalking,
+            nozzle_models,
+            holding: None,
             text: None,
             was_moving: false,
             was_running: false,
@@ -654,12 +929,25 @@ unsafe fn show_one(game: &Game, placement: &Placement, models: &[Vec<u8>]) -> Re
             drop_owner(game, &mut person);
             return Err("none of the game's people models found");
         };
-        (game.spawn)(owner, model, owner.add(game.look).cast());
+        // The person with pieces to choose: the variant and the look of what they wear (the model has them all), asked of the
+        // owner while the spawn makes the instance.
+        let outfit = westplay_shared::Outfit::unpack(WEARS.load(Ordering::Relaxed)).filter(|_| has_pieces(&name));
+        if let (Some(outfit), Some(dressed)) = (outfit, game.dressed.as_ref()) {
+            let headless = is_headless(&name);
+            LOOK.store(outfit.look(headless), Ordering::Release);
+            VARIANT.store(outfit.variant(headless), Ordering::Release);
+            owner.cast::<usize>().write(dressed.as_ptr().add(1) as usize);
+        }
+        (game.spawn)(owner, model, owner.add(game.lod).cast());
+        owner.cast::<usize>().write(game.vtable);
         if read::<usize>(owner as usize + game.instance).is_none_or(|i| i == 0) {
             drop_owner(game, &mut person);
             return Err("the game made no person (its log says why)");
         }
-        log!("character: a person of the game's shown ({name})");
+        match outfit {
+            Some(outfit) if name.ends_with("_idle") => log!("character: a person of the game's shown ({name}, {outfit:?})"),
+            _ => log!("character: a person of the game's shown ({name})"),
+        }
         // Standing, walking, running and the way into standing: where the game keeps their animation time, against
         // the plugin's clock (the log only).
         let watched = ["_idle", "_walk", "_run", "_settle"].iter().any(|end| name.ends_with(end));
@@ -689,6 +977,30 @@ pub(super) unsafe fn place(
     crouch_held: bool,
     phone: bool,
 ) {
+    // Setting off (`Go`): the key let go early, back the same way; later, the step is ended first, then it stops.
+    let (mut moving, mut running) = (moving, running);
+    // Walking with a gesture (`Strolled`): never running; its step ended though the key's let go (`GESTURE_CARRIES`).
+    if let Some(stroll) = body.stroll {
+        running = false;
+        moving |= stroll.carries();
+    }
+    let mut turned = false;
+    if let Some(go) = body.go.as_mut() {
+        if body.jump.is_some() || crouch_held || phone || super::WORKING.load(Ordering::Acquire) {
+            // Walking on from here (into walking crouched, blended: `Shift`).
+            if moving {
+                body.pace = Some(Pace::Walk);
+            }
+            body.go = None;
+        } else if moving == go.back {
+            if go.back || go.at < Go::TURNS {
+                go.turn();
+                turned = true;
+            } else {
+                (moving, running) = (true, go.to == Pace::Run);
+            }
+        }
+    }
     // The jump, played once (`Once`): from its start (the jumping one's clock brought there the first frame: its
     // animation loops over its length), the physics' jump going as its feet leave the ground (`Body::taking_off`);
     // in the air for longer than it is, it waits just before its feet come down (the legs down, as one falling),
@@ -742,6 +1054,20 @@ pub(super) unsafe fn place(
         body.crouch = None;
         body.crouch_move = None;
     }
+    // Ctrl pressed on the move, for a person whose walks blend (`Shift`): straight into walking crouched, not down on
+    // the knee first, sliding along (owner 2026-12-22, the crouch "very odd").
+    if let (Some((_, crouch)), Some((_, shift)), true) =
+        (body.crouching.as_ref(), body.shifter.as_ref(), body.crouch_walking.is_some())
+        && shift.ways == 4
+        && crouch_held
+        && moving
+        && jumping.is_none()
+        && body.crouch.is_none()
+        && body.pace.is_some()
+    {
+        body.crouch = Some((crouch.bottom, false));
+        body.crouch_move = Some(CrouchMove::Walking);
+    }
     if let Some((croucher, crouch)) = body.crouching.as_ref() {
         if body.crouch.is_none() && crouch_held && jumping.is_none() {
             body.crouch = Some((0.0, false));
@@ -774,6 +1100,37 @@ pub(super) unsafe fn place(
                 };
                 body.crouch = Some((next, true));
             }
+        }
+    }
+    // The nozzle in the hand: its two people made as the player comes to a pump on foot, let go away from it.
+    let unseen_holding =
+        !matches!(body.shown, Some(HOLDING | HOLDING_WALKING)) && DRAWN_BEFORE.load(Ordering::Acquire) == 0;
+    if super::refuel::hose_soon() {
+        if body.holding.is_none() && let Some([standing, walking]) = body.nozzle_models.clone() {
+            // SAFETY: as `place` (the caller's contract).
+            let made = unsafe {
+                match (show_one(game, placement, &[standing]), show_one(game, placement, &[walking])) {
+                    (Ok(standing), Ok(walking)) => Ok((standing, walking, 0)),
+                    (Ok(one), Err(why)) | (Err(why), Ok(one)) => {
+                        hide_one(game, one);
+                        Err(why)
+                    }
+                    (Err(why), Err(_)) => Err(why),
+                }
+            };
+            match made {
+                Ok(made) => body.holding = Some(made),
+                Err(why) => {
+                    log!("character: no person holding the nozzle: {why}");
+                    body.nozzle_models = None;
+                }
+            }
+        }
+    } else if unseen_holding && let Some((standing, walking, _)) = body.holding.take() {
+        // SAFETY: as `place` (the caller's contract).
+        unsafe {
+            hide_one(game, standing);
+            hide_one(game, walking);
         }
     }
     // Working with the hands (`super::WORKING`: coupling the trailer), for a person who has it: down, the hands at
@@ -887,12 +1244,13 @@ pub(super) unsafe fn place(
     // clock sent there). Moving again cuts it, the walk on from where it was.
     let mut settle_by = 0.0;
     let mut settling_now = false;
+    let stopping_was = body.settle;
     if let (Some((settler, settle)), Some(walk)) = (body.settling.as_ref(), body.walking.as_ref()) {
         let held = phone || jumping.is_some() || crouch_held;
         // From a run, running into standing (pieces `per_gait..`: padrão v1.1, owner 2026-12-11, "when I stop running it
         // stops out of nowhere, no natural braking"), its piece by where the run was; else walking's, as it was.
         let from_run = body.was_running && settle.runs();
-        if body.was_moving && !moving && (!running || from_run) && !held && body.settle.is_none() {
+        if body.was_moving && !moving && (!running || settle.runs()) && !held && body.settle.is_none() && body.go.is_none() && body.stroll.is_none() {
             let piece = match (from_run, body.running.as_ref(), body.gaits.1) {
                 (true, Some(runner), Some(run_gait)) => settle.per_gait + settle.nearest(runner.clock, run_gait.cycle),
                 _ => settle.nearest(walk.clock, body.gaits.0.cycle),
@@ -930,7 +1288,7 @@ pub(super) unsafe fn place(
     let mut stop_by = 0.0;
     let mut stopped = false;
     if let Some((stopper, from, length)) = body.stopping.as_ref() {
-        if body.was_moving && !moving && jumping.is_none() && !crouched && body.settle.is_none() && stand_by.is_none() {
+        if body.was_moving && !moving && jumping.is_none() && !crouched && body.settle.is_none() && stand_by.is_none() && body.go.is_none() && body.stroll.is_none() {
             body.stop = Some((*from, false));
         }
         if let Some((at, going)) = body.stop {
@@ -944,25 +1302,438 @@ pub(super) unsafe fn place(
         }
     }
     body.was_moving = moving;
-    body.was_running = moving && running && body.running.is_some();
     // The phone out (`phone`), not jumping nor crouching: standing with it (taking it up first), or walking with it
     // (not running).
     let mut text_by = 0.0;
     let with_phone = phone && jumping.is_none() && !crouched;
     let walking_with_phone = with_phone && moving && !running && body.txwalking.is_some();
     let mut texting = false;
-    if let Some((texter, back, length)) = body.texting.as_ref() {
+    let text_was = body.text;
+    if let Some((texter, Phone { back, end, length })) = body.texting.as_ref() {
         if with_phone && !moving {
             let (at, going) = body.text.unwrap_or((0.0, false));
             let mut next = if going { at + seconds } else { at };
-            if next >= *length {
-                next = next - length + back;
+            if next >= *end {
+                next = next - end + back;
             }
             text_by = if going { (next - at).rem_euclid(*length) } else { (at - texter.clock).rem_euclid(*length) };
             body.text = Some((next, true));
             texting = true;
         } else if !with_phone {
             body.text = None;
+        }
+    }
+    // Putting the phone in the pocket (`Putting`), and setting off (`Go`): each from the nearest point of the animation it
+    // was in. `resume`: walking's cycle as the person comes into a gait from them.
+    let free = jumping.is_none() && !crouched && !worked && !phone;
+    let walk_cycle = body.gaits.0.cycle;
+    let run_cycle = body.gaits.1.map_or(walk_cycle, |run| run.cycle);
+    let mut resume = None;
+    let (mut go_by, mut in_by, mut out_by) = (0.0, 0.0, 0.0);
+    let (mut take_by, mut raise_by) = (0.0, 0.0);
+    let mut stroll_by = if walking_with_phone { seconds } else { 0.0 };
+    let side_by_side = body.goer.as_ref().map_or(0.5, |(_, go)| go.walk);
+    let idle = body.settling.as_ref().map(|(_, settle)| settle.idle);
+    // Taking the phone out (`Taking`): from standing or walking as they were, into typing's loop or walking with it.
+    let taking_was = body.take;
+    if let (Some((take, raise)), Some(idle)) = (body.taker.as_ref(), idle) {
+        let out = with_phone && !worked && !(moving && running);
+        let walk = body.walking.as_ref().map_or(0.0, |walker| walker.clock) / walk_cycle;
+        body.take = match (taking_was, body.put) {
+            _ if !out => None,
+            (Some(now), _) => Some(Taking { at: now.at + seconds, ..now }),
+            (None, Some(put)) => Some(put.turned(walk_cycle)),
+            (None, None) => match body.shown {
+                // Just come on screen with it, or it's out already.
+                None | Some(7 | 8 | 18 | 19) => None,
+                Some(1 | 2 | 14 | 15 | 24 | 25) if moving => Some(Taking::walking(walk, walk_cycle)),
+                Some(0) => body.standing.as_ref().map(|standing| Taking::standing(standing.clock, idle)),
+                _ => Some(Taking::standing(0.0, idle)),
+            },
+        };
+        if let Some(now) = body.take.as_mut() {
+            if now.walking != moving {
+                now.change(moving, side_by_side, walk_cycle);
+            }
+            let now = *now;
+            let same = taking_was.is_some_and(|was| (was.walking, was.piece) == (now.walking, now.piece));
+            let ended = now.at >= Taking::PIECE;
+            texting = false;
+            if let Some((texter, Phone { back, length, .. })) = body.texting.as_ref() {
+                let to = back + (now.at - Taking::PIECE).max(0.0);
+                text_by = if ended { (to - texter.clock).rem_euclid(*length) } else { toward(texter.clock, to, *length) };
+                body.text = (ended && !moving).then_some((to, true));
+                texting = ended && !moving;
+            }
+            if let Some(walker) = body.txwalking.as_ref() {
+                let to = now.stroll_clock(walk_cycle);
+                stroll_by = if ended { (to - walker.clock).rem_euclid(Putting::STROLL) } else { toward(walker.clock, to, Putting::STROLL) };
+            }
+            if ended {
+                resume = now.walking.then(|| now.phase(walk_cycle));
+                body.take = None;
+            } else if !now.has_it() {
+                take_by = if same { seconds } else { (now.take_clock() - take.clock).rem_euclid(Taking::TAKE_LENGTH) };
+                raise_by = toward(raise.clock, now.waits().1, Taking::RAISE_LENGTH);
+            } else {
+                let on = same && taking_was.is_some_and(|was| was.has_it());
+                raise_by = if on { seconds } else { (now.raise_clock() - raise.clock).rem_euclid(Taking::RAISE_LENGTH) };
+            }
+        }
+    }
+    if let Some((into, out)) = body.putter.as_ref() {
+        let was = body.put;
+        body.put = match was {
+            _ if !free || body.settle.is_some() => None,
+            None => match body.shown {
+                Some(7) if !(moving && running) => text_was.map(|(at, _)| Putting::standing(at)),
+                // Put away again before it was out.
+                Some(18 | 19) if !(moving && running) => taking_was.map(|taking| taking.turned(walk_cycle)),
+                Some(8) if moving => body.txwalking.as_ref().map(|walker| Putting::strolling(walker.clock)),
+                _ => None,
+            },
+            // Set off running: at once from standing; walking, once the phone's in the pocket.
+            Some(put) if moving && running && !put.walking => None,
+            Some(put) if moving && running && put.pocketed() => {
+                body.pace = Some(Pace::Walk);
+                resume = Some(put.phase(walk_cycle) + seconds / walk_cycle);
+                None
+            }
+            Some(put) if put.walking && !moving => None,
+            Some(put) => Some(Putting { at: put.at + seconds, ..put }),
+        };
+        if let Some(put) = body.put.as_mut() {
+            if moving && !put.walking {
+                put.set_off(side_by_side, walk_cycle);
+            }
+            let same = was.is_some_and(|was| (was.walking, was.piece) == (put.walking, put.piece));
+            if put.at >= Putting::PIECE {
+                if put.walking {
+                    body.pace = Some(Pace::Walk);
+                    resume = Some(put.phase(walk_cycle));
+                } else if let (Some(standing), Some(idle)) = (body.standing.as_ref(), idle) {
+                    stand_by = Some((-standing.clock).rem_euclid(idle));
+                }
+                body.put = None;
+            } else if !put.pocketed() {
+                in_by = if same { seconds } else { (put.in_clock() - into.clock).rem_euclid(Putting::IN_LENGTH) };
+                out_by = toward(out.clock, put.waits().1, Putting::OUT_LENGTH);
+            } else {
+                let on = same && was.is_some_and(|was| was.pocketed());
+                out_by = if on { seconds } else { (put.out_clock() - out.clock).rem_euclid(Putting::OUT_LENGTH) };
+            }
+        }
+    }
+    // Cranking the trailer's legs (`Crank`), as `freight` asks: taken from standing, turned as far as it says, let go once
+    // its place in the animation is ready.
+    let (mut crank_by, mut turn_by) = (0.0, 0.0);
+    let crank_up = super::CRANK_UP.load(Ordering::Acquire);
+    if let (Some((reach, up, down)), Some(idle)) = (body.cranker.as_ref(), idle) {
+        let was = body.crank;
+        let asked = super::CRANKING.load(Ordering::Acquire);
+        let turning = if crank_up { up } else { down };
+        // The reaches' person while the turn's is drawn: sent on to where it would be let go.
+        let unseen = body.shown == Some(21) && DRAWN_BEFORE.load(Ordering::Acquire) == 0;
+        body.crank = match was {
+            _ if moving || jumping.is_some() || crouched || worked || phone => None,
+            None if asked && body.shown == Some(0) => {
+                body.standing.as_ref().map(|standing| Crank::taking(standing.clock + seconds, idle))
+            }
+            None => None,
+            Some(Crank::Taking { piece, at }) => {
+                let next = Crank::Taking { piece, at: at + seconds };
+                Some(if next.done() { Crank::Turning { turned: 0.0 } } else { next })
+            }
+            Some(Crank::Turning { turned }) => {
+                let to = if asked {
+                    f32::from_bits(super::CRANK_TURNED.load(Ordering::Acquire)).max(turned)
+                } else {
+                    (turned + Crank::LEAVES_AT * seconds).min(Crank::leaves(turned))
+                };
+                // Asked, most likely let go after whole turns.
+                let letting = Crank::letting(if asked { 0.0 } else { Crank::leaves(turned) }, crank_up);
+                let left = (letting.clock() - reach.clock).rem_euclid(Crank::LENGTH);
+                if !asked && Crank::leaves(turned) - turned < 2e-3 && left <= 4.0 / 30.0 {
+                    crank_by = left;
+                    Some(letting)
+                } else {
+                    if unseen {
+                        crank_by = toward(reach.clock, letting.clock() - 2.0 / 30.0, Crank::LENGTH);
+                    }
+                    Some(Crank::Turning { turned: to })
+                }
+            }
+            Some(Crank::Letting { piece, at }) => {
+                let next = Crank::Letting { piece, at: at + seconds };
+                if next.done() {
+                    stand_by = body.standing.as_ref().map(|standing| (-standing.clock).rem_euclid(idle));
+                    None
+                } else {
+                    Some(next)
+                }
+            }
+        };
+        match body.crank {
+            Some(now @ Crank::Taking { .. }) => {
+                crank_by = if was.is_some() { seconds } else { (now.clock() - reach.clock).rem_euclid(Crank::LENGTH) };
+                turn_by = to_phase(turning.clock, Crank::TURN, 0.0);
+            }
+            Some(Crank::Turning { turned }) => turn_by = to_phase(turning.clock, Crank::TURN, turned),
+            Some(Crank::Letting { .. }) if matches!(was, Some(Crank::Letting { .. })) => crank_by = seconds,
+            _ => {}
+        }
+    }
+    super::CRANKS.store(body.cranker.is_some(), Ordering::Release);
+    super::CRANK_BUSY.store(body.crank.is_some(), Ordering::Release);
+    super::CRANK_HELD.store(matches!(body.crank, Some(Crank::Turning { .. })), Ordering::Release);
+    // The wheel's gesture (`Gesture`), as asked: from standing once both its animations are where it begins.
+    let (mut ways_by, mut moves_by) = (0.0, 0.0);
+    let mut strolls = None;
+    if let (Some((ways, moves)), Some(idle)) = (body.gesturer.as_ref(), idle) {
+        let was = body.gesture;
+        let asked = usize::try_from(super::GESTURE_ASKED.load(Ordering::Acquire)).ok().filter(|&which| which < 8);
+        let stop = super::GESTURE_STOP.load(Ordering::Acquire) || asked.is_some();
+        let before = DRAWN_BEFORE.load(Ordering::Acquire) != 0;
+        let (ways_free, moves_free) = (!before && body.shown != Some(22), !before && body.shown != Some(23));
+        let frame = 1.0 / 30.0;
+        // To walk with it (`Strolled`): wanted by the keys, for a gesture that can be.
+        let go = super::GESTURE_GO.load(Ordering::Acquire);
+        let mut sets_off = false;
+        if let (Some(Gesture { which, now: Gesturing::Doing { at } }), Some((.., ends))) = (was, body.stroller.as_ref())
+            && go
+            && !stop
+            && which < Strolled::WHICH
+        {
+            let (point, when) = Strolled::sets_off(which, at);
+            let setting = Strolled::setting(which, point, at, body.gaits.0.cycle);
+            let near = ahead(ends.clock, setting.clock(), Strolled::ENDS_LENGTH) <= 400.0 * frame;
+            if at >= when - 1e-3 && near && !before && body.shown == Some(23) {
+                strolls = Some(setting);
+            } else {
+                body.gesture = Some(Gesture { which, now: Gesturing::Doing { at: (at + seconds).min(when.max(at)) } });
+            }
+            sets_off = true;
+        }
+        body.gesture = match was {
+            _ if sets_off && jumping.is_none() && !crouched && !worked && !phone && body.crank.is_none() => {
+                body.gesture.filter(|_| strolls.is_none())
+            }
+            // Not begun yet: walking first, then raised walking.
+            Some(Gesture { which, now: Gesturing::Coming { at, .. } })
+                if go && at < 0.0 && which < Strolled::WHICH && body.stroller.is_some() =>
+            {
+                super::GESTURE_ASKED.store(which as i32, Ordering::Release);
+                None
+            }
+            _ if body.stroll.is_some() => None,
+            None if go && asked.is_some_and(|which| which < Strolled::WHICH) && body.stroller.is_some() => None,
+            _ if jumping.is_some() || crouched || worked || phone || body.crank.is_some() => {
+                strolls = None;
+                super::GESTURE_ASKED.store(-1, Ordering::Release);
+                None
+            }
+            // Stopping first: it's done once they stand.
+            _ if moving => None,
+            None => match (asked, body.standing.as_ref()) {
+                (Some(which), Some(standing)) if body.shown == Some(0) => {
+                    let next = Gesture::coming(which, standing.clock + seconds, idle);
+                    let ready = ahead(ways.clock, next.clock(), Gesture::WAYS_LENGTH) <= 40.0 * frame
+                        && ahead(moves.clock, Gesture::starts(which), Gesture::MOVES_LENGTH) <= 2.0 * frame;
+                    if ready {
+                        super::GESTURE_ASKED.store(-1, Ordering::Release);
+                        super::GESTURE_STOP.store(false, Ordering::Release);
+                    }
+                    ready.then_some(next)
+                }
+                _ => None,
+            },
+            Some(gesture) => {
+                let ready = match gesture.now {
+                    Gesturing::Doing { at } => {
+                        let to = Gesture::goes(gesture.which, gesture.leaves(at).0);
+                        ahead(ways.clock, to, Gesture::WAYS_LENGTH) <= 4.0 * frame
+                    }
+                    _ => true,
+                };
+                let next = gesture.after(seconds, stop, ready);
+                if next.is_none() {
+                    stand_by = body.standing.as_ref().map(|standing| (-standing.clock).rem_euclid(idle));
+                }
+                next
+            }
+        };
+        let begins = |which: usize| ahead(moves.clock, Gesture::starts(which), Gesture::MOVES_LENGTH).min(40.0 * STEP);
+        match body.gesture {
+            Some(now) => match now.now {
+                Gesturing::Coming { .. } => {
+                    ways_by = if was.is_some() { seconds } else { ahead(ways.clock, now.clock(), Gesture::WAYS_LENGTH) };
+                    if moves_free {
+                        moves_by = begins(now.which);
+                    }
+                }
+                Gesturing::Doing { at } => {
+                    moves_by = ahead(moves.clock, now.clock(), Gesture::MOVES_LENGTH);
+                    if ways_free {
+                        let to = Gesture::goes(now.which, now.leaves(at).0) - frame;
+                        ways_by = ahead(ways.clock, to, Gesture::WAYS_LENGTH).min(40.0 * STEP);
+                        // Past it already, about to be let go there.
+                        if ahead(ways.clock, to + frame, Gesture::WAYS_LENGTH) <= frame {
+                            ways_by = 0.0;
+                        }
+                    }
+                }
+                Gesturing::Going { .. } => {
+                    let same = matches!(was, Some(Gesture { now: Gesturing::Going { .. }, .. }));
+                    ways_by = if same { seconds } else { ahead(ways.clock, now.clock(), Gesture::WAYS_LENGTH) };
+                }
+            },
+            None => {
+                if ways_free && let (Some(0), Some(standing)) = (body.shown, body.standing.as_ref()) {
+                    ways_by = toward(ways.clock, Gesture::waits(standing.clock, idle), Gesture::WAYS_LENGTH);
+                }
+                // The one asked for, or that the wheel is on, made ready.
+                if moves_free && let Some(which) = asked.or_else(crate::gesture_wheel::aimed) {
+                    moves_by = begins(which);
+                }
+            }
+        }
+    }
+    // Walking with it (`Strolled`): set off with (above), raised walking as asked, or going on.
+    let (mut ties_by, mut with_by, mut ends_by) = (0.0, 0.0, 0.0);
+    if let (Some((ties, with, ends)), Some((_, go)), Some(idle)) = (body.stroller.as_ref(), body.goer.as_ref(), idle) {
+        let was = body.stroll;
+        let asked = usize::try_from(super::GESTURE_ASKED.load(Ordering::Acquire)).ok().filter(|&which| which < 8);
+        let wanted = asked.filter(|&which| which < Strolled::WHICH);
+        let stop = super::GESTURE_STOP.load(Ordering::Acquire) || asked.is_some();
+        let before = DRAWN_BEFORE.load(Ordering::Acquire) != 0;
+        let free = |role: usize| !before && body.shown != Some(role);
+        let frame = 1.0 / 30.0;
+        let walk = body.walking.as_ref().map(|walker| (walker.clock + seconds) / walk_cycle);
+        let walks = body.shown == Some(1) && body.pace == Some(Pace::Walk) && body.shift.is_none() && body.settle.is_none();
+        body.stroll = match was {
+            _ if jumping.is_some() || crouched || worked || phone || body.crank.is_some() => {
+                // On from the same step, without it.
+                if let Some(phase) = was.filter(|_| moving).and_then(|was| was.phase(*go)) {
+                    resume = Some(phase);
+                    body.pace = Some(Pace::Walk);
+                }
+                None
+            }
+            None if strolls.is_some() => strolls,
+            None => match (wanted, walk) {
+                (Some(which), Some(phase)) if moving && !running && walks && body.gesture.is_none() => {
+                    let next = Strolled::raising(which, phase, walk_cycle);
+                    let ready = free(24) && ahead(ties.clock, next.clock(), Strolled::TIES_LENGTH) <= 300.0 * frame;
+                    if ready {
+                        super::GESTURE_ASKED.store(-1, Ordering::Release);
+                        super::GESTURE_STOP.store(false, Ordering::Release);
+                    }
+                    ready.then_some(next)
+                }
+                _ => None,
+            },
+            Some(now) => {
+                let stopping = matches!(now.now, Strolling::Stopping { .. });
+                let on = if stopping { super::GESTURE_GO.load(Ordering::Acquire) } else { moving };
+                match now.after(seconds, on, stop, *go) {
+                    Strolls::On(next) => Some(next),
+                    Strolls::Walking(phase) => {
+                        resume = Some(phase);
+                        body.pace = Some(Pace::Walk);
+                        None
+                    }
+                    Strolls::Standing => {
+                        stand_by = body.standing.as_ref().map(|standing| (-standing.clock).rem_euclid(idle));
+                        None
+                    }
+                    Strolls::Held => {
+                        body.gesture = Some(Strolled::held(now.which));
+                        None
+                    }
+                }
+            }
+        };
+        // Each of its people where it plays, or waiting where it would next.
+        let waits = |clock: f32, to: f32, length: f32, most: f32| ahead(clock, to, length).min(most * STEP);
+        let aimed = wanted.or_else(crate::gesture_wheel::aimed).filter(|&which| which < Strolled::WHICH);
+        if let Some(now) = body.stroll {
+            let to = now.clock();
+            match now.now {
+                Strolling::Raising { .. } | Strolling::Lowering { .. } => ties_by = ahead(ties.clock, to, Strolled::TIES_LENGTH),
+                Strolling::With { .. } => with_by = ahead(with.clock, to, Strolled::WITH_LENGTH),
+                Strolling::Setting { .. } | Strolling::Stopping { .. } => ends_by = ahead(ends.clock, to, Strolled::ENDS_LENGTH),
+            }
+            if !matches!(now.now, Strolling::Raising { .. } | Strolling::Lowering { .. }) && free(24) {
+                ties_by = waits(ties.clock, Strolled::ties(now.which, true), Strolled::TIES_LENGTH, 40.0);
+            }
+            if !matches!(now.now, Strolling::With { .. }) && free(25) {
+                with_by = waits(with.clock, Strolled::starts(now.which), Strolled::WITH_LENGTH, 40.0);
+            }
+            if !matches!(now.now, Strolling::Setting { .. } | Strolling::Stopping { .. }) && free(26) {
+                ends_by = waits(ends.clock, Strolled::ends(now.which, true), Strolled::ENDS_LENGTH, 120.0);
+            }
+            if let (Some((_, moves)), true) = (body.gesturer.as_ref(), free(23)) {
+                moves_by = waits(moves.clock, Strolled::held(now.which).clock(), Gesture::MOVES_LENGTH, 40.0);
+            }
+        } else {
+            if let Some(gesture) = body.gesture.filter(|gesture| gesture.which < Strolled::WHICH) {
+                if was.is_some() && let Some((_, moves)) = body.gesturer.as_ref() {
+                    moves_by = ahead(moves.clock, gesture.clock(), Gesture::MOVES_LENGTH);
+                }
+                if free(26) {
+                    ends_by = waits(ends.clock, Strolled::ends(gesture.which, false), Strolled::ENDS_LENGTH, 120.0);
+                }
+            }
+            if let (Some(which), true) = (aimed, free(24)) {
+                ties_by = waits(ties.clock, Strolled::ties(which, false), Strolled::TIES_LENGTH, 120.0);
+            }
+        }
+    }
+    let stroll = body.stroll;
+    super::GESTURES.store(body.gesturer.is_some(), Ordering::Release);
+    super::GESTURE_STROLLER.store(body.stroller.is_some(), Ordering::Release);
+    super::GESTURE_STROLLS.store(stroll.is_some(), Ordering::Release);
+    super::GESTURE_CARRIES.store(stroll.is_some_and(|stroll| stroll.carries()), Ordering::Release);
+    // Held still: at a gesture standing, or stopping with one past walking again.
+    let stopping = stroll.is_some_and(|stroll| matches!(stroll.now, Strolling::Stopping { .. }) && stroll.again().is_none());
+    super::GESTURE_BUSY.store(body.gesture.is_some() || stopping, Ordering::Release);
+    super::GESTURE_WALKS.store(
+        body.stroller.is_some() && body.gesture.is_some_and(|gesture| gesture.which < Strolled::WHICH),
+        Ordering::Release,
+    );
+    if let (Some((goer, timing)), Some(idle)) = (body.goer.as_ref(), idle) {
+        let to = if running && body.running.is_some() { Pace::Run } else { Pace::Walk };
+        if let Some(go) = body.go.as_mut() {
+            go.go_on(seconds);
+            go_by = if turned { (go.clock() - goer.clock).rem_euclid(Go::LENGTH) } else { seconds };
+            if go.done() {
+                resume = Some(go.phase(*timing, if go.to == Pace::Run { run_cycle } else { walk_cycle }));
+                body.pace = Some(go.to);
+                body.go = None;
+            } else if go.stood() {
+                if let Some(standing) = body.standing.as_ref() {
+                    stand_by = Some((go.standing(idle) - standing.clock).rem_euclid(idle));
+                }
+                body.go = None;
+            }
+        } else if free && moving && body.put.is_none() && body.pace.is_none() && body.stroll.is_none() {
+            // Walking again in the middle of a stop: the walk from where its legs are.
+            let again = stopping_was.zip(body.settling.as_ref()).and_then(|(was, (_, settle))| {
+                walk_again(was.piece, was.at - settle.start(was.piece))
+            });
+            if again.is_some() {
+                resume = again;
+                body.pace = Some(Pace::Walk);
+            } else {
+                body.go = match (body.shown, body.standing.as_ref()) {
+                    (Some(0), Some(standing)) => Some(Go::begin(standing.clock, idle, to)),
+                    (Some(7 | 9 | 16 | 17), _) => Some(Go::begin(0.0, idle, to)),
+                    _ => None,
+                };
+                if let Some(go) = body.go {
+                    go_by = (go.clock() - goer.clock).rem_euclid(Go::LENGTH);
+                }
+            }
         }
     }
     // Which one is in use: jumping (standing or on the move), crouching, running, walking, or standing (walking if
@@ -973,10 +1744,26 @@ pub(super) unsafe fn place(
         13
     } else if crouched {
         crouch_role.unwrap_or(5)
+    } else if let Some(crank) = body.crank {
+        if matches!(crank, Crank::Turning { .. }) { 21 } else { 20 }
+    } else if let Some(stroll) = body.stroll {
+        match stroll.now {
+            Strolling::Raising { .. } | Strolling::Lowering { .. } => 24,
+            Strolling::With { .. } => 25,
+            Strolling::Setting { .. } | Strolling::Stopping { .. } => 26,
+        }
+    } else if let Some(gesture) = body.gesture {
+        if matches!(gesture.now, Gesturing::Doing { .. }) { 23 } else { 22 }
+    } else if let Some(take) = body.take {
+        if take.has_it() { 19 } else { 18 }
     } else if texting {
         7
     } else if walking_with_phone {
         8
+    } else if body.go.is_some() {
+        15
+    } else if let Some(put) = body.put {
+        if put.pocketed() { 17 } else { 16 }
     } else if settling_now {
         9
     } else if stopped {
@@ -988,6 +1775,141 @@ pub(super) unsafe fn place(
     } else {
         0
     };
+    // The gait on the move, and changing it (`Shift`): the piece from where the one left is, to its end; then the next.
+    let wanted = match role {
+        1 if moving => Some(Pace::Walk),
+        2 => Some(Pace::Run),
+        11 => Some(Pace::Low),
+        _ => None,
+    };
+    let cycle_of = |pace| if pace == Pace::Run { run_cycle } else { walk_cycle };
+    let mut shift_by = 0.0;
+    // Those waiting are sent on only once nothing of them is on screen (owner 2026-12-22: "it blinks again, as if it
+    // changed animation": the way just played was sent off to its waiting place while still drawn over the next one).
+    let unseen = out_of_sight(body.shown, DRAWN_BEFORE.load(Ordering::Acquire) != 0);
+    match (wanted, body.pace, body.shifter.as_ref()) {
+        (Some(wanted), Some(pace), Some((shifter, shift))) => {
+            if let Some(now) = body.shift.as_mut() {
+                now.at += seconds;
+                shift_by = seconds;
+                if now.at >= Shift::PIECE {
+                    body.pace = Some(now.to);
+                }
+            } else if wanted != pace {
+                let (clock, offset) = match pace {
+                    Pace::Run => (body.running.as_ref().map(|run| run.clock), body.run_phase),
+                    _ => (body.walking.as_ref().map(|walk| walk.clock), 0.0),
+                };
+                let cycle = cycle_of(pace);
+                // From where the gait left would be now, this frame's time gone (or where it's just been come into).
+                body.shift = clock
+                    .map(|clock| resume.map_or((clock + seconds) / cycle, |phase| phase + offset))
+                    .and_then(|fraction| shift.begin(pace, wanted, fraction, cycle, offset))
+                    .map(|new| Shifting { started: true, ..new });
+                match body.shift {
+                    Some(new) => shift_by = (new.start + new.at - shifter.clock).rem_euclid(shift.length()),
+                    None => body.pace = Some(wanted),
+                }
+            } else if unseen {
+                // Waiting where the next one would begin, brought there a little each frame.
+                shift_by = toward(shifter.clock, shift.waits(pace), shift.length());
+            }
+        }
+        _ => {
+            body.pace = wanted;
+            body.shift = None;
+        }
+    }
+    // Walking's cycle through the change (its last frame included: the gait come to goes on from there).
+    let shift_phase = body.shift.map(|now| now.phase(cycle_of(now.from), cycle_of(now.to)));
+    if body.shift.is_some_and(|now| now.at >= Shift::PIECE) {
+        body.shift = None;
+        shift_by = 0.0;
+    }
+    let role = match (body.shift, body.pace) {
+        (Some(_), _) => 14,
+        // Changed: the gait come to, whatever is asked now (another change begins next frame).
+        (None, Some(Pace::Walk)) if wanted.is_some() && body.walking.is_some() => 1,
+        (None, Some(Pace::Run)) if wanted.is_some() && body.running.is_some() => 2,
+        (None, Some(Pace::Low)) if wanted.is_some() && body.crouch_walking.is_some() => 11,
+        _ => role,
+    };
+    // The nozzle in the hand: over all but a jump, the knee, the hands at work and the crank.
+    let holds = super::refuel::in_hand()
+        && !matches!(role, 3..=5 | 10..=13 | 20 | 21)
+        && body.holding.as_ref().is_some_and(|(_, _, frames)| *frames >= 2);
+    let role = match holds {
+        true if moving => HOLDING_WALKING,
+        true => HOLDING,
+        false => role,
+    };
+    body.was_running = match (body.shift, body.pace) {
+        // In a jump, as it was before it.
+        _ if jumping.is_some() => body.was_running,
+        (Some(now), _) => now.nearer(Pace::Run),
+        (None, pace) => pace == Some(Pace::Run),
+    };
+    // Its way into standing waits too, before the pieces of the gait it goes at.
+    if !settling_now
+        && unseen
+        && let (Some((settler, settle)), Some(pace)) = (body.settling.as_ref(), body.pace)
+    {
+        let piece = if pace == Pace::Run && settle.runs() { settle.per_gait } else { 0 };
+        settle_by = toward(settler.clock, settle.start(piece) - settle.lead, settle.length());
+    }
+    // Setting off and putting the phone away wait near where they would begin, too.
+    if unseen {
+        if let (None, Some((goer, _)), Some(idle)) = (body.go, body.goer.as_ref(), idle) {
+            let clock = body.standing.as_ref().filter(|_| role == 0).map_or(0.0, |standing| standing.clock);
+            go_by = toward(goer.clock, Go::waits(clock, idle), Go::LENGTH);
+        }
+        if let (None, Some((take, raise)), Some(idle)) = (body.take, body.taker.as_ref(), idle) {
+            let next = match (role, body.standing.as_ref(), body.walking.as_ref()) {
+                (0, Some(standing), _) => Some(Taking::standing(standing.clock, idle)),
+                (1, _, Some(walker)) => Some(Taking::walking(walker.clock / walk_cycle, walk_cycle)),
+                _ => None,
+            };
+            if let Some((take_at, raise_at)) = next.map(|taking| taking.waits()) {
+                take_by = toward(take.clock, take_at, Taking::TAKE_LENGTH);
+                raise_by = toward(raise.clock, raise_at, Taking::RAISE_LENGTH);
+            }
+        }
+        if let (None, 0, Some((reach, ..)), Some(standing), Some(idle)) =
+            (body.crank, role, body.cranker.as_ref(), body.standing.as_ref(), idle)
+        {
+            crank_by = toward(reach.clock, Crank::waits(standing.clock, idle), Crank::LENGTH);
+        }
+        if let (None, Some((into, out))) = (body.put, body.putter.as_ref()) {
+            let next = match (body.text, body.txwalking.as_ref()) {
+                (_, Some(walker)) if walking_with_phone => Some(Putting::strolling(walker.clock)),
+                (Some((at, _)), _) if texting => Some(Putting::standing(at)),
+                _ => None,
+            };
+            if let Some((into_at, out_at)) = next.map(|put| put.waits()) {
+                in_by = toward(into.clock, into_at, Putting::IN_LENGTH);
+                out_by = toward(out.clock, out_at, Putting::OUT_LENGTH);
+            }
+        }
+    }
+    // Walking's cycle where these have it (standing, where setting off begins: no step heard getting there).
+    let kept_phase = shift_phase.or(resume).or_else(|| {
+        if let (Some(stroll), Some((_, timing))) = (body.stroll, body.goer.as_ref())
+            && let Some(phase) = stroll.phase(*timing)
+        {
+            return Some(phase);
+        }
+        if let Some(take) = body.take {
+            return take.walking.then(|| take.phase(walk_cycle));
+        }
+        let (_, timing) = body.goer.as_ref()?;
+        match (body.go, body.put) {
+            (Some(go), _) => Some(go.phase(*timing, cycle_of(go.to))),
+            (_, Some(put)) => put.walking.then(|| put.phase(walk_cycle)),
+            _ => (role == 0 && body.shown == Some(0) && unseen).then_some(timing.walk.min(timing.run)),
+        }
+    });
+    // Walking crouched in step with walking, for a person whose walks blend (`agachar_v3.py`: the same steps).
+    let low_in_step = body.shifter.as_ref().is_some_and(|(_, shift)| shift.ways == 4);
     // SAFETY: as `place_one` (the caller's contract).
     unsafe {
         let standing = body.standing.as_mut().map(|standing| {
@@ -1002,14 +1924,35 @@ pub(super) unsafe fn place(
         if let (Some(walker), Some(runner), Some(run_gait)) =
             (body.walking.as_ref(), body.running.as_ref(), body.gaits.1)
         {
-            let walk_cycle = body.gaits.0.cycle;
-            if role == 2 {
+            if let Some(phase) = kept_phase {
+                walk_by = to_phase(walker.clock, walk_cycle, phase);
+                run_by = to_phase(runner.clock, run_gait.cycle, phase + body.run_phase);
+            } else if let (11, true, Some((low, ..))) = (role, low_in_step, body.crouch_walking.as_ref()) {
+                let at = (low.clock + cwalk_by) / walk_cycle;
+                walk_by = to_phase(walker.clock, walk_cycle, at);
+                run_by = to_phase(runner.clock, run_gait.cycle, at + body.run_phase);
+            } else if role == 2 {
                 let at = (runner.clock + seconds).rem_euclid(run_gait.cycle) / run_gait.cycle;
                 walk_by = to_phase(walker.clock, walk_cycle, at - body.run_phase);
             } else {
                 let at = (walker.clock + still).rem_euclid(walk_cycle) / walk_cycle;
                 run_by = to_phase(runner.clock, run_gait.cycle, at + body.run_phase);
             }
+        }
+        if low_in_step
+            && (shift_phase.is_some() || matches!(role, 1 | 2))
+            && let (Some((low, ..)), Some(walker)) = (body.crouch_walking.as_ref(), body.walking.as_ref())
+        {
+            cwalk_by = to_phase(low.clock, walk_cycle, (walker.clock + walk_by) / walk_cycle);
+        }
+        // Walking with the nozzle, in step with walking.
+        let walk_at = body.walking.as_ref().map_or(0.0, |walker| (walker.clock + walk_by) / walk_cycle);
+        let (mut hold, mut hold_walk) = (None, None);
+        if let Some((holder, walker, frames)) = body.holding.as_mut() {
+            place_one(game, holder, placement, 0.0);
+            place_one(game, walker, placement, to_phase(walker.clock, walk_cycle, walk_at));
+            *frames = frames.saturating_add(1);
+            (hold, hold_walk) = (Some(holder.instance(game)), Some(walker.instance(game)));
         }
         let walking = body.walking.as_mut().map(|walking| {
             place_one(game, walking, placement, walk_by);
@@ -1045,7 +1988,7 @@ pub(super) unsafe fn place(
             texter.instance(game)
         });
         let txwalk = body.txwalking.as_mut().map(|walker| {
-            place_one(game, walker, placement, if walking_with_phone { seconds } else { 0.0 });
+            place_one(game, walker, placement, stroll_by);
             walker.instance(game)
         });
         // The ways into standing: only the one playing goes on.
@@ -1053,6 +1996,47 @@ pub(super) unsafe fn place(
             place_one(game, settler, placement, settle_by);
             settler.instance(game)
         });
+        let shift = body.shifter.as_mut().map(|(shifter, _)| {
+            place_one(game, shifter, placement, shift_by);
+            shifter.instance(game)
+        });
+        let go = body.goer.as_mut().map(|(goer, _)| {
+            place_one(game, goer, placement, go_by);
+            goer.instance(game)
+        });
+        let (mut putin, mut putout) = (None, None);
+        if let Some((into, out)) = body.putter.as_mut() {
+            place_one(game, into, placement, in_by);
+            place_one(game, out, placement, out_by);
+            (putin, putout) = (Some(into.instance(game)), Some(out.instance(game)));
+        }
+        let (mut take, mut raise) = (None, None);
+        if let Some((taker, raiser)) = body.taker.as_mut() {
+            place_one(game, taker, placement, take_by);
+            place_one(game, raiser, placement, raise_by);
+            (take, raise) = (Some(taker.instance(game)), Some(raiser.instance(game)));
+        }
+        let (mut crank, mut crank_turn) = (None, None);
+        if let Some((reach, up, down)) = body.cranker.as_mut() {
+            place_one(game, reach, placement, crank_by);
+            place_one(game, up, placement, if crank_up { turn_by } else { 0.0 });
+            place_one(game, down, placement, if crank_up { 0.0 } else { turn_by });
+            crank = Some(reach.instance(game));
+            crank_turn = Some(if crank_up { up.instance(game) } else { down.instance(game) });
+        }
+        let (mut gesture_way, mut gesture) = (None, None);
+        if let Some((ways, moves)) = body.gesturer.as_mut() {
+            place_one(game, ways, placement, ways_by);
+            place_one(game, moves, placement, moves_by);
+            (gesture_way, gesture) = (Some(ways.instance(game)), Some(moves.instance(game)));
+        }
+        let (mut ties, mut with, mut ends) = (None, None, None);
+        if let Some((tie, along, end)) = body.stroller.as_mut() {
+            place_one(game, tie, placement, ties_by);
+            place_one(game, along, placement, with_by);
+            place_one(game, end, placement, ends_by);
+            (ties, with, ends) = (Some(tie.instance(game)), Some(along.instance(game)), Some(end.instance(game)));
+        }
         // Walking crouched: its three people, each going on only as it plays.
         let (mut cwalk, mut cstart, mut csettle) = (None, None, None);
         if let Some((walker, starter, settler, _)) = body.crouch_walking.as_mut() {
@@ -1085,8 +2069,11 @@ pub(super) unsafe fn place(
             hide_one(game, a);
             hide_one(game, b);
         }
-        let all =
-            [standing, walking, run, jump, leap, crouch, stop, text, txwalk, settle, cstart, cwalk, csettle, work];
+        let all = [
+            standing, walking, run, jump, leap, crouch, stop, text, txwalk, settle, cstart, cwalk, csettle, work, shift, go,
+            putin, putout, take, raise, crank, crank_turn, gesture_way, gesture, ties,
+            with, ends, hold, hold_walk,
+        ];
         DRAWN.store(all[role].unwrap_or(0), Ordering::Release);
         // Each switch of the person shown, in the log. One a stop (the owner's test, 2026-11-05): the blink is the
         // switch itself, the one switched to drawn wrong its first frame. So the one switched from is drawn too for
@@ -1113,7 +2100,22 @@ pub(super) unsafe fn place(
                     "starting to walk crouched",
                     "walking crouched",
                     "stopping crouched",
-                    "working with the hands"
+                    "working with the hands",
+                    "changing pace",
+                    "setting off",
+                    "putting the phone away",
+                    "out of the pocket",
+                    "reaching for the phone",
+                    "taking the phone out",
+                    "reaching for the crank",
+                    "cranking",
+                    "coming to a gesture, or back",
+                    "a gesture",
+                    "raising a gesture walking, or lowering it",
+                    "walking with a gesture",
+                    "setting off with a gesture, or stopping",
+                    "standing with the nozzle",
+                    "walking with the nozzle"
                 ][role]
             );
         } else if body.overlap > 0 {
@@ -1122,6 +2124,27 @@ pub(super) unsafe fn place(
             DRAWN_BEFORE.store(0, Ordering::Release);
         }
     }
+}
+
+/// Whether the ways between animations (into standing, `Settle`; between gaits, `Shift`; `Go`, `Putting`) are off the screen, free to be
+/// sent on to where they wait: neither the one shown last (it's drawn over the next for `OVERLAP` frames from this one),
+/// nor anyone still drawn over (`before`).
+fn out_of_sight(shown: Option<usize>, before: bool) -> bool {
+    !before && !matches!(shown, Some(9 | 14..=26))
+}
+
+/// How far ahead `to` is of `clock` in an animation of `length` (seconds): nothing if it's there, or a hair past it.
+fn ahead(clock: f32, to: f32, length: f32) -> f32 {
+    let left = (to - clock).rem_euclid(length);
+    if left > length - 0.01 { 0.0 } else { left }
+}
+
+/// How far to send on an animation waiting at `clock` (seconds, of `length`) toward `to`: all the way in some frames, a
+/// few of its own frames in each (`STEP`).
+fn toward(clock: f32, to: f32, length: f32) -> f32 {
+    let left = (to - clock).rem_euclid(length);
+    // There, or a hair past it.
+    if left > length - 0.01 { 0.0 } else { left.min(40.0 * STEP) }
 }
 
 /// Puts one person at `placement` and updates it.
@@ -1149,6 +2172,38 @@ unsafe fn place_whole(game: &Game, person: &mut Person, placement: &Placement, s
     unsafe { place_in_steps(game, person, placement, seconds, f32::INFINITY) }
 }
 
+/// In a mover instance: its flags (`STARTED`: its animation begun, its model ready) and its random numbers' four words.
+const FLAGS: usize = 0x158;
+const STARTED: u8 = 8;
+const RANDOM: usize = 0x15c;
+/// Where the update reads them (from its start), as this game does: `test byte [rcx+158h], 8`; `mov eax, [rsi+15ch]`.
+const STARTED_CHECK: (usize, [u8; 7]) = (0x43, [0xf6, 0x81, 0x58, 0x01, 0x00, 0x00, 0x08]);
+const RANDOM_READ: (usize, [u8; 6]) = (0x12b, [0x8b, 0x86, 0x5c, 0x01, 0x00, 0x00]);
+
+/// Begins `instance`'s animation at its first frame, if it hasn't begun; whether it has now. The game's first update
+/// with the model ready sends the animation on by a random time, up to 60 s (so its bus passengers don't move as one),
+/// and the plugin counted from 0: a way into standing sent to its piece played another, by luck a near one (owner
+/// 2026-12-22: "it stops, but not smooth as it was"; `docs/personagem/TRANSICOES.md` §15). Its random numbers are 0
+/// for that update (its generator gives 0 from zeros), and put back after.
+///
+/// # Safety
+/// On the game's main thread, `instance` a mover instance alive, `update` its own (checked: `Game::random_start`).
+unsafe fn start_at_zero(update: Update, instance: usize) -> bool {
+    // SAFETY: fields of the instance (the caller's contract), used by the game on this thread only.
+    unsafe {
+        let started = || ((instance + FLAGS) as *const u8).read_volatile() & STARTED != 0;
+        if started() {
+            return true;
+        }
+        let random = (instance + RANDOM) as *mut [u32; 4];
+        let kept = random.read_unaligned();
+        random.write_unaligned([0; 4]);
+        update(instance as *mut u8, 0.0);
+        random.write_unaligned(kept);
+        started()
+    }
+}
+
 /// # Safety
 /// As `place_one`.
 unsafe fn place_in_steps(game: &Game, person: &mut Person, placement: &Placement, seconds: f32, step: f32) {
@@ -1157,6 +2212,10 @@ unsafe fn place_in_steps(game: &Game, person: &mut Person, placement: &Placement
     unsafe {
         (game.set_world)(person.at().add(game.node), placement);
         if let Some(instance) = read::<usize>(person.at() as usize + game.instance).filter(|&i| i != 0) {
+            if game.random_start && !start_at_zero(game.update, instance) {
+                // Not ready yet: the game played nothing, nor does the clock.
+                return;
+            }
             let mut left = seconds;
             while left > step {
                 (game.update)(instance as *mut u8, step);
@@ -1261,11 +2320,20 @@ pub(super) unsafe fn hide_other(game: &Game, other: Person) {
 ///
 /// # Safety
 /// As `show`.
-pub(super) unsafe fn show_remote(game: &Game, placement: &Placement, names: &[&str]) -> Result<Person, &'static str> {
+pub(super) unsafe fn show_remote(
+    game: &Game,
+    placement: &Placement,
+    names: &[&str],
+    outfit: u32,
+) -> Result<Person, &'static str> {
     let models: Vec<Vec<u8>> = names.iter().map(|name| unit_name(name)).collect();
+    WEARS.store(outfit, Ordering::Relaxed);
     // SAFETY: as `show_one` (the caller's contract).
+    let made = unsafe { show_one(game, placement, &models) };
+    WEARS.store(worn(), Ordering::Relaxed);
+    // SAFETY: as above.
     unsafe {
-        let mut other = show_one(game, placement, &models)?;
+        let mut other = made?;
         other.probe = None;
         Ok(other)
     }
@@ -1306,6 +2374,9 @@ pub(super) fn standing_of(walking: &str) -> Vec<String> {
 /// # Safety
 /// On the game's main thread, `person` as `show` made it.
 pub(super) unsafe fn hide(game: &Game, body: Body) {
+    for flag in [&super::CRANKS, &super::CRANK_BUSY, &super::CRANK_HELD, &super::GESTURES, &super::GESTURE_BUSY] {
+        flag.store(false, Ordering::Release);
+    }
     DRAWN.store(0, Ordering::Release);
     DRAWN_BEFORE.store(0, Ordering::Release);
     // SAFETY: as `hide_one` (the caller's contract).
@@ -1340,6 +2411,10 @@ pub(super) unsafe fn hide(game: &Game, body: Body) {
         if let Some(txwalking) = body.txwalking {
             hide_one(game, txwalking);
         }
+        if let Some((standing, walking, _)) = body.holding {
+            hide_one(game, standing);
+            hide_one(game, walking);
+        }
         if let Some((a, b, _)) = body.twins {
             hide_one(game, a);
             hide_one(game, b);
@@ -1348,6 +2423,34 @@ pub(super) unsafe fn hide(game: &Game, body: Body) {
             hide_one(game, walker);
             hide_one(game, starter);
             hide_one(game, settler);
+        }
+        if let Some((shifter, _)) = body.shifter {
+            hide_one(game, shifter);
+        }
+        if let Some((goer, _)) = body.goer {
+            hide_one(game, goer);
+        }
+        if let Some((reach, up, down)) = body.cranker {
+            hide_one(game, reach);
+            hide_one(game, up);
+            hide_one(game, down);
+        }
+        if let Some((ways, moves)) = body.gesturer {
+            hide_one(game, ways);
+            hide_one(game, moves);
+        }
+        if let Some((ties, with, ends)) = body.stroller {
+            hide_one(game, ties);
+            hide_one(game, with);
+            hide_one(game, ends);
+        }
+        if let Some((take, raise)) = body.taker {
+            hide_one(game, take);
+            hide_one(game, raise);
+        }
+        if let Some((into, out)) = body.putter {
+            hide_one(game, into);
+            hide_one(game, out);
         }
         if let Some((settling, _)) = body.settling {
             hide_one(game, settling);
@@ -1440,7 +2543,7 @@ mod tests {
                 assert!(0.0 <= stop.from && stop.from < stop.length);
             }
             if let Some(phone) = person.phone {
-                assert!(0.0 < phone.back && phone.back < phone.length);
+                assert!(0.0 < phone.back && phone.back < phone.end && phone.end < phone.length);
             }
         }
         assert!(profile("m_walk_06").is_none() && profile("walk").is_none());
@@ -1476,16 +2579,14 @@ mod tests {
             let off = (clock.rem_euclid(cycle) - piece as f32 / PIECES as f32).rem_euclid(cycle);
             assert!(piece < PIECES && off.min(cycle - off) <= 1.0 / 16.0 + 1e-5, "{step}");
         }
-        // The pieces in the animation as Blender made them, back to back: 10 frames each, 80 frames (the first
-        // `transicao_parar.py`), or the tattooed man's 26 frames each, 8 walking and 8 running, 416 frames
+        // The pieces in the animation as Blender made them, back to back: 26 frames each, 16 walking and 16 running
         // (`transicao_parar_v2.py`, padrão v1.1), each held 6 frames before and 12 after (44 frames a piece, 1408).
         for person in &PEOPLE {
             let settle = person.settle.unwrap();
             let frames = (settle.piece * 30.0).round() + 1.0;
             let (before, after) = ((settle.lead * 30.0).round(), (settle.tail * 30.0).round());
-            assert!(frames == 10.0 || (person.prefix == "wt" && frames == 26.0), "{}", person.prefix);
-            assert!(settle.pieces == PIECES || (person.prefix == "wt" && settle.pieces == 32 && settle.per_gait == 16));
-            assert!((before, after) == (0.0, 0.0) || (person.prefix == "wt" && (before, after) == (6.0, 12.0)));
+            assert!(frames == 26.0 && settle.pieces == 32 && settle.per_gait == 16, "{}", person.prefix);
+            assert_eq!((before, after), (6.0, 12.0));
             let block = before + frames + after;
             assert!((settle.start(0) - before / 30.0).abs() < 1e-6);
             assert!((settle.start(1) - (block + before) / 30.0).abs() < 1e-6);
@@ -1493,8 +2594,164 @@ mod tests {
             // A piece ends (standing shown) a margin before the next one starts.
             assert!(settle.start(0) + settle.piece + settle.tail + 1.0 / 30.0 + settle.lead <= settle.start(1) + 1e-5);
             assert!(settle.start(settle.pieces - 1) + settle.piece <= settle.length() + 1e-5);
-            assert!(settle.length() < settle.idle || person.prefix == "wt");
             assert!(settle.nearest(0.999, 1.0) == 0 && settle.nearest(0.5, 1.0) == settle.per_gait / 2);
+        }
+    }
+
+    #[test]
+    fn an_animation_begins_at_its_first_frame_not_a_random_one() {
+        // The game's update as read in it: ready after one call, begun with its generator's number, then going on.
+        // (Its time kept at 0x200 here; the count of calls at 0x204.)
+        unsafe extern "system" fn update(at: *mut u8, seconds: f32) {
+            unsafe {
+                let (time, calls) = (at.add(0x200).cast::<f32>(), at.add(0x204).cast::<u32>());
+                calls.write(calls.read() + 1);
+                if at.add(FLAGS).read() & STARTED == 0 {
+                    if calls.read() < 2 {
+                        return;
+                    }
+                    let words = at.add(RANDOM).cast::<[u32; 4]>();
+                    let [x, y, z, w] = words.read();
+                    let t = x ^ (x << 11);
+                    let new = (((w >> 11) ^ t) >> 8) ^ w ^ t;
+                    words.write([y, z, w, new]);
+                    time.write((new & 0xff_ffff) as f32 * 60.0 / 16_777_216.0);
+                    at.add(FLAGS).write(at.add(FLAGS).read() | STARTED);
+                }
+                time.write(time.read() + seconds);
+            }
+        }
+        let mut room = vec![0u128; 0x40];
+        let at = room.as_mut_ptr() as usize;
+        let seed = [0x2e35_d5ff, 0x33fc_90be, 0x2fa7_84ae, 0x4920_d57f];
+        unsafe {
+            ((at + RANDOM) as *mut [u32; 4]).write(seed);
+            assert!(!start_at_zero(update, at) && start_at_zero(update, at) && start_at_zero(update, at));
+            assert_eq!(((at + 0x200) as *const f32).read(), 0.0);
+            assert_eq!(((at + 0x204) as *const u32).read(), 2);
+            assert_eq!(((at + RANDOM) as *const [u32; 4]).read(), seed);
+        }
+    }
+
+    #[test]
+    fn setting_off_begins_where_standing_is_and_goes_back_the_same_way() {
+        let (idle, walk, run) = (418.0 / 30.0, 31.0 / 30.0, 21.0 / 30.0);
+        let timing = profile("wt_walk").unwrap().go.unwrap();
+        for step in 0..900 {
+            let clock = step as f32 * 0.0317;
+            for to in [Pace::Walk, Pace::Run] {
+                let mut go = Go::begin(clock, idle, to);
+                // Standing's own pose within 4 frames of it, and the waiting place always before (forward only).
+                let off = (go.standing(idle) + go.at - clock + idle / 2.0).rem_euclid(idle) - idle / 2.0;
+                assert!(off.abs() < 3.6 / 30.0 + 1e-3, "{step}: {off}");
+                let ahead = (go.clock() - Go::waits(clock, idle)).rem_euclid(Go::LENGTH + 1.0 / 30.0);
+                assert!((0.02..52.0 / 30.0).contains(&ahead), "{step}: {ahead}");
+                // Let go and pressed again: the same pose, further on each time.
+                go.at = 0.2;
+                let before = go.clock();
+                go.turn();
+                assert!(go.back && go.clock() > before && go.clock() < before + 1.1);
+                let back = go.clock();
+                go.turn();
+                let on = (go.clock() - back).rem_euclid(Go::LENGTH + 1.0 / 30.0);
+                assert!(!go.back && go.at == 0.2 && on < 2.9, "{on}");
+                go.turn();
+                go.go_on(0.21);
+                assert!(go.stood() && !go.done());
+            }
+        }
+        // The cadence as in the script: 13 frames, from half (a third running) of the gait's to all of it.
+        for (to, cycle, start, slow) in [(Pace::Walk, walk, timing.walk, 0.5), (Pace::Run, run, timing.run, 0.35)] {
+            let mut go = Going { piece: 3, to, at: 0.0, back: false };
+            assert_eq!(go.phase(timing, cycle), start);
+            go.go_on(Go::PIECE + 1e-4);
+            assert!(go.done());
+            let gone = go.phase(timing, cycle) - start;
+            assert!((gone - Go::PIECE / cycle * (slow + (1.0 - slow) / 2.0)).abs() < 1e-3);
+        }
+        // The last block ends with the animation.
+        let last = Going { piece: 31, to: Pace::Run, at: -4.0 / 30.0, back: true };
+        assert!((last.clock() - Go::LENGTH).abs() < 1e-3);
+        // Mid-stop, walking goes on from the nearest legs; late, or no such piece, it sets off.
+        assert_eq!(walk_again(4, 0.0), Some(8.0 / 31.0));
+        assert_eq!(walk_again(31, 0.5), Some(2.0 / 31.0));
+        assert!(walk_again(0, 0.6).is_none() && walk_again(32, 0.0).is_none());
+    }
+
+    #[test]
+    fn the_phone_goes_to_the_pocket_from_where_the_hand_is() {
+        let walk = 31.0 / 30.0;
+        let phone = profile("wt_walk").unwrap().phone.unwrap();
+        for step in 0..1730 {
+            let at = step as f32 * 0.01;
+            let put = Putting::standing(at.min(phone.end));
+            assert!(put.piece < 28 && !put.walking && !put.pocketed(), "{at}");
+            assert!(put.waits().0 < put.in_clock() && put.waits().1 < Putting { at: Putting::POCKET, ..put }.out_clock());
+        }
+        assert_eq!((Putting::standing(4.0 / 30.0).piece, Putting::standing(4.0 / 30.0).at.abs() < 1e-5), (0, true));
+        assert_eq!((Putting::standing(1.0).piece, Putting::standing(phone.end).piece), (4, 4));
+        // Walking with it: three of walking's cycles in one of its own, the walk's phase kept.
+        for step in 0..330 {
+            let clock = step as f32 * 0.0101;
+            let put = Putting::strolling(clock);
+            let off = (put.phase(walk) - clock * 30.0 / 33.0 + 0.5).rem_euclid(1.0) - 0.5;
+            assert!(put.piece < 12 && off.abs() < 0.08, "{clock}: {off}");
+        }
+        // Setting off halfway: the same moment, the feet side by side.
+        let mut put = Putting { walking: false, piece: 9, at: 0.3 };
+        put.set_off(0.495, walk);
+        let off = (put.phase(walk) - 0.495 + 0.5).rem_euclid(1.0) - 0.5;
+        assert!(put.walking && put.at == 0.3 && off.abs() <= 0.125 + 1e-4);
+        // The last pieces' ends are the animations' ends.
+        let last = Putting { walking: true, piece: 11, at: Putting::POCKET + 3.0 / 30.0 };
+        assert!((last.in_clock() - Putting::IN_LENGTH).abs() < 1e-3);
+        assert!((Putting { at: 37.0 / 30.0, ..last }.out_clock() - Putting::OUT_LENGTH).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_way_still_on_screen_is_not_sent_off_to_wait() {
+        // Shown last frame (this frame's switch draws it over), or drawn over still: held.
+        assert!([9, 14, 15, 16, 17, 18, 19].iter().all(|&way| !out_of_sight(Some(way), false)));
+        assert!(!out_of_sight(Some(1), true) && !out_of_sight(Some(9), true));
+        assert!(out_of_sight(Some(1), false) && out_of_sight(Some(2), false) && out_of_sight(None, false));
+    }
+
+    #[test]
+    fn changing_pace_goes_on_from_where_the_gait_was_to_where_the_next_is() {
+        let (walk, run, offset) = (31.0 / 30.0, 21.0 / 30.0, 0.03);
+        let shift = Shift { ways: 4 };
+        assert!((shift.length() - 1791.0 / 30.0).abs() < 1e-3);
+        for step in 0..200 {
+            let fraction = step as f32 * 0.0137;
+            let mut now = shift.begin(Pace::Run, Pace::Walk, fraction, run, offset).unwrap();
+            // The very point of the run, inside the piece's margin before it.
+            assert!(now.at.abs() <= run / 32.0 + 1e-5 && now.start + now.at > 0.0);
+            let off = |a: f32, b: f32| ((a - b + 0.5).rem_euclid(1.0) - 0.5).abs();
+            assert!(off(now.phase(run, walk) + offset, fraction) < 1e-4);
+            // Never back nor in jumps, faster at first (running) than at the end (walking).
+            let mut before = now.phase(run, walk);
+            while now.at < Shift::PIECE + 0.1 {
+                now.at += 1.0 / 60.0;
+                let phase = now.phase(run, walk);
+                assert!((0.9 / walk..1.1 / run).contains(&((phase - before) * 60.0)), "{step}");
+                before = phase;
+            }
+        }
+        // The cadence over a whole piece: half of each (`passo_v3.py`).
+        let mut now = shift.begin(Pace::Walk, Pace::Run, 0.25, walk, 0.0).unwrap();
+        now.at = Shift::PIECE;
+        assert!((now.phase(walk, run) - 0.25 - Shift::PIECE / 2.0 * (1.0 / walk + 1.0 / run)).abs() < 1e-5);
+        // Between running and walking crouched, by walking; a person without it has no way there.
+        assert_eq!(shift.begin(Pace::Run, Pace::Low, 0.0, run, offset).unwrap().to, Pace::Walk);
+        assert_eq!(shift.begin(Pace::Walk, Pace::Low, 0.0, walk, 0.0).unwrap().to, Pace::Low);
+        assert!(Shift { ways: 2 }.begin(Pace::Walk, Pace::Low, 0.0, walk, 0.0).is_none());
+        // Waiting, sent on a little a frame, and not round again once there.
+        assert_eq!(toward(5.0, 5.0, 10.0), 0.0);
+        assert_eq!(toward(5.001, 5.0, 10.0), 0.0);
+        assert!((toward(4.9, 5.0, 10.0) - 0.1).abs() < 1e-5);
+        assert!(toward(6.0, 5.0, 10.0) <= 40.0 * STEP);
+        for person in &PEOPLE {
+            assert!(person.shift.is_some_and(|shift| shift.ways == if person.prefix == "wt" { 4 } else { 2 }));
         }
     }
 

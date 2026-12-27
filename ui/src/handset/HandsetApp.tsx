@@ -53,6 +53,7 @@ import { TikTokApp } from './TikTokApp'
 import { SideKeys } from './SideKeys'
 import { SuspensionApp, SUSPENSION_WORDS } from './SuspensionApp'
 import { AirHoseApp } from './AirHoseApp'
+import { RadioPxApp } from './RadioPxApp'
 import { FloatScreenApp, FLOAT_SCREEN_WORDS } from './FloatScreenApp'
 import { BrakesApp, BRAKES_WORDS } from './BrakesApp'
 import { GearsApp, GEARS_WORDS } from './GearsApp'
@@ -327,6 +328,7 @@ export function HandsetApp({ remote }: { remote: boolean }) {
                 />
               )}
               {app === 'airHose' && <AirHoseApp language={language === 'pt' ? 'pt' : 'en'} />}
+              {app === 'radioPx' && <RadioPxApp language={language === 'pt' ? 'pt' : 'en'} />}
             </div>
             {!compact && !onTikTok && !remote && (
               <div className="handset-keyboard">
@@ -1613,6 +1615,7 @@ const WORDS = {
       camera: 'Rear Camera',
       floatScreen: 'Screen',
       airHose: 'Air Hose',
+      radioPx: 'CB Radio',
       brakes: 'Brakes',
       gears: 'Gears',
       lights: 'Headlights',
@@ -1826,6 +1829,7 @@ const WORDS = {
       camera: 'Câmera de Ré',
       floatScreen: 'Tela',
       airHose: 'Mangueira',
+      radioPx: 'Rádio PX',
       brakes: 'Freios',
       gears: 'Câmbio',
       lights: 'Faróis',

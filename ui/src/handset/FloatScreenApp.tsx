@@ -42,11 +42,11 @@ export const FLOAT_SCREEN_WORDS = {
     size: 'Size',
     smaller: 'Smaller',
     bigger: 'Bigger',
+    panel: 'Put against the dashboard',
     reset: 'Back to where it goes by itself',
-    note:
-      'Your own MaxDevMod screen, drawn in the cab of any truck (no accessory). Use it with the screen’s key and the mouse, as the truck’s screen. Its place is kept for each truck.',
+    note: 'Your own MaxDevMod screen, drawn in the cab of any truck (no accessory). Use it with the screen’s key and the mouse, as the truck’s screen. Its place is kept for each truck.',
     depthTip:
-      'To make it smaller use Size, not Forward: pushed forward it goes behind the dashboard and slides as your head moves. Bring it to the dashboard’s surface: looking to the sides, it should stay on the same spot.',
+      'Against the dashboard, the screen stays in place when you look aside or change seats. It goes there by itself as you move it, with part of the dashboard behind it. Forward and Back let it loose again.',
   },
   pt: {
     noGame: 'O jogo não está aberto',
@@ -80,11 +80,11 @@ export const FLOAT_SCREEN_WORDS = {
     size: 'Tamanho',
     smaller: 'Menor',
     bigger: 'Maior',
+    panel: 'Encostar no painel',
     reset: 'Voltar ao lugar padrão',
-    note:
-      'Sua própria tela do MaxDevMod, desenhada na cabine de qualquer caminhão (sem acessório). Use com a tecla da tela e o mouse, como a tela do caminhão. O lugar fica guardado para cada caminhão.',
+    note: 'Sua própria tela do MaxDevMod, desenhada na cabine de qualquer caminhão (sem acessório). Use com a tecla da tela e o mouse, como a tela do caminhão. O lugar fica guardado para cada caminhão.',
     depthTip:
-      'Para diminuir, use Tamanho, não Frente: empurrada para a frente ela fica atrás do painel e escorrega quando a cabeça mexe. Traga até encostar no painel: olhando para os lados, ela deve ficar no mesmo ponto.',
+      'Encostada no painel, a tela fica no lugar quando você olha para o lado ou troca de banco. Ela encosta sozinha quando você a move, se tiver um pedaço do painel atrás dela. Frente e Trás soltam a tela de novo.',
   },
 }
 
@@ -267,7 +267,12 @@ export function FloatScreenApp({
               </button>
             </div>
           </article>
-          <List header={words.size} footer={words.depthTip}>
+          <List footer={words.depthTip}>
+            <button type="button" className="ios-row ios-row-action" onClick={() => press('panel')}>
+              {words.panel}
+            </button>
+          </List>
+          <List header={words.size}>
             <PairRow
               name={words.size}
               value=""

@@ -1,0 +1,39 @@
+{
+  "lugares": {
+    "tronco": [
+      "camiseta",
+      "comprida",
+      "cavada"
+    ],
+    "pernas": [
+      "calca",
+      "bermuda"
+    ],
+    "cabeca": [
+      "chapeu",
+      "cabelo"
+    ],
+    "olhos": [
+      "oculos"
+    ],
+    "pulso": [
+      "relogio"
+    ],
+    "pes": [
+      "chinelo",
+      "sapato"
+    ],
+    "rosto": [
+      "barba_rala",
+      "barba_curta",
+      "barba_cheia",
+      "cavanhaque",
+      "bigode"
+    ]
+  },
+  "esconde": {
+    "comprida": [
+      "relogio"
+    ]
+  }
+}

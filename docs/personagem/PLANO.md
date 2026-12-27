@@ -450,3 +450,5 @@ Página nova no companion, ao lado das outras (Tela, Controles, Personalizar…)
 | 6 — Descer/subir | não começada | | |
 | 7 — Câmeras, agachar, sentar | não começada | | |
 | 8 — Extras | não começada | | |
+| Saída suave (parado → andar/correr) | feita no Tatuado, falta o dono testar | 2026-12-22 | Pedido do dono, depois de aprovar a parada. Detalhes em `TRANSICOES.md` §16. |
+| Guardar o celular sem corte seco | feito no Tatuado, falta o dono testar | 2026-12-22 | Pedido do dono. Detalhes em `TRANSICOES.md` §17. |

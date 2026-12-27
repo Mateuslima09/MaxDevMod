@@ -6,6 +6,7 @@
 //! - [`pacote`]: download com limite de tamanho, SHA-256 e cancelamento.
 //! - [`instalador`]: extração conferida, backup, troca dos arquivos, verificação e rollback.
 //! - [`desinstalar`]: tira o MaxDevMod do PC inteiro (plugin, mods, contas, dados, app).
+//! - [`copia_config`]: salvar e recuperar as configurações num arquivo.
 //! - [`dados`]: as pastas de dados do MaxDevMod e a mudança delas para o nome novo (Etapa 6).
 //! - [`registro`]: registro de operações para diagnóstico.
 
@@ -15,6 +16,7 @@ pub mod atualizacao;
 pub mod config_app;
 pub mod confianca;
 pub mod contas;
+pub mod copia_config;
 pub mod dados;
 pub mod deteccao;
 pub mod desinstalar;

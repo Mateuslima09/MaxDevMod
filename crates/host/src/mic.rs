@@ -1,11 +1,11 @@
 //! The multiplayer's microphone (`docs/multiplayer/ESTUDO.md`, step 4): the player's voice, taken from Windows'
-//! default microphone (`waveIn`, 16 kHz mono, 20 ms at a time) while their node is in a session, and let through
+//! default microphone (`waveIn`, 48 kHz mono, 20 ms at a time) while their node is in a session, and let through
 //! only while they speak (a level gate: it opens on a word and stays open a moment after it, so the ends of words
-//! aren't cut). Or, with push-to-talk (the Launcher's Controles), only while the key set there is held, anywhere in
-//! Windows (owner 2026-12-21), and a moment after it's let go.
+//! aren't cut). Or, with push-to-talk (the Launcher's Multijogador), only while the key or the wheel's
+//! or controller's button set there is held, anywhere in Windows (owner 2026-12-21), and a moment after it's let go.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use windows::Win32::Media::Audio::{
@@ -13,7 +13,57 @@ use windows::Win32::Media::Audio::{
     waveInClose, waveInOpen, waveInPrepareHeader, waveInReset, waveInStart, waveInUnprepareHeader,
 };
 
+use westplay_shared::pad::{PadButton, Pads};
+
 use crate::voice::{FRAME, RATE};
+
+/// What opens the microphone, as the settings say, read as it changes: by itself, or a key (a virtual-key code, 0
+/// none) or a controller's button held ([`PadButton::value`] and its device).
+#[derive(Debug, Default)]
+pub struct Talk {
+    pub hold: AtomicBool,
+    pub key: AtomicU64,
+    pub pad: AtomicU64,
+    /// The PX radio's talk key held (the plugin says so): open, whatever the rest says.
+    pub radio: AtomicBool,
+}
+
+impl Talk {
+    pub fn set(&self, hold: bool, key: u32, pad: Option<PadButton>) {
+        self.key.store(u64::from(key), Ordering::Relaxed);
+        let pad = pad.map_or(0, |b| (u64::from(b.value()) << 32) | u64::from(b.device()));
+        self.pad.store(pad, Ordering::Relaxed);
+        self.hold.store(hold, Ordering::Relaxed);
+    }
+
+    fn button(&self) -> Option<PadButton> {
+        let pad = self.pad.load(Ordering::Relaxed);
+        PadButton::of((pad >> 32) as u32, pad as u32)
+    }
+
+    /// `None`: by itself; else whether the key or the button is held. The controllers are read only while a button
+    /// is set.
+    fn held(&self, pads: &mut Option<Pads>) -> Option<bool> {
+        let button = self.button().filter(|_| self.hold.load(Ordering::Relaxed));
+        match (&button, &pads) {
+            (Some(_), None) => *pads = Some(Pads::start(None)),
+            (None, Some(open)) => {
+                open.stop();
+                *pads = None;
+            }
+            _ => {}
+        }
+        if self.radio.load(Ordering::Relaxed) {
+            return Some(true);
+        }
+        if !self.hold.load(Ordering::Relaxed) {
+            return None;
+        }
+        let key = self.key.load(Ordering::Relaxed) as u32;
+        let pressed = button.zip(pads.as_ref()).is_some_and(|(button, pads)| button.down_in(&pads.state()));
+        Some(pressed || key != 0 && key_down(key))
+    }
+}
 
 /// Buffers queued with the device (20 ms each).
 const BUFFERS: usize = 8;
@@ -43,9 +93,8 @@ impl Drop for Mic {
 }
 
 impl Mic {
-    /// Opens the microphone; what's said goes to `out`. `talk_key`: the push-to-talk key's virtual-key code, 0
-    /// while the gate opens by itself (read as it changes).
-    pub fn open(out: tokio::sync::mpsc::UnboundedSender<Said>, talk_key: Arc<AtomicU32>) -> Self {
+    /// Opens the microphone; what's said goes to `out`. `talk`: what opens it.
+    pub fn open(out: tokio::sync::mpsc::UnboundedSender<Said>, talk: Arc<Talk>) -> Self {
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = stop.clone();
         let _ = std::thread::Builder::new().name("multijogador-microfone".into()).spawn(move || {
@@ -58,13 +107,15 @@ impl Mic {
             };
             crate::log!("multijogador: microfone aberto");
             let mut gate = Gate::default();
+            let mut pads = None;
             while !stopped.load(Ordering::Relaxed) {
-                // SAFETY: the device is open.
-                let key = talk_key.load(Ordering::Relaxed);
-                let held = (key != 0).then(|| key_down(key));
+                let held = talk.held(&mut pads);
                 // SAFETY: the device is open.
                 unsafe { device.take(|frame| gate.take(frame, held, &out)) };
                 std::thread::sleep(Duration::from_millis(5));
+            }
+            if let Some(pads) = pads {
+                pads.stop();
             }
             // SAFETY: opened above.
             unsafe { device.close() };
@@ -251,6 +302,24 @@ mod tests {
 #[cfg(test)]
 mod push_to_talk {
     use super::*;
+
+    #[test]
+    fn the_button_goes_through_as_set_and_the_controllers_are_read_only_with_one() {
+        let talk = Talk::default();
+        let mut pads = None;
+        assert_eq!(talk.held(&mut pads), None, "by itself");
+        let wheel = PadButton::Button { device: 0xc24f_046d, index: 4 };
+        talk.set(false, 0, Some(wheel));
+        assert_eq!(talk.button(), Some(wheel));
+        assert_eq!(talk.held(&mut pads), None);
+        assert!(pads.is_none());
+        talk.set(true, 0, None);
+        talk.radio.store(true, Ordering::Relaxed);
+        assert_eq!(talk.held(&mut pads), Some(true), "the radio's key");
+        talk.radio.store(false, Ordering::Relaxed);
+        assert_eq!(talk.held(&mut pads), Some(false), "nothing set: closed, never open by itself");
+        assert!(pads.is_none());
+    }
 
     #[test]
     fn with_the_key_only_its_presses_go_out_loud_or_not() {

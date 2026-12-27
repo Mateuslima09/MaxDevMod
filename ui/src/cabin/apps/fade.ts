@@ -18,6 +18,27 @@ const levels = new Map<string, number>()
 /** Each player's fade in waiting for it to play again (`playAndFadeIn`), to call off as anything else comes. */
 const waiting = new Map<string, () => void>()
 
+/** How long after a player's volume is back what its page says of it may still be a fade's level (it says so a
+ * moment later), ms. */
+const SETTLE_MS = 1500
+/** Players whose volume is a fade's, not the one chosen, and until when (`performance.now`; for good while held). */
+const away = new Map<string, number>()
+
+/** Keeps `key`'s player as turned down once its fade ends (the music under a warning), until its next one. */
+export function holdDown(key: string): void {
+  away.set(key, Infinity)
+}
+
+/**
+ * The volume chosen on `key`'s player, its page saying `said` and `known` known before: a fade's level isn't it. (The
+ * page of YouTube Music and Apple Music says the volume it's at: taken for the one chosen while a warning turned the
+ * music down, it came back only that far, lower at each warning until gone; owner 2026-12-26.)
+ */
+export function chosenVolume(key: string, said: number | null, known: number | null | undefined): number | null {
+  const faded = running.has(key) || waiting.has(key) || levels.has(key) || (away.get(key) ?? 0) > performance.now()
+  return faded && known != null ? known : said
+}
+
 /** The level `key`'s player was last faded to, if a fade left it somewhere (one stopped half way). */
 export function levelOf(key: string): number | undefined {
   return levels.get(key)
@@ -48,6 +69,7 @@ export function fade(
     if (t < 1) return
     stop()
     levels.delete(key)
+    away.set(key, performance.now() + SETTLE_MS)
     done?.()
   }
   const timer = setInterval(step, STEP_MS)
@@ -64,7 +86,7 @@ export function fade(
 export function stopFade(key: string): void {
   running.get(key)?.()
   waiting.get(key)?.()
-  levels.delete(key)
+  if (levels.delete(key) || away.has(key)) away.set(key, performance.now() + SETTLE_MS)
 }
 
 /** How long the music fades out as the player leaves the game, and in as they come back, ms (owner

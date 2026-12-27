@@ -532,6 +532,15 @@ fn adopt_live_map(wants: &mut [Want]) {
         log!("maps: mapa vivo igual ao guardado para o perfil {}", want.profile.name);
         return;
     }
+    // Read before the game had it whole: the one kept stays (owner 2026-12-25: an empty one took its place).
+    let roads = std::fs::read_to_string(&written).map(|text| live_roads(&text)).unwrap_or(0);
+    let kept = std::fs::read_to_string(&target).map(|text| live_roads(&text)).unwrap_or(0);
+    if !live_map_whole(roads, kept) {
+        let _ = std::fs::remove_file(&written);
+        let _ = std::fs::remove_file(written.with_file_name("ultimo-bruto.txt"));
+        log!("maps: mapa vivo incompleto ({roads} estradas; o guardado tem {kept}), descartado");
+        return;
+    }
     let moved = std::fs::create_dir_all(&want.folder)
         .and_then(|()| std::fs::copy(&written, &target))
         .and_then(|_| std::fs::remove_file(&written));
@@ -562,6 +571,17 @@ fn adopt_live_map(wants: &mut [Want]) {
         }
         Err(error) => log!("maps: mapa vivo não guardado: {error}"),
     }
+}
+
+/// How many roads a Mapa Vivo has (its `R` lines).
+fn live_roads(text: &str) -> usize {
+    text.lines().filter(|line| line.starts_with("R\t")).count()
+}
+
+/// Whether a Mapa Vivo of `roads` may take the place of one of `kept` (0: none): it has some, and not under half as
+/// many (the same map mods, whose map doesn't shrink so: a read cut short).
+fn live_map_whole(roads: usize, kept: usize) -> bool {
+    roads > 0 && roads * 2 >= kept
 }
 
 /// `new` raw part with `old`'s sign lines (`S …`, the cameras: live.rs add_radars) when `new` has none and `old`
@@ -1179,5 +1199,14 @@ mod tests {
         assert_eq!(memory_short(Some((GB / 2, 32 * GB)), LIVE_MEMORY_NEEDED), Some(GB / 2));
         let (free, total) = memory().expect("Windows says");
         assert!(free > 0 && total >= free);
+    }
+
+    #[test]
+    fn an_empty_live_map_never_takes_the_good_ones_place() {
+        assert_eq!(live_roads("# MaxDevMod mapa vivo 1\n"), 0);
+        assert_eq!(live_roads("N\t1\nR\t2\nR\t3\n"), 2);
+        assert!(!live_map_whole(0, 0) && !live_map_whole(0, 54_425));
+        assert!(!live_map_whole(9_000, 54_425), "read halfway");
+        assert!(live_map_whole(54_400, 54_425) && live_map_whole(54_425, 0));
     }
 }

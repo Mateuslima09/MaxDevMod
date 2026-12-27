@@ -520,7 +520,14 @@ export function followArea(place: () => void, element?: Element): () => void {
   if (area) resized.observe(area)
   if (element) resized.observe(element)
   window.addEventListener('resize', place)
+  // Grown back from the truck's screen (a transform, which no size change tells of): measured on the way, the
+  // video would stay small.
+  const settled = (event: Event) => {
+    if (event.target === area) place()
+  }
+  area?.addEventListener('transitionend', settled)
   return () => {
+    area?.removeEventListener('transitionend', settled)
     resized.disconnect()
     window.removeEventListener('resize', place)
   }

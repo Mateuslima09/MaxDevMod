@@ -31,6 +31,9 @@ Executável: `target\release\maxdev-launcher.exe` (branch `launcher/prototipo`, 
 
 ## Para você testar
 
+- [ ] Minhas configurações → Salvar: a pasta abre com o arquivo. Mude o tamanho do HUD do freio, volte ao Launcher, Recuperar esse arquivo com o jogo fechado: o Launcher reabre e o HUD, o rádio e o celular voltam como estavam.
+- [ ] Pôr na pasta um arquivo de outro PC e abrir o Launcher: aparece "Encontrei suas configurações".
+
 - [ ] Controles → mudar um atalho, Salvar (MaxDevMod fechado), abrir o jogo: o atalho novo funciona.
 - [ ] Controles → desligar "Abrir junto com o jogo", Salvar: o jogo abre sem o MaxDevMod; religar: volta a abrir
       e fechar junto.
@@ -173,3 +176,28 @@ Voltar ao app antigo (jogo e Launcher fechados):
       celular lê os três** (o logo cobre o meio; se algum não ler, avisar).
 - [ ] Com o celular na mesma Wi-Fi do PC, a câmera lê cada código e abre a página certa (o volante avisa do
       certificado na primeira vez: Avançado → continuar).
+
+## Clicar no ícone com o Launcher já aberto (2026-12-23)
+
+- [ ] Com ele escondido perto do relógio, abrir pelo menu Iniciar: a janela aparece na frente.
+- [ ] Com o jogo aberto (Launcher aberto pelo jogo), o mesmo; ao abrir o jogo, nenhuma janela vem para a frente.
+- [ ] Com uma versão antiga (até a 0.5.2) aberta, a nova mostra o aviso "O MaxDevMod já está aberto".
+
+## Relatório com os registros anteriores (2026-12-23, depois da 0.5.4)
+
+- [ ] Abrir o Launcher duas vezes: em `Documentos\MaxDevMod\logs` aparece `app.1.log` (a vez anterior; ficam as cinco últimas).
+- [ ] "Gerar relatório" depois de jogar e reabrir: a parte MULTIJOGADOR traz "Conexao de antes", com o dia.
+
+## Memória e travadas do PC (2026-12-24)
+
+Os sete personagens têm uns 480 MB. O mod do jogo agora é gravado um arquivo por vez (`game_mod::build_into`), e o que
+não mudou é copiado já compactado do mod anterior. Medido fora do Launcher: pico de 862 MB para 354 MB; refazer, de 29 s
+para 4 s. O mapa é montado com metade dos núcleos (`export::worker_threads`), não com todos.
+
+Os personagens também iam sem compactar dentro do `MaxDevMod.exe` (547 MB), lidos inteiros a cada abertura. Agora vão
+compactados (`crates/motor/build.rs`: 504 MB para 194 MB) e só são abertos se faltarem. O compilador, que chegava a
+24 GB, ficou em 2,8 GB.
+
+- [ ] Gerenciador de Tarefas com o Launcher aberto e parado: o processo principal bem abaixo dos ~575 MB de antes.
+- [ ] Trocar um mod de mapa com o Launcher aberto: o PC não trava enquanto ele refaz o mod e o mapa.
+- [ ] Depois disso, o jogo abre com os personagens, as telas e o tablet como antes.

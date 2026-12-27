@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 
 use westplay_mapdata::routing::{self, Graph, Kind, Plan};
+use westplay_mapdata::world::RoadClass;
 
 use crate::handover::Hold;
 
@@ -36,6 +37,23 @@ struct Ask {
     facing: [f32; 2],
     to: u64,
     stops: Option<Vec<u64>>,
+    /// A job's way instead, from its sender to its receiver (the job market's map), wherever the truck is.
+    job: Option<[JobEnd; 2]>,
+}
+
+/// An end of a job's way: its company's map node (0: not known), and where it is (metres: x east, z south).
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
+pub struct JobEnd {
+    #[serde(default, deserialize_with = "hex_node")]
+    node: u64,
+    x: f32,
+    z: f32,
+}
+
+/// A map node's uid as the page gives it (hex).
+fn hex_node<'de, D: serde::Deserializer<'de>>(from: D) -> Result<u64, D::Error> {
+    let node: Option<String> = serde::Deserialize::deserialize(from)?;
+    Ok(node.and_then(|node| u64::from_str_radix(&node, 16).ok()).unwrap_or(0))
 }
 
 /// The routes planned for a request, each as its map nodes (in order) and for the page.
@@ -54,6 +72,8 @@ pub struct Planner {
     planned: Receiver<Planned>,
     /// Detours worked out, for the page.
     detoured: Receiver<String>,
+    /// Jobs' ways worked out, for the page.
+    job_routed: Receiver<String>,
     /// The last request's routes, by their place in its list: the one picked is handed to the game.
     pub last: Option<Planned>,
 }
@@ -63,17 +83,31 @@ impl Planner {
         let (asks, asked) = mpsc::channel::<Ask>();
         let (answer, planned) = mpsc::channel();
         let (detour_answer, detoured) = mpsc::channel();
+        let (job_answer, job_routed) = mpsc::channel();
         std::thread::spawn(move || {
             let mut loaded: Option<(PathBuf, Arc<Graph>)> = None;
             while let Ok(first) = asked.recv() {
                 // Only the newest of each kind: the page asks again as the player picks another place.
-                let (mut routes, mut stops) = (None, None);
+                let (mut routes, mut stops, mut job) = (None, None, None);
                 for ask in std::iter::once(first).chain(asked.try_iter()) {
-                    if ask.stops.is_some() { stops = Some(ask) } else { routes = Some(ask) }
+                    if ask.job.is_some() {
+                        job = Some(ask)
+                    } else if ask.stops.is_some() {
+                        stops = Some(ask)
+                    } else {
+                        routes = Some(ask)
+                    }
                 }
-                for ask in routes.into_iter().chain(stops) {
+                for ask in routes.into_iter().chain(stops).chain(job) {
                     if loaded.as_ref().is_none_or(|(path, _)| *path != ask.graph) {
                         loaded = read(&ask.graph).map(|graph| (ask.graph.clone(), Arc::new(graph)));
+                    }
+                    if let Some(ends) = &ask.job {
+                        let message = job_message(ask.id, loaded.as_ref().map(|(_, graph)| &**graph), ends);
+                        if job_answer.send(message).is_err() {
+                            return;
+                        }
+                        continue;
                     }
                     let sent = match &ask.stops {
                         Some(stops) => {
@@ -102,7 +136,7 @@ impl Planner {
                 }
             }
         });
-        Self { asks, planned, detoured, last: None }
+        Self { asks, planned, detoured, job_routed, last: None }
     }
 
     /// Asks for the routes from the truck (at `x`, `z`, facing `heading`, the game's turns) to the map node
@@ -114,7 +148,20 @@ impl Planner {
         };
         let turn = heading * std::f32::consts::TAU;
         let facing = [-turn.sin(), -turn.cos()];
-        let _ = self.asks.send(Ask { id, graph, x, z, facing, to, stops: None });
+        let _ = self.asks.send(Ask { id, graph, x, z, facing, to, stops: None, job: None });
+    }
+
+    /// Asks for a job's way from `ends[0]` to `ends[1]`: only to show (nothing of it can go to the game's GPS, so
+    /// the routes offered last stay as they are). Whether it was asked: no road graph, no answer.
+    pub fn ask_job(&self, id: u32, maps: &Path, folder: &str, ends: [JobEnd; 2]) -> bool {
+        let Some(graph) = graph_of(&maps.join(folder)) else { return false };
+        let ask = Ask { id, graph, x: 0.0, z: 0.0, facing: [0.0; 2], to: 0, stops: None, job: Some(ends) };
+        self.asks.send(ask).is_ok()
+    }
+
+    /// Jobs' ways worked out since last asked, for the page.
+    pub fn job_route(&self) -> Option<String> {
+        self.job_routed.try_iter().last()
     }
 
     /// Asks what stopping at each of `stops` (map nodes) on the way from the truck to `to` would add.
@@ -130,7 +177,7 @@ impl Planner {
         let Some(graph) = graph_of(&maps.join(folder)) else { return };
         let turn = heading * std::f32::consts::TAU;
         let facing = [-turn.sin(), -turn.cos()];
-        let _ = self.asks.send(Ask { id, graph, x, z, facing, to, stops: Some(stops) });
+        let _ = self.asks.send(Ask { id, graph, x, z, facing, to, stops: Some(stops), job: None });
     }
 
     /// Detours worked out since last asked, for the page.
@@ -218,6 +265,139 @@ fn detours(graph: &Graph, ask: &Ask, stops: &[u64]) -> Vec<Option<f32>> {
     let known: Vec<u32> = nodes.iter().flatten().copied().collect();
     let mut found = graph.detours(from, to, &known).into_iter();
     nodes.iter().map(|node| node.and_then(|_| found.next().flatten())).collect()
+}
+
+/// How far from its company (or its city's middle) a job's way may start or end, both ends together (metres on the
+/// map's ground): farther, the roads there aren't on the map.
+const JOB_ENDS_WITHIN: f32 = 6000.0;
+/// How much farther than the nearest node another may be to start or end a job's way at (metres).
+const JOB_END_SPREAD: f32 = 200.0;
+
+/// Each node's road network: the lowest node any ways join it to (a yard's own ways may join nothing).
+fn networks(graph: &Graph) -> Vec<u32> {
+    fn top(of: &mut [u32], mut n: u32) -> u32 {
+        while of[n as usize] != n {
+            of[n as usize] = of[of[n as usize] as usize];
+            n = of[n as usize];
+        }
+        n
+    }
+    let mut of: Vec<u32> = (0..graph.nodes.len() as u32).collect();
+    for way in &graph.ways {
+        let (a, b) = (top(&mut of, way.from), top(&mut of, way.to));
+        of[a.max(b) as usize] = a.min(b);
+    }
+    (0..of.len() as u32).map(|n| top(&mut of, n)).collect()
+}
+
+/// How much more a way costs taken against its direction ([`either_way`]).
+const AGAINST: f32 = 4.0;
+
+/// The nodes from `from` to `to`, going against a way's direction where nothing else joins them: a map mod's junction
+/// read with only some of its lanes left Goiás and São Paulo joined in one direction alone (RBR, 2026-12-25). To show
+/// where a job goes that's as good; never for the game's GPS.
+fn either_way(graph: &Graph, from: u32, to: u32) -> Option<Vec<u32>> {
+    use std::cmp::Reverse;
+    let pace = |class: RoadClass| match class {
+        RoadClass::Motorway => 1.0,
+        RoadClass::Trunk => 1.2,
+        RoadClass::Local => 1.6,
+        RoadClass::Minor | RoadClass::Rail => 2.5,
+    };
+    let mut joined: Vec<Vec<(u32, u32)>> = vec![Vec::new(); graph.nodes.len()];
+    for way in &graph.ways {
+        // Millimetres, by the road's pace.
+        let cost = way.length * pace(way.class) * 1000.0;
+        joined[way.from as usize].push((way.to, cost as u32));
+        joined[way.to as usize].push((way.from, (cost * AGAINST) as u32));
+    }
+    let mut best: Vec<(u64, u32)> = vec![(u64::MAX, u32::MAX); graph.nodes.len()];
+    best[from as usize].0 = 0;
+    let mut queue = std::collections::BinaryHeap::from([Reverse((0u64, from))]);
+    while let Some(Reverse((spent, n))) = queue.pop() {
+        if n == to {
+            break;
+        }
+        if spent > best[n as usize].0 {
+            continue;
+        }
+        for &(next, cost) in &joined[n as usize] {
+            let total = spent + u64::from(cost);
+            if total < best[next as usize].0 {
+                best[next as usize] = (total, n);
+                queue.push(Reverse((total, next)));
+            }
+        }
+    }
+    if best[to as usize].0 == u64::MAX {
+        return None;
+    }
+    let mut nodes = vec![to];
+    while *nodes.last()? != from {
+        nodes.push(best[*nodes.last()? as usize].1);
+    }
+    nodes.reverse();
+    Some(nodes)
+}
+
+/// The way from one end of a job to the other: on the road network both are nearest to, between its nodes nearest
+/// them (the next ones where a one-way road leads nowhere).
+fn job_line(graph: &Graph, ends: &[JobEnd; 2]) -> Option<Vec<[f32; 2]>> {
+    let network = networks(graph);
+    // The company's own node is where it is; its place on the map may stand off it.
+    let [from, to] = ends.map(|end| match (end.node != 0).then(|| graph.node(end.node)).flatten() {
+        Some(n) => [graph.nodes[n as usize].x, graph.nodes[n as usize].z],
+        None => [end.x, end.z],
+    });
+    let off = |n: u32, at: [f32; 2]| (graph.nodes[n as usize].x - at[0]).hypot(graph.nodes[n as usize].z - at[1]);
+    let mut nearest: std::collections::HashMap<u32, [f32; 2]> = std::collections::HashMap::new();
+    for way in &graph.ways {
+        let near = nearest.entry(network[way.from as usize]).or_insert([f32::INFINITY; 2]);
+        for n in [way.from, way.to] {
+            near[0] = near[0].min(off(n, from));
+            near[1] = near[1].min(off(n, to));
+        }
+    }
+    let (&joined, _) = nearest
+        .iter()
+        .filter(|(_, near)| near[0] + near[1] <= JOB_ENDS_WITHIN)
+        .min_by(|a, b| (a.1[0] + a.1[1]).total_cmp(&(b.1[0] + b.1[1])).then(a.0.cmp(b.0)))?;
+    let ends_at = |at: [f32; 2]| {
+        let mut nodes: Vec<u32> = graph
+            .ways
+            .iter()
+            .flat_map(|way| [way.from, way.to])
+            .filter(|&n| network[n as usize] == joined)
+            .collect();
+        nodes.sort_by(|&a, &b| off(a, at).total_cmp(&off(b, at)).then(a.cmp(&b)));
+        nodes.dedup();
+        // Those about as near as the nearest: a way to one farther off would stop short of the company.
+        let near = nodes.first().map_or(0.0, |&n| off(n, at)) + JOB_END_SPREAD;
+        nodes.retain(|&n| off(n, at) <= near);
+        nodes.truncate(4);
+        nodes
+    };
+    let (starts, stops) = (ends_at(from), ends_at(to));
+    let mut pairs: Vec<(usize, usize)> =
+        (0..starts.len()).flat_map(|a| (0..stops.len()).map(move |b| (a, b))).collect();
+    pairs.sort_by_key(|&(a, b)| a + b);
+    let legal = pairs
+        .into_iter()
+        .filter(|&(a, b)| starts[a] != stops[b])
+        .find_map(|(a, b)| graph.routes(starts[a], stops[b], 1).pop());
+    let Some((_, route)) = legal else {
+        let nodes = either_way(graph, *starts.first()?, *stops.first()?)?;
+        return Some(nodes.into_iter().map(|n| [graph.nodes[n as usize].x, graph.nodes[n as usize].z]).collect());
+    };
+    let first = graph.ways[*route.ways.first()? as usize].from;
+    let nodes = std::iter::once(first).chain(route.ways.iter().map(|&way| graph.ways[way as usize].to));
+    Some(nodes.map(|n| [graph.nodes[n as usize].x, graph.nodes[n as usize].z]).collect())
+}
+
+/// `{"type":"jobRoute","id":3,"line":[[x,z],…]}`: a job's fastest way (metres), its line `null` without one.
+pub fn job_message(id: u32, graph: Option<&Graph>, ends: &[JobEnd; 2]) -> String {
+    let line = graph.and_then(|graph| job_line(graph, ends));
+    serde_json::json!({ "type": "jobRoute", "id": id, "line": line }).to_string()
 }
 
 /// Where a route may start, the likeliest first: the end of each way the truck is on, going its way, the
@@ -320,8 +500,7 @@ fn plan_name(plan: Plan) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use westplay_mapdata::routing::{Kind, Node, Way};
-    use westplay_mapdata::world::RoadClass;
+    use westplay_mapdata::routing::{Node, Way};
 
     #[test]
     fn a_route_starts_ahead_of_the_truck_and_comes_as_its_nodes() {
@@ -349,6 +528,7 @@ mod tests {
             facing: [-turn.sin(), -turn.cos()],
             to: 102,
             stops: None,
+            job: None,
         };
         assert_eq!(starts(&graph, &ask).first(), Some(&1));
         let planned = plan(&graph, &ask);
@@ -399,6 +579,7 @@ mod tests {
             facing: [-turn.sin(), -turn.cos()],
             to: 104,
             stops: None,
+            job: None,
         };
         assert_eq!(starts(&graph, &ask).first(), Some(&1));
         assert_eq!(plan(&graph, &ask).routes, vec![vec![101, 104]]);
@@ -407,6 +588,68 @@ mod tests {
         let ask = Ask { x: 50.0, z: 40.0, ..ask };
         assert_eq!(starts(&graph, &ask)[..2], [3, 0]);
         assert_eq!(plan(&graph, &ask).routes, vec![vec![100, 101, 104]]);
+    }
+
+    #[test]
+    fn a_jobs_way_goes_from_company_to_company_past_a_yard_that_joins_nothing() {
+        // A road west to east (100, 101, 102), and the sender's yard (103, 104) beside its start, cut off from it.
+        let at = [(100, 0.0, 0.0), (101, 500.0, 0.0), (102, 900.0, 0.0), (103, 10.0, 60.0), (104, 30.0, 60.0)];
+        let nodes = at.map(|(uid, x, z)| Node { uid, x, z }).to_vec();
+        let road = |from, to, item| Way {
+            from,
+            to,
+            item,
+            length: 400.0,
+            class: RoadClass::Local,
+            kind: Kind::Road,
+            minutes: 0.0,
+            invisible: false,
+            track: false,
+        };
+        let ways = vec![road(0, 1, 0), road(1, 0, 0), road(1, 2, 1), road(2, 1, 1), road(3, 4, 2), road(4, 3, 2)];
+        let graph = Graph::new(nodes, ways);
+        let line = |ends: &str| {
+            let ends: [JobEnd; 2] = serde_json::from_str(ends).unwrap();
+            let message: serde_json::Value = serde_json::from_str(&job_message(7, Some(&graph), &ends)).unwrap();
+            assert_eq!((message["type"].as_str(), message["id"].as_u64()), (Some("jobRoute"), Some(7)));
+            message["line"].clone()
+        };
+        let whole = serde_json::json!([[0.0, 0.0], [500.0, 0.0], [900.0, 0.0]]);
+        assert_eq!(line(r#"[{"node":"67","x":10,"z":60},{"node":"66","x":900,"z":0}]"#), whole);
+        // Only the cities known: from the nearest road to the nearest.
+        assert_eq!(line(r#"[{"x":-40,"z":5},{"x":950,"z":5}]"#), whole);
+        // The last road joined in the other direction alone: shown all the same.
+        let ways = graph.ways.iter().copied().filter(|way| (way.from, way.to) != (1, 2)).collect();
+        let one_way = Graph::new(graph.nodes.clone(), ways);
+        let ends: [JobEnd; 2] = serde_json::from_str(r#"[{"node":"64","x":0,"z":0},{"node":"66","x":900,"z":0}]"#).unwrap();
+        let message: serde_json::Value = serde_json::from_str(&job_message(7, Some(&one_way), &ends)).unwrap();
+        assert_eq!(message["line"], whole);
+        // No road graph, no line.
+        let ends: [JobEnd; 2] = serde_json::from_str(r#"[{"x":0,"z":0},{"x":1,"z":1}]"#).unwrap();
+        assert!(job_message(7, None, &ends).contains(r#""line":null"#));
+    }
+
+    /// The ways of real jobs on a real map: `JOBS_GRAPH` its road graph, `JOBS_ENDS` a file of pairs of ends (as the
+    /// page sends them), `JOBS_OUT` where their lines go.
+    #[test]
+    #[ignore = "needs a real map"]
+    fn real_jobs_ways() {
+        let var = |name| std::env::var(name).expect(name);
+        let graph = read(Path::new(&var("JOBS_GRAPH"))).expect("the road graph");
+        let jobs: Vec<[JobEnd; 2]> = serde_json::from_str(&std::fs::read_to_string(var("JOBS_ENDS")).unwrap()).unwrap();
+        let mut slowest = std::time::Duration::ZERO;
+        let lines: Vec<String> = jobs
+            .iter()
+            .map(|ends| {
+                let started = std::time::Instant::now();
+                let line = job_message(1, Some(&graph), ends);
+                slowest = slowest.max(started.elapsed());
+                line
+            })
+            .collect();
+        let none = lines.iter().filter(|line| line.contains(r#""line":null"#)).count();
+        println!("{} jobs, {none} without a way, the slowest {slowest:.1?}", jobs.len());
+        std::fs::write(var("JOBS_OUT"), format!("[{}]", lines.join(","))).unwrap();
     }
 
     /// A route as `examples/route_dump` writes the game's: after `route <n> …` and `waypoints …`, a node a
@@ -447,7 +690,7 @@ mod tests {
         let on = game.iter().find(|node| (node.1 - first.1).hypot(node.2 - first.2) > 50.0).unwrap();
         let length = (on.1 - first.1).hypot(on.2 - first.2);
         let facing = [(on.1 - first.1) / length, (on.2 - first.2) / length];
-        let ask = Ask { id: 1, graph: PathBuf::new(), x, z, facing, to, stops: None };
+        let ask = Ask { id: 1, graph: PathBuf::new(), x, z, facing, to, stops: None, job: None };
         for &n in starts(&graph, &ask).iter().take(3) {
             let node = graph.nodes[n as usize];
             println!("start candidate {:x} ({:.0}, {:.0})", node.uid, node.x, node.z);

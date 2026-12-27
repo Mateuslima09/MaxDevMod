@@ -178,7 +178,7 @@ pub struct HostBlock {
     /// The mouse's speed while walking, in percent ([`crate::CHARACTER_SENSITIVITY`]); 0 until the app has set it.
     pub character_sensitivity: AtomicU32,
     /// The Modo Personagem's keys packed via [`crate::pack_character_keys`]: bits 0..8 = walk key (0 -> F8),
-    /// bits 8..16 = on-foot camera switch key (0 -> V).
+    /// bits 8..16 = on-foot camera switch key (0 -> V), bits 16..24 = the wheel of gestures' (0 -> G).
     pub character_key: AtomicU32,
     /// The person walking: one more than its place in [`crate::CHARACTER_PEOPLE`]; 0 until the app has set it.
     pub character_person: AtomicU32,
@@ -316,7 +316,7 @@ pub struct HostBlock {
     pub backpack_key: AtomicU32,
     /// Per-item visibility bitmask for the bottom key-hints HUD bar (owner 2026-12-08):
     /// bit 31 = configured, bit 0 = GetOut, bit 1 = Screen, bit 2 = Phone, bit 3 = Character, bit 4 = Backpack,
-    /// bit 5 = HideBar, bit 6 = Camera.
+    /// bit 5 = HideBar, bit 6 = Camera; bits 8 to 17: the icon's place and size ([`crate::hints_look`]).
     pub hints_mask: AtomicU32,
     /// Weigh-station / Police inspection system (owner 2026-12-08): 1 = on, 2 = off, 0 = default on.
     pub police_inspection: AtomicU32,
@@ -440,6 +440,35 @@ impl Talkers {
     pub fn heard(&self) -> &[Talker] {
         &self.talkers[..(self.count as usize).min(MOST_TALKERS)]
     }
+
+    /// Says `kind` of `name` on the voice card, in the last slot, which `heard` doesn't reach: the bridge's layout
+    /// stays, and an older plugin just doesn't show it. Not with every slot taken.
+    pub fn set_notice(&mut self, kind: Notice, name: &str) {
+        if (self.count as usize) < MOST_TALKERS {
+            self.talkers[MOST_TALKERS - 1] = Talker::new(name, false, -(kind as i32 as f32));
+        }
+    }
+
+    pub fn notice(&self) -> Option<(Notice, String)> {
+        let slot = self.talkers.last().filter(|_| (self.count as usize) < MOST_TALKERS)?;
+        let kind = [Notice::Searching, Notice::Connected, Notice::Left, Notice::NotFound]
+            .into_iter()
+            .find(|kind| slot.metres == -(*kind as i32 as f32))?;
+        Some((kind, slot.name()))
+    }
+}
+
+/// What the multiplayer tells the player on the voice card ([`Talkers::set_notice`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Notice {
+    /// Looking for the others.
+    Searching = 1,
+    /// Someone linked with the player.
+    Connected = 2,
+    /// Their link gone.
+    Left = 3,
+    /// No one found in the time a search is shown (it goes on, unseen).
+    NotFound = 4,
 }
 
 // SAFETY: integers, floats and bytes in `#[repr(C)]` structs: any mix of two values' bytes is a value (`Plain`'s

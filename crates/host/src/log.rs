@@ -1,5 +1,6 @@
 //! The app's log: each line printed (the console, in development) and kept in `Documents\WestPlay\logs\app.log`
-//! beside the plugin's `plugin.log`, written anew each time WestPlay starts. Release builds have no console,
+//! beside the plugin's `plugin.log`, written anew each time WestPlay starts, the last ones kept as `app.1.log` (the
+//! newest) to `app.5.log`. Release builds have no console,
 //! so without the file what the host says (a service that failed, the game's memory not found) would be lost.
 //! Where Documents refuses it, it's kept in WestPlay's own data folder instead, saying why ([`init`]).
 //! Never anything of the player's accounts or what they play: errors, and how long things took.
@@ -15,6 +16,10 @@ static FILE: Mutex<Option<File>> = Mutex::new(None);
 
 /// Where this run's `app.log` is, once [`init`] made it.
 static PLACE: OnceLock<PathBuf> = OnceLock::new();
+
+/// How many earlier logs are kept: what a friend saw is asked for once they've closed and opened it again (owner,
+/// 2026-12-23), or after an update.
+const EARLIER: usize = 5;
 
 /// Where the log is kept: `Documents\WestPlay\logs`, none if Documents can't be found.
 pub fn dir() -> Option<PathBuf> {
@@ -34,6 +39,28 @@ pub fn place() -> Option<&'static Path> {
     PLACE.get().map(PathBuf::as_path)
 }
 
+/// The logs of the times before this one, the newest first.
+pub fn earlier() -> Vec<PathBuf> {
+    let Some(dir) = place().and_then(Path::parent) else { return Vec::new() };
+    (1..=EARLIER).map(|n| numbered(dir, n)).filter(|p| p.is_file()).collect()
+}
+
+fn numbered(dir: &Path, n: usize) -> PathBuf {
+    dir.join(format!("app.{n}.log"))
+}
+
+/// Makes room for a new `app.log` in `dir`: the last one becomes `app.1.log`, and so on; the oldest goes.
+fn keep_last(dir: &Path) {
+    let last = dir.join("app.log");
+    if fs::metadata(&last).map_or(0, |m| m.len()) == 0 {
+        return;
+    }
+    for n in (1..EARLIER).rev() {
+        let _ = fs::rename(numbered(dir, n), numbered(dir, n + 1));
+    }
+    let _ = fs::rename(last, numbered(dir, 1));
+}
+
 /// Starts the log file, empty (lines before it are only printed), in Documents; if that's refused, in
 /// WestPlay's own folder, its first line saying what Documents answered. Where neither can be written, lines
 /// are only printed. A panic in any thread is kept in it too (`log_panics`).
@@ -43,6 +70,9 @@ pub fn init() {
     let Some((file, path)) = made else { return };
     *FILE.lock().unwrap_or_else(|e| e.into_inner()) = Some(file);
     let _ = PLACE.set(path);
+    // SAFETY: a plain query of the time.
+    let now = unsafe { GetLocalTime() };
+    write(&format!("started on {:04}-{:02}-{:02}", now.wYear, now.wMonth, now.wDay));
     if let Some(refused) = refused {
         write(&format!("the log is kept here, as {refused}"));
     }
@@ -63,6 +93,7 @@ fn open(dir: Option<PathBuf>, fallback: Option<PathBuf>) -> (Option<(File, PathB
 /// `dir\app.log`, made anew (and `dir` with it).
 fn create(dir: &Path) -> std::io::Result<(File, PathBuf)> {
     fs::create_dir_all(dir)?;
+    keep_last(dir);
     let path = dir.join("app.log");
     Ok((File::create(&path)?, path))
 }
@@ -122,6 +153,21 @@ mod tests {
         assert!(text.contains("panic in thread westplay-test: "), "not logged: {text}");
         assert!(text.contains("a test's panic"), "no message: {text}");
         assert!(text.contains("log.rs:"), "no place: {text}");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn keeps_the_last_logs_and_lets_the_oldest_go() {
+        let dir = std::env::temp_dir().join(format!("westplay-log-earlier-test-{}", std::process::id()));
+        for run in 1..=8 {
+            let (mut file, _) = create(&dir).unwrap();
+            writeln!(file, "run {run}").unwrap();
+        }
+        // One that wrote nothing takes no other's place.
+        drop(create(&dir).unwrap());
+        drop(create(&dir).unwrap());
+        let kept: Vec<String> = (1..=EARLIER + 1).filter_map(|n| fs::read_to_string(numbered(&dir, n)).ok()).collect();
+        assert_eq!(kept, ["run 8\n", "run 7\n", "run 6\n", "run 5\n", "run 4\n"]);
         fs::remove_dir_all(dir).unwrap();
     }
 

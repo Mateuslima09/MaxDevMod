@@ -114,7 +114,7 @@ pub(super) struct SavedDepth {
     pub(super) src_format: u32,
     pub(super) min_depth: f32,
     pub(super) max_depth: f32,
-    texture: ID3D11Texture2D,
+    pub(super) texture: ID3D11Texture2D,
     pub(super) srv: ID3D11ShaderResourceView,
     pub(super) captured_present: u64,
     pub(super) copies_this_frame: u32,
@@ -122,6 +122,16 @@ pub(super) struct SavedDepth {
 // SAFETY: accessed only on the game's render thread (OMSetRenderTargets / Present).
 unsafe impl Send for SavedDepth {}
 pub(super) static SAVED_DEPTH: Mutex<Option<SavedDepth>> = Mutex::new(None);
+/// The depth as the frame's G-buffer pass left it, for what's drawn in the cab (`cab_depth`, the ceiling light).
+/// `SAVED_DEPTH` is the frame's last copy, taken again after the passes that follow, and by then the game has written
+/// over the interior's part: only scattered texels of it are left (measured with `depth_probe`, owner's recording
+/// 2026-12-25: 775 thousand interior texels after the G-buffer, 108 thousand at the end). That was the ceiling light in
+/// little squares and the screen and radio losing pixels.
+pub(super) static SAVED_CAB_DEPTH: Mutex<Option<SavedDepth>> = Mutex::new(None);
+/// Whether the main pass now drawn has the G-buffer's targets (not a later one on the same depth), and whether the
+/// queued copy (`PENDING_DEPTH_COPY`) is of one.
+static PASS_IS_GBUFFER: AtomicBool = AtomicBool::new(false);
+static PENDING_IS_GBUFFER: AtomicBool = AtomicBool::new(false);
 /// Viewport `(MinDepth, MaxDepth)` read during the active G-buffer pass (ETS2 uses `[0.01, 0.90]` for the 3D world;
 /// `None` until a real 3D viewport with `MaxDepth - MinDepth >= 0.25` is seen so skybox `[0.00, 0.01]` passes never
 /// overwrite `SAVED_DEPTH`).
@@ -286,6 +296,7 @@ unsafe fn snapshot_gbuffer_depth(
     context: &ID3D11DeviceContext,
     dsv: &ID3D11DepthStencilView,
     vp_depth: (f32, f32),
+    into: &Mutex<Option<SavedDepth>>,
 ) {
     // SAFETY: live D3D11 context, DSV, and device on the render thread.
     unsafe {
@@ -301,7 +312,7 @@ unsafe fn snapshot_gbuffer_depth(
         }
         let Some((tex_fmt, srv_fmt)) = depth_srv_formats(src_desc.Format) else { return };
         let Ok(device) = context.GetDevice() else { return };
-        let mut saved = SAVED_DEPTH.lock().unwrap_or_else(|e| e.into_inner());
+        let mut saved = into.lock().unwrap_or_else(|e| e.into_inner());
         let needs_new = !matches!(
             &*saved,
             Some(s)
@@ -349,6 +360,9 @@ unsafe fn snapshot_gbuffer_depth(
         }
         if let Some(s) = saved.as_mut() {
             context.CopyResource(&s.texture, &src_tex);
+            if crate::depth_probe::taking() && std::ptr::eq(into, &SAVED_DEPTH) {
+                crate::depth_probe::on_copy(context, &src_tex, vp_depth);
+            }
             s.min_depth = vp_depth.0;
             s.max_depth = vp_depth.1;
             let target_present = PRESENTS.load(Ordering::Relaxed) + 1;
@@ -621,9 +635,13 @@ pub unsafe fn on_set_render_targets(context: *mut c_void, count: u32, views: *co
     if IN_DRAW.load(Ordering::Relaxed) || crate::dirt_render::in_draw() {
         return;
     }
+    crate::game_menu::on_targets(count, !depth.is_null());
     crate::dirt_render::set_current_piece(None);
     let was_gbuffer = IN_MAIN_GBUFFER.swap(false, Ordering::Relaxed);
+    let had_its_targets = PASS_IS_GBUFFER.swap(false, Ordering::Relaxed);
     let pass_blocks = PASS_WORLD_BLOCKS.swap(0, Ordering::Relaxed);
+    *PENDING_BLOCK.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    HAS_PENDING_BLOCK.store(false, Ordering::Relaxed);
     let prev_dsv = if was_gbuffer { ACTIVE_GBUFFER_DSV.lock().unwrap_or_else(|e| e.into_inner()).0.take() } else { None };
     let prev_rts = if was_gbuffer {
         std::mem::replace(&mut ACTIVE_GBUFFER_RTS.lock().unwrap_or_else(|e| e.into_inner()).0, [None, None, None])
@@ -635,6 +653,9 @@ pub unsafe fn on_set_render_targets(context: *mut c_void, count: u32, views: *co
     } else {
         [None, None, None, None]
     };
+    if crate::depth_probe::taking() {
+        crate::depth_probe::on_targets(was_gbuffer, count, depth as usize);
+    }
     let pass_vp = *PASS_VIEWPORT_DEPTH.lock().unwrap_or_else(|e| e.into_inner());
 
     if !ACTIVE.load(Ordering::Relaxed) {
@@ -654,6 +675,7 @@ pub unsafe fn on_set_render_targets(context: *mut c_void, count: u32, views: *co
         {
             *PENDING_VIEWPORT_DEPTH.lock().unwrap_or_else(|e| e.into_inner()) = vp;
             PENDING_DEPTH_COPY.lock().unwrap_or_else(|e| e.into_inner()).0 = Some(prev);
+            PENDING_IS_GBUFFER.store(had_its_targets, Ordering::Relaxed);
             if prev_rts.iter().any(Option::is_some) {
                 PENDING_GBUFFER_RTS.lock().unwrap_or_else(|e| e.into_inner()).0 = prev_rts;
             }
@@ -679,6 +701,7 @@ pub unsafe fn on_set_render_targets(context: *mut c_void, count: u32, views: *co
             IN_MAIN_GBUFFER.store(true, Ordering::Relaxed);
             *PASS_VIEWPORT_DEPTH.lock().unwrap_or_else(|e| e.into_inner()) = None;
             if count >= GBUFFER_TARGETS {
+                PASS_IS_GBUFFER.store(true, Ordering::Relaxed);
                 MAIN_GBUFFER_DSV_RAW.store(depth_res_raw, Ordering::Relaxed);
                 // Refresh live SDK poses ONCE right before this frame's G-buffer draws run so moving vehicles
                 // don't suffer a stale 1-frame lag from the previous `Present`.
@@ -801,7 +824,10 @@ pub unsafe fn after_set_render_targets(context: *mut c_void) {
             return;
         }
         if let Some(prev) = prev_depth {
-            snapshot_gbuffer_depth(context, &prev, vp_depth);
+            snapshot_gbuffer_depth(context, &prev, vp_depth, &SAVED_DEPTH);
+            if PENDING_IS_GBUFFER.load(Ordering::Relaxed) && (crate::cab_light::is_on() || crate::cab_depth::wanted()) {
+                snapshot_gbuffer_depth(context, &prev, vp_depth, &SAVED_CAB_DEPTH);
+            }
         }
         if has_probe && ALBEDO_SLOT.load(Ordering::Acquire) == usize::MAX {
             probe_gbuffer_albedo_slot(context, &prev_probe);
@@ -829,6 +855,58 @@ pub fn wants_vs_cb() -> bool {
     ACTIVE.load(Ordering::Relaxed)
         && NEEDS_VS_CB.load(Ordering::Relaxed)
         && IN_MAIN_GBUFFER.load(Ordering::Relaxed)
+}
+
+/// Whether the main pass's draws are only counted: in the cab, for the depth of what's drawn there (`cab_depth`, the
+/// ceiling light), with no block read. (Counted only with the blocks read, the depth was never kept inside the cab:
+/// owner's test, 2026-12-22, "no panel behind it".)
+#[inline]
+pub fn wants_pass_count() -> bool {
+    ACTIVE.load(Ordering::Relaxed)
+        && IN_MAIN_GBUFFER.load(Ordering::Relaxed)
+        && !NEEDS_VS_CB.load(Ordering::Relaxed)
+        && (crate::cab_depth::wanted() || crate::cab_light::is_on())
+}
+
+/// The world's depth range, not the sky's or the interior's narrow ones.
+fn is_world_range(min: f32, max: f32) -> bool {
+    max - min >= 0.25
+}
+
+/// A draw's block set in the main pass while [`wants_pass_count`]: counted, and the world's depth range taken from
+/// the first draw that has it.
+///
+/// # Safety
+/// The game's live context, on its render thread.
+pub unsafe fn count_pass_draw(context: *mut c_void, start: u32, count: u32) {
+    if start != 0 || count == 0 {
+        return;
+    }
+    PASS_WORLD_BLOCKS.fetch_add(1, Ordering::Relaxed);
+    if crate::depth_probe::taking() {
+        // SAFETY: live context (the caller's contract).
+        if let Some(context) = unsafe { ID3D11DeviceContext::from_raw_borrowed(&context) } {
+            // SAFETY: as above.
+            unsafe { crate::depth_probe::on_draw(context) };
+        }
+    }
+    let mut range = PASS_VIEWPORT_DEPTH.lock().unwrap_or_else(|e| e.into_inner());
+    if range.is_some() {
+        return;
+    }
+    // SAFETY: live context (the caller's contract); a read-only query.
+    unsafe {
+        let Some(context) = ID3D11DeviceContext::from_raw_borrowed(&context) else { return };
+        if context.GetType() != D3D11_DEVICE_CONTEXT_IMMEDIATE {
+            return;
+        }
+        let mut n = 1u32;
+        let mut vp = D3D11_VIEWPORT::default();
+        context.RSGetViewports(&mut n, Some(&mut vp));
+        if n >= 1 && is_world_range(vp.MinDepth, vp.MaxDepth) {
+            *range = Some((vp.MinDepth, vp.MaxDepth));
+        }
+    }
 }
 
 /// Whether exterior 3D scene capture (`VSSetConstantBuffers1` / dirt tagging) is active this frame.
@@ -867,13 +945,115 @@ pub unsafe fn on_vs_constant_buffers1(
             crate::dirt_trace::on_ignored_read("curta");
         }
         crate::dirt_render::set_current_piece(None);
+        *PENDING_BLOCK.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        HAS_PENDING_BLOCK.store(false, Ordering::Relaxed);
         return;
     }
+    // Read at its draw, which says what mesh it is (`before_draw`).
+    crate::dirt_render::set_current_piece(None);
+    *PENDING_BLOCK.lock().unwrap_or_else(|e| e.into_inner()) = Some((raw as usize, first));
+    HAS_PENDING_BLOCK.store(true, Ordering::Relaxed);
+}
+
+/// The block bound last in the main pass and not read yet: its buffer (the game keeps it bound, so alive, until the
+/// next one is) and its first constant.
+static PENDING_BLOCK: Mutex<Option<(usize, u32)>> = Mutex::new(None);
+static HAS_PENDING_BLOCK: AtomicBool = AtomicBool::new(false);
+
+/// What's known of the meshes drawn in the main pass: whose they are changes seldom, so the world's aren't told again at
+/// every draw (~0.65 us each, 1200 a frame).
+#[derive(Default)]
+struct Meshes(HashMap<u64, Mesh>);
+
+#[derive(Clone, Copy, Default)]
+struct Mesh {
+    /// The frames in a row it was read and wasn't of the units, nor by them.
+    away: u8,
+    /// The frame it was last read in.
+    read: u64,
+    /// Always read until this frame: it was the units'.
+    ours_until: u64,
+}
+
+impl Meshes {
+    /// Frames in a row a mesh must be the world's before it's read less.
+    const SURE: u8 = 3;
+    /// Then it's read again this often (frames), each mesh on its own turn.
+    const AGAIN: u64 = 24;
+    /// How long a mesh of the units' is read at every draw after it last was (frames).
+    const OURS: u64 = 1200;
+    const MOST: usize = 20_000;
+
+    fn key(count: u32, start: u32, base: i32) -> u64 {
+        (u64::from(count) << 40) ^ (u64::from(start) << 16) ^ u64::from(base as u32).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+    }
+
+    /// Whether this draw's block may be left unread.
+    fn known_away(&self, key: u64, frame: u64) -> bool {
+        self.0.get(&key).is_some_and(|m| {
+            m.away >= Self::SURE && frame >= m.ours_until && frame.saturating_sub(m.read) < Self::AGAIN + key % 8
+        })
+    }
+
+    /// The mesh was read: the units' (or by them), or the world's.
+    fn learn(&mut self, key: u64, frame: u64, ours: bool) {
+        if self.0.len() >= Self::MOST && !self.0.contains_key(&key) {
+            self.0.clear();
+        }
+        let m = self.0.entry(key).or_default();
+        if ours {
+            *m = Mesh { away: 0, read: frame, ours_until: frame + Self::OURS };
+        } else if m.read != frame {
+            m.away = m.away.saturating_add(1);
+            m.read = frame;
+        }
+    }
+}
+
+static MESHES: LazyLock<Mutex<Meshes>> = LazyLock::new(|| Mutex::new(Meshes::default()));
+
+/// The frame's first blocks are read whatever they are: the camera is told from them.
+const ALWAYS_READ: u32 = 64;
+
+/// Whether a draw has a block waiting to be read (`before_draw`).
+#[inline]
+pub fn block_waiting() -> bool {
+    HAS_PENDING_BLOCK.load(Ordering::Relaxed)
+}
+
+/// An indexed draw of the main pass, before it's made: its block is read and told whose piece it is, unless its mesh is
+/// known to be the world's.
+///
+/// # Safety
+/// The game's live context, inside its draw call.
+pub unsafe fn before_draw(context: *mut c_void, count: u32, start: u32, base: i32) {
+    use crate::dirt_cost::{Step, step};
+    if !wants_vs_cb() {
+        return;
+    }
+    let Some((raw, first)) = *PENDING_BLOCK.lock().unwrap_or_else(|e| e.into_inner()) else { return };
+    let raw = raw as *mut c_void;
+    let key = Meshes::key(count, start, base);
+    let frame = PRESENTS.load(Ordering::Relaxed);
+    let camera_known = FRAME_VIEW_ROT.lock().unwrap_or_else(|e| e.into_inner()).is_some();
+    // The pass's second block tells its depth range (`match_block`): the first ones of every pass are read.
+    if camera_known
+        && PASS_WORLD_BLOCKS.load(Ordering::Relaxed) >= 2
+        && READS.load(Ordering::Relaxed) >= ALWAYS_READ
+        && !crate::dirt::show_pieces()
+        && MESHES.lock().unwrap_or_else(|e| e.into_inner()).known_away(key, frame)
+    {
+        // Counted still: the pass is told by how many of the world's it has. The block waits for the next draw.
+        PASS_WORLD_BLOCKS.fetch_add(1, Ordering::Relaxed);
+        return;
+    }
+    *PENDING_BLOCK.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    HAS_PENDING_BLOCK.store(false, Ordering::Relaxed);
     let trace = crate::dirt_trace::enabled();
     if trace {
         crate::dirt_trace::on_read();
     }
-    let cap = if crate::dirt::has_visible_surface_fx() || crate::dirt::show_pieces() {
+    let cap = if crate::dirt::shows_to_draws() || crate::dirt::show_pieces() {
         MAX_READS
     } else {
         MAX_READS_LIGHT
@@ -892,16 +1072,38 @@ pub unsafe fn on_vs_constant_buffers1(
             return;
         }
         let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
-        if crate::d3d::call_real_map(context, raw, 0, D3D11_MAP_WRITE_NO_OVERWRITE, 0, &mut mapped).is_err() {
+        let opened = step(Step::Map, || {
+            crate::d3d::call_real_map(context, raw, 0, D3D11_MAP_WRITE_NO_OVERWRITE, 0, &mut mapped)
+        });
+        if opened.is_err() {
             crate::dirt_render::set_current_piece(None);
             return;
         }
         let mut numbers = [0f32; 32];
-        std::ptr::copy_nonoverlapping((mapped.pData as *const f32).add(first as usize * 4), numbers.as_mut_ptr(), 32);
-        crate::d3d::call_real_unmap(context, raw, 0);
+        step(Step::Copy, || {
+            let from = (mapped.pData as *const f32).add(first as usize * 4);
+            std::ptr::copy_nonoverlapping(from, numbers.as_mut_ptr(), 32);
+        });
+        step(Step::Unmap, || crate::d3d::call_real_unmap(context, raw, 0));
         numbers
     };
-    let Some((rot, proj, is_unit_scale)) = extract_view_and_proj(&numbers) else {
+    // SAFETY: the game's live context (the caller's contract).
+    let ours = step(Step::Match, || unsafe { match_block(context, &numbers) });
+    crate::dirt_cost::read_one(crate::dirt_render::has_active_piece(), ours);
+    // Only learnt as the world's with this frame's camera known: without it the truck's own look far too.
+    let camera_known = FRAME_VIEW_ROT.lock().unwrap_or_else(|e| e.into_inner()).is_some();
+    if ours || camera_known {
+        MESHES.lock().unwrap_or_else(|e| e.into_inner()).learn(key, frame, ours);
+    }
+}
+
+/// What a draw's block (its first 32 numbers) says: the camera's votes, the units' matrices, and whose piece it is.
+/// Whether it's of the units, or by them.
+///
+/// # Safety
+/// The game's live immediate context, or null (then the pass's viewport isn't read).
+unsafe fn match_block(context: *mut c_void, numbers: &[f32; 32]) -> bool {
+    let Some((rot, proj, is_unit_scale)) = extract_view_and_proj(numbers) else {
         if crate::dirt::show_pieces() {
             let lens: [f32; 3] = std::array::from_fn(|c| {
                 (numbers[c] * numbers[c] + numbers[4 + c] * numbers[4 + c] + numbers[8 + c] * numbers[8 + c]).sqrt()
@@ -914,10 +1116,11 @@ pub unsafe fn on_vs_constant_buffers1(
         crate::dirt_render::set_current_piece(None);
         // A scaled piece (a mod's mudguards and tyres, owner's video 2026-12-04) is refused here but its material may
         // still tag it: by its pivot, as any other unmatched draw.
+        let near = pivot_near_units([numbers[3], numbers[7], numbers[11]]);
         if crate::dirt_render::wants_material_tags() {
-            crate::dirt_render::set_material_near(pivot_near_units([numbers[3], numbers[7], numbers[11]]));
+            crate::dirt_render::set_material_near(near);
         }
-        return;
+        return near;
     };
     let block_idx = PASS_WORLD_BLOCKS.fetch_add(1, Ordering::Relaxed);
     if block_idx == 1 {
@@ -929,13 +1132,13 @@ pub unsafe fn on_vs_constant_buffers1(
                 let mut n = 1u32;
                 let mut vp = D3D11_VIEWPORT::default();
                 ctx.RSGetViewports(&mut n, Some(&mut vp));
-                if n >= 1 && (vp.MaxDepth - vp.MinDepth) >= 0.25 {
+                if n >= 1 && is_world_range(vp.MinDepth, vp.MaxDepth) {
                     *PASS_VIEWPORT_DEPTH.lock().unwrap_or_else(|e| e.into_inner()) = Some((vp.MinDepth, vp.MaxDepth));
                 }
             }
         }
     }
-    let mv = rows(&numbers, 0);
+    let mv = rows(numbers, 0);
 
     if is_unit_scale && rot[1][1] >= -0.1 {
         let key = rot_key(&rot, 200.0);
@@ -1003,12 +1206,16 @@ pub unsafe fn on_vs_constant_buffers1(
     // Match this block directly against each vehicle unit's origin (`MV_trans ≈ R_view * (origin - cam)`)
     // so wheel smoke & dirt lock pixel-perfectly to the GPU's exact `MV` matrix for this frame with zero wobble.
     let mut matched_piece: Option<crate::dirt_render::ActivePiece> = None;
+    // At a unit's origin: one of those the frame's camera is locked by.
+    let mut at_origin = false;
     // Ver peças: which of the truck's body tests turned this draw down, for the report.
+    // Only with Ver peças: writing them for every object of the world took over a third of telling the pieces apart (0.81 to 0.50 ms).
+    let telling = crate::dirt::show_pieces();
     let mut miss_u0: Option<String> = None;
     if let Some(cam_approx) = cam_live.map(lag_corrected) {
         let poses = *POSES_SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner());
         let boxes_snap = *BOXES_SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner());
-        let wheels_snap = WHEELS_SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let wheels_snap = WHEELS_SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner());
         let speed_signed = f32::from_bits(SPEED_MPS.load(Ordering::Relaxed));
         let speed_mps = speed_signed.abs();
         let phase_dt = f32::from_bits(LAST_PHASE_DT.load(Ordering::Relaxed));
@@ -1058,6 +1265,7 @@ pub unsafe fn on_vs_constant_buffers1(
                     && (ez_pred.abs() < 0.95 || ez_raw.abs() < z_tol)
                     && cand[0][1].abs() < 0.25
                 {
+                    at_origin = true;
                     let tkey = [
                         (t[0] * 25.0).round() as i32,
                         (t[1] * 25.0).round() as i32,
@@ -1156,7 +1364,7 @@ pub unsafe fn on_vs_constant_buffers1(
         });
         let cam_tag = frame_cam.unwrap_or(cam_pred);
         let z_pad = if frame_cam.is_some() { 0.30 } else { 0.55 + (speed_mps * 0.05).min(1.5) };
-        if (crate::dirt::has_visible_surface_fx() || crate::dirt::show_pieces())
+        if (crate::dirt::shows_to_draws() || crate::dirt::show_pieces())
             && let Some(view_rot) = live_view
         {
             let world_off = [
@@ -1202,7 +1410,7 @@ pub unsafe fn on_vs_constant_buffers1(
                     if u != 1
                         && !rain_on
                         && dirt_units[u].total() <= 0.015
-                        && !crate::dirt::unit_has_foam(u)
+                        && !crate::dirt::foam_to_draws(u)
                         && !crate::dirt::show_pieces()
                     {
                         continue;
@@ -1280,7 +1488,7 @@ pub unsafe fn on_vs_constant_buffers1(
                             if hub_dist.is_finite() && hub_dist < 0.65 {
                                 Some((hub_dist * 0.05, true))
                             } else if near_character && dist > 0.35 {
-                                if u == 0 {
+                                if u == 0 && telling {
                                     miss_u0 = Some("personagem perto".into());
                                 }
                                 None
@@ -1290,7 +1498,7 @@ pub unsafe fn on_vs_constant_buffers1(
                                 Some((base_score, false))
                             }
                         } else {
-                            if u == 0 {
+                            if u == 0 && telling {
                                 let half = |v: f32| (v * 2.0).round() / 2.0;
                                 miss_u0 = Some(format!(
                                     "fora da caixa pelo giro da peca (x {:.1} alt {:.1} z {:.1})",
@@ -1302,7 +1510,7 @@ pub unsafe fn on_vs_constant_buffers1(
                             None
                         }
                     } else {
-                        if u == 0 {
+                        if u == 0 && telling {
                             miss_u0 = Some(
                                 if align <= 0.42 {
                                     "alinhamento"
@@ -1472,7 +1680,7 @@ pub unsafe fn on_vs_constant_buffers1(
             }
         }
     }
-    if matched_piece.is_none() && crate::dirt::show_pieces() && crate::dirt::has_visible_surface_fx() {
+    if matched_piece.is_none() && crate::dirt::show_pieces() && crate::dirt::shows_to_draws() {
         let pose_axes = POSES_SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner())[0].map(|p| p.axes);
         let live_view = FRAME_VIEW_ROT.lock().unwrap_or_else(|e| e.into_inner()).map(|(_, r)| r);
         let align = match (pose_axes, live_view) {
@@ -1496,9 +1704,11 @@ pub unsafe fn on_vs_constant_buffers1(
         crate::dirt_trace::on_match(matched_piece.map(|p| (p.unit_idx, p.is_wheel)));
     }
     crate::dirt_render::set_current_piece(matched_piece);
+    let near = unmatched && pivot_near_units([mv[0][3], mv[1][3], mv[2][3]]);
     if unmatched && crate::dirt_render::wants_material_tags() {
-        crate::dirt_render::set_material_near(pivot_near_units([mv[0][3], mv[1][3], mv[2][3]]));
+        crate::dirt_render::set_material_near(near);
     }
+    !unmatched || at_origin || near
 }
 
 /// A body piece matched by the tests: its unit, its pivot and turn in the unit, and the frame it was last matched.
@@ -1672,10 +1882,15 @@ fn note_truck_miss(t: [f32; 3], why: &str) {
     else {
         return;
     };
-    let Some(pose) = POSES_SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner())[0] else { return };
-    let Some((bmin, bmax)) = BOXES_SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner())[0] else { return };
     let world: [f64; 3] =
         std::array::from_fn(|i| cam[i] + f64::from(view[0][i] * t[0] + view[1][i] * t[1] + view[2][i] * t[2]));
+    let (poses, boxes) = (
+        *POSES_SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner()),
+        *BOXES_SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner()),
+    );
+    // The trailers' too, said so (a protected mod's tipper, its box unknown: owner, 2026-12-25).
+    for (u, (pose, b)) in poses.iter().zip(boxes.iter()).enumerate() {
+    let (Some(pose), Some((bmin, bmax))) = (pose, b) else { continue };
     let loc = pose.world_to_local(world);
     let ground = bmin[1] - 0.35;
     if loc[0].abs() <= bmax[0] + 0.9
@@ -1684,7 +1899,8 @@ fn note_truck_miss(t: [f32; 3], why: &str) {
         && loc[2] >= bmin[2] - 1.5
         && loc[2] <= bmax[2] + 1.0
     {
-        crate::dirt_probe::note_truck_miss(why, [loc[0], loc[1] - ground, loc[2]]);
+        crate::dirt_probe::note_truck_miss(&format!("u{u} {why}"), [loc[0], loc[1] - ground, loc[2]]);
+    }
     }
 }
 
@@ -1843,6 +2059,7 @@ pub(super) fn deactivate() {
     *CAM_AT_GBUFFER.lock().unwrap_or_else(|e| e.into_inner()) = None;
     *CAM_LAG.lock().unwrap_or_else(|e| e.into_inner()) = None;
     *SAVED_DEPTH.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    *SAVED_CAB_DEPTH.lock().unwrap_or_else(|e| e.into_inner()) = None;
     PENDING_DEPTH_COPY.lock().unwrap_or_else(|e| e.into_inner()).0 = None;
     READS.store(0, Ordering::Relaxed);
 }
@@ -1898,6 +2115,252 @@ pub(super) fn update_vehicle_axes(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The same, with the game's own writes and draws between the reads
+    /// (`cargo test --release -p westplay-plugin the_blocks_read_among -- --ignored --nocapture`).
+    #[test]
+    #[ignore = "a measurement, on the real graphics card"]
+    fn the_blocks_read_among_draws_cost() {
+        use windows::Win32::Foundation::HMODULE;
+        use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST};
+        use windows::Win32::Graphics::Direct3D11::*;
+        use windows::core::s;
+        // SAFETY: a device of our own, its buffers alive throughout.
+        unsafe {
+            let (mut device, mut context) = (None, None);
+            D3D11CreateDevice(None, D3D_DRIVER_TYPE_HARDWARE, HMODULE::default(), D3D11_CREATE_DEVICE_FLAG(0), None,
+                D3D11_SDK_VERSION, Some(&mut device), None, Some(&mut context)).unwrap();
+            let (device, context): (ID3D11Device, ID3D11DeviceContext) = (device.unwrap(), context.unwrap());
+            let context1: ID3D11DeviceContext1 = context.cast().unwrap();
+            let blob = super::super::renderer::compile_src(
+                "cbuffer b:register(b0){float4 m[16];}; float4 main(uint i:SV_VertexID):SV_Position{return m[i&15]*1e-3;}", s!("main"), s!("vs_5_0")).unwrap();
+            let code = std::slice::from_raw_parts(blob.GetBufferPointer() as *const u8, blob.GetBufferSize());
+            let mut vs = None;
+            device.CreateVertexShader(code, None, Some(&mut vs)).unwrap();
+            context.VSSetShader(&vs.unwrap(), None);
+            context.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            context.RSSetViewports(Some(&[D3D11_VIEWPORT { Width: 64.0, Height: 64.0, MaxDepth: 1.0, ..Default::default() }]));
+            let mut query = None;
+            device.CreateQuery(&D3D11_QUERY_DESC { Query: D3D11_QUERY_EVENT, MiscFlags: 0 }, Some(&mut query)).unwrap();
+            let query = query.unwrap();
+            for size in [1u32 << 20, 1 << 23] {
+                let mut buffer = None;
+                device.CreateBuffer(&D3D11_BUFFER_DESC { ByteWidth: size, Usage: D3D11_USAGE_DYNAMIC,
+                    BindFlags: D3D11_BIND_CONSTANT_BUFFER.0 as u32, CPUAccessFlags: D3D11_CPU_ACCESS_WRITE.0 as u32,
+                    ..Default::default() }, None, Some(&mut buffer)).unwrap();
+                let buffer: ID3D11Buffer = buffer.unwrap();
+                const DRAWS: usize = 1200;
+                const FRAMES: usize = 60;
+                for (name, way) in [("sem ler", 0), ("so Map+Unmap", 1), ("Map+ler", 3)] {
+                    let (mut ours, mut map_ns, mut sum) = (0u128, 0u128, 0.0f64);
+                    let whole = Instant::now();
+                    for frame in 0..FRAMES {
+                        for draw in 0..DRAWS {
+                            let first = ((frame * DRAWS + draw) * 256) % size as usize;
+                            let mut m = D3D11_MAPPED_SUBRESOURCE::default();
+                            let kind = if first == 0 { D3D11_MAP_WRITE_DISCARD } else { D3D11_MAP_WRITE_NO_OVERWRITE };
+                            context.Map(&buffer, 0, kind, 0, Some(&mut m)).unwrap();
+                            let block = [draw as f32; 64];
+                            std::ptr::copy_nonoverlapping(block.as_ptr(), (m.pData as *mut u8).add(first) as *mut f32, 64);
+                            context.Unmap(&buffer, 0);
+                            let (at, long, bound) = (first as u32 / 16, 16u32, Some(buffer.clone()));
+                            context1.VSSetConstantBuffers1(0, 1, Some(&bound), Some(&at), Some(&long));
+                            if way > 0 {
+                                let t = Instant::now();
+                                context.Map(&buffer, 0, D3D11_MAP_WRITE_NO_OVERWRITE, 0, Some(&mut m)).unwrap();
+                                map_ns += t.elapsed().as_nanos();
+                                let from = (m.pData as *const u8).add(first) as *const f32;
+                                if way == 3 {
+                                    let mut n = [0f32; 32];
+                                    std::ptr::copy_nonoverlapping(from, n.as_mut_ptr(), 32);
+                                    sum += f64::from(std::hint::black_box(n)[31]);
+                                }
+                                context.Unmap(&buffer, 0);
+                                ours += t.elapsed().as_nanos();
+                            }
+                            context.Draw(3, 0);
+                        }
+                        context.End(&query);
+                        let mut done = 0i32;
+                        while context.GetData(&query, Some(&mut done as *mut _ as *mut c_void), 4, 0).is_err() || done == 0 {}
+                    }
+                    let n = (FRAMES * DRAWS) as f64 * 1000.0;
+                    println!("MEDIDA {} MB {name}: nosso {:.2} us por leitura (Map {:.2}); quadro {:.2} ms; soma {sum}", size >> 20,
+                        ours as f64 / n, map_ns as f64 / n, whole.elapsed().as_secs_f64() * 1e3 / FRAMES as f64);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_worlds_meshes_are_read_less_and_the_trucks_always() {
+        let mut meshes = Meshes::default();
+        let (tree, door) = (Meshes::key(300, 0, 0), Meshes::key(900, 12, 5));
+        for frame in 1..=3 {
+            assert!(!meshes.known_away(tree, frame), "not sure yet");
+            meshes.learn(tree, frame, false);
+            // Drawn many times in one frame counts once.
+            meshes.learn(tree, frame, false);
+            meshes.learn(door, frame, true);
+        }
+        let reads = (4..=203).filter(|&frame| {
+            let read = !meshes.known_away(tree, frame);
+            if read {
+                meshes.learn(tree, frame, false);
+            }
+            assert!(!meshes.known_away(door, frame));
+            read
+        });
+        assert!((5..=10).contains(&reads.count()), "a few in 200 frames");
+        // The same mesh turns out to be the truck's: read at every draw again, also when another of it is the world's.
+        meshes.learn(tree, 204, true);
+        meshes.learn(tree, 205, false);
+        meshes.learn(tree, 206, false);
+        meshes.learn(tree, 207, false);
+        assert!((208..1300).all(|frame| !meshes.known_away(tree, frame)));
+    }
+
+
+    /// What reading a draw's block back costs on this computer's graphics card, by way of reading
+    /// (`cargo test --release -p westplay-plugin the_blocks_read_back -- --ignored --nocapture`).
+    #[test]
+    #[ignore = "a measurement, on the real graphics card"]
+    fn the_blocks_read_back_cost() {
+        use std::arch::x86_64::{__m128i, _mm_mfence, _mm_store_si128, _mm_stream_load_si128};
+        use windows::Win32::Foundation::HMODULE;
+        use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
+        use windows::Win32::Graphics::Direct3D11::{
+            D3D11_BIND_CONSTANT_BUFFER, D3D11_BUFFER_DESC, D3D11_CPU_ACCESS_WRITE, D3D11_CREATE_DEVICE_FLAG,
+            D3D11_MAP_WRITE_DISCARD, D3D11_SDK_VERSION, D3D11_USAGE_DYNAMIC, D3D11CreateDevice,
+        };
+        #[repr(align(64))]
+        struct Lines([f32; 48]);
+        // SAFETY: a device of our own, its buffer mapped while it's read.
+        unsafe {
+            let (mut device, mut context) = (None, None);
+            D3D11CreateDevice(None, D3D_DRIVER_TYPE_HARDWARE, HMODULE::default(), D3D11_CREATE_DEVICE_FLAG(0), None,
+                D3D11_SDK_VERSION, Some(&mut device), None, Some(&mut context)).unwrap();
+            let (device, context): (ID3D11Device, ID3D11DeviceContext) = (device.unwrap(), context.unwrap());
+            const SIZE: u32 = 1 << 20;
+            let mut buffer = None;
+            device.CreateBuffer(&D3D11_BUFFER_DESC { ByteWidth: SIZE, Usage: D3D11_USAGE_DYNAMIC,
+                BindFlags: D3D11_BIND_CONSTANT_BUFFER.0 as u32, CPUAccessFlags: D3D11_CPU_ACCESS_WRITE.0 as u32,
+                ..Default::default() }, None, Some(&mut buffer)).unwrap();
+            let buffer = buffer.unwrap();
+            let mut m = D3D11_MAPPED_SUBRESOURCE::default();
+            context.Map(&buffer, 0, D3D11_MAP_WRITE_DISCARD, 0, Some(&mut m)).unwrap();
+            for i in 0..SIZE as usize / 4 { (m.pData as *mut f32).add(i).write(i as f32); }
+            context.Unmap(&buffer, 0);
+            const N: usize = 1000;
+            let at = |i: usize| (i * 7 % 4000) * 256;
+            let each = |t: Instant| t.elapsed().as_secs_f64() * 1e6 / N as f64;
+            for round in 0..3 {
+                let t = Instant::now();
+                for _ in 0..N {
+                    context.Map(&buffer, 0, D3D11_MAP_WRITE_NO_OVERWRITE, 0, Some(&mut m)).unwrap();
+                    context.Unmap(&buffer, 0);
+                }
+                let map = each(t);
+                context.Map(&buffer, 0, D3D11_MAP_WRITE_NO_OVERWRITE, 0, Some(&mut m)).unwrap();
+                let base = m.pData as *const u8;
+                let mut sum = 0.0f64;
+                let t = Instant::now();
+                for i in 0..N {
+                    let mut n = [0f32; 32];
+                    std::ptr::copy_nonoverlapping(base.add(at(i)) as *const f32, n.as_mut_ptr(), 32);
+                    sum += f64::from(std::hint::black_box(n)[31]);
+                }
+                let plain = each(t);
+                let t = Instant::now();
+                for i in 0..N {
+                    let mut l = Lines([0.0; 48]);
+                    _mm_mfence();
+                    let from = base.add(at(i)) as *const __m128i;
+                    for k in 0..8 { _mm_store_si128((l.0.as_mut_ptr() as *mut __m128i).add(k), _mm_stream_load_si128(from.add(k) as *const _)); }
+                    sum -= f64::from(std::hint::black_box(l).0[31]);
+                }
+                let stream = each(t);
+                let mut big = vec![0u128; 4096];
+                let t = Instant::now();
+                for k in 0..4096 { _mm_store_si128((big.as_mut_ptr() as *mut __m128i).add(k), _mm_stream_load_si128((base as *const __m128i).add(k) as *const _)); }
+                let bulk = t.elapsed().as_secs_f64() * 1e6;
+                std::hint::black_box(&big);
+                context.Unmap(&buffer, 0);
+                println!("MEDIDA {round}: Map+Unmap {map:.2} us; 128 bytes simples {plain:.2} us; por linhas {stream:.2} us; 64 KB por linhas {bulk:.0} us; confere {}", sum == 0.0);
+            }
+        }
+    }
+
+    /// What working out whose piece each draw is costs a frame, the truck and trailer among a town's objects
+    /// (`cargo test --release -p westplay-plugin the_drops_cost -- --ignored --nocapture`).
+    #[test]
+    #[ignore = "a measurement"]
+    fn the_drops_cost_of_matching_each_draw() {
+        let pose = |z: f64| VehiclePose::new([1000.0, 20.0, 2000.0 + z], 0.1, 0.0, 0.0);
+        let units = [pose(0.0), pose(6.0)];
+        let mut poses = [None; 5];
+        let mut boxes = [None; 5];
+        for u in 0..2 {
+            poses[u] = Some(units[u]);
+            boxes[u] = Some(([-1.3, 0.3, -3.5], [1.3, 3.6, if u == 0 { 3.5 } else { 11.0 }]));
+        }
+        *POSES_SNAPSHOT.lock().unwrap() = poses;
+        *BOXES_SNAPSHOT.lock().unwrap() = boxes;
+        *VEHICLE_AXES.lock().unwrap() = units.iter().map(|p| p.axes).collect();
+        let hubs: Vec<[f32; 3]> = (0..6).map(|i| [if i % 2 == 0 { 1.0 } else { -1.0 }, 0.5, i as f32 - 2.0]).collect();
+        *WHEELS_SNAPSHOT.lock().unwrap() = [hubs.clone(), hubs, Vec::new(), Vec::new(), Vec::new()];
+        let cam = [1006.0, 23.0, 2012.0];
+        *CAM_AT_GBUFFER.lock().unwrap() = Some(cam);
+        GBUFFER_CAM_FROZEN.store(true, Ordering::Release);
+        crate::dirt::force_rain_drops_for_test();
+        let view = VehiclePose::new([0.0; 3], 0.6, -0.1, 0.0);
+        let rot: M3 = std::array::from_fn(|r| view.axes[r]);
+        let proj: M4 = [[1.2, 0.0, 0.0, 0.0], [0.0, 2.1, 0.0, 0.0], [0.0, 0.0, 0.0, 0.1], [0.0, 0.0, -1.0, 0.0]];
+        let block = |origin: [f64; 3], heading: f32| -> [f32; 32] {
+            let mv = crate::brake_smoke::math::analytical_mv(&VehiclePose::new(origin, heading, 0.0, 0.0), cam, &rot);
+            let mvp: M4 = std::array::from_fn(|r| std::array::from_fn(|c| (0..4).map(|k| proj[r][k] * mv[k][c]).sum()));
+            std::array::from_fn(|i| if i < 16 { mv[i / 4][i % 4] } else { mvp[i / 4 - 4][i % 4] })
+        };
+        let mut blocks = vec![block([1000.0, 20.0, 2000.0], 0.1); 40];
+        blocks.extend(vec![block([1000.0, 20.0, 2006.0], 0.1); 40]);
+        for i in 0..160 {
+            blocks.push(block([1000.0 + f64::from(i % 3) - 1.0, 21.0, 1998.0 + f64::from(i % 14)], 0.1));
+        }
+        for i in 0..1000 {
+            let a = f64::from(i) * 0.7;
+            let far = 25.0 + f64::from(i % 150);
+            blocks.push(block([1000.0 + a.cos() * far, 20.0, 2000.0 + a.sin() * far], (i % 8) as f32 / 8.0));
+        }
+        let (mut ours, mut best) = (Vec::new(), f64::INFINITY);
+        for frame in 0..60 {
+            ours.clear();
+            WORLD_VOTES.lock().unwrap().clear();
+            VEHICLE_VOTES.lock().unwrap().clear();
+            clear_unit_mvs();
+            PASS_WORLD_BLOCKS.store(2, Ordering::Relaxed);
+            PRESENTS.fetch_add(1, Ordering::Relaxed);
+            let start = Instant::now();
+            for b in &blocks {
+                // SAFETY: no context.
+                unsafe { match_block(std::ptr::null_mut(), b) };
+                ours.push(crate::dirt_render::current_piece_for_test());
+            }
+            if frame > 5 {
+                best = best.min(start.elapsed().as_secs_f64());
+            }
+        }
+        let count = |range: std::ops::Range<usize>| ours[range].iter().filter(|p| p.is_some()).count();
+        let sum = ours.iter().flatten().fold(0u64, |a, (u, w)| a.wrapping_mul(31) + u64::from(*u) * 2 + u64::from(*w));
+        println!(
+            "MEDIDA: {:.2} ms um quadro de {} desenhos ({:.2} us cada); nossas {} de 240, do mundo {} de 1000, soma {sum:x}",
+            best * 1e3,
+            blocks.len(),
+            best * 1e6 / blocks.len() as f64,
+            count(0..240),
+            count(240..1240),
+        );
+        assert!(count(0..240) > 200, "the truck's pieces are found");
+    }
 
     #[test]
     fn a_piece_the_tests_matched_is_recalled_by_its_place_and_turn() {

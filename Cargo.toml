@@ -1,6 +1,11 @@
 [workspace]
 resolver = "3"
 members = ["app", "launcher", "crates/host", "crates/mapdata", "crates/motor", "crates/plugin", "crates/setup", "crates/shared"]
+exclude = ["crates/terceiros"]
+
+# With the time set from outside (see its MUDANCAS.md).
+[patch.crates-io]
+distributed-topic-tracker = { path = "crates/terceiros/distributed-topic-tracker" }
 
 [workspace.package]
 version = "2.5.3"
@@ -16,6 +21,15 @@ missing_safety_doc = "warn"
 
 [profile.release]
 debug = "line-tables-only"
+
+# The people's pack is deflated by a build script (crates/motor/build.rs): unoptimized, as build scripts' crates are,
+# its 480 MB would take minutes.
+[profile.release.package.flate2]
+opt-level = 3
+[profile.release.package.crc32fast]
+opt-level = 3
+[profile.release.package."miniz_oxide@0.9.1"]
+opt-level = 3
 
 # Debug builds keep line numbers (panics, backtraces) but not full debug symbols: Windows' .pdb files, kept
 # for every kind of build (tauri dev, tests, clippy, examples), grew target/ past 40 GB. Third-party crates

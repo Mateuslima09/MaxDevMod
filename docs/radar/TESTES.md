@@ -41,3 +41,8 @@ Precisa de: **plugin novo** (DLL) e **Launcher novo**. Na primeira vez que o jog
 
 `npm run dev` na pasta `ui` e abrir `cabin.html?radar&lang=pt_br` (aviso normal) ou `cabin.html?radar=over&lang=pt_br`
 (acima do limite).
+
+## Música no aviso de radar (26/12/2026)
+
+- [ ] Depois de vários avisos de voz seguidos, a música volta sempre ao volume de antes (antes ela ficava mais baixa a cada aviso, no YouTube Music e no Apple Music: a página informava o volume já abaixado e ele era guardado como o escolhido; `ui/src/cabin/apps/fade.ts`, `chosenVolume`).
+- [ ] Mudar o volume pelo painel ou pela tecla durante um aviso: fica o volume novo.

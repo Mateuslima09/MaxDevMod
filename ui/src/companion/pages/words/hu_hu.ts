@@ -128,6 +128,7 @@ export const words: CompanionWords = {
       stout: 'Pocakos',
       builder: 'Mérnöknő',
       maxdevmod: 'MaxDevMod',
+      base: 'New (test)',
     },
     personNote: 'A következő kiszálláskor lép életbe.',
     restartNote: 'A játék fut: indítsd újra, hogy a karaktercsere érvénybe lépjen.',

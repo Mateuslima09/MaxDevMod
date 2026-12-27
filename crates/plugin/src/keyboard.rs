@@ -129,6 +129,7 @@ fn hidden(key: u32) -> bool {
         || keybinds::taken(key)
         || crate::character::takes(key)
         || crate::speaker_place::takes(key)
+        || crate::radio_px::takes(key)
 }
 
 /// Whether `key` (a virtual key) is the one the plugin holds down for the game now (`input::hold_key`).
@@ -170,7 +171,11 @@ fn filter(msg: &mut MSG) {
     let placing = !typed
         && matches!(msg.message, WM_KEYDOWN | WM_SYSKEYDOWN | WM_CHAR)
         && crate::speaker_place::takes(keybinds::sided(key, msg.lParam.0));
-    if typed || bound || walking || placing {
+    // The PX radio's two keys, with it in sight (`radio_px`).
+    let radio = !typed
+        && matches!(msg.message, WM_KEYDOWN | WM_SYSKEYDOWN)
+        && crate::radio_px::takes(keybinds::sided(key, msg.lParam.0));
+    if typed || bound || walking || placing || radio {
         msg.message = WM_NULL;
         msg.wParam = WPARAM(0);
         msg.lParam = LPARAM(0);

@@ -341,3 +341,36 @@ Sem imagem do app (app fechado ou abrindo), a moldura também fica, preta.
 - [ ] Desligue a tela no app: aí sim ela some.
 
 Voltar: `westplay.dll.antes-moldura-sempre`.
+
+## Encostada no painel, como o rádio (2026-12-22)
+
+O dono: "o rádio fica travado no mesmo lugar, a tela dá uma andada junto" ao olhar para o lado ou trocar de banco. A
+tela e o rádio usam a mesma cabine; a diferença é que ela ficava solta no ar (paralaxe: o jogo leva a cabeça uns 11 cm
+para a frente). Agora ela vai pela linha de visão até encostar no que o jogo desenhou atrás dela, crescendo na mesma
+medida: dos olhos, nada muda (`crates/plugin/src/float_panel.rs`). Encosta ao ligar e a cada movimento; Frente e Trás
+soltam, "Encostar no painel" prende de novo (`encostada 0|1` em `tela-flutuante.txt`).
+
+- [ ] Ligar a tela com um pedaço do painel atrás dela: ela não muda de lugar nem de tamanho na vista.
+- [x] Olhar para os dois lados e trocar de banco: ela fica presa no mesmo ponto do painel (dono, 23:28).
+- [ ] Mover para os lados, subir e descer: ela continua presa e não entra no painel.
+
+Primeiro teste (23:17, Scania S): não encostou. O registro dizia "no panel behind it" depois de 5 s: a profundidade da
+cabine nunca chegava, porque só era guardada quando os blocos dos desenhos eram lidos, e dentro da cabine eles não são.
+Por isso a tela e o rádio também nunca sumiam atrás do volante. Agora os desenhos são só contados
+(`scene_capture::count_pass_draw`). E ela vai para a superfície mais próxima (o tablet do caminhão), não para a do meio.
+
+Segundo teste (23:28): grudou (o tablet a 0,58 da distância dela). Mas, virando a câmera para o passageiro, a tela e o
+rádio perdiam pontos soltos ("formigamento") e apareciam em blocos por cima do volante: a profundidade guardada vem
+estragada ali, ainda sem causa conhecida. Esconder atrás do volante ficou desligado (`cab_depth::HIDES`).
+
+- [ ] Tela e rádio nítidos, sem pontinhos, virando a câmera para o passageiro.
+- [x] Achar por que a profundidade vem estragada (gravação do dono, 2026-12-25): a cópia usada era a última do quadro, e até
+  lá o jogo já escreveu por cima do interior (de 775 mil pontos da cabine sobram 108 mil, espalhados). Agora a cabine tem a
+  própria cópia, tirada logo depois do G-buffer (`scene_capture::SAVED_CAB_DEPTH`), e o esconder atrás do volante voltou.
+- [ ] Luz de teto ligada à noite: a cabine toda clareia, sem quadradinhos.
+- [ ] Tela e Rádio PX somem atrás do volante, sem pontinhos nem blocos, olhando para a frente e para o passageiro.
+- [ ] À noite, a moldura da tela e o corpo do Rádio PX ficam escuros como a cabine; com a luz de teto, clareiam.
+- A luz de teto usa a mesma profundidade e sai em quadradinhos, com a cabine quase toda preta (prints do dono,
+  2026-12-24, Scania S, à noite). Era a mesma causa, corrigida junto.
+- [ ] Sonda "Profundidade da cabine" (administrador, 2026-12-23, `depth_probe.rs`): ligada, com a tela ou o rádio ligados,
+  virar a câmera para o lado do passageiro por uns 25 s; grava 4 fotos em `logs\profundidade` para achar a causa.

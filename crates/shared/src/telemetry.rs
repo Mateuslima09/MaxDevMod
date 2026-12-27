@@ -353,6 +353,8 @@ pub const FLOAT_RESET: u32 = 14;
 /// moved): bigger or smaller, 5% a press.
 pub const FLOAT_BIGGER: u32 = 15;
 pub const FLOAT_SMALLER: u32 = 16;
+/// Put against the cab's panel, and kept there as it's moved (owner 2026-12-22: "locked in its place as the radio").
+pub const FLOAT_PANEL: u32 = 17;
 
 /// The cab's ceiling light (crates/plugin cab_light.rs), through the same [`crate::HostBlock::float_screen`] presses
 /// (owner 2026-12-06: "a light on the cab's roof, only in the inside camera, its place and size adjusted as the

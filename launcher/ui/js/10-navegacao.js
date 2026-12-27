@@ -25,6 +25,7 @@ async function desenhar() {
   if (mesmaTela) requestAnimationFrame(() => requestAnimationFrame(() => { if (meu === desenho) main.classList.remove("sem-transicao"); }));
   // A política de segurança não deixa estilo no HTML; a largura da barra é posta aqui.
   main.querySelectorAll("[data-p]").forEach((el) => el.style.setProperty("--p", el.dataset.p));
+  main.querySelectorAll("[data-cor]").forEach((el) => { el.style.background = el.dataset.cor; });
 }
 
 // ---------------- ações ----------------
@@ -211,7 +212,8 @@ document.addEventListener("click", async (ev) => {
     escutarBotao(alvo.dataset.atalho);
   } else if (alvo.dataset.acao === "tirarBotao") {
     if (estado.cfgAppAberto) return;
-    delete estado.cfgEdit.keybinds[alvo.dataset.atalho].pad;
+    if (alvo.dataset.atalho === "voz") estado.cfgEdit.voice.pad = null;
+    else delete estado.cfgEdit.keybinds[alvo.dataset.atalho].pad;
     estado.cfgAviso = null;
     desenhar();
   } else if (alvo.dataset.acao === "pluginNoJogo") {
@@ -335,6 +337,14 @@ document.addEventListener("click", async (ev) => {
     mudarCfg((c) => { c.screen[campo] = alvo.dataset.valor; });
   } else if (alvo.dataset.acao === "pessoa") {
     mudarCfg((c) => { c.character.person = Number(alvo.dataset.valor); });
+  } else if (alvo.dataset.acao === "peca") {
+    const { peca, valor } = alvo.dataset;
+    mudarCfg((c) => {
+      const antes = { ...ROUPA_PADRAO, ...(c.character.outfit ?? {}) };
+      c.character.outfit = { ...antes, [peca]: Number(valor) };
+    });
+  } else if (alvo.dataset.acao === "roupaPadrao") {
+    mudarCfg((c) => { c.character.outfit = { ...ROUPA_PADRAO }; });
   } else if (alvo.dataset.acao === "mapasDeNovo") {
     alvo.disabled = true;
     await chamar("prepare_maps_again").catch(() => {});

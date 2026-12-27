@@ -21,6 +21,7 @@ mod gpu;
 pub mod graphics;
 mod handover;
 mod job_market;
+pub mod kept_page;
 mod lyrics;
 pub mod maps;
 mod performance;
@@ -31,6 +32,7 @@ mod pointer;
 mod priority;
 mod process;
 mod protocol;
+mod radio_px;
 mod services;
 mod system;
 mod pumps;
@@ -47,10 +49,13 @@ mod truck_commands;
 mod auto_lights;
 mod auto_suspension;
 mod brake_fade;
+mod clock;
 mod convoy;
 mod mic;
 mod mp;
+mod mp_notice;
 mod voice;
+mod web_find;
 pub mod cab_layout;
 mod cab_placing;
 mod typing;
@@ -74,7 +79,7 @@ use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 
 use capture::{Capture, Published};
 use gpu::SharedFrame;
-pub use mp::room_status;
+pub use mp::{room_elsewhere, room_status, search_again};
 pub use process::{BrowserGone, Instance, tell_already_running};
 pub(crate) use process::pump_messages;
 #[cfg(test)]
@@ -315,6 +320,8 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
     }
     let webview = OffscreenWebView::new(&stage, config.width, config.height, &config.data_dir.join("webview2"))?;
     stage.add(&webview, true)?;
+    kept_page::recover(&webview, &config.data_dir);
+    let mut page_kept: Option<Instant> = None;
     startup::mark("host: cabin browser (WebView2) ready");
     match &config.content {
         Content::Url(url) => webview.navigate(url)?,
@@ -480,11 +487,14 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
     // The multiplayer's network (its thread idles until the probe and a session want it).
     let net = mp::Net::start(true);
     // The multiplayer switched on in the Launcher's Multijogador screen (read each loop with the settings).
-    let mut multiplayer_on = false;
+    let mut multiplayer_on;
     let mut multiplayer_was = false;
     // The private room chosen there, the session as last read, and when the network was last told what's wanted.
-    let mut multiplayer_room: Option<mp::PrivateRoom> = None;
+    let mut multiplayer_room: Option<mp::PrivateRoom>;
     let mut session = convoy::Roster::default();
+    let mut notices = mp_notice::Notices::default();
+    let mut asked_again = mp::AGAIN.load(Ordering::Relaxed);
+    let mut notice = None;
     let mut last_wanted = Instant::now();
     let mut last_telemetry: Option<Telemetry> = None;
     let mut last_truck: Option<TruckInfo> = None;
@@ -1019,6 +1029,10 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                     waited: status.dropped_total,
                 });
                 meter.second(Instant::now(), sample, &webview, &profiles);
+                if page_kept.is_none_or(|at| at.elapsed() >= Duration::from_secs(30)) {
+                    page_kept = Some(Instant::now());
+                    kept_page::keep(&webview, &config.data_dir);
+                }
                 (config.on_status)(&status);
                 last_frames = frames;
             }
@@ -1070,10 +1084,15 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
             host.character_sensitivity.store(character.sensitivity.get(), Ordering::Release);
             host.character_enabled.store(u32::from(character.enabled), Ordering::Release);
             host.character_key.store(
-                westplay_shared::pack_character_keys(character.key.get(), character.camera_key.get()),
+                westplay_shared::pack_character_keys(
+                    character.key.get(),
+                    character.camera_key.get(),
+                    character.gesture_key.get(),
+                ),
                 Ordering::Release,
             );
-            host.character_person.store(character.person.get() + 1, Ordering::Release);
+            host.character_person
+                .store(westplay_shared::person_word(character.person.get() + 1, character.outfit.worn().pack()), Ordering::Release);
             host.character_hints.store(if character.hints.0 { 1 } else { 2 }, Ordering::Release);
             host.character_hints_key.store(character.hints_key.get(), Ordering::Release);
             let switch = |on: settings::Shown| if on.0 { 1 } else { 2 };
@@ -1199,9 +1218,12 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
             // The probes' switches (the Launcher's admin screen): off unless set there.
             host.probes.store(fade_settings.probes & westplay_shared::probes::KNOWN, Ordering::Release);
             // How the multiplayer's microphone opens (the Launcher's Controles).
-            net.voice(
+            net.talk(
                 fade_settings.voice.push_to_talk,
                 fade_settings.voice.key.virtual_key(),
+                fade_settings.voice.pad.and_then(settings::PadBinding::button),
+            );
+            net.voice(
                 fade_settings.multiplayer.volume(),
                 fade_settings.multiplayer.voice_card,
                 fade_settings.multiplayer.name_tags,
@@ -1607,6 +1629,15 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                     if let Some(kind) = handset_paper {
                         let done = if collected { kind } else { westplay_shared::NOTE_LEFT };
                         host.note_done.store(done, Ordering::Release);
+                    }
+                }
+                // The trailer's crank, as it turns: never over an answer the plugin hasn't taken yet.
+                Ok(HandsetMessage::CrankTurned { share }) => {
+                    let legs = matches!(handset_paper, Some(westplay_shared::NOTE_LEGS_UP | westplay_shared::NOTE_LEGS_DOWN));
+                    let now = host.note_done.load(Ordering::Acquire);
+                    if legs && (now == 0 || now >= westplay_shared::NOTE_TURNED) {
+                        let turned = (share.clamp(0.0, 1.0) * 1000.0) as u32;
+                        host.note_done.store(westplay_shared::NOTE_TURNED + turned, Ordering::Release);
                     }
                 }
                 // The fuel's bill paid on Nupay (in the game's money: the wallet's entry), or put down unpaid.
@@ -2325,6 +2356,7 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                         "reset" => westplay_shared::FLOAT_RESET,
                         "bigger" => westplay_shared::FLOAT_BIGGER,
                         "smaller" => westplay_shared::FLOAT_SMALLER,
+                        "panel" => westplay_shared::FLOAT_PANEL,
                         // The cab's ceiling light, through the same presses (the Faróis app).
                         "lightToggle" => westplay_shared::CAB_LIGHT_TOGGLE,
                         "lightForward" => westplay_shared::CAB_LIGHT_FORWARD,
@@ -2345,6 +2377,11 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                         // A new count each press (the plugin takes each once), the press in the low byte.
                         let count = (host.float_screen.load(Ordering::Acquire) >> 8).wrapping_add(1) & 0x00ff_ffff;
                         host.float_screen.store((count.max(1) << 8) | press, Ordering::Release);
+                    }
+                }
+                Some(PageMessage::RadioPx { action, value }) => {
+                    if let Some(said) = radio_px::press(&action, value) {
+                        let _ = webview.post_json(&said);
                     }
                 }
                 Some(PageMessage::AirHose { action, value }) => {
@@ -2763,6 +2800,13 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                         planner.ask_detours(id, &maps_dir, folder, (t.x as f32, t.z as f32, t.heading), end, stops);
                     }
                 }
+                Some(PageMessage::JobRoute { id, ends }) => {
+                    let asked =
+                        map_shown.0.as_ref().is_some_and(|folder| planner.ask_job(id, &maps_dir, folder, ends));
+                    if !asked {
+                        let _ = webview.post_json(&planner::job_message(id, None, &ends));
+                    }
+                }
                 Some(PageMessage::Follow { id, index }) => {
                     let picked = planner.last.as_ref().filter(|last| last.id == id).and_then(|last| {
                         Some((
@@ -2799,6 +2843,9 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
         }
         if let Some(routes) = planner.answer() {
             let _ = webview.post_json(&routes);
+        }
+        if let Some(job_route) = planner.job_route() {
+            let _ = webview.post_json(&job_route);
         }
         if let Some(detours) = planner.detours() {
             let _ = webview.post_json(&detours);
@@ -3424,9 +3471,9 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
             }
             // From the seat sat on (the passenger's, in a wide cab, is further than that from the wheel).
             let seat = plugin.seat_offset.each_ref().map(|v| f32::from_bits(v.load(Ordering::Acquire)));
-            let far_from_head = camera::Camera::is_far_from_head(telemetry, seat);
+            let far_from_head = telemetry.camera_known.then(|| camera::Camera::is_far_from_head(telemetry, seat));
             let outside =
-                camera.outside_or_far(truck.id.as_str(), cab_drawn, game_frame, effective_electrics, paused, far_from_head)
+                camera.outside_or_far(truck.id.as_str(), cab_drawn, game_frame, effective_electrics, paused, far_from_head, Instant::now())
                     || on_foot;
             if outside != was_outside {
                 was_outside = outside;
@@ -3602,7 +3649,23 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
             net.want(mp::Wanted::default());
         }
         // Who's speaking, for the plugin's voice card (none while the multiplayer is off).
-        let talkers = if multiplayer { net.talkers() } else { westplay_shared::Talkers::default() };
+        let mut talkers = if multiplayer { net.talkers() } else { westplay_shared::Talkers::default() };
+        // And who connected or left, a few seconds each; held while the game is in a menu or loading.
+        let asked = mp::AGAIN.load(Ordering::Relaxed);
+        if asked != asked_again {
+            asked_again = asked;
+            notices.again();
+        }
+        if !multiplayer {
+            notice = notices.tick(Instant::now(), false, &[]);
+        } else if last_telemetry.as_ref().is_some_and(|t| !t.paused) {
+            let (phase, people) = mp::room_status();
+            let linked: Vec<String> = people.into_iter().map(|p| p.name).collect();
+            notice = notices.tick(Instant::now(), phase != "fora", &linked);
+        }
+        if let Some((kind, name)) = &notice {
+            talkers.set_notice(*kind, name);
+        }
         if host.talkers.read() != Some(talkers) {
             host.talkers.write(&talkers);
         }
@@ -3629,10 +3692,11 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
             last_wanted = Instant::now();
             let fake = probes & westplay_shared::probes::Probe::FakePlayer.bit() != 0;
             net.want(mp::Wanted {
-                me: session.me.clone().filter(|_| session.joined),
+                me: session.name_in(multiplayer_room.is_some()),
                 fake: session.players.values().next().cloned().filter(|_| fake && session.joined),
                 session: session.players.values().cloned().collect(),
                 room: multiplayer_room.clone(),
+                web: probes & westplay_shared::probes::Probe::WebPath.bit() != 0,
             });
         }
         if last_nearby_post.elapsed() >= NEARBY_POST_EVERY {
@@ -3898,6 +3962,8 @@ fn apply_air_hose_action(action: &str, value: Option<f64>) {
     let mut key_edit = 0x78i32;
     let mut key_toggle = 0x79i32;
     let mut listen: &str = "none";
+    // The plugin's own (whether each stands against the panel, the truck...), kept as they are.
+    let mut kept: Vec<(String, String)> = Vec::new();
 
     if let Some(text) = dirs.iter().find_map(|d| std::fs::read_to_string(d.join("mangueira-ar.txt")).ok()) {
         for line in text.lines() {
@@ -3921,32 +3987,58 @@ fn apply_air_hose_action(action: &str, value: Option<f64>) {
                     "key_aim" => { if let Ok(n) = v.parse() { key_aim = n; } }
                     "key_edit" => { if let Ok(n) = v.parse() { key_edit = n; } }
                     "key_toggle" => { if let Ok(n) = v.parse() { key_toggle = n; } }
-                    _ => {}
+                    "listen" | "edit" => {}
+                    other => kept.push((other.to_string(), v.to_string())),
                 }
             }
         }
     }
 
+    let set = |kept: &mut Vec<(String, String)>, key: &str, value: &str| {
+        kept.retain(|(k, _)| k != key);
+        kept.push((key.to_string(), value.to_string()));
+    };
+    // From before the nozzle looked ahead (the plugin does the same, `air_hose`).
+    if !kept.iter().any(|(k, _)| k == "bico") {
+        (gun_yaw, gun_pitch) = (-15.0, 0.0);
+        for key in ["bico", "base_panel", "gun_panel", "base_ask", "gun_ask"] {
+            set(&mut kept, key, "1");
+        }
+    }
+
+    match action {
+        "baseForward" | "baseBack" => set(&mut kept, "base_panel", "0"),
+        "gunForward" | "gunBack" => set(&mut kept, "gun_panel", "0"),
+        "panel" | "reset" => {
+            for key in ["base_panel", "gun_panel", "base_ask", "gun_ask"] {
+                set(&mut kept, key, "1");
+            }
+        }
+        "edit" => set(&mut kept, "edit", "1"),
+        _ => {}
+    }
+
     let step = 0.03f32;
     match action {
+        "panel" | "edit" => {}
         "on" => on = true,
         "off" => on = false,
         "toggle" => on = !on,
         "hudOn" => show_hud = true,
         "hudOff" => show_hud = false,
         "flip" => flip = !flip,
-        "baseLeft" => base[0] = (base[0] - step).clamp(-1.5, 1.8),
-        "baseRight" => base[0] = (base[0] + step).clamp(-1.5, 1.8),
-        "baseUp" => base[1] = (base[1] + step).clamp(-1.3, 0.8),
-        "baseDown" => base[1] = (base[1] - step).clamp(-1.3, 0.8),
-        "baseForward" => base[2] = (base[2] - step).clamp(-1.6, 0.8),
-        "baseBack" => base[2] = (base[2] + step).clamp(-1.6, 0.8),
-        "gunLeft" => gun[0] = (gun[0] - step).clamp(-1.5, 1.8),
-        "gunRight" => gun[0] = (gun[0] + step).clamp(-1.5, 1.8),
-        "gunUp" => gun[1] = (gun[1] + step).clamp(-1.3, 0.8),
-        "gunDown" => gun[1] = (gun[1] - step).clamp(-1.3, 0.8),
-        "gunForward" => gun[2] = (gun[2] - step).clamp(-1.6, 0.8),
-        "gunBack" => gun[2] = (gun[2] + step).clamp(-1.6, 0.8),
+        "baseLeft" => base[0] = (base[0] - step).clamp(-1.8, 2.6),
+        "baseRight" => base[0] = (base[0] + step).clamp(-1.8, 2.6),
+        "baseUp" => base[1] = (base[1] + step).clamp(-1.6, 1.0),
+        "baseDown" => base[1] = (base[1] - step).clamp(-1.6, 1.0),
+        "baseForward" => base[2] = (base[2] - step).clamp(-2.2, 1.0),
+        "baseBack" => base[2] = (base[2] + step).clamp(-2.2, 1.0),
+        "gunLeft" => gun[0] = (gun[0] - step).clamp(-1.8, 2.6),
+        "gunRight" => gun[0] = (gun[0] + step).clamp(-1.8, 2.6),
+        "gunUp" => gun[1] = (gun[1] + step).clamp(-1.6, 1.0),
+        "gunDown" => gun[1] = (gun[1] - step).clamp(-1.6, 1.0),
+        "gunForward" => gun[2] = (gun[2] - step).clamp(-2.2, 1.0),
+        "gunBack" => gun[2] = (gun[2] + step).clamp(-2.2, 1.0),
         "gunYawLeft" => gun_yaw = (gun_yaw - 10.0).clamp(-180.0, 180.0),
         "gunYawRight" => gun_yaw = (gun_yaw + 10.0).clamp(-180.0, 180.0),
         "gunPitchUp" => gun_pitch = (gun_pitch + 8.0).clamp(-85.0, 85.0),
@@ -3965,7 +4057,7 @@ fn apply_air_hose_action(action: &str, value: Option<f64>) {
             show_hud = true;
             base = [0.34, -0.44, -0.52];
             gun = [0.18, -0.34, -0.50];
-            gun_yaw = 0.0;
+            gun_yaw = -15.0;
             gun_pitch = 0.0;
             scale = 1.0;
             flip = false;
@@ -3978,7 +4070,7 @@ fn apply_air_hose_action(action: &str, value: Option<f64>) {
         _ => return,
     }
 
-    let body = format!(
+    let mut body = format!(
         "on={}\nshow_hud={}\nbase_x={:.3}\nbase_y={:.3}\nbase_z={:.3}\ngun_x={:.3}\ngun_y={:.3}\ngun_z={:.3}\ngun_yaw={:.1}\ngun_pitch={:.1}\nscale={:.2}\nflip={}\nkey_grab={}\nkey_blow={}\nkey_aim={}\nkey_edit={}\nkey_toggle={}\nlisten={}\n",
         if on { 1 } else { 0 },
         if show_hud { 1 } else { 0 },
@@ -3988,6 +4080,9 @@ fn apply_air_hose_action(action: &str, value: Option<f64>) {
         if flip { 1 } else { 0 },
         key_grab, key_blow, key_aim, key_edit, key_toggle, listen,
     );
+    for (key, value) in &kept {
+        body.push_str(&format!("{key}={value}\n"));
+    }
     for d in dirs {
         let _ = std::fs::write(d.join("mangueira-ar.txt"), &body);
     }

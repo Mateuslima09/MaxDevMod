@@ -793,6 +793,11 @@ body,
   left: 56px;
 }
 
+/* A row that's a button keeps the row's own margins (`.handset button` takes them away). */
+.handset .ios-row-button {
+  padding: 6px 14px;
+}
+
 .ios-row-button:active {
   background: var(--ios-fill) !important;
 }
@@ -3485,6 +3490,9 @@ body,
 /* MaxDevMod's floating screen's app (owner 2026-11-20). */
 .ios-icon-floatScreen {
   background: linear-gradient(180deg, #d71920, #5a0a0d);
+}
+.ios-icon-radioPx {
+  background: linear-gradient(180deg, #3a3a3d, #111113);
 }
 .ios-icon-airHose {
   background: linear-gradient(180deg, #2563eb, #1e3a8a);

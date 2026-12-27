@@ -126,6 +126,7 @@ export const words: CompanionWords = {
       stout: 'Tüse',
       builder: 'Insener',
       maxdevmod: 'MaxDevMod',
+      base: 'New (test)',
     },
     personNote: 'Kehtib järgmisel väljumisel.',
     restartNote: 'Mäng on avatud: tegelase vahetuse rakendamiseks taaskäivita see.',

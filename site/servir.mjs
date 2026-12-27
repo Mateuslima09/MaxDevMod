@@ -10,7 +10,7 @@ const tipos = { ".html": "text/html; charset=utf-8", ".css": "text/css", ".js": 
 
 createServer(async (req, res) => {
   const caminho = decodeURIComponent(new URL(req.url, "http://x").pathname);
-  const arquivo = normalize(join(raiz, caminho === "/" ? "index.html" : caminho));
+  const arquivo = normalize(join(raiz, caminho === "/" ? "index.html" : extname(caminho) ? caminho : `${caminho}.html`));
   if (!arquivo.startsWith(raiz)) return res.writeHead(403).end();
   try {
     const dados = await readFile(arquivo);

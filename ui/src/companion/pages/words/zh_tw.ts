@@ -124,6 +124,7 @@ export const words: CompanionWords = {
       stout: '小胖',
       builder: '工程師',
       maxdevmod: 'MaxDevMod',
+      base: 'New (test)',
     },
     personNote: '下次下車時生效。',
     restartNote: '遊戲正在執行：請重新啟動遊戲以套用角色更換。',

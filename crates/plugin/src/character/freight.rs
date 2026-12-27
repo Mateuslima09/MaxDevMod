@@ -21,7 +21,7 @@ use std::sync::{LazyLock, RwLock};
 use std::time::{Duration, Instant, SystemTime};
 
 use westplay_shared::{
-    JobInfo, NOTE_DELIVERY, NOTE_LEFT, NOTE_LEGS_DOWN, NOTE_LEGS_UP, NOTE_LOCK_PULL, NOTE_LOCK_PUSH, NOTE_PICKUP,
+    JobInfo, NOTE_DELIVERY, NOTE_LEFT, NOTE_LEGS_DOWN, NOTE_LEGS_UP, NOTE_LOCK_PULL, NOTE_LOCK_PUSH, NOTE_PICKUP, NOTE_TURNED,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     MAPVK_VK_TO_VSC, MAPVK_VSC_TO_VK, MapVirtualKeyW, VIRTUAL_KEY, VK_CONTROL, VK_LCONTROL, VK_LMENU, VK_LSHIFT,
@@ -42,6 +42,8 @@ const NEAR: f32 = 300.0;
 const STANDING: f32 = 0.5;
 /// How far the truck sees the clerk by a trailer still to couple (metres).
 const CLERK_SEEN: f64 = 150.0;
+/// How far the truck goes from where the game loaded it for the player to be told the nota fiscal stayed (metres).
+const LEFT_AFTER: f64 = 40.0;
 /// How near the player stands to the clerk to sign, and to the fifth wheel to couple (metres along the ground).
 const CLERK_REACH: f64 = 2.6;
 /// Beside the fifth wheel, where the trailer is coupled and uncoupled by hand (owner 2026-11-11, with pictures:
@@ -87,6 +89,16 @@ fn unload_prompt(text: &str) -> bool {
         && !["unload_load", "cargo_unloading"].iter().any(|not| lower.contains(not))
 }
 
+/// Whether a notice of the game's is its dynamic loading or unloading going on (the game's 1.57: "Progresso do
+/// carregamento: 41 %, to skip it press Enter", already in the player's language, owner's log 2026-12-25): a
+/// percentage in its own font, then the key's line. Not a tank being filled.
+fn cargo_progress(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    lower.contains("%</font>")
+        && lower.contains("<br offset=")
+        && !["fuel", "abastec", "combust", "repost"].iter().any(|not| lower.contains(not))
+}
+
 /// The advice to unload the player's own trailer, in the game's language (two letters): the signature unloads it.
 fn unload_cargo_words(language: &str) -> &'static CStr {
     match language {
@@ -118,7 +130,7 @@ const GROUND_CLOSER: f64 = 0.6;
 const GROUND_AGAIN: f64 = 25.0;
 
 /// The ground under the truck, as learnt.
-fn truck_ground(truck: &Truck) -> f64 {
+pub(super) fn truck_ground(truck: &Truck) -> f64 {
     truck.position[1] + f64::from_bits(TRUCK_GROUND.load(Ordering::Acquire))
 }
 
@@ -185,6 +197,9 @@ pub(super) struct Papers {
     picked: bool,
     /// The recipient's signature collected.
     signed: bool,
+    /// The game loads the trailer by itself, little by little (`cargo_progress`), the nota fiscal not collected yet:
+    /// it's still asked for once loaded (owner 2026-12-25). Not kept in the file: a game loaded again doesn't ask.
+    dynamic: bool,
 }
 
 /// What the game says now.
@@ -206,6 +221,8 @@ pub(super) enum Need {
     Pickup,
     /// The nota fiscal, before the player's own trailer is loaded.
     Load,
+    /// The nota fiscal, the trailer already loaded by the game itself (`Papers::dynamic`): before leaving.
+    Loaded,
     /// The recipient's signature, before the cargo is delivered.
     Delivery,
 }
@@ -251,7 +268,7 @@ impl Papers {
                     (self.picked, self.signed) = (!self.applies, !self.applies);
                 }
                 // Coupled and loaded all the same (another device's key): nothing more to ask of the pick-up.
-                if self.judged && !self.picked && facts.connected && facts.cargo_loaded {
+                if self.judged && !self.picked && !self.dynamic && facts.connected && facts.cargo_loaded {
                     self.picked = true;
                 }
             }
@@ -264,7 +281,11 @@ impl Papers {
         if !self.judged || !self.applies || facts.job.is_none() {
             Need::None
         } else if !self.picked {
-            if facts.connected { Need::Load } else { Need::Pickup }
+            match (facts.connected, facts.cargo_loaded) {
+                (true, true) => Need::Loaded,
+                (true, false) => Need::Load,
+                (false, _) => Need::Pickup,
+            }
         } else if !self.signed && facts.connected && facts.cargo_loaded {
             Need::Delivery
         } else {
@@ -283,7 +304,7 @@ impl Papers {
         let key = lines.next().filter(|key| !key.is_empty())?.to_owned();
         let mut flags = lines.next()?.split_whitespace().map(|flag| flag == "1");
         let (applies, picked, signed) = (flags.next()?, flags.next()?, flags.next()?);
-        Some(Self { key, seen: JUDGED_AFTER, judged: true, applies, picked, signed })
+        Some(Self { key, seen: JUDGED_AFTER, judged: true, applies, picked, signed, dynamic: false })
     }
 }
 
@@ -713,6 +734,35 @@ fn latest_controls_file() -> Option<(PathBuf, SystemTime)> {
     })
 }
 
+/// The key (or the mouse's middle and side buttons) a control of the game's is on, once its file changed since `seen`.
+pub(super) fn changed_key(control: &str, seen: &mut Option<(PathBuf, SystemTime)>) -> Option<Option<u32>> {
+    let latest = latest_controls_file();
+    if latest == *seen {
+        return None;
+    }
+    let key = latest.as_ref().and_then(|(file, _)| std::fs::read_to_string(file).ok()).and_then(|text| key_in(&text, control));
+    *seen = latest;
+    Some(key)
+}
+
+fn key_in(controls: &str, control: &str) -> Option<u32> {
+    let mix = mix_expr(controls, control)?;
+    let mouse = mouse_mask_of(mix);
+    key_specs_of(mix)
+        .first()
+        .map(|key| key.vk)
+        .or_else(|| [(2, 0x04), (3, 0x05), (4, 0x06)].into_iter().find(|(bit, _)| mouse & 1 << bit != 0).map(|(_, vk)| vk))
+}
+
+#[cfg(test)]
+#[test]
+fn the_games_talk_key_is_found() {
+    let file = |mix: &str| format!(" config_lines[513]: \"mix mpptt `{mix}`\"\n");
+    assert_eq!(key_in(&file("keyboard.x?0 | semantical.mpptt?0"), "mpptt"), Some(0x58));
+    assert_eq!(key_in(&file("mouse.button_4?0 | semantical.mpptt?0"), "mpptt"), Some(0x05));
+    assert_eq!(key_in(&file("semantical.mpptt?0"), "mpptt"), None);
+}
+
 impl Keys {
     fn from_controls(controls: Option<&str>) -> Self {
         let joy_devices = controls.map(parse_joy_devices).unwrap_or_default();
@@ -1000,6 +1050,10 @@ enum Say {
     LockFirst,
     LegsDown,
     LegsUp,
+    /// The game loaded the trailer by itself: the nota fiscal still to collect, then collected, or left behind.
+    LoadedTakeNote,
+    NoteInHand,
+    LeftWithoutNote,
 }
 
 impl Say {
@@ -1011,14 +1065,16 @@ impl Say {
             | Say::Uncoupled
             | Say::LockedRaiseLegs
             | Say::LegsDown
-            | Say::LegsUp => notice::ANNOUNCEMENT,
+            | Say::LegsUp
+            | Say::LoadedTakeNote
+            | Say::NoteInHand => notice::ANNOUNCEMENT,
             _ => notice::ALERT,
         }
     }
 
     /// In the game's language (two letters), English if not one of these.
     fn text(self, language: &str) -> &'static CStr {
-        let words: [&CStr; 16] = match language {
+        let words: [&CStr; 19] = match language {
             "pt" => [
                 c"Colete a nota fiscal com o conferente para engatar a carreta",
                 c"Des\xc3\xa7a do caminh\xc3\xa3o e engate a carreta na quinta roda",
@@ -1036,6 +1092,9 @@ impl Say {
                 c"Encaixe a carreta e trave a quinta roda antes de subir os p\xc3\xa9s",
                 c"P\xc3\xa9s da carreta abaixados",
                 c"P\xc3\xa9s da carreta levantados",
+                c"Carga carregada: pegue a nota fiscal com o conferente antes de sair",
+                c"Nota fiscal coletada: boa viagem",
+                c"Voc\xc3\xaa saiu sem a nota fiscal: volte ao conferente para peg\xc3\xa1-la",
             ],
             "es" => [
                 c"Recoge la factura con el encargado para enganchar el remolque",
@@ -1054,6 +1113,9 @@ impl Say {
                 c"Engancha y bloquea la quinta rueda antes de subir las patas",
                 c"Patas del remolque bajadas",
                 c"Patas del remolque subidas",
+                c"Carga lista: recoge la factura con el encargado antes de salir",
+                c"Factura recogida: buen viaje",
+                c"Has salido sin la factura: vuelve con el encargado para recogerla",
             ],
             _ => [
                 c"Collect the cargo's papers from the clerk to couple the trailer",
@@ -1072,6 +1134,9 @@ impl Say {
                 c"Back under and lock the fifth wheel before raising the legs",
                 c"Trailer legs lowered",
                 c"Trailer legs raised",
+                c"Cargo loaded: collect the papers from the clerk before leaving",
+                c"Papers collected: have a good trip",
+                c"You left without the papers: go back to the clerk to collect them",
             ],
         };
         words[self as usize]
@@ -1089,6 +1154,123 @@ struct Clerk {
     leaving: Option<Instant>,
     /// How far the player was as the clerk was last put on their ground (metres; none: infinite).
     grounded_at: f64,
+}
+
+/// The trailer's crank as it's turned (owner 2026-12-24: "2, 3 turns of mine for a whole one of the character's arm; if I
+/// turn too fast and the character does too, it looks odd"): after the app's, at a person's pace, once the hands are on
+/// it. The person's arms (`super::CRANK_TURNED`) and the trailer's legs both go by it.
+struct Cranking {
+    /// How far the app's crank is (0 to 1), and when it got to the end.
+    asked: f32,
+    finished: Option<Instant>,
+    /// Turns of the person's so far, and how fast (a second).
+    turned: f32,
+    speed: f32,
+    began: Instant,
+    /// The trailer's own crank, the hands on it (`cranks`); none: one of an unknown trailer, turned in the air. The
+    /// turns there are then (the crank's) and how fast; how far it's unfolded (0 to 1); whether the player still walks to it.
+    own: Option<super::cranks::Turning>,
+    turns: f32,
+    pace: f32,
+    ready: f32,
+    coming: bool,
+    /// The game's own legs, moved with it (a test: `legs`).
+    legs: Option<super::legs::Legs>,
+}
+
+/// The person's turns for the whole way (a whole number: let go where the crank was taken), and the most a second.
+const PERSON_TURNS: f32 = 3.0;
+const PERSON_PACE: f32 = 0.5;
+/// The hands not at the crank by then (someone in the way of the animation): it turns anyway.
+const HANDS_WITHIN: Duration = Duration::from_secs(4);
+/// The app's crank at its end: the person's there by then, or it's taken as done.
+const CATCHES_UP: Duration = Duration::from_secs(20);
+/// The player not walked to the crank by then (the walking not the plugin's to move): it's taken from where they are.
+const WALKS_WITHIN: Duration = Duration::from_secs(6);
+/// The trailer's own crank turned in about this long (seconds), at a pace within these (turns a second); unfolded, as
+/// the hands come to it, in this long.
+const OWN_FOR: f32 = 9.0;
+const OWN_PACE: (f32, f32) = (0.5, 0.9);
+const UNFOLDS: f32 = 0.8;
+
+impl Cranking {
+    fn new(legs: Option<super::legs::Legs>, own: Option<super::cranks::Turning>) -> Self {
+        let turns = own.map_or(PERSON_TURNS, |own| own.turns());
+        let pace = if own.is_some() { (turns / OWN_FOR).clamp(OWN_PACE.0, OWN_PACE.1) } else { PERSON_PACE };
+        let (ready, coming) = if own.is_some() { (0.0, true) } else { (1.0, false) };
+        Self {
+            asked: 0.0,
+            finished: None,
+            turned: 0.0,
+            speed: 0.0,
+            began: Instant::now(),
+            own,
+            turns,
+            pace,
+            ready,
+            coming,
+            legs,
+        }
+    }
+
+    /// The person's own turns, and the legs' place, now.
+    fn person(&self) -> f32 {
+        self.own.map_or(self.turned, |own| own.person(self.turned))
+    }
+
+    fn place(&self, up: bool) -> f32 {
+        match self.own {
+            Some(own) => own.place(self.ready * self.ready * (3.0 - 2.0 * self.ready), self.turned),
+            None => super::legs::place_at(up, self.turned / self.turns),
+        }
+    }
+
+    /// This frame's `dt` seconds of it: eased in and out, never past the app's crank nor back.
+    fn go_on(&mut self, dt: f32, hands_on: bool) {
+        if !hands_on || self.ready < 1.0 || dt <= 0.0 {
+            return;
+        }
+        let left = (self.asked * self.turns - self.turned).max(0.0);
+        let wanted = (left * 4.0).min(self.pace);
+        self.speed += (wanted - self.speed) * (1.0 - (-8.0 * dt).exp());
+        self.turned += (self.speed * dt).min(left);
+        if self.finished.is_some() && self.turns - self.turned < 0.01 {
+            self.turned = self.turns;
+        }
+    }
+
+    fn done(&self) -> bool {
+        self.finished.is_some_and(|at| self.turned >= self.turns || at.elapsed() >= CATCHES_UP)
+    }
+}
+
+/// The crank let go: the person's hands off it, the legs on to their end (`done`) or back.
+fn leave_crank(cranking: &mut Option<Cranking>, image: Option<&crate::navigation::Image>, done: bool) {
+    super::CRANKING.store(false, Ordering::Release);
+    super::WALK_TO_CRANK.store(false, Ordering::Release);
+    *super::CRANK_SPOT.lock().unwrap() = None;
+    if let Some(legs) = cranking.take().and_then(|cranking| cranking.legs)
+        && let Some(image) = image
+    {
+        // SAFETY: on the game's main thread (`frame`'s contract).
+        unsafe { legs.let_go(image, done) };
+    }
+}
+
+/// Where the body stands at the trailer's own crank, in the world.
+fn crank_spot(own: &super::cranks::Turning, turned: f32, trailer: &crate::telemetry::Trailer) -> super::CrankSpot {
+    let stand = own.stand(turned);
+    let turn = f64::from(trailer.heading) * std::f64::consts::TAU;
+    let [x, y, z] = trailer.position;
+    super::CrankSpot {
+        // As `in_vehicle`, the other way.
+        feet: [
+            x + stand.right * turn.cos() + stand.back * turn.sin(),
+            z - stand.right * turn.sin() + stand.back * turn.cos(),
+        ],
+        shaft: y + super::cranks::HEIGHT + stand.over,
+        yaw: (turn as f32 + if stand.faces_back { std::f32::consts::PI } else { 0.0 }).rem_euclid(std::f32::consts::TAU),
+    }
 }
 
 /// Coupling by hand, as far as it's got.
@@ -1124,6 +1306,7 @@ pub(super) struct Freight {
     /// The paper the app is showing (`PluginBlock::note_wanted`).
     paper: Option<u32>,
     coupling: Option<Coupling>,
+    cranking: Option<Cranking>,
     /// The trailer's legs up (owner 2026-11-19: lowered before uncoupling, raised after locking the fifth wheel to
     /// couple): up while the game has it coupled, down once it doesn't, as cranked in between; and the trailer's
     /// coupling as last seen.
@@ -1151,6 +1334,12 @@ pub(super) struct Freight {
     at_unload: bool,
     unload_armed: bool,
     unload_prompted: bool,
+    /// The game's dynamic loading as last seen going on (its last notice may stay a moment once it's loaded: not
+    /// an unloading), where the truck stood as it was loaded without the nota fiscal, and whether the player was told
+    /// they left without it.
+    loading_shown: bool,
+    loaded_at: Option<[f64; 3]>,
+    left_said: bool,
     /// Which of the game's workers the clerk is (`CLERKS`).
     clerk_name: Option<&'static str>,
     /// Current paper need for the active clerk (`Pickup` / `Load` / `Delivery` / `None`).
@@ -1184,6 +1373,7 @@ impl Freight {
             coupled: String::new(),
             paper: None,
             coupling: None,
+            cranking: None,
             legs_up: false,
             was_connected: None,
             locked: false,
@@ -1197,6 +1387,9 @@ impl Freight {
             at_unload: false,
             unload_armed: false,
             unload_prompted: false,
+            loading_shown: false,
+            loaded_at: None,
+            left_said: false,
             clerk_name: None,
             need_now: Need::None,
             cargo_label: String::new(),
@@ -1296,7 +1489,9 @@ fn rest(state: &mut State) {
     if let Some(bridge) = crate::bridge::get() {
         bridge.plugin.note_wanted.store(0, Ordering::Release);
     }
+    super::CRANKING.store(false, Ordering::Release);
     let Some(freight) = state.freight.as_mut() else { return };
+    leave_crank(&mut freight.cranking, state.game.as_ref().and_then(Option::as_ref).map(|game| &game.image), false);
     (freight.paper, freight.coupling, freight.offer, freight.need_now) = (None, None, None, Need::None);
     if freight.loading.take().is_some() {
         crate::commands::hold(crate::commands::ACTIVATE, false);
@@ -1396,7 +1591,9 @@ pub(super) unsafe fn frame(state: &mut State) {
             }) < NEAR
             // Or the game said it's the unloading place (its own words: `frame`'s notices), whatever the route says
             // (owner 2026-11-12: unloading with the player's trailer, 3 km left on the route, no clerk).
-            || freight.at_unload,
+            || freight.at_unload
+            // Or it's loading the trailer right here by itself.
+            || (freight.papers.dynamic && !cargo_loaded),
     };
     let standing = truck.speed.abs() < STANDING;
     if freight.papers.update(&facts) {
@@ -1414,6 +1611,27 @@ pub(super) unsafe fn frame(state: &mut State) {
         }
     }
     let mut need = if want_papers { freight.papers.need(&facts) } else { Need::None };
+    // Loaded by the game itself, the nota fiscal not collected: the clerk waits where it was loaded. Nothing keeps the
+    // player from leaving, told once; at the other end the recipient signs all the same.
+    let mut loaded_say = None;
+    if need == Need::Loaded {
+        let from = *freight.loaded_at.get_or_insert_with(|| {
+            log!("freight: loaded by the game itself, the nota fiscal still to collect");
+            loaded_say = Some(Say::LoadedTakeNote);
+            truck.position
+        });
+        let away = apart(truck.position, from);
+        if away > CLERK_SEEN && facts.at_end {
+            log!("freight: at the delivery without the nota fiscal: no longer asked");
+            freight.papers.picked = true;
+            need = freight.papers.need(&facts);
+        } else if away > LEFT_AFTER && !freight.left_said {
+            freight.left_said = true;
+            loaded_say = Some(Say::LeftWithoutNote);
+        }
+    } else {
+        (freight.loaded_at, freight.left_said) = (None, false);
+    }
     // Where the player is: on foot, their eyes; else the truck.
     let on_foot = state.walking.as_ref().filter(|walking| walking.climb.is_none() && walking.descend.is_none());
     // SAFETY: the walking camera is held (one reference); read guarded.
@@ -1463,6 +1681,20 @@ pub(super) unsafe fn frame(state: &mut State) {
             // load it there (the trailer in its loading place: owner 2026-11-12, "once I collect the papers").
             // SAFETY: on the game's main thread (`frame`'s contract).
             let texts = if want_papers && facts.job.is_some() { unsafe { notices.texts() } } else { Vec::new() };
+            // Loading or unloading by itself, little by little (the game's 1.57).
+            let progress = texts.iter().any(|text| cargo_progress(text));
+            if progress && facts.connected && !facts.cargo_loaded && standing {
+                freight.loading_shown = true;
+                if freight.papers.judged && freight.papers.applies && !freight.papers.picked && !freight.papers.dynamic {
+                    freight.papers.dynamic = true;
+                    log!("freight: the game loads the trailer by itself: the nota fiscal asked for all the same");
+                }
+            } else if !progress {
+                freight.loading_shown = false;
+            } else if facts.cargo_loaded && !freight.loading_shown && !freight.at_unload && standing {
+                log!("freight: the game unloads the trailer by itself: the recipient comes to sign");
+                freight.at_unload = true;
+            }
             // The unloading place, as the game says it: there the recipient signs, then it unloads by itself.
             let ours_unload = unload_cargo_words(notice::language()).to_str().unwrap_or_default();
             let unload_here = texts.iter().find(|text| unload_prompt(text) || text.trim_end() == ours_unload);
@@ -1528,6 +1760,9 @@ pub(super) unsafe fn frame(state: &mut State) {
             Need::None => waits_to_see_it_coupled && apart(truck.position, trailer.position) < CLERK_SEEN,
             Need::Pickup => apart(truck.position, trailer.position) < CLERK_SEEN,
             Need::Load | Need::Delivery => facts.at_end && (standing || stands),
+            Need::Loaded => {
+                freight.loaded_at.is_some_and(|from| apart(truck.position, from) < CLERK_SEEN) && (standing || stands)
+            }
         };
     // Only once the player is out of the truck (owner 2026-11-11: "show them only when I get out"): the ground
     // under their feet known then, the clerk not put on a guess of it seen from the cab; staying after, the player
@@ -1582,7 +1817,7 @@ pub(super) unsafe fn frame(state: &mut State) {
     // No clerk to sign with: nothing asked of the player (coupling by hand still is).
     if freight.no_clerk && need != Need::None {
         match need {
-            Need::Pickup | Need::Load => freight.papers.picked = true,
+            Need::Pickup | Need::Load | Need::Loaded => freight.papers.picked = true,
             _ => freight.papers.signed = true,
         }
         need = Need::None;
@@ -1675,7 +1910,11 @@ pub(super) unsafe fn frame(state: &mut State) {
 
     // The keys kept from the game: manual coupling blocks `attach` from the cab (keyboard, wheel/gamepad, mouse,
     // and phone commands), loading and delivering wait for their paper at the end of the route; E is the plugin's on foot.
-    let blocks_activate = want_papers && matches!(need, Need::Load | Need::Delivery) && facts.at_end;
+    // (Not while the game loads by itself: its Enter then only skips the wait, the paper comes all the same.)
+    let blocks_activate = want_papers
+        && matches!(need, Need::Load | Need::Delivery)
+        && facts.at_end
+        && !(need == Need::Load && freight.papers.dynamic);
     // (Only while the game takes the plugin's own `attach`: without its device, the key stays the player's.)
     let by_hand = want_coupling && crate::commands::registered();
     let blocks_attach = by_hand
@@ -1693,7 +1932,7 @@ pub(super) unsafe fn frame(state: &mut State) {
     let activate_pressed = crate::input::newly_down(&freight.was_activate, down_specs(&freight.keys.activate_specs));
     let use_down = shown && really_down(VIRTUAL_KEY(super::virtual_key(USE_KEY)));
     let use_pressed = crate::input::newly_down(&freight.was_use, use_down) && on_foot.is_some();
-    let mut to_say = None;
+    let mut to_say = loaded_say;
     if attach_pressed && blocks_attach && freight.coupling.is_none() {
         to_say = Some(if trailer.connected {
             if !by_hand && need == Need::Delivery && facts.at_end {
@@ -1722,10 +1961,12 @@ pub(super) unsafe fn frame(state: &mut State) {
             if done == kind && done != NOTE_LEFT {
                 if kind == NOTE_PICKUP {
                     freight.papers.picked = true;
-                    to_say = Some(Say::NoteCollected);
+                    let by_itself = freight.papers.dynamic;
+                    to_say = Some(if by_itself { Say::NoteInHand } else { Say::NoteCollected });
                     // The player's own trailer, coupled, not loaded: loaded at once, as the game's Enter would
                     // (owner 2026-11-12: "I sign, collect, and it's loaded right after").
-                    if facts.connected && !facts.cargo_loaded && crate::commands::registered() {
+                    // (Loading by itself already: its Enter would skip it.)
+                    if facts.connected && !facts.cargo_loaded && !by_itself && crate::commands::registered() {
                         // The engine off first: the game loads only with it off (owner 2026-11-12: the trailer on
                         // its green place, the engine running, nothing loaded); its "load" comes then (`load_prompt`).
                         if crate::telemetry::engine_on() {
@@ -1781,6 +2022,7 @@ pub(super) unsafe fn frame(state: &mut State) {
         log!("freight: the truck moved off: the fifth wheel's lock opened again");
     }
     // The steps by hand need the app to show them; without it, coupling and uncoupling as before.
+    let image = state.game.as_ref().and_then(Option::as_ref).map(|game| &game.image);
     let by_steps = bridge.filter(|_| crate::bridge::host_alive());
     // At the trailer's side, by its legs.
     let by_legs = |player: [f64; 3]| {
@@ -1897,8 +2139,22 @@ pub(super) unsafe fn frame(state: &mut State) {
                 minigame(bridge, kind);
                 freight.coupling = Some(Coupling::Minigame(kind, Instant::now()));
                 freight.uncoupling = false;
-                // Standing still at the crank, no kneeling (owner 2026-11-19: "crouching makes no sense there; maybe a
-                // turning animation one day").
+                // Standing at the crank, no kneeling (owner 2026-11-19: "crouching makes no sense there; maybe a
+                // turning animation one day"; 2026-12-24: that animation, `person::Crank`).
+                // SAFETY: on the game's main thread, at the end of a frame (`frame`'s contract).
+                let legs = image.and_then(|image| unsafe { super::legs::Legs::begin(image, raise) });
+                // The trailer's own crank, the player on its side and the body shown (in first person its arms, owner
+                // 2026-12-24): walked to it, then taken.
+                let seen = super::CRANKS.load(Ordering::Acquire);
+                let on_right = in_vehicle(trailer.position, trailer.heading, player)[0] > 0.0;
+                let own = (legs.as_ref().and_then(|legs| legs.crank).filter(|_| seen))
+                    .and_then(|crank| super::cranks::Turning::new(crank, raise, on_right));
+                *super::CRANK_SPOT.lock().unwrap() = own.map(|own| crank_spot(&own, 0.0, &trailer));
+                freight.cranking = Some(Cranking::new(legs, own));
+                super::CRANK_UP.store(own.map_or(raise, |own| own.over_the_top()), Ordering::Release);
+                super::CRANK_TURNED.store(0, Ordering::Release);
+                super::WALK_TO_CRANK.store(own.is_some(), Ordering::Release);
+                super::CRANKING.store(own.is_none(), Ordering::Release);
                 super::HELD_STILL.store(true, Ordering::Release);
                 log!("freight: the trailer's legs to crank {}", if raise { "up" } else { "down" });
             }
@@ -1921,12 +2177,59 @@ pub(super) unsafe fn frame(state: &mut State) {
         // A step by hand answered in the app: the lock pulled (uncoupled now), pushed (locked: the legs next), the
         // legs cranked (raised after the lock: coupled now); put down (or too long), up and nothing done.
         Some(Coupling::Minigame(kind, since)) if on_foot.is_some() => {
-            let done = bridge.map_or(0, |bridge| bridge.host.note_done.swap(0, Ordering::AcqRel));
+            let mut done = bridge.map_or(0, |bridge| bridge.host.note_done.swap(0, Ordering::AcqRel));
+            // The crank: as far as the app's is, the person after it; done once both are.
+            if let Some(cranking) = freight.cranking.as_mut() {
+                if (NOTE_TURNED..=NOTE_TURNED + 1000).contains(&done) {
+                    cranking.asked = (done - NOTE_TURNED) as f32 / 1000.0;
+                    done = 0;
+                } else if done == kind {
+                    cranking.asked = 1.0;
+                    cranking.finished.get_or_insert_with(Instant::now);
+                    done = 0;
+                    if let Some(bridge) = bridge {
+                        bridge.plugin.note_wanted.store(0, Ordering::Release);
+                    }
+                }
+                if cranking.coming
+                    && (!super::WALK_TO_CRANK.load(Ordering::Acquire) || cranking.began.elapsed() >= WALKS_WITHIN)
+                {
+                    super::WALK_TO_CRANK.store(false, Ordering::Release);
+                    cranking.coming = false;
+                    cranking.began = Instant::now();
+                    super::CRANKING.store(true, Ordering::Release);
+                }
+                let late = !cranking.coming && cranking.began.elapsed() >= HANDS_WITHIN;
+                if !cranking.coming && (late || super::CRANK_BUSY.load(Ordering::Acquire)) {
+                    cranking.ready = (cranking.ready + dt / UNFOLDS).min(1.0);
+                }
+                let hands_on = !super::CRANKS.load(Ordering::Acquire)
+                    || super::CRANK_HELD.load(Ordering::Acquire)
+                    || late;
+                cranking.go_on(dt, hands_on);
+                super::CRANK_TURNED.store(cranking.person().to_bits(), Ordering::Release);
+                if let Some(own) = cranking.own.filter(|_| trailer.placed) {
+                    *super::CRANK_SPOT.lock().unwrap() = Some(crank_spot(&own, cranking.turned, &trailer));
+                }
+                let place = cranking.place(kind == NOTE_LEGS_UP);
+                if let (Some(legs), Some(image)) = (cranking.legs.as_mut(), image)
+                    // SAFETY: on the game's main thread, at the end of a frame (`frame`'s contract).
+                    && !unsafe { legs.turn(image, place) }
+                {
+                    cranking.legs = None;
+                }
+                if cranking.done() {
+                    done = kind;
+                }
+            }
             let given_up = done == NOTE_LEFT || since.elapsed() >= LEVER_FOR || !crate::bridge::host_alive();
             if (done == kind || given_up)
                 && let Some(bridge) = bridge
             {
                 bridge.plugin.note_wanted.store(0, Ordering::Release);
+            }
+            if done == kind || given_up {
+                leave_crank(&mut freight.cranking, image, done == kind);
             }
             let up = || {
                 super::HELD_STILL.store(false, Ordering::Release);
@@ -2015,6 +2318,7 @@ pub(super) unsafe fn frame(state: &mut State) {
             super::HELD_STILL.store(false, Ordering::Release);
             super::KNEELING.store(false, Ordering::Release);
             super::WORKING.store(false, Ordering::Release);
+            leave_crank(&mut freight.cranking, image, false);
             freight.coupling = None;
         }
         _ => {}
@@ -2027,6 +2331,31 @@ pub(super) unsafe fn frame(state: &mut State) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The person's crank after the app's: never fast, never back, there a while after it.
+    #[test]
+    fn the_person_cranks_at_their_own_pace() {
+        let mut cranking = Cranking::new(None, None);
+        cranking.asked = 1.0;
+        cranking.go_on(1.0 / 60.0, false);
+        assert_eq!(cranking.turned, 0.0, "the hands not there yet");
+        cranking.finished = Some(Instant::now());
+        let (mut frames, mut last) = (0, 0.0);
+        while !cranking.done() {
+            cranking.go_on(1.0 / 60.0, true);
+            assert!(cranking.turned >= last && (cranking.turned - last) * 60.0 <= PERSON_PACE + 0.61, "{last}");
+            (last, frames) = (cranking.turned, frames + 1);
+            assert!(frames < 60 * 12);
+        }
+        assert!(frames as f32 / 60.0 >= PERSON_TURNS / PERSON_PACE, "{frames}");
+        // The app's crank stopped halfway: so does theirs, near it.
+        let mut half = Cranking::new(None, None);
+        half.asked = 0.5;
+        for _ in 0..600 {
+            half.go_on(1.0 / 60.0, true);
+        }
+        assert!((half.turned - 1.5).abs() < 0.02 && !half.done());
+    }
 
     fn facts(job: bool, cargo_loaded: bool, connected: bool) -> Facts {
         Facts { job: job.then(|| "a job".to_owned()), cargo_loaded, connected, at_end: false }
@@ -2081,6 +2410,38 @@ mod tests {
         let loaded = facts(true, true, true);
         papers.update(&loaded);
         assert_eq!(papers.need(&loaded), Need::Delivery);
+    }
+
+    /// Loaded by the game itself, little by little: the nota fiscal is still asked for once loaded, then the
+    /// recipient's signature (owner 2026-12-25).
+    #[test]
+    fn loaded_by_the_game_itself_the_note_is_still_asked() {
+        let mut papers = Papers::default();
+        let empty = facts(true, false, true);
+        judged(&mut papers, &empty);
+        papers.dynamic = true;
+        let loaded = facts(true, true, true);
+        papers.update(&loaded);
+        assert_eq!(papers.need(&loaded), Need::Loaded);
+        papers.picked = true;
+        assert_eq!(papers.need(&loaded), Need::Delivery);
+        papers.update(&facts(false, false, false));
+        assert!(!papers.dynamic, "the next job starts anew");
+    }
+
+    #[test]
+    fn hears_the_game_load_by_itself() {
+        let says = |what: &str| {
+            format!(
+                "{what}:<br><color value=FF03B0FA><font face=/font/normal.font>41 %</font><color value=FFECECEC><br \
+                 offset=10>Para pular, pressione:<br><color value=FF03B0FA>Enter<color value=FFECECEC>"
+            )
+        };
+        assert!(cargo_progress(&says("Progresso do carregamento")));
+        assert!(cargo_progress(&says("Loading progress")));
+        assert!(!cargo_progress(&says("Progresso do abastecimento")));
+        assert!(!cargo_progress("@@cargo_load@@ <color value=@@clr_sel@@>Enter<color value=@@clr_txt@@>"));
+        assert!(!load_prompt(&says("Loading progress")), "its Enter skips the wait, it doesn't load");
     }
 
     #[test]
@@ -2298,6 +2659,7 @@ config_lines[351]: "mix attach `keyboard.numenter?0 || long_press(joy.pov1_left?
                 assert!(!say.text(language).is_empty());
             }
         }
+        assert_eq!(Say::LeftWithoutNote.text("en"), c"You left without the papers: go back to the clerk to collect them");
         assert_eq!(Say::Coupled.text("pt"), c"Carreta engatada");
         assert_eq!(Say::Uncoupled.text("pt"), c"Carreta desengatada");
     }

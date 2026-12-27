@@ -128,6 +128,7 @@ export const words: CompanionWords = {
       stout: 'Grassonet',
       builder: 'Enginyera',
       maxdevmod: 'MaxDevMod',
+      base: 'New (test)',
     },
     personNote: 'S’aplica la propera vegada que baixis.',
     restartNote: 'El joc és obert: reinicia’l perquè s’apliqui el canvi de personatge.',

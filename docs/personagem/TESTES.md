@@ -7,6 +7,24 @@ Marque cada item e anote o que achou; a versão anterior de cada mudança está 
 Instalado em 2026-11-05 (app, página do app e plugin, ETS2 e ATS). Nada foi para o GitHub.
 
 
+## MaxDevMod base: moletom e cor do cabelo (26/12, **reinicie o jogo**)
+
+- [ ] Moletom nas 4 cores, com o capuz abaixado e na cabeça, parado, andando, correndo e com os braços no alto.
+- [ ] Com o capuz, o chapéu some; tirando o capuz, o chapéu volta.
+- [ ] Em primeira pessoa com o moletom: nada do capuz na frente da câmera.
+- [ ] Cabelo e barba nas 5 cores, também com boné e na máquina 1.
+- [ ] O jogo aceita as 65.472 combinações de peças e 65.520 de cores: nenhum "Unknown variant name" nem "Unknown look name" no `game.log.txt`, e sair do caminhão sem travada nova (o arquivo dobrou de tamanho).
+- [ ] Convoy: o amigo, na mesma versão, vê o moletom e a cor do cabelo.
+
+## MaxDevMod base: braços novos (26/12, instalado; **reinicie o jogo**)
+
+- [ ] Sem camisa, parado: igual a antes.
+- [ ] Sem camisa, gesto de braços no alto (roda do G): sem a "asa" debaixo do braço, de frente e de costas.
+- [ ] O mesmo com a camisa do Brasil, a Florida e a de manga longa.
+- [ ] Andar, correr, pular, agachar e girar a manivela: nada torto nem dando pulo.
+- [ ] Celular e bico da bomba continuam certos na mão.
+- [ ] Convoy: o amigo vê os braços iguais.
+
 ## Tatuado: parar e agachar sem o "recomeço" no fim (11/12, noite; instalado em 21/12)
 
 A correção de 11/12 nunca tinha chegado ao jogo: com a formatação do PC voltaram as animações antigas, e a parada
@@ -87,6 +105,17 @@ desliga a troca até reabrir o jogo. O `plugin.log` diz o que aconteceu (linhas 
 - [ ] Desligando **Entrar pela porta do passageiro**: só a porta do motorista funciona, como antes.
 - [ ] No ATS, o mesmo (pelo menos passageiro e volta).
 - [ ] No TruckersMP: nada disso aparece (o balão não aparece e o E é do jogo).
+
+## 50. Parada para todos, agachar novo e correr↔andar — novo (22/12/2026; o mod se refaz com o jogo fechado)
+
+1. Com cada personagem, ande e solte; corra e solte: ele para suave, como o Tatuado.
+2. Corra e solte só o Shift, sem parar de andar: ele desacelera sem congelar. Aperte de novo: acelera igual.
+3. Repita o 2 várias vezes seguidas, rápido, e também parando no meio.
+4. Tatuado, parado: Ctrl ajoelha num joelho só; solte e ele levanta. Ande agachado e pare.
+5. Tatuado, andando: aperte e solte o Ctrl sem parar. Não pode deslizar ajoelhado.
+6. Na 1ª pessoa, agachado: a câmera não pode entrar no corpo.
+7. Engate a mangueira ou o cabo com o Tatuado: ele trabalha ajoelhado.
+8. Gordinho: veja se os braços entram na barriga ao parar de correr.
 
 ## 49. Entrar no caminhão em terceira pessoa — novo (plugin, 2026-11-14 22:10)
 
@@ -990,3 +1019,123 @@ carregamento, e o personagem volta para o lado do caminhão". Agora:
 - [ ] Correndo e pulando normal: **nada** acontece (sem piscadas à toa)?
 - [ ] Depois de voltar: dá para andar, entrar no caminhão (F8 na porta) e descer de novo normalmente?
 - [ ] O carro que atropelou faz algo estranho? Anote.
+
+## Ícone das teclas no lugar da barra de baixo (22/12, só o plugin: **reinicie o jogo**)
+
+Pedido do dono: a barra de baixo ficou grande demais e cobria os medidores de freio. Agora há um **ícone de teclado na
+lateral direita, no meio da altura**, com a tecla embaixo. A tecla abre a lista grande (marca MAXDEV MOD em cima), que
+fecha com a mesma tecla ou sozinha em 8 s. O que só dá para fazer ali na hora (engatar, abastecer, trocar de banco,
+mexer no rádio…) aparece sozinho ao lado do ícone (`Action::of_the_moment`). Pintura em `hud.rs`, regra em `hints`.
+
+O padrão, para quem instala pela primeira vez, passou a ser **embaixo, no meio** (dono, 22/12), onde ficava a barra.
+
+- [ ] O ícone aparece e não atrapalha a direção?
+- [ ] A tecla abre e fecha a lista? Sem mexer, ela fecha sozinha?
+- [ ] Perto da carreta, "Engatar" aparece sozinho ao lado do ícone?
+- [ ] Com o celular na mão, o ícone e a lista ficam ao lado dele, sem cobrir?
+- [ ] Nos menus do jogo e no Esc, tudo some?
+- [ ] Launcher, Controles, "Ícone e lista de teclas": mudar lugar, tamanho e mostrar/esconder vale na hora no jogo?
+
+## Saída suave e guardar o celular, no Tatuado (2026-12-22)
+
+- [ ] Parado, andar: ele dá o 1º passo, sem troca seca. Parado, correr: igual.
+- [ ] Um toque rápido na tecla: o pé vai e volta.
+- [ ] Parar e andar de novo antes de terminar a parada.
+- [ ] Guardar o celular parado e andando: a mão vai ao bolso e o aparelho some lá.
+- [ ] Guardar o celular e sair andando logo em seguida.
+- [ ] Digitando mais de 20 s: o celular não abaixa sozinho.
+
+## Lanterna rosa no asfalto (2026-12-22)
+
+O SnowyMoon grava códigos (30, 0,07, 10) na camada de brilho do jogo (RT1) no asfalto; a lanterna os lia como metal rosa.
+Acima de 1 não é brilho: agora conta como chão fosco (`flashlight_mode.rs`, com teste).
+
+- [x] Lanterna no asfalto: sem rosa (dono, 2026-12-22).
+
+## Pegar o celular (Tatuado, 2026-12-23)
+
+- [ ] Parado: a mão vai ao bolso e sobe com o celular, sem corte.
+- [ ] Andando devagar: o mesmo, sem os pés pularem.
+- [ ] Fechar o celular no meio do gesto, e abrir de novo no meio do guardar: a mão volta, sem corte.
+- [ ] Parar ou sair andando no meio do gesto.
+- [ ] Correr com o celular aberto e parar: ele pega o celular ao parar.
+
+## Sair, guardar e pegar o celular nos outros seis (2026-12-23)
+
+Em cada um (Mulher, Obra, Cowboy, Homem de Chapéu, Gordinho, MaxDevMod):
+
+- [ ] Sair andando e correndo do parado: sem deslizar com os pés juntos.
+- [ ] Pegar e guardar o celular parado: sem corte.
+- [ ] Pegar e guardar andando: sem corte, sem os pés pularem.
+
+## A roleta de gestos (2026-12-24, os sete personagens)
+
+- [ ] Segurar G a pé: a roleta aparece ao lado, sem cobrir o personagem, e a câmera para.
+- [ ] Mover o mouse e soltar: faz o gesto escolhido, sem corte ao começar e ao acabar. Os oito.
+- [ ] Soltar no meio e Esc: cancela, sem abrir o menu do jogo.
+- [ ] Toque rápido no G: repete o último; durante um gesto, encerra.
+- [ ] Rendido, mãos na cabeça, continência e encostar: ficam até andar; os braços baixam antes do primeiro passo.
+- [ ] Encostar de costas para uma parede: a distância do pé e das costas.
+- [ ] Em primeira pessoa: vai para a terceira e volta.
+- [ ] G não abre a garagem a pé (com o Tatuado e com outro personagem), e abre no caminhão.
+- [ ] Trocar a tecla da roleta no Launcher (Controles > Modo Personagem): a nova abre a roleta, a barra de dicas mostra ela, e o G não faz nada a pé.
+
+## Os gestos andando (2026-12-24, os sete personagens; TRANSICOES.md §22)
+
+- [ ] Joinha: o polegar mais curto e curvado.
+- [ ] Andando, segurar G e escolher: levanta o braço sem parar de andar. Os sete (o encostar espera parar).
+- [ ] Continência, rendido e mãos na cabeça: parar segurando o gesto e sair andando com ele, várias vezes.
+- [ ] Acenar, joinha, vem cá e palma andando: acabam sozinhos e o passo segue.
+- [ ] Toque no G andando: baixa os braços e segue andando.
+- [ ] Shift no meio: baixa os braços e corre. Escolher um gesto correndo: passa a andar e faz.
+- [ ] Soltar o W com o braço subindo: termina o passo e para, sem deslizar.
+- [ ] Nenhuma travada na imagem ao começar um gesto andando.
+
+## Manivela e gestos nos outros seis (2026-12-24)
+
+Madame, Fazendeiro, Pistoleiro (o de chapéu preto), Gordinho, Engenheira e MaxDevMod.
+
+- [ ] Cada um gira a manivela da carreta com as mãos no cabo.
+- [ ] Gordinho: o braço na barriga quando o cabo passa perto incomoda?
+- [ ] Cada um faz os oito gestos, sem corte ao começar e ao acabar.
+- [ ] Fazendeiro e Pistoleiro: continência e mãos na cabeça sem a mão atravessar a aba.
+- [ ] Madame e Engenheira: gestos andando, sem o pé escorregar.
+
+## Manivela em primeira pessoa (2026-12-24)
+
+Dono: "a câmera fica para um lado, a animação fica torta". Em primeira pessoa o corpo seguia a câmera e não era levado à manivela da carreta.
+Agora ele é, como na terceira: a pessoa anda até lá, a vista vira para as mãos (0,6 s) e depois olha até ~50° para cada lado.
+
+- [ ] Descer e subir os pés em primeira pessoa: as mãos ficam no cabo da manivela a volta inteira.
+- [ ] A vista não entra no pescoço nem no peito quando o corpo vai para a frente, e o balanço não incomoda.
+- [ ] Trocar de vista (V) girando: as mãos seguem no cabo nas duas.
+- [ ] Ao terminar, a vista volta sem pulo e dá para andar.
+- [ ] Em terceira pessoa, tudo como antes.
+
+## Personagem base de teste ("Novo (teste)", `wb`, 25/12/2026)
+
+- [ ] Aparece no Launcher, no aplicativo e no celular do jogo, e desce do caminhão com ele.
+- [ ] Parado, andando, correndo e agachando: roupa, cabelo e barba sem falha; os pés no chão.
+- [ ] Primeira pessoa: olhando para baixo vê o corpo e o pescoço fechado, nunca o chão pela gola.
+- [ ] Celular na mão, bico da bomba, manivela da carreta e a roda de gestos.
+- [ ] FPS com ele perto da câmera, comparado com o MaxDevMod (30.018 triângulos contra 13.647).
+- [ ] Modelo do dono: braços no alto, correndo e agachado, a camisa não rasga nem estica debaixo do braço.
+- [ ] Parado e andando, mãos para cima e atrás da cabeça: o ombro não afunda, sem morrinho na axila, dedão aberto para o lado; costas das mangas sem mancha azul.
+- [ ] Braços cruzados e as mãos na manivela do pé da carreta.
+- [ ] À noite e na chuva: a pele e o cabelo não brilham.
+- [ ] Personalizar, com o jogo aberto e a pé: cada peça muda na hora, em primeira e em terceira pessoa, sem sumir nem ficar preta.
+- [ ] Chapéu esconde o cabelo e, sem ele, o cabelo volta; relógio só sem a camisa; descalço, os pés no chão.
+- [ ] No Convoy, o amigo vê a mesma roupa, e a troca também.
+- [ ] FPS com o modelo de todas as peças (131 mil triângulos no arquivo; só as vestidas são desenhadas).
+- [ ] Cada peça nova: bonés, chapéu de aba larga, óculos, camisas, calção, botinas, chinelo, relógio de aço e correntes; e cada cor, na pele também.
+- [ ] Tatuagem "Estradeiro" (peito, antebraços, mãos e pernas) nos três tons de pele, e no multijogador.
+- [ ] De tênis, não aparece vão entre a perna e o tênis; tênis e chinelo nas três cores.
+- [ ] Andando de chinelo, o pé não atravessa; andando de botina e calça, a barra cobre o cano.
+- [ ] Palma da mão clara nas três peles; indicadores fechados; mão direita reta parado e andando.
+
+## 51. Câmera fora do caminhão ao entrar — novo (instalação 57, 26/12/2026)
+
+O plugin apertava a tecla 1 uma vez só ao sentar; se o jogo perdesse o toque, a tela ficava na câmera parada do lado de fora. Agora ele confere e aperta de novo.
+
+- [ ] Entrar no caminhão várias vezes, pelas duas portas: a tela sempre termina dentro da cabine, sem precisar apertar 1.
+- [ ] Se falhar, o `plugin.log` mostra "still outside the cab".

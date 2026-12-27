@@ -1,5 +1,42 @@
 # Abastecimento manual — relatório de teste (para o dono)
 
+## 0. Mangueira, mira e bico novos (instalações 52 a 58, 26/12/2026)
+
+- [ ] Depois de abastecer (58): com a mangueira na mão, o balãozinho de devolver fica na bomba (visto de longe) e o frentista só aparece depois de devolver com Enter. Entrar na cabine sem devolver: a mangueira volta sozinha e o frentista aparece.
+
+
+- [ ] Abastecer onde o jogo também oferece descanso (57): segurar o botão esquerdo enche o tanque e a janela "Descansando" não abre. O plugin não aperta mais "ativar": liga o sinal da própria bomba (`character/station.rs`). O dinheiro sai como antes?
+- [ ] Carregar o jogo já parado na bomba: se vier "A bomba não abasteceu", andar um pouco e parar de novo resolve? (`plugin.log`: "the game doesn't offer the pump here".)
+
+
+Vale no lugar das seções antigas onde elas falam em apertar E no tanque.
+
+1. Pare na bomba, desligue o motor e desça. 2. Perto da bomba, **Enter** pega a mangueira. 3. Vá até o tanque e aperte
+**E**: aparece a mira. 4. Mire no tanque (a mira fica verde) e clique com o **botão direito**. 5. Segure o **botão
+esquerdo** para abastecer. 6. **E** tira o bico. 7. **Enter** perto da bomba guarda a mangueira.
+
+- [ ] O balãozinho aparece em cima da bomba certa e fica parado nela quando a câmera gira (54). Só troca de bomba quando você vai até outra.
+- [ ] Com outro caminhão parado do lado, o balãozinho continua na bomba (na 54 ele foi para a cabine do caminhão azul; na 55 só vale o que está no degrau da ilha, ou onde os raios também acharam algo).
+- [ ] A mangueira sai de dentro da bomba, não da beirada da calçada (54), e desce o degrau da ilha até o chão.
+- [ ] O balãozinho aparece em até uns 2 segundos com a bomba à vista. Se nenhuma for vista, ele só aparece depois de uns 4 segundos parado perto do lugar calculado: anote o posto.
+- [ ] Painel novo (54): total, litros, preço e tanque certos, legível e sem travar o jogo enquanto enche.
+- [ ] Abastecimento mais lento (54): perto de um terço do ritmo do jogo, entre 0,8 e 3 litros por segundo.
+- [ ] Som da bomba contínuo enquanto segura o botão esquerdo, sem picotar (56; na 54 e 55 cortava a cada turno). Para ao soltar, ao encher e ao pausar o jogo. Abastecendo pela cabine (opção desligada), o som é o normal do jogo.
+- [ ] A pintura do bico está certa (na 52 saía toda embaralhada).
+- [ ] A mangueira não passa por dentro das rodas nem do tanque.
+- [ ] A mangueira se move macia, sem pular nem tremer, também encostada nas pernas e no caminhão, e para quando você para.
+- [ ] Ao encaixar, o personagem anda até o tanque, vira para ele e fica com a mão no bico; E devolve o controle.
+- [ ] Enter pega a mangueira e não liga nem abastece nada da cabine.
+- [ ] A mangueira sai do rumo da bomba, encosta no chão e estica conforme anda; some atrás do caminhão e das colunas.
+- [ ] O personagem fica com o bico na mão parado e andando, também na câmera de fora (tecla V).
+- [ ] A mira fica branca fora do tanque e verde em cima dele, dos dois lados do caminhão.
+- [ ] O botão direito encaixa o bico onde a mira estava, virado para o tanque e com a mangueira presa nele.
+- [ ] Segurar o botão esquerdo abastece; E tira o bico e ele volta para a mão; a conta aparece como antes.
+- [ ] Longe demais da bomba (uns 10 m): aviso, e a mangueira volta para a bomba.
+- [ ] Entrar no caminhão ou andar com ele solta a mangueira.
+- [ ] Pausar o jogo com a mangueira na mão e voltar: ela continua na mão.
+- [ ] Outro personagem (Tatuado): o bico aparece solto ao lado dele, porque só o personagem novo tem a pose.
+
 Instalado no PC em 2026-11-11 e **ainda não testado dentro do jogo**. Testar no **single player, com o jogo salvo**,
 o **app WestPlay aberto**, o **Modo Personagem ligado** e o **jogo reiniciado** (app e plugin mudaram juntos: a
 ponte entre eles é a versão 35). O **mapa foi refeito** para guardar o lugar de cada bomba (o do ETS2 já está pronto;

@@ -71,7 +71,34 @@ export * from './protocol/economy'
 export * from './protocol/media'
 export * from './protocol/mobile'
 
+/** The PX radio as it is (crates/host radio_px.rs, from the plugin): its keys virtual-key codes, `place` right, up,
+ * back (metres), turned, tilted, leaned (degrees) and its size (percent); `listening` the key being chosen. */
+export interface RadioPx {
+  type: 'radioPx'
+  on: boolean
+  hud: boolean
+  locked: boolean
+  rest: number
+  keyTalk: number
+  keyUse: number
+  channel: number
+  khz: number
+  mode: number
+  beep: number
+  volume: number
+  squelch: number
+  hiss: number
+  bright: number
+  mute: boolean
+  listening: number
+  /** The microphone comes with the game's own talk key (`keyGame`, 0: none found). */
+  gameRadio: boolean
+  keyGame: number
+  place: [number, number, number, number, number, number, number]
+}
+
 export type HostMessage =
+  | RadioPx
   | {
       type: 'dirt'
       truckPct: number
@@ -241,6 +268,8 @@ export type HostMessage =
   /** What stopping at each place of the page's `detours` request `id` adds to the trip (seconds on the map's
    * ground, in the order asked; `null`: not known). */
   | { type: 'detours'; id: number; seconds: (number | null)[] }
+  /** A job's way for the page's `jobRoute` request `id` ([x, z] metres; `null`: none found). */
+  | { type: 'jobRoute'; id: number; line: [number, number][] | null }
   /** What the player typed on their own keyboard, oldest first (a paste comes as its text). */
   | { type: 'typed'; events: TypedEvent[] }
   /** Whether the player's own keyboard types into the field selected. */
@@ -451,6 +480,9 @@ export type PageMessage =
   | { type: 'follow'; id: number; index: number }
   /** What stopping at each of these map nodes (uids, hex) would add to the trip the game's route makes. */
   | { type: 'detours'; id: number; nodes: string[] }
+  /** A job's way from its sender to its receiver, only to show (the job market's map): each a map node (uid,
+   * hex) if its company is known, and where it is (metres). */
+  | { type: 'jobRoute'; id: number; ends: [JobRouteEnd, JobRouteEnd] }
   /** Nupay's history let go, its balance kept (crates/host wallet.rs): the account comes back without it. */
   | { type: 'walletClear' }
   /** Request or cancel a new bank loan queued for the next game restart (owner 2026-11-22). */
@@ -483,6 +515,8 @@ export type PageMessage =
   | { type: 'testAlerts' }
   /** The cargo's paper collected, signed and stamped, or put down (`collected` false): the phone in the game's. */
   | { type: 'paperDone'; collected: boolean }
+  /** The trailer's crank turned so far (0 to 1): the person in the game turns theirs, slower. */
+  | { type: 'crankTurned'; share: number }
   /** The fuel's bill paid on Nupay: `amount` in the game's money (negative), about `detail`. */
   | { type: 'fuelPaid'; id: number; amount: number; detail: string }
   /** The fuel's bill put down without paying. */
@@ -555,6 +589,8 @@ export type PageMessage =
   | { type: 'floatScreen'; action: FloatScreenAction }
   /** 3D Cabin Air Hose (crates/plugin air_hose.rs): toggle, HUD visibility, independent Base & Nozzle adjustment, keys. */
   | { type: 'airHose'; action: string; value?: number }
+  /** The PX radio in the cab (crates/plugin radio_px): a press of its app's, or `estado` to be told how it is. */
+  | { type: 'radioPx'; action: string; value?: number }
   /** Live in-memory Job Market (Bolsa de Fretes): ask the plugin to snapshot live offers. */
   | { type: 'jobMarketRefresh'; id: number }
   /** Live in-memory Job Market: ask the plugin to accept an offer directly on the main thread. */
@@ -659,4 +695,11 @@ export function subscribeHostMessages(listener: (message: HostMessage) => void):
 /** Sends a message to the host (nothing happens in a plain browser preview). */
 export function postToHost(message: PageMessage): void {
   window.chrome?.webview?.postMessage(message)
+}
+
+/** An end of a job's way (`jobRoute`). */
+export interface JobRouteEnd {
+  node?: string
+  x: number
+  z: number
 }
