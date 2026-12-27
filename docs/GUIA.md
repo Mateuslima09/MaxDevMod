@@ -293,7 +293,7 @@ essencial, entra no **roteiro rápido** de `docs/TESTES.md`. Diga ao dono, em um
 **Tamanho**: arquivo novo passou de ~1.000 linhas, divida por assunto.
 
 **Git**
-- Branch de trabalho: **`mapa/vivo-rapido`**, na pasta `etapa7` (06/12/2026). Ele contém todo o `main` e está à frente dele; o `main` só alcança quando o dono pedir o merge. Não comece trabalho a partir do `main` nem da pasta `codigo`.
+- Branch de trabalho: **`mapa/vivo-rapido`**, na pasta `etapa7` (06/12/2026). Ele contém todo o `main` e está à frente dele; o `main` só alcança quando o dono pedir (última vez: 0.5.7, 26/12/2026). Não comece trabalho a partir do `main` nem da pasta `codigo`.
 - Mensagens em português com prefixo: `feat(área):`, `fix:`, `docs:`, `style:`, `refactor:`, `chore:`, `ci:`.
 - Um assunto por commit. Commite só o que é seu. Push só com o dono de acordo; tag/release só quando ele pedir.
 

@@ -1,7 +1,7 @@
 ## Pasta certa
 
 A versão atual é esta pasta, **`Documents\MaxDevMod\etapa7`**, branch **`mapa/vivo-rapido`**: compile, teste e instale
-só daqui. `Documents\MaxDevMod\codigo` (`launcher/prototipo`) é antiga, e o `main` está atrás. Detalhes em
+só daqui. `Documents\MaxDevMod\codigo` (`launcher/prototipo`) é antiga, e o `main` só avança quando o dono pede (0.5.7 em 26/12/2026). Detalhes em
 `Documents\MaxDevMod\CLAUDE.md`.
 
 ## Leia primeiro
