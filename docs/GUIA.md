@@ -65,7 +65,7 @@ Site de download: **maxdevmod.com.br** (pasta `site/`, hospedado no Vercel). Rep
 | Páginas dentro do jogo | **React 19 + TypeScript + Vite** (`ui/`), Zustand, MapLibre; desenhadas por **WebView2 offscreen** |
 | Interface do Launcher | **HTML, CSS e JavaScript puros**, sem dependências nem build (`launcher/ui/`) |
 | Testes | `cargo test` (Rust), **Vitest** (`ui/`), `tsc` para tipos, **clippy** |
-| Personagens 3D | Blender 3.6 portátil + SCS Blender Tools 2.4.1 (repositório separado `personagem_scs`) |
+| Personagens 3D | Blender 3.6 portátil + SCS Blender Tools 2.4.1 (repositório privado separado `Mateuslima09/WestPlay-personagem`, clonado em `C:\Users\User\MaxDevMod-personagens`: cenas, texturas e convertidos; mudou um personagem, salve lá também) |
 | Site | HTML/CSS/JS estáticos no **Vercel** |
 | Conferência automática | GitHub Actions (`.github/workflows/conferir.yml` a cada push; `build.yml` em tags `v*`) |
 
