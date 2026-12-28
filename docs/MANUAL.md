@@ -260,7 +260,7 @@ Os freios, os HUDs, a suspensão automática e a fiscalização ligam e desligam
 
 ## 8. Multijogador (em teste)
 
-Quem usa o MaxDevMod no mesmo servidor de **Convoy** vê o personagem do outro a pé, com as animações do **G**, e ouve a voz dele. Não funciona no TruckersMP, e todos precisam da mesma versão.
+Quem usa o MaxDevMod no mesmo servidor de **Convoy** vê o personagem do outro a pé, com tudo o que ele faz (gestos, celular, manivela, abastecimento), e ouve a voz dele. Não funciona no TruckersMP, e todos precisam da mesma versão.
 
 ### Jogar com os amigos
 
