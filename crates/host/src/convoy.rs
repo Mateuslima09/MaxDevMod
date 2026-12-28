@@ -31,11 +31,28 @@ pub struct Roster {
     pub me: Option<String>,
     /// The player's own number, when the game says which one is theirs (`[you]`). They are not in `players`.
     pub mine: Option<u32>,
+    /// The game stopped writing its log (full of its mods' warnings): what it says of the session is old, or nothing.
+    pub cut: bool,
+}
+
+/// What the game writes last in a log that got too big (the owner's, 2026-12-27: full a minute into the game, before
+/// the Convoy, and the automatic mode never began).
+const CUT: &str = "The log file exceeded its limit size";
+
+/// The Convoy's clock (in-game minutes) out of the player's own (`game_time`) and the session's difference from it, and
+/// None out of a session. The difference is 0 out of one, but also in one whose clock is the player's own (the friend's
+/// PC, 2026-12-27: left the private room and the search never began): with the log `cut`, that can't be told, and the
+/// clock goes as it is. Someone playing alone then only looks for a clock like theirs, and finds none.
+pub fn clock(game_time: u32, offset: i32, cut: bool) -> Option<i64> {
+    (offset != 0 || cut && game_time != 0).then(|| i64::from(game_time) + i64::from(offset))
 }
 
 impl Roster {
     /// Takes one line of the log.
     pub fn take(&mut self, line: &str) {
+        if line.contains(CUT) {
+            self.cut = true;
+        }
         // `00:03:29.403 : [MP] MarcosAP connected, client_id = 76 `
         let Some((_, rest)) = line.split_once("[MP] ") else { return };
         let rest = rest.trim_end();
@@ -74,9 +91,10 @@ impl Roster {
 
     /// The name to look for the others by, if they're to be looked for: in a session; in a private room (`by_code`)
     /// always, whatever the game's log says (owner, 2026-12-24: a friend's Convoy went unrecognised, and the room with
-    /// it). There it needn't be Steam's: without it (Steam's file not found) any will do.
-    pub fn name_in(&self, by_code: bool) -> Option<String> {
-        if by_code {
+    /// it). The same with the game itself saying it's in a Convoy (`by_clock`: its session's clock, which needs no
+    /// log). There it needn't be Steam's: without it (Steam's file not found) any will do.
+    pub fn name_in(&self, by_code: bool, by_clock: bool) -> Option<String> {
+        if by_code || by_clock {
             return Some(self.me.clone().unwrap_or_else(|| format!("Jogador {}", std::process::id() % 1000)));
         }
         self.me.clone().filter(|_| self.joined)
@@ -112,6 +130,11 @@ impl Follower {
         Some(Self::new(westplay_setup::places::game_documents()?.join("game.log.txt")))
     }
 
+    /// The session as last read (before any reading, only the player's Steam name).
+    pub fn roster(&self) -> &Roster {
+        &self.roster
+    }
+
     /// Reads what was added, at most every [`READ_EVERY`]; `Some` with the session when it changed.
     pub fn poll(&mut self) -> Option<&Roster> {
         if self.last.is_some_and(|at| at.elapsed() < READ_EVERY) {
@@ -138,6 +161,10 @@ impl Follower {
             for line in whole.lines() {
                 self.roster.take(line);
             }
+        }
+        // The game's last word may have no line end.
+        if self.partial.contains(CUT) {
+            self.roster.cut = true;
         }
         (self.roster != before).then_some(&self.roster)
     }
@@ -245,11 +272,12 @@ mod tests {
     #[test]
     fn a_room_by_code_waits_for_no_session() {
         let mut roster = Roster { me: Some("Amigo".into()), ..Roster::default() };
-        assert_eq!(roster.name_in(false), None);
-        assert_eq!(roster.name_in(true).as_deref(), Some("Amigo"));
+        assert_eq!(roster.name_in(false, false), None);
+        assert_eq!(roster.name_in(true, false).as_deref(), Some("Amigo"));
+        assert_eq!(roster.name_in(false, true).as_deref(), Some("Amigo"), "the Convoy's clock says it");
         roster.joined = true;
-        assert_eq!(roster.name_in(false).as_deref(), Some("Amigo"));
-        assert!(Roster::default().name_in(true).is_some_and(|name| name.starts_with("Jogador ")));
+        assert_eq!(roster.name_in(false, false).as_deref(), Some("Amigo"));
+        assert!(Roster::default().name_in(true, false).is_some_and(|name| name.starts_with("Jogador ")));
     }
 
     #[test]
@@ -306,6 +334,31 @@ mod tests {
     fn outside_a_session_nobody_is_in_it() {
         let roster = read("00:00:01.000 : Current profile saved.\n");
         assert!(!roster.has(1, "x"));
+    }
+
+    #[test]
+    fn the_convoys_clock_with_and_without_a_difference() {
+        // The guest, and the one whose own clock is the session's: the same.
+        assert_eq!(clock(10_000, 2_500, true), Some(12_500));
+        assert_eq!(clock(12_500, 0, true), Some(12_500));
+        assert_eq!(clock(12_500, 0, false), None, "the log tells they're in none");
+        assert_eq!(clock(10_000, -400, false), Some(9_600));
+        assert_eq!(clock(0, 0, true), None, "the game not begun");
+    }
+
+    #[test]
+    fn a_log_the_game_stopped_writing_is_known() {
+        assert!(!read(LOG).cut);
+        assert!(read("********** The log file exceeded its limit size, truncated.\n").cut);
+        let path = std::env::temp_dir().join(format!("maxdev-cheio-{}.txt", std::process::id()));
+        std::fs::write(&path, "00:00:01.0 : start\n********** The log file exceeded its limit size, truncated.").unwrap();
+        let mut follower = Follower::new(path.clone());
+        assert_eq!(follower.poll().map(|r| (r.cut, r.joined)), Some((true, false)), "without a line end too");
+        // The game started again.
+        std::fs::write(&path, "0 : start\n").unwrap();
+        follower.last = None;
+        assert_eq!(follower.poll().map(|r| r.cut), Some(false));
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

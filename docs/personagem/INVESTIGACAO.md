@@ -567,3 +567,14 @@ ponteiro válido) antes de chamar, e o primeiro teste no jogo salvo.
 ### 7.12 Capô do bicudo (2026-12-06)
 
 A pé dava para atravessar o capô de um Scania 143: ele é da cabine (camada 7), e a forma da camada 3 só bate no 6 e no 8. Uma quarta forma na **camada 16** (bate só no 6, 7 e 9; o ouvinte do caminhão a isenta de dano, `test esi, 0x10008`) bate na cabine sem dano (`CAB_LAYER`). Falta o teste do dono.
+
+### 7.13 Fechar o jogo a pé (2026-12-27)
+
+39 quedas ao fechar desde 19/12, todas iguais no `game.crash.txt`: "Attempt to delete input object to which external
+reference exists". A câmera andando guarda os controles `camwalk_*` (`+0x3f0`); a nossa só era solta quando o plugin
+descarregava, depois de o jogo apagar os controles. Nas sessões com registro: sentado, fechou certo; a pé, caiu.
+
+**Feito** (`character/closing.rs`): na primeira caminhada, um gancho no fim do núcleo (posição 1 da vtable dele; as cinco
+classes de núcleo da 1.62.4.2 chamam a mesma função, `exe+0x47b230`, conferida pelos bytes). Antes de o jogo desmontar o
+mundo, o andar para como no descarregar do plugin. O gancho segue por salto, não por chamada: o plugin pode ser
+descarregado lá dentro. No `plugin.log`: "the game is leaving the world". **Falta confirmar no jogo.**

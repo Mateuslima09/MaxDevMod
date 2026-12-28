@@ -179,6 +179,12 @@ static DRAWN_OTHER: AtomicUsize = AtomicUsize::new(0);
 /// The other players' people in the Convoy's multiplayer (`remote`), each in a slot of its own, 0: none.
 pub(super) const REMOTE_SLOTS: usize = westplay_shared::MOST_TALKERS;
 static DRAWN_REMOTE: [AtomicUsize; REMOTE_SLOTS] = [const { AtomicUsize::new(0) }; REMOTE_SLOTS];
+/// The beach chairs they sit on: the other players' in their own slots, the player's in the last one.
+static DRAWN_CHAIR: [AtomicUsize; REMOTE_SLOTS + 1] = [const { AtomicUsize::new(0) }; REMOTE_SLOTS + 1];
+/// The other players' nozzles, on their own.
+static DRAWN_NOZZLE: [AtomicUsize; REMOTE_SLOTS] = [const { AtomicUsize::new(0) }; REMOTE_SLOTS];
+pub(super) const OWN_CHAIR: usize = REMOTE_SLOTS;
+const CHAIR: &str = "mover.wp_chair";
 const OVERLAP: u8 = 2;
 static DRAW: AtomicUsize = AtomicUsize::new(0);
 static GATHER_ORIGINAL: AtomicUsize = AtomicUsize::new(0);
@@ -203,7 +209,9 @@ unsafe extern "system" fn gather(this: *mut u8, context: *mut u8) -> usize {
     let too = DRAWN_TOO.load(Ordering::Acquire);
     let other = DRAWN_OTHER.load(Ordering::Acquire);
     let remote = DRAWN_REMOTE.each_ref().map(|slot| slot.load(Ordering::Acquire));
-    if instance == 0 && too == 0 && other == 0 && remote.iter().all(|&r| r == 0) {
+    let nozzles = DRAWN_NOZZLE.each_ref().map(|slot| slot.load(Ordering::Acquire));
+    let chairs = DRAWN_CHAIR.each_ref().map(|slot| slot.load(Ordering::Acquire));
+    if instance == 0 && too == 0 && other == 0 && remote.iter().chain(&chairs).chain(&nozzles).all(|&r| r == 0) {
         return result;
     }
     // SAFETY: a plain query.
@@ -221,7 +229,7 @@ unsafe extern "system" fn gather(this: *mut u8, context: *mut u8) -> usize {
             if read::<u32>(context as usize + 0x18).is_some_and(|passes| passes & 0xf != 0) {
                 let draw = std::mem::transmute::<usize, Draw>(DRAW.load(Ordering::Acquire));
                 let before = DRAWN_BEFORE.load(Ordering::Acquire);
-                for drawn in [before, instance, too, other].into_iter().chain(remote).filter(|&i| i != 0) {
+                for drawn in [before, instance, too, other].into_iter().chain(remote).chain(chairs).chain(nozzles).filter(|&i| i != 0) {
                     draw(drawn as *mut u8, context);
                 }
             }
@@ -370,6 +378,11 @@ impl Body {
             }
             _ => None,
         }
+    }
+
+    /// Sitting on the beach chair, how far down (0 to 1); none when it isn't ([`Gesture::sat`]).
+    pub(super) fn sat(&self) -> Option<f32> {
+        self.gesture.and_then(|gesture| gesture.sat())
     }
 
     /// Whether the nozzle it holds is part of it ([`Self::nozzle_end`]); else it's put in its hand.
@@ -1498,7 +1511,7 @@ pub(super) unsafe fn place(
     let mut strolls = None;
     if let (Some((ways, moves)), Some(idle)) = (body.gesturer.as_ref(), idle) {
         let was = body.gesture;
-        let asked = usize::try_from(super::GESTURE_ASKED.load(Ordering::Acquire)).ok().filter(|&which| which < 8);
+        let asked = usize::try_from(super::GESTURE_ASKED.load(Ordering::Acquire)).ok().filter(|&which| which < Gesture::ALL);
         let stop = super::GESTURE_STOP.load(Ordering::Acquire) || asked.is_some();
         let before = DRAWN_BEFORE.load(Ordering::Acquire) != 0;
         let (ways_free, moves_free) = (!before && body.shown != Some(22), !before && body.shown != Some(23));
@@ -1609,7 +1622,7 @@ pub(super) unsafe fn place(
     let (mut ties_by, mut with_by, mut ends_by) = (0.0, 0.0, 0.0);
     if let (Some((ties, with, ends)), Some((_, go)), Some(idle)) = (body.stroller.as_ref(), body.goer.as_ref(), idle) {
         let was = body.stroll;
-        let asked = usize::try_from(super::GESTURE_ASKED.load(Ordering::Acquire)).ok().filter(|&which| which < 8);
+        let asked = usize::try_from(super::GESTURE_ASKED.load(Ordering::Acquire)).ok().filter(|&which| which < Gesture::ALL);
         let wanted = asked.filter(|&which| which < Strolled::WHICH);
         let stop = super::GESTURE_STOP.load(Ordering::Acquire) || asked.is_some();
         let before = DRAWN_BEFORE.load(Ordering::Acquire) != 0;
@@ -2141,7 +2154,7 @@ fn out_of_sight(shown: Option<usize>, before: bool) -> bool {
 }
 
 /// How far ahead `to` is of `clock` in an animation of `length` (seconds): nothing if it's there, or a hair past it.
-fn ahead(clock: f32, to: f32, length: f32) -> f32 {
+pub(super) fn ahead(clock: f32, to: f32, length: f32) -> f32 {
     let left = (to - clock).rem_euclid(length);
     if left > length - 0.01 { 0.0 } else { left }
 }
@@ -2168,7 +2181,7 @@ unsafe fn place_one(game: &Game, person: &mut Person, placement: &Placement, sec
 /// the same frame. Sent whole, the game took only part of it (owner 2026-11-06: the standing jump's animation
 /// started from its first frame, not its 15th, the body up "stiff" before she bent; a step more stopping;
 /// `docs/personagem/TRANSICOES.md` 7.12). A frame's own update (1/60, 1/30 s) goes whole, as ever.
-const STEP: f32 = 1.0 / 30.0;
+pub(super) const STEP: f32 = 1.0 / 30.0;
 
 /// [`place_one`] with no steps: the update whole, however long (the twins' test of it, `probe::Twins`).
 ///
@@ -2283,6 +2296,62 @@ pub(super) unsafe fn hide_thing(game: &Game, thing: Person) {
     unsafe { hide_one(game, thing) };
 }
 
+/// The beach chair of `slot` (another player's, or [`OWN_CHAIR`]) this frame: made at `at` the first time, kept there after;
+/// let go with no `at`. Whether it's as asked.
+///
+/// # Safety
+/// On the game's main thread, `chair` as an earlier call left it.
+pub(super) unsafe fn chair_at(game: &Game, slot: usize, chair: &mut Option<Person>, at: Option<&Placement>) -> bool {
+    static MISSING: AtomicBool = AtomicBool::new(false);
+    // SAFETY: the caller's contract.
+    unsafe { thing_at(game, &DRAWN_CHAIR[slot], (CHAIR, &MISSING), chair, at) }
+}
+
+/// The pump's nozzle of the player in `slot`, the same way.
+///
+/// # Safety
+/// As [`chair_at`].
+pub(super) unsafe fn nozzle_at(game: &Game, slot: usize, nozzle: &mut Option<Person>, at: Option<&Placement>) -> bool {
+    static MISSING: AtomicBool = AtomicBool::new(false);
+    // SAFETY: the caller's contract.
+    unsafe { thing_at(game, &DRAWN_NOZZLE[slot], (super::NOZZLE, &MISSING), nozzle, at) }
+}
+
+/// # Safety
+/// As [`chair_at`].
+unsafe fn thing_at(
+    game: &Game,
+    drawn: &AtomicUsize,
+    (name, missing): (&str, &AtomicBool),
+    chair: &mut Option<Person>,
+    at: Option<&Placement>,
+) -> bool {
+    // SAFETY: as `show_one`, `place_one` and `hide_one` (the caller's contract).
+    unsafe {
+        let Some(at) = at else {
+            drawn.store(0, Ordering::Release);
+            if let Some(chair) = chair.take() {
+                hide_one(game, chair);
+            }
+            return true;
+        };
+        match chair {
+            Some(chair) => place_one(game, chair, at, 0.0),
+            None if missing.load(Ordering::Relaxed) => return false,
+            None => match show_one(game, at, &[format!("{name}\0").into_bytes()]) {
+                Ok(made) => *chair = Some(made),
+                Err(why) => {
+                    log!("character: no {name} (WestPlay's mod): {why}");
+                    missing.store(true, Ordering::Relaxed);
+                    return false;
+                }
+            },
+        }
+        drawn.store(chair.as_mut().map_or(0, |chair| chair.instance(game)), Ordering::Release);
+    }
+    true
+}
+
 /// Makes someone else at `placement` (the clerk by the trailer), the first of `names` the game has (movers'
 /// names: `wc_idle`, `m_idle01`), drawn whether the player is on foot or not.
 ///
@@ -2355,6 +2424,27 @@ pub(super) unsafe fn place_remote(game: &Game, other: &mut Person, placement: &P
     unsafe { place_one(game, other, placement, seconds) };
 }
 
+/// How far `other`'s animation has played (seconds).
+pub(super) fn clock_of(other: &Person) -> f32 {
+    other.clock
+}
+
+/// The wheel's gesture the player's body is at, for the others in the multiplayer: until it's let go (they lower it
+/// themselves).
+pub(super) fn gesture_of(body: &Body) -> Option<usize> {
+    let still = body.gesture.filter(|g| !matches!(g.now, Gesturing::Going { .. })).map(|g| g.which);
+    still.or_else(|| body.stroll.filter(|s| !matches!(s.now, Strolling::Lowering { .. })).map(|s| s.which))
+}
+
+/// The trailer's crank in the player's body's hands, for the others: how far they've turned it; none once let go.
+pub(super) fn cranking(body: &Body) -> Option<f32> {
+    match body.crank? {
+        Crank::Taking { .. } => Some(0.0),
+        Crank::Turning { turned } => Some(turned),
+        Crank::Letting { .. } => None,
+    }
+}
+
 /// The one drawn in `slot` (below [`REMOTE_SLOTS`]): `other`, or none.
 pub(super) fn draw_remote(game: &Game, slot: usize, other: Option<&mut Person>) {
     DRAWN_REMOTE[slot].store(other.map_or(0, |other| other.instance(game)), Ordering::Release);
@@ -2367,6 +2457,13 @@ pub(super) fn draw_remote(game: &Game, slot: usize, other: Option<&mut Person>) 
 pub(super) unsafe fn hide_remote(game: &Game, other: Person) {
     // SAFETY: as `hide_one` (the caller's contract).
     unsafe { hide_one(game, other) };
+}
+
+/// What the gestures of the person walking as `walking` need, if they have them: their movers' first part, walking's
+/// cycle (seconds) and setting off's timings.
+pub(super) fn gestures_of(walking: &str) -> Option<(&'static str, f32, Go)> {
+    let own = profile(walking).filter(|person| person.gestures)?;
+    Some((own.prefix, own.walk.cycle, own.go?))
 }
 
 /// The game's own standing people for its walking man (`STANDING`), and WestPlay's own person's standing one:

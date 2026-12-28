@@ -72,6 +72,8 @@ pub fn ligar(app: &AppHandle, from_game: bool) -> Result<bool, String> {
     // O jogo fechou com "Abrir junto com o jogo": com a janela escondida (aberto pelo jogo ou fechado pelo jogador),
     // o Launcher sai junto; com ela à vista, o jogador está usando: fica.
     let ao_fechar: maxdev_motor::AoFecharOJogo = Box::new(|app| {
+        // Antes de sair: o plugin que ficou de outra versão é trocado agora, com o jogo já fechado.
+        maxdev_launcher::plugin_no_jogo::trocar();
         let visivel = app.get_webview_window("principal").is_some_and(|j| j.is_visible().unwrap_or(false));
         if visivel {
             registro::linha("motor: o jogo fechou; a janela está aberta, o Launcher fica");
@@ -85,6 +87,10 @@ pub fn ligar(app: &AppHandle, from_game: bool) -> Result<bool, String> {
         e.to_string()
     })?;
     registro::linha("motor: ligado");
+    let tela = app.clone();
+    maxdev_launcher::plugin_no_jogo::quando_o_jogo_fechar(move || {
+        let _ = tela.emit("plugin-conferido", ());
+    });
     Ok(true)
 }
 

@@ -64,6 +64,14 @@ function resumo(s) {
     .join("");
   const botoes = `<div class="botoes-jogar">${jogar}</div>`;
   if (s.jogoAberto) {
+    const antigo = s.launcherInstalado && jogos.some((j) => j.tipo === s.jogoAberto && j.plugin === "diferente");
+    if (antigo) {
+      return {
+        titulo: `Feche o ${SIGLA[s.jogoAberto]} para terminar a atualização`,
+        texto: "O jogo ainda está com o plugin da versão anterior, e as novidades não aparecem nele. O Launcher troca sozinho quando o jogo fechar.",
+        acao: s.motor !== "desligado" ? `<button type="button" class="botao grande" data-tela="tela">Ver a tela do caminhão</button>` : `<button type="button" class="botao principal grande" data-acao="ligarMotor">${ICONES.play}Ligar a tela do caminhão</button>`,
+      };
+    }
     return {
       titulo: `${SIGLA[s.jogoAberto]} aberto. Boa viagem!`,
       texto: s.motor !== "desligado"
@@ -82,10 +90,22 @@ function resumo(s) {
     };
   }
   const pendente = jogos.find((j) => j.plugin === "diferente" || j.plugin === "ausente");
+  if (pendente && s.launcherInstalado) {
+    const ocupado = estado.noJogo?.fase === "instalando";
+    const r = estado.noJogo?.relatorio;
+    const erro = !ocupado && (estado.noJogo?.erro || (r && !r.done))
+      ? `<small class="erro-texto">${r?.plugin?.state === "declined" ? "O Windows não deixou: clique de novo e diga Sim." : "Não deu para atualizar. Feche o jogo e tente de novo, ou use a tela Instalação."}</small>`
+      : "";
+    return {
+      titulo: `Falta atualizar o plugin no ${SIGLA[pendente.tipo]}`,
+      texto: "O jogo está com o plugin de outra versão, e as novidades não aparecem nele. Clique para trocar; se o Windows pedir permissão, diga Sim.",
+      acao: `<button type="button" class="botao principal grande" data-acao="instalarDaVisao" data-pedir="1" ${ocupado ? "disabled" : ""}>${ICONES.download ?? ""}${ocupado ? "Atualizando…" : "Atualizar no jogo"}</button>${erro}`,
+    };
+  }
   if (pendente) {
     return {
       titulo: `Plugin para atualizar no ${SIGLA[pendente.tipo]}`,
-      texto: "O plugin no jogo não é o da versão instalada. Ele é trocado sozinho quando a tela do caminhão liga.",
+      texto: "O plugin no jogo não é o da versão instalada. Instale de novo pela tela Instalação, com o jogo fechado.",
       acao: botoes,
     };
   }
@@ -220,7 +240,7 @@ function blocoMudancas(m) {
   if (!m) return "";
   const itens = [];
   if (m.launcher) itens.push(["O Launcher", "o programa em si: ele reinicia no fim."]);
-  if (m.plugin) itens.push(["O plugin do jogo", "depois de atualizar, instale o plugin novo no jogo pela tela Instalação, com o jogo fechado."]);
+  if (m.plugin) itens.push(["O plugin do jogo", "o Launcher troca sozinho no jogo depois de atualizar."]);
   if (m.telas) itens.push(["As telas da cabine", `${m.telas} ${m.telas === 1 ? "arquivo" : "arquivos"} da tela do caminhão, do celular e do volante.`]);
   if (m.outros) itens.push(["Outros arquivos", `${m.outros} (licenças e notas).`]);
   if (!itens.length) itens.push(["Nada muda nos arquivos", "os arquivos deste PC já são os desta versão."]);

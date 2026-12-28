@@ -64,6 +64,11 @@ function aoRelatorioMotor(st) {
   }, espera);
 }
 if (!previa) tauri.event.listen("host-status", (e) => aoRelatorioMotor(e.payload));
+// O plugin antigo do jogo foi trocado (ou não deu): a Visão geral mostra como ficou.
+if (!previa) tauri.event.listen("plugin-conferido", async () => {
+  try { estado.situacao = await chamar("situacao"); } catch { return; }
+  desenhar();
+});
 if (!previa) tauri.event.listen("settings-changed", (e) => { estado.cfgMotor = e.payload; });
 // Sem o motor aqui (o app antigo cuida da tela), ninguém avisa: a Visão geral confere a cada 10 s enquanto está à vista.
 setInterval(() => {

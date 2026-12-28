@@ -25,13 +25,13 @@ use crate::handset::{Quad, view_format};
 use crate::log;
 
 /// How many gestures there are, clockwise from the top, in the animations' own order (`gestos.py`).
-pub(crate) const GESTURES: usize = 8;
+pub(crate) const GESTURES: usize = 9;
 const PT: [&str; GESTURES] =
-    ["Acenar", "Joinha", "Vem cá", "Bater palma", "Continência", "Rendido", "Mãos na cabeça", "Encostar"];
+    ["Acenar", "Joinha", "Vem cá", "Bater palma", "Continência", "Rendido", "Mãos na cabeça", "Encostar", "Sentar"];
 const ES: [&str; GESTURES] =
-    ["Saludar", "Pulgar arriba", "Ven aquí", "Aplaudir", "Saludo militar", "Rendirse", "Manos en la cabeza", "Apoyarse"];
+    ["Saludar", "Pulgar arriba", "Ven aquí", "Aplaudir", "Saludo militar", "Rendirse", "Manos en la cabeza", "Apoyarse", "Sentarse"];
 const EN: [&str; GESTURES] =
-    ["Wave", "Thumbs up", "Come here", "Clap", "Salute", "Hands up", "Hands on head", "Lean"];
+    ["Wave", "Thumbs up", "Come here", "Clap", "Salute", "Hands up", "Hands on head", "Lean", "Sit"];
 
 /// How far the mouse goes at the most, and to leave the middle (its counts, `HELD` a part of them).
 const FAR: f32 = 176.0;
@@ -157,9 +157,28 @@ const POSES: [([f32; 2], [f32; 2], u8); GESTURES] = [
     ([140.0, 176.0], [140.0, 176.0], 0),
     ([118.0, -128.0], [118.0, -128.0], 0),
     ([24.0, -100.0], [24.0, -84.0], 0),
+    // Drawn from the side, on the chair (`seated`).
+    ([0.0; 2], [0.0; 2], SEATED),
 ];
 
 type Point = [f32; 2];
+
+/// The one sitting, not standing (in place of its hand).
+const SEATED: u8 = 3;
+
+/// How far `p` is outside of the little person sitting on the chair, seen from the side: the body, and the chair with the arm.
+fn seated(p: Point) -> (f32, f32) {
+    let line = |a: Point, b: Point, half: f32| from_line(p, a, b) - half;
+    let head = (p[0] + 7.0).hypot(p[1] + 24.0) - 9.0;
+    let legs = line([-8.0, 15.0], [13.0, 13.0], 5.0).min(line([13.0, 13.0], [16.0, 33.0], 4.0)).min(line([16.0, 35.0], [23.0, 35.0], 2.5));
+    let body = head.min(line([-7.0, -6.0], [-9.0, 13.0], 7.0)).min(legs);
+    let chair = line([-24.0, -4.0], [-16.0, 24.0], 1.8)
+        .min(line([-16.0, 24.0], [8.0, 23.0], 1.8))
+        .min(line([-14.0, 24.0], [-22.0, 38.0], 1.6))
+        .min(line([2.0, 24.0], [6.0, 38.0], 1.6));
+    let arm = line([-6.0, -4.0], [-3.0, 7.0], 2.8).min(line([-3.0, 7.0], [9.0, 6.0], 2.6));
+    (body, chair.min(arm))
+}
 
 /// How far `p` is from the line from `a` to `b`.
 fn from_line(p: Point, a: Point, b: Point) -> f32 {
@@ -170,6 +189,9 @@ fn from_line(p: Point, a: Point, b: Point) -> f32 {
 
 /// How far `p` (in the little person's own units) is outside of it: its body and head, and its arms.
 fn person(p: Point, (left, right, hand): ([f32; 2], [f32; 2], u8)) -> (f32, f32) {
+    if hand == SEATED {
+        return seated(p);
+    }
     // A torso narrower at the waist, and the head.
     let waist = ((p[1] - 1.0) / 36.0).clamp(0.0, 1.0);
     let half = 13.0 - 3.5 * waist;
@@ -444,7 +466,7 @@ mod tests {
         let now = Instant::now();
         let late = now + Duration::from_secs(1);
         let mut wheel = Wheel::NEW;
-        for (way, which) in [((0, -200), 0), ((200, -200), 1), ((200, 0), 2), ((0, 200), 4), ((-200, 0), 6), ((-200, -200), 7)] {
+        for (way, which) in [((0, -200), 0), ((200, -200), 1), ((200, 0), 2), ((20, 200), 4), ((-200, 60), 6), ((-200, 0), 7), ((-200, -200), 8)] {
             assert_eq!(wheel.step(true, true, false, now), None);
             wheel.move_by(way.0, way.1);
             assert_eq!(wheel.picked(), Some(which), "{way:?}");
@@ -455,12 +477,12 @@ mod tests {
         assert_eq!(wheel.step(false, true, false, late), None);
         wheel.step(true, true, false, now);
         wheel.move_by(20, 10);
-        assert_eq!(wheel.step(false, true, false, now + Duration::from_millis(100)), Some(Choice::Tap(Some(7))));
+        assert_eq!(wheel.step(false, true, false, now + Duration::from_millis(100)), Some(Choice::Tap(Some(8))));
         // Far out one way, back the other: straight to that side.
         wheel.step(true, true, false, now);
         wheel.move_by(5000, 0);
         wheel.move_by(-600, 0);
-        assert_eq!(wheel.picked(), Some(6));
+        assert_eq!(wheel.picked(), Some(7));
         // Cancelled, G still held: nothing until it's let go and held again.
         assert_eq!(wheel.step(true, true, true, now), None);
         assert_eq!(wheel.step(true, true, false, now), None);
@@ -472,7 +494,7 @@ mod tests {
 
     #[test]
     fn the_wheel_paints() {
-        for picked in [None, Some(0), Some(6)] {
+        for picked in [None, Some(0), Some(6), Some(8)] {
             let size = 389;
             let pixels = paint(size, picked, &PT);
             assert_eq!(pixels.len(), (size * size * 4) as usize);
@@ -481,7 +503,7 @@ mod tests {
             // To see it: MAXDEV_RODA=<file> writes the pixels after the width and height.
             if let Ok(path) = std::env::var("MAXDEV_RODA") {
                 let bytes = [&size.to_le_bytes()[..], &size.to_le_bytes()[..], &pixels].concat();
-                std::fs::write(format!("{path}{}", picked.map_or(9, |p| p)), bytes).unwrap();
+                std::fs::write(format!("{path}{}", picked.map_or(GESTURES, |p| p)), bytes).unwrap();
             }
         }
     }

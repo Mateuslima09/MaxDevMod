@@ -653,10 +653,14 @@ pub(super) enum Gesturing {
 }
 
 impl Gesture {
+    /// How many there are, and sitting on the beach chair (owner 2026-12-27; `cadeira/senta_todos.py`): the last of both
+    /// animations, its one way back alone (one kept is always let go by the first).
+    pub(super) const ALL: usize = crate::gesture_wheel::GESTURES;
+    pub(super) const SITTING: usize = 8;
     /// Frames each takes to be raised and to be lowered, and whether it's kept until the player does something else.
-    const RAISE: [usize; 8] = [18, 18, 18, 18, 18, 26, 28, 44];
-    const LOWER: [usize; 8] = [18, 18, 18, 18, 18, 24, 26, 30];
-    const KEPT: [bool; 8] = [false, false, false, false, true, true, true, true];
+    const RAISE: [usize; Self::ALL] = [18, 18, 18, 18, 18, 26, 28, 44, 52];
+    const LOWER: [usize; Self::ALL] = [18, 18, 18, 18, 18, 24, 26, 30, 44];
+    const KEPT: [bool; Self::ALL] = [false, false, false, false, true, true, true, true, true];
     const LOOP: usize = 64;
     const EIGHTH: usize = Self::LOOP / 8;
     /// Those not kept end by themselves here, short of the loop's end (their lowerings follow one another in the file).
@@ -667,8 +671,8 @@ impl Gesture {
     const STANDS: f32 = 13.0 / 30.0;
     const EASE: f32 = 6.0 / 30.0;
     /// The two animations' lengths (seconds): the ways from and to standing, and the gestures.
-    pub(super) const WAYS_LENGTH: f32 = 2383.0 / 30.0;
-    pub(super) const MOVES_LENGTH: f32 = 715.0 / 30.0;
+    pub(super) const WAYS_LENGTH: f32 = 2433.0 / 30.0;
+    pub(super) const MOVES_LENGTH: f32 = 833.0 / 30.0;
 
     /// From standing, its animation (`idle` seconds) at `clock`: at the next of the points, standing until it.
     pub(super) fn coming(which: usize, clock: f32, idle: f32) -> Self {
@@ -705,6 +709,19 @@ impl Gesture {
             Gesturing::Doing { at } => Self::starts(self.which) + at,
             Gesturing::Going { eighth, at } => Self::goes(self.which, eighth) + at,
         }
+    }
+
+    /// Sitting: how far down they are on the chair (0 to 1); none at another gesture.
+    pub(super) fn sat(&self) -> Option<f32> {
+        let part = |at: f32, frames: usize| ((at * 30.0 / frames as f32).clamp(0.0, 1.0) / 0.78).min(1.0);
+        let down = match self.now {
+            Gesturing::Coming { .. } => 0.0,
+            Gesturing::Doing { at } => part(at, Self::RAISE[Self::SITTING]),
+            Gesturing::Going { at, .. } => {
+                part(Self::LOWER[Self::SITTING] as f32 / 30.0 - at, Self::LOWER[Self::SITTING])
+            }
+        };
+        (self.which == Self::SITTING).then_some(down * down * (3.0 - 2.0 * down))
     }
 
     /// The eighth it can be let go at next, `at` seconds into it, and when that is. One kept is as good as still.
@@ -782,7 +799,7 @@ pub(super) enum Strolls {
 }
 
 impl Strolled {
-    /// The gestures it's for: all but leaning on the wall (the last).
+    /// The gestures it's for: all but leaning on the wall and sitting (the last two).
     pub(super) const WHICH: usize = 7;
     /// Frames each takes to be raised and lowered walking, and those before and after each piece.
     const RAISE: [usize; 7] = [18, 18, 18, 18, 18, 24, 24];
@@ -979,6 +996,29 @@ const WT_CROUCHED: CrouchedEyes =
 /// The eyes crouching of the person walking as `walking`; the game's people as Mixamo's.
 pub(super) fn crouched_eyes(walking: &str) -> CrouchedEyes {
     profile(walking).map_or(MIXAMO_CROUCHED, |person| person.crouched)
+}
+
+/// The beach chair of the person walking as `walking`, as they sit on it (measured by `senta_todos.py`, metres):
+/// where it stands from their feet (right, back), and how far their head goes down and back.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Chair {
+    pub stands: [f32; 2],
+    pub drop: f32,
+    pub back: f32,
+}
+
+pub(super) fn chair(walking: &str) -> Chair {
+    let (stands, drop, back) = match walking.split('_').next().unwrap_or_default() {
+        "wh" => ([-0.0018, 0.0391], 0.526, 0.472),
+        "wc" => ([-0.0021, -0.0164], 0.367, 0.407),
+        "wg" => ([-0.0024, 0.0129], 0.365, 0.451),
+        "wo" => ([0.0063, 0.1004], 0.403, 0.567),
+        "wt" => ([-0.0019, 0.0416], 0.336, 0.519),
+        "wm" => ([0.0062, 0.0666], 0.396, 0.508),
+        // The one with pieces to dress, and the one in the MaxDevMod shirt: the same skeleton.
+        _ => ([-0.0016, 0.0287], 0.485, 0.494),
+    };
+    Chair { stands, drop, back }
 }
 
 /// One of WestPlay's own people, all the plugin knows of them (`docs/personagem/INCLUIR_PERSONAGEM.md`, step 8):
@@ -1424,16 +1464,17 @@ mod gesture_tests {
 
     #[test]
     fn the_files_are_as_long_as_the_gestures() {
-        let last = Gesture::goes(7, 7) + (Gesture::LOWER[7] + 4) as f32 / 30.0;
+        // Sitting has one way back, not eight.
+        let last = Gesture::goes(8, 0) + (Gesture::LOWER[8] + 4) as f32 / 30.0;
         assert!((last - Gesture::WAYS_LENGTH).abs() < 1e-3, "{last}");
-        let last = Gesture::starts(7) + (Gesture::RAISE[7] + Gesture::LOOP + 1) as f32 / 30.0;
+        let last = Gesture::starts(8) + (Gesture::RAISE[8] + Gesture::LOOP + 1) as f32 / 30.0;
         assert!((last - Gesture::MOVES_LENGTH).abs() < 1e-3, "{last}");
     }
 
     #[test]
     fn a_gesture_comes_from_standing_and_goes_back_to_it() {
         let idle = 419.0 / 30.0;
-        for which in 0..8 {
+        for which in 0..Gesture::ALL {
             for k in 0..60 {
                 let clock = k as f32 * 0.231;
                 let mut now = Gesture::coming(which, clock, idle);
@@ -1459,6 +1500,15 @@ mod gesture_tests {
                 assert!(done && left.is_some(), "{which}");
             }
         }
+    }
+
+    #[test]
+    fn sitting_goes_down_stays_and_comes_up() {
+        let at = |now| Gesture { which: Gesture::SITTING, now }.sat().unwrap();
+        assert_eq!(at(Gesturing::Coming { piece: 0, at: 0.1 }), 0.0);
+        assert_eq!((at(Gesturing::Doing { at: 0.0 }), at(Gesturing::Doing { at: 1.5 }), at(Gesturing::Doing { at: 3.0 })), (0.0, 1.0, 1.0));
+        assert_eq!((at(Gesturing::Going { eighth: 0, at: 0.0 }), at(Gesturing::Going { eighth: 0, at: 44.0 / 30.0 })), (1.0, 0.0));
+        assert_eq!(Gesture { which: 7, now: Gesturing::Doing { at: 1.0 } }.sat(), None);
     }
 
     #[test]

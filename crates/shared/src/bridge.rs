@@ -21,7 +21,7 @@ pub fn bridge_name() -> String {
     format!("Local\\MaxDevMod.Bridge.v{BRIDGE_VERSION}")
 }
 pub const BRIDGE_MAGIC: u32 = u32::from_le_bytes(*b"WPB7");
-pub const BRIDGE_VERSION: u32 = 78;
+pub const BRIDGE_VERSION: u32 = 79;
 
 #[repr(C)]
 pub struct Bridge {
@@ -127,7 +127,98 @@ pub struct Walker {
     pub person: u32,
     pub feet: [f64; 3],
     pub yaw: f32,
-    pub spare: u32,
+    /// The wheel's gesture they're at ([`doing_word`]; 0 none, as an older plugin leaves it).
+    pub doing: u32,
+    pub held: Held,
+}
+
+/// What a player on foot has in their hands, for the others to see (owner 2026-12-27): the phone, the crank of the
+/// trailer's legs, the pump's nozzle with its hose.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Held {
+    pub flags: u32,
+    /// How far the crank is turned since it was taken (turns).
+    pub turned: f32,
+    /// The pump's place on the ground, and the way out of it to the truck (a heading, radians).
+    pub pump: [f64; 3],
+    pub out: f32,
+    /// From the pump: a place on the truck's side, and the nozzle in the tank, with the way it points.
+    pub side: [f32; 3],
+    pub at: [f32; 3],
+    pub yaw: f32,
+    /// How high the ground is from the pump to the truck, every 10 cm (centimetres).
+    pub rise: [i8; 32],
+}
+
+impl Held {
+    pub const NOZZLE: u32 = 1;
+    pub const IN_TANK: u32 = 2;
+    pub const PUMPING: u32 = 4;
+    pub const CRANK_UP: u32 = 8;
+    pub const PHONE: u32 = 16;
+    const BYTES: usize = 96;
+
+    /// As it goes between players: nothing for empty hands.
+    pub fn bytes(&self) -> Vec<u8> {
+        if *self == Self::default() {
+            return Vec::new();
+        }
+        let mut out = Vec::with_capacity(Self::BYTES);
+        out.extend_from_slice(&self.flags.to_le_bytes());
+        out.extend_from_slice(&self.turned.to_le_bytes());
+        self.pump.iter().for_each(|v| out.extend_from_slice(&v.to_le_bytes()));
+        let small = [self.out].into_iter().chain(self.side).chain(self.at).chain([self.yaw]);
+        small.for_each(|v| out.extend_from_slice(&v.to_le_bytes()));
+        out.extend(self.rise.map(|v| v as u8));
+        out
+    }
+
+    /// From another player's: none if it isn't whole, or makes no sense.
+    pub fn read(bytes: &[u8]) -> Option<Self> {
+        let bytes = bytes.get(..Self::BYTES)?;
+        let f = |at: usize| f32::from_le_bytes(bytes[at..at + 4].try_into().unwrap_or_default());
+        let d = |at: usize| f64::from_le_bytes(bytes[at..at + 8].try_into().unwrap_or_default());
+        let held = Self {
+            flags: u32::from_le_bytes(bytes[..4].try_into().ok()?),
+            turned: f(4),
+            pump: [d(8), d(16), d(24)],
+            out: f(32),
+            side: [f(36), f(40), f(44)],
+            at: [f(48), f(52), f(56)],
+            yaw: f(60),
+            rise: std::array::from_fn(|i| bytes[64 + i] as i8),
+        };
+        let near = held.side.iter().chain(&held.at).all(|v| v.abs() < 30.0);
+        let turns = [held.out, held.yaw, held.turned].iter().all(|v| v.abs() < 1000.0);
+        (near && turns && held.pump.iter().all(|v| v.is_finite())).then_some(held)
+    }
+}
+
+/// A gesture of the wheel (0 to 8) as [`Walker::doing`] says it. The ninth, sitting, has a bit of its own: a version
+/// before it finds no gesture there (its people stand), not another one.
+pub const fn doing_word(gesture: Option<usize>) -> u32 {
+    match gesture {
+        Some(8) => 16,
+        Some(which) => 8 | which as u32 & 7,
+        None => 0,
+    }
+}
+
+/// With a [`doing_word`]: crouched (Ctrl held). A version before it reads no gesture in it alone: its people stand.
+pub const DOING_CROUCHED: u32 = 32;
+
+/// The same way: in the air after a jump, and at the crank of the trailer's legs ([`Held::turned`]).
+pub const DOING_JUMPING: u32 = 64;
+pub const DOING_CRANKING: u32 = 128;
+
+/// The gesture in a [`doing_word`].
+pub const fn gesture_in(word: u32) -> Option<usize> {
+    match word {
+        _ if word & 16 != 0 => Some(8),
+        _ if word & 8 != 0 => Some((word & 7) as usize),
+        _ => None,
+    }
 }
 
 // SAFETY: integers and floats in a `#[repr(C)]` struct (`Plain`'s contract).
@@ -354,7 +445,9 @@ pub struct Avatar {
     pub name: [u8; 32],
     /// Speaking now (1).
     pub talking: u32,
-    pub spare: u32,
+    /// The gesture they're at ([`Walker::doing`]), and what they hold.
+    pub doing: u32,
+    pub held: Held,
 }
 
 impl Avatar {

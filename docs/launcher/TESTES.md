@@ -201,3 +201,13 @@ compactados (`crates/motor/build.rs`: 504 MB para 194 MB) e só são abertos se 
 - [ ] Gerenciador de Tarefas com o Launcher aberto e parado: o processo principal bem abaixo dos ~575 MB de antes.
 - [ ] Trocar um mod de mapa com o Launcher aberto: o PC não trava enquanto ele refaz o mod e o mapa.
 - [ ] Depois disso, o jogo abre com os personagens, as telas e o tablet como antes.
+
+## Plugin do jogo atualizado sozinho (2026-12-27)
+
+O Launcher atualizava a si mesmo, mas o plugin dentro do jogo ficava o antigo (num PC, Launcher 0.5.8 com plugin da
+0.5.6: o personagem Novo virava o Tatuado). Agora `launcher/src/plugin_no_jogo.rs` troca o plugin que é de outra versão
+quando o motor liga e quando o jogo fecha. Não instala onde não havia plugin, nem reativa o que o jogador desativou.
+
+- [ ] Depois de uma atualização publicada, a Visão geral mostra "Plugin em dia" sem clicar em nada.
+- [ ] Atualizado com o plugin antigo e o jogo aberto: a Visão geral pede para fechar o jogo, e troca quando ele fecha.
+- [ ] Jogo numa pasta protegida: "Atualizar no jogo" abre a permissão do Windows e termina num clique.

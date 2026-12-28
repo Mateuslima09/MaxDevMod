@@ -523,6 +523,8 @@ pub fn layouts_current(built: &Path) -> bool {
         && crate::flashlight::files().iter().all(|(path, bytes)| ours.read(path).ok().flatten().as_ref() == Some(bytes))
         // And the pump's nozzle (owner 2026-11-12).
         && crate::nozzle::files().iter().all(|(path, bytes)| ours.read(path).ok().flatten().as_ref() == Some(bytes))
+        // And the beach chair (owner 2026-12-27).
+        && crate::chair::files().iter().all(|(path, bytes)| ours.read(path).ok().flatten().as_ref() == Some(bytes))
         // And WestPlay's own person as its files are now (put there or changed: owner 2026-11-05).
         && crate::own_character::current(&ours)
         // And the clerk as the game's workers, with the advice to couple (owner 2026-11-11).
@@ -878,6 +880,8 @@ fn gather(
     files.extend(crate::flashlight::files());
     // The pump's nozzle in the hand, filling the tank on foot (`nozzle`).
     files.extend(crate::nozzle::files());
+    // The beach chair they sit on (`chair`).
+    files.extend(crate::chair::files());
     // The clerk by the trailer, as the game's own workers, and the game's advice to couple told as it's done now
     // (`clerk`).
     files.extend(crate::clerk::files(game));

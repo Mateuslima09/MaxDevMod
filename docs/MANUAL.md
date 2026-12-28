@@ -2,7 +2,7 @@
 
 O MaxDevMod coloca música, vídeo, GPS e um celular na cabine do **Euro Truck Simulator 2** e do **American Truck Simulator**. Ele também deixa você descer do caminhão e andar a pé. Quem instala, atualiza e liga tudo é o **MaxDevMod Launcher**.
 
-Este manual vale para a versão **0.5.8**. O que tem a marca **(em teste)** é novo e pode falhar.
+Este manual vale para a versão **0.5.12**. O que tem a marca **(em teste)** é novo e pode falhar.
 
 ## 1. Começar
 
@@ -30,7 +30,7 @@ Este manual vale para a versão **0.5.8**. O que tem a marca **(em teste)** é n
 
 ### Atualizar
 
-O Launcher procura versão nova ao abrir e a cada 6 horas. Em **Configurações** você escolhe se ele instala sozinho, com o jogo fechado, ou se só avisa. Cada versão vem assinada, e o Launcher guarda a anterior para voltar se algo der errado.
+O Launcher procura versão nova ao abrir e a cada 6 horas. Em **Configurações** você escolhe se ele instala sozinho, com o jogo fechado, ou se só avisa. Cada versão vem assinada, e o Launcher guarda a anterior para voltar se algo der errado. O plugin dentro do jogo é trocado sozinho logo depois, com o jogo fechado. Se a Visão geral mostrar **Atualizar no jogo**, clique e diga Sim no Windows.
 
 ## 2. As telas do Launcher
 
@@ -185,7 +185,7 @@ Com o personagem **Novo (teste)** escolhido, a mesma tela mostra **Personalizar*
 
 ### Roleta de gestos
 
-Segure **G**, aponte com o mouse e solte. São 8 gestos: acenar, joinha, vem cá, bater palma, continência, rendido, mãos na cabeça e encostar na parede. Todos funcionam andando, menos o de encostar.
+Segure **G**, aponte com o mouse e solte. São 9 gestos: acenar, joinha, vem cá, bater palma, continência, rendido, mãos na cabeça, encostar na parede e sentar na cadeira de praia. Todos funcionam andando, menos encostar e sentar. Para levantar da cadeira, toque no **G** ou ande.
 
 ### Nota fiscal
 
@@ -260,7 +260,7 @@ Os freios, os HUDs, a suspensão automática e a fiscalização ligam e desligam
 
 ## 8. Multijogador (em teste)
 
-Quem usa o MaxDevMod no mesmo servidor de **Convoy** vê o personagem do outro a pé e ouve a voz dele. Não funciona no TruckersMP, e todos precisam da mesma versão.
+Quem usa o MaxDevMod no mesmo servidor de **Convoy** vê o personagem do outro a pé, com as animações do **G**, e ouve a voz dele. Não funciona no TruckersMP, e todos precisam da mesma versão.
 
 ### Jogar com os amigos
 

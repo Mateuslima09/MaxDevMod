@@ -763,6 +763,7 @@ A tecla muda no Launcher, em Controles > Modo Personagem (`/character/gestureKey
 
 - Gestos, na ordem da roleta: acenar, joinha, vem cá, bater palma, continência, rendido, mãos na cabeça, encostar (braços cruzados, pé na parede).
   A mão do Tatuado só tem o polegar separado: não dá para fazer o V nem apontar.
+- Desde 27/12/2026 há um nono, sentar, no fim dos dois arquivos (§23): refez com `gestos.py`, rode `cadeira/todos.sh` depois.
 - `gestos.py` faz os dois arquivos. `gesture1` (2384 quadros): 32 entradas a partir do parado (20 cada) e, para cada gesto, 8 saídas
   (uma por oitavo da volta). `gesture2` (716): cada gesto subindo, a volta de 64 quadros e 2 de sobra. A ordem e as durações estão também em
   `Gesture` (`animation.rs`): mudou num, muda no outro (há teste do tamanho).
@@ -772,7 +773,7 @@ A tecla muda no Launcher, em Controles > Modo Personagem (`/character/gestureKey
 - Também por personagem em `gestos.py` (`WHO`, o nome do arquivo da cena): o punho do joinha, até onde vai a mão na continência e as mãos na cabeça
   (embaixo da aba no Cowboy e no de chapéu).
 - Desenho e escolha: `gesture_wheel.rs`; tecla: `gesture_frame` (`character/mod.rs`); animação: `person.rs`.
-- **Encostar não procura parede**: o jogador se põe de costas para ela. Os outros jogadores ainda não veem os gestos.
+- **Encostar não procura parede**: o jogador se põe de costas para ela. Os outros jogadores veem os gestos desde a 0.5.10.
 
 ## 22. Os gestos andando (pedido do dono, 2026-12-24): feito nos sete personagens, falta ele testar
 
@@ -787,3 +788,14 @@ A tecla muda no Launcher, em Controles > Modo Personagem (`/character/gestureKey
   (o plugin leva o corpo, até 0,8 s). Os que ficam continuam ao parar; os outros duram duas passadas.
 - **Conferido** na ordem em que o plugin toca (`conferir_gestos_andando.py`, lista do teste `the_walked_gestures_frames`): passagens até 16 cm
   num quadro, na ponta do pé; o próprio andar faz 13.
+
+## 23. Sentar na cadeira de praia (pedido do dono, 2026-12-27): feito nos oito, falta ele testar
+
+O nono gesto da roleta do G ("Sentar"). A cadeira aparece atrás, a pessoa senta e fica até soltar o gesto (toque no G ou tecla de andar); levanta e a cadeira some.
+
+- **Cadeira:** `tools/personagem/base/cadeira/cadeira.py` (54,5 × 53 × 72,5 cm, das fotos do dono), `modelo.py` escreve `crates/setup/assets/chair.bin` e `chair.dds`; `crates/setup/src/chair.rs` põe no mod (`mover.wp_chair`), como o bico da bomba.
+- **Animação:** `senta_todos.py` (`todos.sh` faz os oito) calcula a pose por pessoa, encostando a malha no tecido, e escreve direto nos `.pma`, no fim dos dois arquivos dos gestos: `gesture2` 716 → 834 quadros (52 sentando + 64 respirando + 2) e `gesture1` 2384 → 2434 (uma volta só, 44 + 6; gesto mantido só sai pela primeira). Arquivo de antes não ganha mover (`own_character::pieces`).
+- **Onde a cadeira fica** e quanto a cabeça desce, por pessoa: `animation::chair`, medido pelo mesmo script.
+- **Primeira pessoa:** o corpo fica onde sentou (`Walking::seat`), a vista gira solta e os olhos descem.
+- **Multijogador:** `doing_word` manda o 8 no bit 16; versão antiga lê "nenhum gesto" e mostra a pessoa em pé.
+- A cadeira não tem colisão: não confere parede atrás.

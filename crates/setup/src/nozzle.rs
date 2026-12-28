@@ -72,8 +72,13 @@ fn align(out: &mut Vec<u8>, to: usize) {
 
 /// The descriptor: its material, look `default`, variant `default`, one part, visible (as the flashlight's).
 fn descriptor() -> Vec<u8> {
+    described(MATERIAL)
+}
+
+/// The descriptor of a thing of one material.
+pub(crate) fn described(material: &str) -> Vec<u8> {
     let count = 1u32;
-    let names = [format!("/{DIR}/{MATERIAL}.mat\0")];
+    let names = [format!("/{DIR}/{material}.mat\0")];
     let strings_size: usize = names.iter().map(String::len).sum();
     let (looks, variants, ranges, attributes, values, materials) = (0x40u32, 0x48, 0x50, 0x58, 0x68, 0x6c);
     let strings = materials + 4 * count;
@@ -97,9 +102,9 @@ fn descriptor() -> Vec<u8> {
     out
 }
 
-/// How many vertices and indices `SHAPE` has.
-fn counts() -> (usize, usize) {
-    let word = |at: usize| u32::from_le_bytes(SHAPE[at..at + 4].try_into().expect("four bytes")) as usize;
+/// How many vertices and indices `shape` has.
+pub(crate) fn counts(shape: &[u8]) -> (usize, usize) {
+    let word = |at: usize| u32::from_le_bytes(shape[at..at + 4].try_into().expect("four bytes")) as usize;
     (word(0), word(4))
 }
 
@@ -110,8 +115,13 @@ const PIECE: usize = 100;
 
 /// The geometry: one part, one piece, no bones, no locators.
 fn geometry() -> Vec<u8> {
-    let (vertex_count, index_count) = counts();
-    let (vertices, indices) = SHAPE[8..].split_at(vertex_count * KEPT);
+    shaped(NAME, SHAPE)
+}
+
+/// The geometry of a thing named `name`, of a shape kept as `SHAPE` is.
+pub(crate) fn shaped(name: &str, shape: &[u8]) -> Vec<u8> {
+    let (vertex_count, index_count) = counts(shape);
+    let (vertices, indices) = shape[8..].split_at(vertex_count * KEPT);
     let (mut low, mut high) = ([f32::MAX; 3], [f32::MIN; 3]);
     for vertex in vertices.chunks_exact(KEPT) {
         for i in 0..3 {
@@ -142,7 +152,7 @@ fn geometry() -> Vec<u8> {
     words(&mut out, &[at(vertices_at), at(vertices_size), at(indices_at), at(indices_size)]);
     debug_assert_eq!(out.len(), HEADER);
     // The part: its name, its piece, no locators.
-    out.extend(token("nozzle").to_le_bytes());
+    out.extend(token(name).to_le_bytes());
     words(&mut out, &[1, 0, 0, 0]);
     // The piece: indices, vertices, texture coordinate 0 for the texture, one set, the material; bounds; stride and
     // where position, normal, texture coordinate and colour are (no second colour, tangent, bones); indices.
@@ -171,7 +181,7 @@ mod tests {
 
     #[test]
     fn the_nozzle_is_read_as_its_shape() {
-        let (vertices, indices) = counts();
+        let (vertices, indices) = counts(SHAPE);
         assert_eq!(SHAPE.len(), 8 + vertices * KEPT + indices * 2);
         assert!(vertices < usize::from(u16::MAX));
         let triangles = buildings::model_triangles(&geometry()).unwrap();

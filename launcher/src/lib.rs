@@ -8,6 +8,7 @@
 //! - [`desinstalar`]: tira o MaxDevMod do PC inteiro (plugin, mods, contas, dados, app).
 //! - [`copia_config`]: salvar e recuperar as configurações num arquivo.
 //! - [`dados`]: as pastas de dados do MaxDevMod e a mudança delas para o nome novo (Etapa 6).
+//! - [`plugin_no_jogo`]: troca sozinho o plugin antigo do jogo pelo deste Launcher.
 //! - [`registro`]: registro de operações para diagnóstico.
 
 pub mod admin;
@@ -25,6 +26,7 @@ pub mod manifesto;
 pub mod mapas;
 pub mod pacote;
 pub mod papel;
+pub mod plugin_no_jogo;
 pub mod publicacao;
 pub mod registro;
 pub mod sensor_re;

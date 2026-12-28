@@ -35,6 +35,8 @@ pub struct Shape {
 /// The last ones, newest last: the picture shown may be a frame or two behind the game's, so the one drawn is the one
 /// whose camera is the picture's.
 static SHAPES: Mutex<Vec<(Instant, Shape)>> = Mutex::new(Vec::new());
+/// The other players' hoses (`character::remote`), seen on foot: by the picture's camera, or the walking one.
+static OTHERS: Mutex<Option<(Instant, Vec<Shape>)>> = Mutex::new(None);
 const KEPT: usize = 4;
 const FRESH: Duration = Duration::from_millis(400);
 
@@ -52,8 +54,22 @@ pub fn set(shape: Option<Shape>) {
     }
 }
 
+/// The other players' hoses this frame.
+pub fn set_others(shapes: Vec<Shape>) {
+    let mut others = OTHERS.lock().unwrap_or_else(|e| e.into_inner());
+    *others = (!shapes.is_empty()).then(|| (Instant::now(), shapes));
+}
+
+fn others() -> Vec<Shape> {
+    let others = OTHERS.lock().unwrap_or_else(|e| e.into_inner());
+    others.as_ref().filter(|(when, _)| when.elapsed() < FRESH).map(|(_, shapes)| shapes.clone()).unwrap_or_default()
+}
+
 /// Whether there's a hose to draw.
 pub fn is_on() -> bool {
+    if OTHERS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|(when, _)| when.elapsed() < FRESH) {
+        return true;
+    }
     SHAPES.lock().unwrap_or_else(|e| e.into_inner()).last().is_some_and(|(when, _)| when.elapsed() < FRESH)
 }
 
@@ -566,10 +582,31 @@ unsafe fn with(
 /// # Safety
 /// As [`with`].
 pub unsafe fn render(swapchain: &IDXGISwapChain, scene: &Scene<'_>) {
-    let Some(shape) = shape_for(scene.camera.map(|(_, cam)| cam)) else { return };
+    let own = shape_for(scene.camera.map(|(_, cam)| cam));
+    let mut others = others();
+    // The camera not found in the picture: the walking one's, as last said.
+    if scene.camera.is_none() {
+        let looking = own.as_ref().map(|own| (own.cam, own.yaw, own.pitch)).or_else(|| {
+            let (at, dir) = crate::name_tags::looking()?;
+            Some((at, (-dir[0]).atan2(-dir[2]) as f32, dir[1].clamp(-1.0, 1.0).asin() as f32))
+        });
+        match looking {
+            Some((cam, yaw, pitch)) => {
+                others.iter_mut().for_each(|shape| (shape.cam, shape.yaw, shape.pitch) = (cam, yaw, pitch));
+            }
+            None => others.clear(),
+        }
+    }
+    if own.is_none() && others.is_empty() {
+        return;
+    }
     // SAFETY: the caller's contract.
     unsafe {
-        with(swapchain, |made, context, target, size| made.draw(context, target, size, scene, &shape));
+        with(swapchain, |made, context, target, size| {
+            for shape in others.iter().chain(&own) {
+                made.draw(context, target, size, scene, shape);
+            }
+        });
     }
 }
 

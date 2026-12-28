@@ -492,6 +492,8 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
     // The private room chosen there, the session as last read, and when the network was last told what's wanted.
     let mut multiplayer_room: Option<mp::PrivateRoom>;
     let mut session = convoy::Roster::default();
+    // The Convoy's clock as the game last told it (in-game minutes), and when.
+    let mut convoy_clock: Option<(i64, Instant)> = None;
     let mut notices = mp_notice::Notices::default();
     let mut asked_again = mp::AGAIN.load(Ordering::Relaxed);
     let mut notice = None;
@@ -3623,9 +3625,28 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
         if multiplayer && !multiplayer_was {
             // On again: the session read anew (the follower tells only what changes).
             convoy = convoy::Follower::ets2();
-            session = convoy::Roster::default();
+            // With the player's Steam name already: a log with nothing of the session changes nothing, and they were
+            // "Jogador 676" to the others (owner 2026-12-27).
+            session = convoy.as_ref().map(|c| c.roster().clone()).unwrap_or_default();
         }
         multiplayer_was = multiplayer;
+        // In a Convoy, by the game's own telemetry: 0 now and then as the two clocks meet, so held a while.
+        if !multiplayer {
+            convoy_clock = None;
+        } else if let Some((clock, offset)) = last_telemetry.as_ref().and_then(|t| {
+            let offset = t.multiplayer_time_offset;
+            Some((convoy::clock(t.game_time, offset, session.cut)?, offset))
+        }) {
+            if convoy_clock.is_none() {
+                log!(
+                    "multijogador: relógio da sessão {clock} (diferença {offset}, log do jogo {})",
+                    if session.cut { "cheio" } else { "inteiro" }
+                );
+            }
+            convoy_clock = Some((clock, Instant::now()));
+        } else if convoy_clock.is_some_and(|(_, at)| at.elapsed() > Duration::from_secs(30)) {
+            convoy_clock = None;
+        }
         if multiplayer {
             // Where the player is for the others (and hears them from): the camera, else the truck; facing as the
             // camera does on foot, else as the truck and the head in it.
@@ -3692,9 +3713,11 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
             last_wanted = Instant::now();
             let fake = probes & westplay_shared::probes::Probe::FakePlayer.bit() != 0;
             net.want(mp::Wanted {
-                me: session.name_in(multiplayer_room.is_some()),
+                me: session.name_in(multiplayer_room.is_some(), convoy_clock.is_some()),
                 fake: session.players.values().next().cloned().filter(|_| fake && session.joined),
                 session: session.players.values().cloned().collect(),
+                blind: session.cut || !session.joined,
+                clock: convoy_clock.map(|(clock, _)| clock),
                 room: multiplayer_room.clone(),
                 web: probes & westplay_shared::probes::Probe::WebPath.bit() != 0,
             });

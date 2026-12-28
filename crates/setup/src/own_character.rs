@@ -257,8 +257,8 @@ fn pieces(prefix: &str, name: &str) -> Option<u32> {
         "raise" => Some(48 * 25),
         "crank" => Some(32 * 42 + 16 * 32),
         "crup" | "crdown" => Some(61),
-        "gesture1" => Some(2384),
-        "gesture2" => Some(716),
+        "gesture1" => Some(2434),
+        "gesture2" => Some(834),
         "gwalk1" => Some(3296),
         "gwalk2" => Some(448),
         "gwalk3" => Some(5198),
@@ -339,6 +339,7 @@ mod tests {
             })
             .collect();
         units.extend([crate::flashlight::MOVER.to_owned(), crate::flashlight::LIGHT.to_owned(), crate::nozzle::MOVER.to_owned()]);
+        units.push(crate::chair::MOVER.to_owned());
         units.extend(westplay_shared::CHARACTER_PEOPLE.iter().map(|name| format!("mover.{name}")));
         for unit in &units {
             assert!(readable(unit), "{unit}");

@@ -20,7 +20,7 @@ Quando algo aqui ficar desatualizado, corrija este arquivo no mesmo commit da mu
 5. **TruckersMP:** escrita na memória do jogo, Modo Personagem e Bolsa de Fretes/Garagem/Nupay ao vivo ficam
    **desligados** quando `core_ets2mp.dll` / `core_atsmp.dll` estão carregadas. Não remova essa proteção.
 6. **Contrato da ponte (`Bridge`)**: mudou a forma de `PluginBlock`/`HostBlock`, sobe `BRIDGE_VERSION`
-   (`crates/shared/src/bridge.rs`, hoje **76**). Plugin e motor só conversam se a versão for igual, e o jogo precisa
+   (`crates/shared/src/bridge.rs`, hoje **79**). Plugin e motor só conversam se a versão for igual, e o jogo precisa
    ser reiniciado para carregar o plugin novo.
 7. **Licença GPL-3.0-or-later.** O MaxDevMod é um fork do **WestPlay** (de enes-less): o crédito fica em Sobre e no
    `LICENSE`. Não remova.
@@ -114,7 +114,7 @@ Documentos na raiz: `README.md` (página do GitHub, para jogadores), `CHANGELOG.
  │maxdevmod.dll (crates/plugin) │                 │ janela + bandeja (launcher/src, ui/)      │
  │  - telemetria SCS            │  memória        │ maxdev-motor (crates/motor)               │
  │  - hooks de Present (D3D11)  │◄─compartilhada─►│  └─ westplay-host (crates/host)           │
- │  - Modo Personagem, HUDs     │  Bridge v78     │      - WebView2 offscreen (ui/dist)       │
+ │  - Modo Personagem, HUDs     │  Bridge v79     │      - WebView2 offscreen (ui/dist)       │
  │  - desenha as texturas       │◄─texturas GPU──►│      - YouTube, Spotify, Apple, TikTok    │
  └──────────────────────────────┘  compartilhadas │      - servidor do celular/volante (QR)   │
                                                   └───────────────────────────────────────────┘
@@ -124,7 +124,7 @@ Documentos na raiz: `README.md` (página do GitHub, para jogadores), `CHANGELOG.
   (`d3d::on_present`), desenha na cena as texturas que o motor produziu (tela da cabine, celular, HUDs).
 - O **motor** (`crates/host`, ligado por `crates/motor`) roda **fora** do jogo: desenha as páginas React num WebView2
   invisível, copia o resultado para texturas DirectX compartilhadas e responde aos comandos vindos da ponte.
-- A ponte é a memória compartilhada `Local\MaxDevMod.Bridge.v78` (lock-free, `SeqLock`; até a Etapa 7 era
+- A ponte é a memória compartilhada `Local\MaxDevMod.Bridge.v79` (lock-free, `SeqLock`; até a Etapa 7 era
   `Local\WestPlay.Bridge.v61`), mais texturas DX11 compartilhadas por nome com `KeyedMutex`, mais alguns arquivos em
   `Documents\MaxDevMod`. Os nomes ficam em `crates/shared/src/names.rs`.
 - O mutex `Local\MaxDevMod.Instance` garante **um motor por vez**; o plugin confere esse mutex.
@@ -163,6 +163,7 @@ compatibilidade com instalações existentes se feito sem cuidado.
 |---|---|
 | Uma tela nova no Launcher | A função da tela num arquivo `launcher/ui/js/NN-nome.js`, registrada na tabela `TELAS` (`10-navegacao.js`; uma parte posterior pode redefinir uma entrada, como `11-mapas.js` faz com `TELAS.mapas`), a tag `<script>` na ordem certa em `launcher/ui/index.html`, comandos em `launcher/src/*.rs` + `generate_handler!` em `launcher/src/main.rs`. Comando Tauri não pode ser `pub` na raiz de uma lib: ponha num módulo (ex.: `motor::comandos`) |
 | Uma configuração que o Launcher muda | `launcher/src/config_app.rs` (lista `PERMITIDAS`); com o motor ligado ela vale na hora por `maxdev_motor::aplicar` |
+| O plugin do jogo trocado sozinho depois de uma atualização | `launcher/src/plugin_no_jogo.rs` (chamado por `motor_aqui.rs` ao ligar o motor e quando o jogo fecha); o botão "Atualizar no jogo" da Visão geral em `launcher/ui/js/01-telas.js` |
 | O que vai no arquivo de configurações (tela Minhas configurações) | `launcher/src/copia_config.rs` (`DO_PLUGIN`: arquivos que o plugin guarda em Documentos) e `crates/host/src/kept_page.rs` (`KEYS`: o que a tela e o celular guardam no navegador); os comandos em `launcher/src/ajustes.rs`, a tela em `launcher/ui/js/15-minhas-configuracoes.js`. `settings.json` vai inteiro, menos a sala privada e as sondas. Um arquivo ou uma chave nova de ajuste só entra na cópia se for posta nessas listas. Nada de conta, senha ou dado pessoal |
 | Um app no celular do jogo | `ui/src/handset/framework/registry.ts` (`MOBILE_APPS`) + a pasta do app em `ui/src/handset/` (o YouTube está em `ui/src/handset/youtube/`: tela, player, listas, CSS próprio; o estado do vídeo é o mesmo da cabine, `ui/src/cabin/apps/youtube/youtube.ts`, e o player de verdade roda no motor, `crates/host/src/youtube.rs` + `youtube.js`) |
 | A arrumação dos ícones da tela inicial (segurar até tremer e arrastar; Ajustes > Restaurar arrumação padrão) | `ui/src/handset/homeLayout.ts` (onde cabe cada app, a troca de lugar) + `Home.tsx` (`useArrange`); guardada nas preferências do celular (`homePhone`/`homeIpad`). Um app novo entra sozinho na última tela com espaço |

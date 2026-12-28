@@ -77,7 +77,7 @@ Launcher fechado no meio (queda de energia): `transacao.json` fica; a próxima a
 o backup e a transação ficam guardados.
 
 O plugin dentro do jogo **não** é trocado pela atualização: ela troca o `maxdevmod.dll` da pasta do Launcher, e a tela
-inicial passa a mostrar o plugin do jogo como diferente, com o botão de instalar. Arquivos antigos que a nova versão não usa ficam na pasta (não são apagados).
+inicial troca sozinha o plugin do jogo que ficou da versão anterior, com o jogo fechado (`launcher/src/plugin_no_jogo.rs`); numa pasta protegida, mostra o botão "Atualizar no jogo". Arquivos antigos que a nova versão não usa ficam na pasta (não são apagados).
 
 ## Publicar uma release
 

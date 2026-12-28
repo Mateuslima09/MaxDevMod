@@ -11,6 +11,7 @@ pub mod developer;
 pub mod dlc;
 pub mod flashlight;
 pub mod nozzle;
+pub mod chair;
 pub mod game;
 pub mod game_mod;
 pub mod map;

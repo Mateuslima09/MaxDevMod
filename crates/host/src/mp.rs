@@ -131,6 +131,17 @@ fn another_session(mine: &[u32], theirs: &[u32]) -> bool {
     mine.len() >= SESSION_TELLS && theirs.len() >= SESSION_TELLS && !theirs.iter().any(|h| mine.contains(h))
 }
 
+/// Two clocks of the same Convoy are at most this far apart (in-game minutes, 3 s each: the hello's way and the two
+/// PCs' readings); once linked, this far (one of them in a menu, its clock standing).
+const CLOCK_MEETS: i64 = 5;
+const CLOCK_KEEPS: i64 = 240;
+
+/// Whether two players' Convoy clocks are of the same session (`linked`: taken for it before).
+fn same_clock(mine: Option<i64>, theirs: Option<i64>, linked: bool) -> bool {
+    let most = if linked { CLOCK_KEEPS } else { CLOCK_MEETS };
+    mine.zip(theirs).is_some_and(|(a, b)| a.abs_diff(b) <= most.unsigned_abs())
+}
+
 /// A player linked with this one, for the Launcher's list of who's in the room.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RoomPlayer {
@@ -207,6 +218,10 @@ pub struct Wanted {
     pub fake: Option<String>,
     /// The other players of the session, by name.
     pub session: BTreeSet<String>,
+    /// The game's log doesn't tell who's in the session (cut short, or nothing in it): the clock does.
+    pub blind: bool,
+    /// The Convoy's clock (in-game minutes): the same for everyone in it, no two servers' alike.
+    pub clock: Option<i64>,
     /// The private room to be in, instead of everyone's.
     pub room: Option<PrivateRoom>,
     /// Look for the others over HTTPS too (`Probe::WebPath`).
@@ -467,19 +482,22 @@ struct Room {
 }
 
 /// A player on foot as they say it: their feet, their body's heading (radians, the game's way) and their person (what
-/// they wear: `westplay_shared::person_word`).
+/// they wear: `westplay_shared::person_word`), and the wheel's gesture they're at (`westplay_shared::doing_word`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Body {
     feet: [f64; 3],
     yaw: f32,
     person: u32,
+    doing: u32,
+    held: westplay_shared::Held,
 }
 
 impl Body {
     /// As a datagram: `A`, 1 on foot (0: in the cab, nothing after), the person, the feet (3 f64), the heading, what
-    /// they wear (3 bytes: an older version leaves them out, and doesn't read them).
+    /// they wear (3 bytes: an older version leaves them out, and doesn't read them), their gesture (1 byte, the same), what they hold
+    /// (`Held::bytes`, the same: nothing for empty hands).
     fn datagram(body: Option<Body>) -> Vec<u8> {
-        let mut datagram = Vec::with_capacity(34);
+        let mut datagram = Vec::with_capacity(35);
         datagram.push(b'A');
         datagram.push(u8::from(body.is_some()));
         if let Some(body) = body {
@@ -489,6 +507,8 @@ impl Body {
             }
             datagram.extend_from_slice(&body.yaw.to_le_bytes());
             datagram.extend_from_slice(&body.person.to_le_bytes()[1..]);
+            datagram.push(body.doing as u8);
+            datagram.extend(body.held.bytes());
         }
         datagram
     }
@@ -506,6 +526,8 @@ impl Body {
                     feet,
                     yaw,
                     person: u32::from(*person) | outfit << 8,
+                    doing: rest.get(31).copied().map_or(0, u32::from),
+                    held: rest.get(32..).and_then(westplay_shared::Held::read).unwrap_or_default(),
                 }))
             }
             _ => None,
@@ -847,16 +869,26 @@ impl Room {
     }
 
     /// A hello heard: of the same session, linked (the lower key dials); else let go.
-    fn heard(self: &Arc<Self>, id: EndpointId, name: &str, theirs: &[u32], told: &mut HashMap<String, bool>) {
+    fn heard(
+        self: &Arc<Self>,
+        id: EndpointId,
+        name: &str,
+        theirs: &[u32],
+        clock: Option<i64>,
+        told: &mut HashMap<String, bool>,
+    ) {
         if id == self.me || name == self.name {
             return;
         }
+        let before = self.allowed.lock().is_ok_and(|a| a.contains_key(&id));
         let same = match self.shared.wanted.lock() {
             // The fake player links only to the player it plays for.
             Ok(wanted) if self.fake => wanted.me.as_deref() == Some(name),
             Ok(wanted) => {
                 wanted.session.contains(name)
-                    || self.private && !another_session(&session_hashes(&wanted.session, &self.name), theirs)
+                    || self.private
+                        && (wanted.blind || !another_session(&session_hashes(&wanted.session, &self.name), theirs))
+                    || !self.private && wanted.blind && same_clock(wanted.clock, clock, before)
             }
             Err(_) => false,
         };
@@ -989,7 +1021,7 @@ impl Room {
     fn place(&self, since: Instant, spot: &mut Option<([f64; 3], bool)>) -> Option<([f64; 3], Option<Body>)> {
         let here = (*self.shared.here.lock().ok()?)?;
         if !self.fake {
-            let body = here.walker.map(|w| Body { feet: w.feet, yaw: w.yaw, person: w.person });
+            let body = here.walker.map(|w| Body { feet: w.feet, yaw: w.yaw, person: w.person, doing: w.doing, held: w.held });
             return Some((here.pos, body));
         }
         let far = |at: &[f64; 3]| {
@@ -1009,7 +1041,7 @@ impl Room {
         let yaw = (sin.atan2(-cos) as f32).rem_euclid(std::f32::consts::TAU);
         Some((
             [feet[0], feet[1] + FAKE_EYES, feet[2]],
-            Some(Body { feet, yaw, person: westplay_shared::AVATAR_FINDS_GROUND }),
+            Some(Body { feet, yaw, person: westplay_shared::AVATAR_FINDS_GROUND, doing: 0, held: Default::default() }),
         ))
     }
 
@@ -1087,7 +1119,8 @@ impl Room {
                 person: body.person,
                 name: if names { westplay_shared::name_bytes(&self.name_of(&id)) } else { [0; 32] },
                 talking: u32::from(spoke.get(&id).is_some_and(|when| when.elapsed() < TALKING_FOR)),
-                spare: 0,
+                doing: body.doing,
+                held: body.held,
             };
             avatars.count += 1;
         }
@@ -1257,8 +1290,16 @@ async fn node(
                 }
                 if is_private && !fake {
                     // Who's in the session, as hashes: the others tell by it whether they're in the same one.
-                    let session = room.shared.wanted.lock().map(|w| w.session.clone()).unwrap_or_default();
-                    line["s"] = session_hashes(&session, &name).into();
+                    // An old list (the log cut short) tells nothing: none sent.
+                    let session = room.shared.wanted.lock().ok().filter(|w| !w.blind).map(|w| w.session.clone());
+                    line["s"] = session.map(|s| session_hashes(&s, &name)).unwrap_or_default().into();
+                }
+                // In everyone's room, the Convoy's clock: for those whose game's log doesn't tell who's in it.
+                if !is_private
+                    && !fake
+                    && let Some(clock) = room.shared.wanted.lock().ok().and_then(|w| w.clock)
+                {
+                    line["c"] = clock.into();
                 }
                 line.to_string()
             };
@@ -1301,7 +1342,8 @@ async fn node(
                 if let Ok(mut by_web) = room.by_web.lock() {
                     by_web.remove(&id);
                 }
-                room.heard(id, heard, &theirs, &mut told);
+                let clock = said.get("c").and_then(serde_json::Value::as_i64);
+                room.heard(id, heard, &theirs, clock, &mut told);
             }
         };
         tokio::select! {
@@ -1344,7 +1386,7 @@ async fn node(
                 {
                     by_web.insert(id);
                 }
-                room.heard(id, other, &[], &mut told);
+                room.heard(id, other, &[], None, &mut told);
             }
             tokio::time::sleep(NOTES_READ_EVERY).await;
         }
@@ -1528,6 +1570,8 @@ mod tests {
         net.here(Some(Here { pos: [100.0, 5.0, 200.0], heading: 0.0, ground: [100.0, 3.4, 200.0], walker: None }));
         net.want(Wanted {
             web: false,
+            blind: false,
+            clock: None,
             me: Some("Teste-Eu".into()),
             fake: Some("Teste-Falso".into()),
             session: ["Teste-Falso".to_string()].into(),
@@ -1574,6 +1618,8 @@ mod tests {
             session: Some(var("MAXDEV_OUTRO")).filter(|n| !n.is_empty()).into_iter().collect(),
             room: Some(PrivateRoom { code: var("MAXDEV_SALA"), password: "senha de teste".into() }),
             web: !var("MAXDEV_SITE").is_empty(),
+            blind: false,
+            clock: None,
         });
         // Longer when the other PC takes a while to start (GitHub's: docs/multiplayer/ESTUDO.md).
         let most = Duration::from_secs(var("MAXDEV_ESPERA").parse().unwrap_or(60));
@@ -1613,6 +1659,8 @@ mod tests {
             session: BTreeSet::new(),
             room: room.clone(),
             web: false,
+            blind: false,
+            clock: None,
         };
         let places = |net: &Net| net.shared.linked_places.load(Ordering::Relaxed);
         let until = |what: &str, done: &dyn Fn() -> bool| {
@@ -1739,6 +1787,73 @@ mod tests {
         assert_eq!(session_hashes(&many, "Eu").len(), SESSION_HASHES);
     }
 
+    /// The owner's case (2026-12-27): no names from the game's log on either PC, the same Convoy. Over the network, in
+    /// everyone's room: `cargo test -p westplay-host --release -- --ignored two_friends_without_a_log --nocapture`.
+    #[test]
+    #[ignore]
+    fn two_friends_without_a_log_meet_by_the_convoys_clock() {
+        // Far from any real session's clock, and one more in another session.
+        let clock = 900_000_000 + i64::from(std::process::id());
+        let want = |name: &str, clock: i64| Wanted {
+            me: Some(name.into()),
+            blind: true,
+            clock: Some(clock),
+            ..Wanted::default()
+        };
+        let nets = [Net::start(false), Net::start(false), Net::start(false)];
+        nets[0].want(want("Teste-Relogio-A", clock));
+        nets[1].want(want("Teste-Relogio-B", clock + 2));
+        nets[2].want(want("Teste-Relogio-C", clock + 5_000));
+        let linked = |net: &Net| net.shared.real.load(Ordering::Relaxed);
+        let started = Instant::now();
+        while !(linked(&nets[0]) && linked(&nets[1])) {
+            assert!(started.elapsed() < Duration::from_secs(150), "A and B didn't meet");
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        println!("A and B met in {:.0} s", started.elapsed().as_secs_f32());
+        std::thread::sleep(Duration::from_secs(20));
+        assert!(linked(&nets[0]) && linked(&nets[1]), "still linked");
+        assert!(!linked(&nets[2]), "C is in another Convoy");
+    }
+
+    /// The owner's friend (2026-12-27): in the Convoy, out of the private room, to the automatic mode, where the owner
+    /// has been waiting alone for a while. Over the network, as the one above.
+    #[test]
+    #[ignore]
+    fn a_friend_leaving_the_private_room_meets_who_waits_without_one() {
+        let clock = 800_000_000 + i64::from(std::process::id());
+        let want = |name: &str, room: Option<PrivateRoom>| Wanted {
+            me: Some(name.into()),
+            blind: true,
+            clock: Some(clock),
+            room,
+            ..Wanted::default()
+        };
+        let room = PrivateRoom { code: format!("SAIDA{}", std::process::id()), password: String::new() };
+        let nets = [Net::start(false), Net::start(false)];
+        nets[0].want(want("Teste-Espera", None));
+        nets[1].want(want("Teste-Sai", Some(room)));
+        let linked = |net: &Net| net.shared.real.load(Ordering::Relaxed);
+        std::thread::sleep(Duration::from_secs(45));
+        assert!(!linked(&nets[0]) && !linked(&nets[1]), "one in the room, the other not");
+        nets[1].want(want("Teste-Sai", None));
+        let started = Instant::now();
+        while !(linked(&nets[0]) && linked(&nets[1])) {
+            assert!(started.elapsed() < Duration::from_secs(150), "they didn't meet");
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        println!("they met {:.0} s after leaving the room", started.elapsed().as_secs_f32());
+    }
+
+    #[test]
+    fn the_convoys_clock_tells_the_session() {
+        assert!(same_clock(Some(9_000), Some(9_004), false) && same_clock(Some(9_004), Some(9_000), false));
+        assert!(!same_clock(Some(9_000), Some(9_020), false), "another server");
+        assert!(same_clock(Some(9_000), Some(9_020), true), "linked: one of them in a menu");
+        assert!(!same_clock(Some(9_000), Some(12_000), true), "gone to another server");
+        assert!(!same_clock(None, Some(9_000), true) && !same_clock(Some(9_000), None, true));
+    }
+
     #[test]
     fn a_friend_in_another_server_is_told_until_they_come() {
         let mut list = Vec::new();
@@ -1752,10 +1867,34 @@ mod tests {
 
     #[test]
     fn a_body_on_foot_goes_and_comes_back_whole() {
-        let body = Body { feet: [12_345.5, 7.25, -98_765.125], yaw: 1.5, person: 3 };
+        let body = Body { feet: [12_345.5, 7.25, -98_765.125], yaw: 1.5, person: 3, doing: 0, held: Default::default() };
         assert_eq!(Body::read(&Body::datagram(Some(body))), Some(Some(body)));
         let dressed = Body { person: 7 | 0xfedcba << 8, ..body };
         assert_eq!(Body::read(&Body::datagram(Some(dressed))), Some(Some(dressed)));
+        // At a gesture; and as a version before the gestures says it.
+        for which in 0..9 {
+            let at_it = Body { doing: westplay_shared::doing_word(Some(which)), ..dressed };
+            let sent = Body::datagram(Some(at_it));
+            let read = Body::read(&sent).flatten().unwrap();
+            assert_eq!((read, westplay_shared::gesture_in(read.doing)), (at_it, Some(which)));
+            assert_eq!(Body::read(&sent[..sent.len() - 1]), Some(Some(dressed)));
+        }
+        // Crouched, no gesture.
+        let low = Body { doing: westplay_shared::DOING_CROUCHED, ..dressed };
+        assert_eq!(Body::read(&Body::datagram(Some(low))), Some(Some(low)));
+        assert_eq!(westplay_shared::gesture_in(low.doing), None);
+        // The nozzle in the hand; cut short, or as a version before reads it: empty hands.
+        let held = westplay_shared::Held {
+            flags: westplay_shared::Held::NOZZLE,
+            pump: [12_340.0, 7.0, -98_760.0],
+            side: [2.5, 0.0, -0.25],
+            rise: [-3; 32],
+            ..Default::default()
+        };
+        let sent = Body::datagram(Some(Body { held, ..dressed }));
+        assert!(sent.len() < 200, "{}", sent.len());
+        assert_eq!(Body::read(&sent), Some(Some(Body { held, ..dressed })));
+        assert_eq!(Body::read(&sent[..sent.len() - 1]), Some(Some(dressed)));
         // As a version before the outfits says it: the person alone.
         let old = Body::read(&Body::datagram(Some(dressed))[..31]);
         assert_eq!(old, Some(Some(Body { person: 7, ..body })));

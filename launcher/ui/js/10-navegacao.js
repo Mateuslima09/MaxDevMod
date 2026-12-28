@@ -363,6 +363,8 @@ document.addEventListener("click", async (ev) => {
       const dir = st?.game?.dir ?? st?.found?.[0]?.dir;
       if (!dir) throw new Error("gameGone");
       await instalarNoJogo(dir, alvo.dataset.admin === "1");
+      // Pasta protegida: o mesmo clique já pede a permissão do Windows.
+      if (alvo.dataset.pedir && estado.noJogo.relatorio?.plugin?.state === "needsAdministrator") await instalarNoJogo(dir, true);
     } catch (e) {
       estado.noJogo = { fase: "parado", relatorio: null, erro: String(e?.message ?? e) };
       desenhar();

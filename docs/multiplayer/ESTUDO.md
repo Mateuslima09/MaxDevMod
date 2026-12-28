@@ -492,3 +492,45 @@ jogadores numa sala privada, um sai e volta; ligados em 17 s, religados em 13 s,
 - Quem volta com a chave nova não aparece duas vezes. O rádio junta 160 ms antes de tocar (oscilação da internet).
 
 Roteiro: `TESTE_COM_AMIGO.md`. Entre duas casas ainda não foi testado.
+
+## Automático sem o log do jogo, altura e animações do G (2026-12-27)
+
+Primeiro teste com três jogadores de verdade, numa sala privada: todos se viram e se ouviram. O que apareceu:
+
+- **O automático não começava.** Com muitos mods, o jogo enche o `game.log.txt` de avisos e para de escrever
+  ("The log file exceeded its limit size, truncated.") antes de o jogador entrar no Convoy. Agora o
+  `multiplayer.time.offset` do SDK diz que é Convoy, e o relógio da sessão (`game_time` mais ele) vai no "hello" da
+  sala de todos (`c`). Sem lista no log, dois jogadores com o mesmo relógio (até 5 minutos do jogo; 240 depois de
+  ligados) são da mesma sessão (`mp::same_clock`). Com lista no log, vale a lista, como antes.
+  Teste na rede: `two_friends_without_a_log_meet_by_the_convoys_clock` (ligados em 14 s; um terceiro, com outro
+  relógio, ficou de fora). Precisa da versão nova nos dois PCs.
+- **"Jogador 676" em vez do nome:** o nome da Steam só chegava quando o log mudava a sessão. Agora vai desde o começo.
+- **Personagem acima do chão:** o plugin mandava os pés pela altura dos olhos do personagem (1,56 a 1,64 m), mas a
+  câmera do jogo fica a 1,80 m (`feet_under`). A diferença, 16 a 24 cm, era o quanto flutuava. Quem **manda** a altura
+  é o PC de cada um: um amigo na versão antiga continua flutuando para os outros.
+- **Animações do G:** `Walker::doing` e `Avatar::doing` (no lugar do campo livre: a ponte não mudou de tamanho nem de
+  versão) dizem qual gesto; um byte a mais no fim do datagrama `A`, que a versão antiga ignora. Do outro lado,
+  `remote.rs` (`Acting`) levanta, mantém, anda com ele e abaixa, com as mesmas animações do próprio jogador.
+
+### Depois da 0.5.10: um dos dois não procurava (2026-12-27)
+
+O dono procurava e o amigo, ao sair da sala privada dentro do Convoy, não: no `app.log` dele, nenhum "procurando a
+sala" depois de "saiu da sala". O `multiplayer.time.offset` é 0 fora do Convoy, e também quando o relógio da sessão é o
+do próprio jogador (provável: quem abriu o Convoy). Agora, com o log do jogo cheio, vale o relógio que houver, com ou sem
+diferença (`convoy::clock`), e o `app.log` diz qual ("relógio da sessão"). Com o log inteiro, a diferença 0 continua
+querendo dizer "fora do Convoy", se o log também não mostra a sessão. **Falta confirmar no jogo com os dois.**
+
+### Correr, sentar e agachar dos outros (2026-12-27, ainda não lançado)
+
+- **Correr:** só havia a pessoa andando, acelerada. `remote.rs` tem agora também a `<prefixo>_run`: corre acima de 2,9 m/s e volta a andar abaixo de 2,45.
+- **Sentar:** o gesto 8 vai no bit 16 do `doing` (`doing_word`); a cadeira é desenhada por quem vê.
+- **Agachar:** `DOING_CROUCHED` (bit 32 do `doing`), ligado com o Ctrl segurado e os pés no chão. Quem vê repete as mesmas quatro animações do jogador
+  (`Lows::after`: ajoelhar, começar a andar, andar agachado, voltar ao joelho).
+- **Pular** (`DOING_JUMPING`): o arco é calculado por quem vê (`remote_doing::Jump`); dez posições por segundo cortavam o pulo.
+- **Manivela** (`DOING_CRANKING` e `Held::turned`): as animações `crank`, `crup` e `crdown`. Na manivela, no tanque e sentado, os pés enviados são os do corpo
+  (`Walking::apart`), não os da câmera.
+- **Celular** (`Held::PHONE`): pegar, digitar, andar com ele e guardar, com `Taking` e `Putting`, os mesmos do jogador.
+- **Bico e mangueira** (`Held`): vão a posição da bomba, o lado do caminhão, a altura do chão e o bico no tanque; a mangueira em si é simulada por quem vê
+  (`hose_shape`). Só é desenhada com quem vê a pé: na cabine, a profundidade da imagem não tem o painel e ela sairia por cima dele.
+- **Ponte v79** (`Walker` e `Avatar` ganharam `Held`): Launcher e plugin têm que ser da mesma versão, e o jogo reiniciado.
+- **Datagrama `A`**: mais 96 bytes no fim, só com algo na mão. Versão antiga ignora e mostra a pessoa em pé ou andando.

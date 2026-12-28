@@ -1139,3 +1139,19 @@ O plugin apertava a tecla 1 uma vez só ao sentar; se o jogo perdesse o toque, a
 
 - [ ] Entrar no caminhão várias vezes, pelas duas portas: a tela sempre termina dentro da cabine, sem precisar apertar 1.
 - [ ] Se falhar, o `plugin.log` mostra "still outside the cab".
+
+## 52. Fechar o jogo a pé — novo (27/12/2026, ainda não instalado)
+
+- [ ] Fechar o jogo com o personagem a pé: fecha sem erro, e o `plugin.log` termina com "shutdown".
+- [ ] A pé, voltar ao menu do jogo e entrar de novo no perfil: nada trava, e dá para descer do caminhão outra vez.
+- [ ] O mesmo no Convoy, com um amigo a pé por perto.
+- [ ] Fechar sentado no caminhão continua normal.
+
+## 53. Sentar na cadeira (G) — novo (27/12/2026, ainda não instalado)
+
+- [ ] Segurar G e escolher "Sentar": a cadeira aparece atrás, o personagem senta e fica sentado.
+- [ ] Toque no G ou tecla de andar: levanta e a cadeira some.
+- [ ] Nos sete personagens e no de Personalizar: não afunda no assento, os pés ficam no chão.
+- [ ] Sentado, V para primeira pessoa: a vista fica na altura de quem está sentado e o corpo não gira com o mouse.
+- [ ] Sentado, entrar no caminhão ou fechar o jogo: a cadeira some, sem erro.
+- [ ] Os outros oito gestos continuam iguais.
