@@ -944,7 +944,7 @@ pub(super) fn bubble(hotel: Option<&Hotel>, player: [f64; 3]) -> Option<([f64; 3
 pub(super) unsafe fn frame(state: &mut State) {
     let mark = MARK.swap(false, Ordering::AcqRel);
     let Some(bridge) = crate::bridge::get() else { return };
-    let on = super::enabled() && !crate::truckersmp::loaded() && crate::probes::on(crate::probes::Probe::Hotel);
+    let on = super::enabled() && !crate::truckersmp::loaded();
     let staying_in = state.walking.as_ref().is_some_and(|walking| walking.stay.is_some());
     if !on && !staying_in {
         shutdown(state);
@@ -1158,8 +1158,7 @@ pub(super) unsafe fn frame(state: &mut State) {
 
 /// How to mark one, for the hints bar: the key, with the hotel on.
 pub(super) fn may_mark(state: &State) -> bool {
-    crate::probes::on(crate::probes::Probe::Hotel)
-        && !crate::truckersmp::loaded()
+    !crate::truckersmp::loaded()
         && mark_key(westplay_shared::Keybind::Hotel).is_some()
         && state.hotel.is_none()
         && state.walking.as_ref().is_some_and(|walking| !walking.indoors())

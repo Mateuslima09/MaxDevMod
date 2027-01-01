@@ -4000,11 +4000,10 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                     // (Shift.)
                     (key, held.then_some(0x10))
                 });
-                // (The hotel, while it's being tried: how long the room is theirs still, the game's minutes.)
+                // (The hotel: how long the room is theirs still, the game's minutes.)
                 let until = block.plugin.hotel_until.load(Ordering::Acquire);
                 let left = last_telemetry.as_ref().map_or(0, |t| until.saturating_sub(t.game_time));
-                let tried = westplay_shared::probes::effective(block.host.probes.load(Ordering::Acquire)) & westplay_shared::probes::Probe::Hotel.bit() != 0;
-                let hotel = tried.then_some(left);
+                let hotel = Some(left);
                 if let Some(message) = needs.message(now, keys, quick, hotel) {
                     let _ = webview.post_json(&message);
                 }

@@ -394,9 +394,7 @@ unsafe fn in_room(state: &mut State, bridge: &westplay_shared::Bridge) -> bool {
         return true;
     }
     let Some(room) = walking.room.as_mut() else { return true };
-    if !crate::probes::on(crate::probes::Probe::ShopRoom) {
-        room.leave();
-    } else if let Some(near) = room.near().filter(|near| near.reach)
+    if let Some(near) = room.near().filter(|near| near.reach)
         && (pressed || toilet)
         && free
         && !super::at_gesture()
@@ -640,9 +638,8 @@ pub(super) unsafe fn frame(state: &mut State) {
     let near = shop.front.map_or(far, |front| from_front(player, front).min(far));
     shop.offered = near < REACH && !busy && free;
     if shop.offered && pressed && !crate::input::interaction_active() {
-        // Walked into, with its test on (`room`); not in the middle of a gesture or a jump.
-        let walked_into = crate::probes::on(crate::probes::Probe::ShopRoom);
-        match state.walking.as_mut().filter(|_| walked_into) {
+        // Walked into (`room`); not in the middle of a gesture or a jump.
+        match state.walking.as_mut() {
             Some(walking) if !super::at_gesture() && !walking.airborne && !super::RUN_OVER.load(Ordering::Acquire) => {
                 let feet = [player[0], player[1] - super::EYE_HEIGHT, player[2]];
                 walking.room = Some(Room::enter(feet, walking.look_yaw, *door));

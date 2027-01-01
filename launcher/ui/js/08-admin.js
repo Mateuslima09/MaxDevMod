@@ -36,8 +36,6 @@ const SONDAS = [
   [17, "Profundidade da cabine", "Grava em arquivos (logs, pasta profundidade) o que está perto e longe na cabine, 4 vezes, uma a cada 5 segundos, com a tela flutuante ou o Rádio PX ligados.", "médio"],
   [18, "Conexão por site (Convoy)", "Teste para quando a internet de um dos dois bloqueia a busca normal: os jogadores se acham também por conexão de site. Por esse caminho vai só o personagem, sem a voz. Os dois precisam ligar.", "baixo"],
   [19, "Pés da carreta de verdade", "Teste: os pés da carreta sobem e descem no jogo conforme você gira a manivela, mesmo com ela desengatada. Anota no registro do plugin o que achou. Só no Euro Truck; não roda no TruckersMP.", "baixo"],
-  [20, "Loja por dentro (em teste)", "Apertar E na porta da conveniência leva para dentro da loja, em vez de abrir o menu. E pega o produto da prateleira ou da geladeira, paga com a atendente na maquininha, toma banho no banheiro e sai pela porta. Não roda no TruckersMP.", "baixo"],
-  [21, "Hotel (em teste)", "A pé, na porta de um hotel, Alt + H marca o lugar e E entra. Dentro: alugue a diária na recepção com o dinheiro do jogo, abra a porta do quarto 101, durma, tome banho e use o computador, que mostra a tela do caminhão. Não roda no TruckersMP.", "baixo"],
 ];
 
 async function carregarSondas() {
