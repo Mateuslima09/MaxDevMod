@@ -30,7 +30,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use westplay_shared::{CabSeats, SeatNudge};
-use windows::Win32::UI::Input::KeyboardAndMouse::{MAPVK_VK_TO_VSC, MapVirtualKeyW, VIRTUAL_KEY};
+use windows::Win32::UI::Input::KeyboardAndMouse::{MAPVK_VK_TO_VSC, MapVirtualKeyW, VIRTUAL_KEY, VK_RETURN};
 
 use super::climb::Door;
 use super::memory::{Game, PLACEMENT, Placement, UPDATE_SLOT, cameras, read, under_truckersmp};
@@ -291,6 +291,8 @@ impl HeadAt {
         std::array::from_fn(|i| self.at[i] + self.velocity[i] * secs)
     }
 }
+/// The tremble last put in each camera (`needs::tremble`): its pointer, the place as it was left, how much of it was that.
+static TREMBLED: Mutex<[(usize, [f32; 3], [f32; 3]); CABS]> = Mutex::new([(0, [0.0; 3], [0.0; 3]); CABS]);
 /// Updates it moved, for the log.
 static MOVES: AtomicU32 = AtomicU32::new(0);
 
@@ -301,8 +303,62 @@ unsafe extern "system" fn update_detour(camera: *mut u8, secs: f32) -> usize {
     // SAFETY: the original, as `install` stored it before the hook went on, with the game's own arguments.
     let result = unsafe { std::mem::transmute::<usize, Update>(ORIGINAL.load(Ordering::Acquire))(camera, secs) };
     // SAFETY: `camera` is the object the game updated (its own pointer), read guarded.
-    crate::hooks::guarded(|| unsafe { shift(camera) });
+    crate::hooks::guarded(|| unsafe {
+        still(camera);
+        shift(camera);
+        tremble(camera);
+    });
     result
+}
+
+/// Whether `camera` is one of the cab's.
+///
+/// # Safety
+/// `camera` is an object of the game's (any).
+unsafe fn is_cab(camera: *mut u8) -> bool {
+    // SAFETY: read guarded.
+    let vtable = unsafe { read::<usize>(camera as usize) }.unwrap_or(0);
+    vtable != 0 && VTABLES.iter().any(|v| v.load(Ordering::Acquire) == vtable)
+}
+
+/// Takes last time's tremble out of the camera's place, if the game went on from the very place it was left at.
+///
+/// # Safety
+/// As [`shift`]'s.
+unsafe fn still(camera: *mut u8) {
+    let mut slots = TREMBLED.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(slot) = slots.iter_mut().find(|s| s.0 == camera as usize) else { return };
+    let (_, left, by) = std::mem::replace(slot, (0, [0.0; 3], [0.0; 3]));
+    // SAFETY: a cab camera's own placement (it has a slot), read guarded and written back as `shift` does.
+    unsafe {
+        let Some(mut placement) = read::<Placement>(camera as usize + PLACEMENT).filter(|_| is_cab(camera)) else { return };
+        if placement.local == left {
+            placement.local = std::array::from_fn(|i| left[i] - by[i]);
+            (camera.add(PLACEMENT) as *mut Placement).write_unaligned(placement);
+        }
+    }
+}
+
+/// The driver stressed out: the cab's camera off its place by a few millimetres, for this frame alone.
+///
+/// # Safety
+/// As [`shift`]'s.
+unsafe fn tremble(camera: *mut u8) {
+    let by = crate::needs::tremble();
+    // SAFETY: as in `shift`: a cab camera's own placement, read guarded, written on the game's thread in its update.
+    unsafe {
+        if by == [0.0; 3] || !is_cab(camera) {
+            return;
+        }
+        let mut slots = TREMBLED.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(slot) = slots.iter_mut().find(|s| s.0 == 0) else { return };
+        let Some(mut placement) = read::<Placement>(camera as usize + PLACEMENT) else { return };
+        for (local, by) in placement.local.iter_mut().zip(by) {
+            *local += by;
+        }
+        *slot = (camera as usize, placement.local, by);
+        (camera.add(PLACEMENT) as *mut Placement).write_unaligned(placement);
+    }
 }
 
 /// Adds the seat's offset to the cab camera's place just made: to its own place (the game made it from the
@@ -433,6 +489,8 @@ struct Seats {
     misses: u32,
     /// The key pressed for a change: kept from the game till let go.
     swallow: bool,
+    /// The same for the key that sleeps on the bed.
+    swallow_sleep: bool,
     last: Option<Instant>,
     /// The moves the hook made, last logged; whether the drawn camera not known was logged.
     logged_moves: u32,
@@ -448,6 +506,7 @@ static SEATS: Mutex<Seats> = Mutex::new(Seats {
     looked: None,
     misses: 0,
     swallow: false,
+    swallow_sleep: false,
     last: None,
     logged_moves: 0,
     logged_unknown: false,
@@ -457,6 +516,12 @@ static SEATS: Mutex<Seats> = Mutex::new(Seats {
 static TAKING: AtomicU32 = AtomicU32::new(0);
 static TAKING_SCANCODE: AtomicU32 = AtomicU32::new(0);
 static WAS_DOWN: AtomicBool = AtomicBool::new(false);
+/// Enter, that sleeps on the bed (owner 2026-12-28; not the seat key: a seat may be looked at from there): kept from
+/// the game while it would, or held after.
+static TAKING_ENTER: AtomicBool = AtomicBool::new(false);
+static ENTER_WAS_DOWN: AtomicBool = AtomicBool::new(false);
+const ENTER: u32 = VK_RETURN.0 as u32;
+const ENTER_SCANCODE: u32 = 0x1c;
 
 /// The app's choices (the defaults until it says; off without it).
 fn config() -> Option<CabSeats> {
@@ -531,13 +596,13 @@ pub(super) fn left_cab() {
 /// Whether the game is kept from `key` (a virtual key): the seat key, while a seat is looked at or it's held after.
 pub fn takes(key: u32) -> bool {
     let taking = TAKING.load(Ordering::Acquire);
-    taking != 0 && taking == key
+    (taking != 0 && taking == key) || (key == ENTER && TAKING_ENTER.load(Ordering::Acquire))
 }
 
 /// The same for DirectInput's keyboard (a scan code).
 pub fn takes_scancode(scancode: u32) -> bool {
     let taking = TAKING_SCANCODE.load(Ordering::Acquire);
-    taking != 0 && taking == scancode
+    (taking != 0 && taking == scancode) || (scancode == ENTER_SCANCODE && TAKING_ENTER.load(Ordering::Acquire))
 }
 
 fn set_taking(key: u32) {
@@ -613,6 +678,8 @@ pub(super) fn frame(state: &mut State, shown: bool, paused: bool) {
         drop(s);
         crate::seat_bubble::set(None);
         set_taking(0);
+        TAKING_ENTER.store(false, Ordering::Release);
+        crate::needs::wake();
         return;
     }
 
@@ -663,6 +730,16 @@ pub(super) fn frame(state: &mut State, shown: bool, paused: bool) {
         s.glide = Some(Glide::new(from, lay.driver_seat()));
         s.seat = Seat::Driver;
         log!("seats: back to the driver's seat ({})", if moving { "the truck moved" } else { "that seat is off" });
+    }
+
+    // Asleep on the bed: up again as the eyes open; off it before that, awake at once.
+    let asleep = crate::needs::asleep();
+    if asleep && s.seat != Seat::Bed {
+        crate::needs::wake();
+    } else if s.seat == Seat::Bed && s.glide.is_none() && crate::needs::getting_up() {
+        s.glide = Some(Glide::new(add(lay.driver, s.offset), lay.driver_seat()));
+        s.seat = Seat::Driver;
+        log!("seats: slept, up and back to the driver's seat");
     }
 
     // The change under way.
@@ -725,7 +802,8 @@ pub(super) fn frame(state: &mut State, shown: bool, paused: bool) {
         && state.cab_settle.is_none()
         && !crate::bridge::phone_out()
         && !crate::bridge::paper_out()
-        && !crate::input::interaction_active();
+        && !crate::input::interaction_active()
+        && !asleep;
     let eye = add(add(lay.driver, s.offset), sub(truck.head.map(f64::from), lay.driver));
     let (heading, pitch) = crate::telemetry::head_look();
     let dir = look_dir(heading, pitch);
@@ -751,14 +829,42 @@ pub(super) fn frame(state: &mut State, shown: bool, paused: bool) {
     if !down {
         s.swallow = false;
     }
+    // Sleeping, lying on the bed with the truck stopped.
+    let can_sleep = can
+        && s.seat == Seat::Bed
+        && s.glide.is_none()
+        && truck.speed.abs() <= STOPPED
+        && crate::needs::sleepy_enough();
+    let enter = shown && super::really_down(VK_RETURN);
+    if crate::input::newly_down(&ENTER_WAS_DOWN, enter) && can_sleep {
+        log!("seats: sleeping on the bed");
+        crate::needs::sleep();
+        s.swallow_sleep = true;
+    }
+    if !enter {
+        s.swallow_sleep = false;
+    }
+    TAKING_ENTER.store(can_sleep || asleep || s.swallow_sleep, Ordering::Release);
     set_taking(if s.looked.is_some() || s.swallow { key } else { 0 });
 
     let bubble = looked.filter(|_| cfg.bubble && s.looked.is_some()).map(|(seat, aim)| crate::seat_bubble::Shown {
         seat,
+        sleep: false,
         at: sub(add(aim, [0.0, crate::seat_bubble::OVER_SEAT, 0.0]), eye),
         dir,
         key: crate::hints::key_name(key),
         language: super::language().to_owned(),
+    });
+    // The bed's own, always in the middle of the look.
+    let bubble = bubble.or_else(|| {
+        (can_sleep && !s.swallow_sleep).then(|| crate::seat_bubble::Shown {
+            seat: Seat::Bed,
+            sleep: true,
+            at: dir,
+            dir,
+            key: "Enter".to_owned(),
+            language: super::language().to_owned(),
+        })
     });
     drop(s);
     crate::seat_bubble::set(bubble);

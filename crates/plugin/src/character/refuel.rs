@@ -71,16 +71,26 @@ impl Flow {
         (self.gone_in / self.held_for * PACE_OF_GAMES).clamp(*PACE.start(), *PACE.end())
     }
 
-    /// `dt` seconds on, `risen` litres gone in: whether the key is held now.
+    /// `dt` seconds on, `risen` litres gone in: whether the key is held now (using default game-relative pace).
+    #[cfg(test)]
     fn step(&mut self, dt: f32, risen: f32) -> bool {
+        self.step_at(dt, risen, Some(self.pace()))
+    }
+
+    /// `dt` seconds on, `risen` litres gone in at a target `pace` (`None` = unthrottled full game speed).
+    fn step_at(&mut self, dt: f32, risen: f32, target: Option<f32>) -> bool {
         self.gone_in += risen.max(0.0);
+        let Some(pace) = target else {
+            self.resting = false;
+            return true;
+        };
         if self.gone_in <= 0.0 {
             return true;
         }
         if !self.resting {
             self.held_for += dt;
         }
-        let pace = self.pace();
+        let pace = pace.clamp(0.5, 20.0);
         self.owed += pace * dt;
         // Turns of half a second or so, not frame by frame.
         let ahead = self.gone_in - self.owed;
@@ -90,9 +100,19 @@ impl Flow {
         !self.resting
     }
 
-    /// What the panel says, of `really` litres gone in.
+    /// What the panel says, of `really` litres gone in (default pace, for tests).
+    #[cfg(test)]
     fn show(&mut self, dt: f32, really: f32, pumping: bool) -> f32 {
-        let most = self.pace() * if pumping { 1.05 } else { 6.0 };
+        self.show_at(dt, really, pumping, Some(self.pace()))
+    }
+
+    /// What the panel says, of `really` litres gone in at `target` L/s (`None` = instant / full game speed).
+    fn show_at(&mut self, dt: f32, really: f32, pumping: bool, target: Option<f32>) -> f32 {
+        let Some(pace) = target else {
+            self.shown = really;
+            return self.shown;
+        };
+        let most = pace.clamp(0.5, 20.0) * if pumping { 1.05 } else { 6.0 };
         self.shown = really.min(self.shown + most * dt);
         self.shown
     }
@@ -580,6 +600,11 @@ pub(super) fn fills(player: [f64; 3], truck: &Truck) -> bool {
     CAN_FILL.load(Ordering::Acquire) && by_tank(player, truck)
 }
 
+/// Whether the truck stands at a pump, as far as is known (`shop`).
+pub(super) fn at_a_pump() -> bool {
+    CAN_FILL.load(Ordering::Acquire)
+}
+
 /// Whether the player has the pump's hose (in the hand or in the tank), whether in the hand, and whether they may take
 /// it soon (on foot at a pump: the person holding it made ready, `person`).
 static HANDS_FULL: AtomicBool = AtomicBool::new(false);
@@ -606,8 +631,9 @@ fn say_hands(refuel: Option<&Refuel>, soon: bool) {
     HOSE_SOON.store(carry.is_some() || soon, Ordering::Release);
 }
 
-/// The spout's end in the space of the person who holds it standing (right, up, back: `hose_end::STANDING`'s nozzle).
-const HELD_TIP: [f64; 3] = [0.224, 0.971, -0.508];
+/// The actual spout tip in the space of the person holding it standing (right, up, back), measured directly from
+/// `wb_nozzle.pmg` skinned with `fuel.pma` frame 0 (`[+0.2243, 0.9563, -0.5566]`).
+const HELD_TIP: [f64; 3] = [0.224, 0.956, -0.557];
 
 /// Where the person stands for the spout in their hand to be at `at`, facing `yaw`.
 fn stand_for(at: [f64; 3], yaw: f32) -> super::TankStand {
@@ -628,6 +654,8 @@ struct Spot {
     rise: std::sync::Arc<Vec<f32>>,
     /// Seen in the picture, not only guessed.
     seen: bool,
+    /// The player's own mark (`pump_marks`).
+    mark: Option<[f64; 3]>,
 }
 
 /// The place of a pump whose island ends `out` to the truck's `side`, `back` behind the truck's place.
@@ -642,7 +670,61 @@ fn spot_at(truck: &Truck, side: f64, out: f64, back: f64) -> Spot {
         side: place(TRUCK_SIDE),
         rise: Default::default(),
         seen: false,
+        mark: None,
     }
+}
+
+/// The pump where the player marked it.
+fn marked_spot(truck: &Truck, mark: [f64; 3]) -> Spot {
+    let [side, back] = in_vehicle(truck.position, truck.heading, mark);
+    Spot { seen: true, mark: Some(mark), ..spot_at(truck, side.signum(), side.abs() - PUMP_INSIDE, back) }
+}
+
+/// The key that marks the pump, and how to, where it's only taken from the marks.
+///
+/// # Safety
+/// On the game's main thread.
+unsafe fn marks(state: &State, player: Option<[f64; 3]>, truck: &Truck) {
+    let pressed = super::pump_marks::pressed();
+    let busy = state.refuel.as_ref().is_some_and(|refuel| refuel.carry.is_some() || refuel.session.is_some());
+    let Some(player) = player.filter(|_| !busy) else { return };
+    let at_pump = at_a_pump();
+    let words = if pressed {
+        let feet = [player[0], player[1] - super::EYE_HEIGHT, player[2]];
+        let at = super::pump_marks::ahead(feet, crate::name_tags::looking().map(|(_, look)| look));
+        let by_truck = super::pump_marks::by_truck(truck, at);
+        let there = (at_pump && by_truck).then(|| super::pump_marks::toggle(at));
+        match (notice::language(), at_pump, there) {
+            ("pt", false, _) => "Pare o caminh\u{e3}o na bomba antes de marcar",
+            ("es", false, _) => "Para el cami\u{f3}n en el surtidor antes de marcarlo",
+            (_, false, _) => "Stop the truck at the pump before marking it",
+            ("pt", _, None) => "Marque uma bomba ao lado do caminh\u{e3}o",
+            ("es", _, None) => "Marca un surtidor junto al cami\u{f3}n",
+            (_, _, None) => "Mark a pump beside the truck",
+            ("pt", _, Some(true)) => "Bomba marcada aqui: aperte Enter para pegar a mangueira",
+            ("es", _, Some(true)) => "Surtidor marcado aqu\u{ed}: pulsa Enter para tomar la manguera",
+            (_, _, Some(true)) => "Pump marked here: press Enter to take the hose",
+            ("pt", _, Some(false)) => "Marca da bomba apagada",
+            ("es", _, Some(false)) => "Marca del surtidor borrada",
+            (_, _, Some(false)) => "Pump mark removed",
+        }
+        .to_owned()
+    } else if at_pump
+        && !crate::needs::pumps_found()
+        && super::pump_marks::near(truck).is_none()
+        && let Some(key) = super::shop::mark_key(westplay_shared::Keybind::Pump)
+        && super::pump_marks::to_tell(truck)
+    {
+        match notice::language() {
+            "pt" => format!("V\u{e1} at\u{e9} a bomba, olhe para ela e aperte {key} para marcar"),
+            "es" => format!("Ve al surtidor, m\u{ed}ralo y pulsa {key} para marcarlo"),
+            _ => format!("Go to the pump, look at it and press {key} to mark it"),
+        }
+    } else {
+        return;
+    };
+    // SAFETY: this function's contract.
+    unsafe { super::shop::tell(state, &words) };
 }
 
 /// The game's wall round a pump is its island's edge, all along (the owner's photos, 2026-12-26: the hose came out at
@@ -745,14 +827,49 @@ const HOSE_REACH: f64 = 10.2;
 const TANK_FACE: f64 = 1.18;
 const TANK_HIGH: std::ops::RangeInclusive<f64> = 0.35..=1.45;
 const ARM: f64 = 1.75;
-/// The spout's end in it, out from the truck's middle.
-const TANK_IN: f64 = 1.06;
+/// The spout's tip inside the tank filler opening, out from the truck's middle (`4 cm` inside `TANK_FACE`, fallback
+/// when the live crosshair depth sample isn't available).
+const TANK_IN: f64 = 1.14;
+/// Inward clamp for depth-sampled tank caps (metres from truck centerline): lets the spout tip reach right into
+/// top-deck caps (~0.80..1.05 m on European trucks) while keeping the character's feet (`in_side + 0.557 m >= 1.34 m`)
+/// safely clear of the truck side (`TRUCK_SIDE = 1.28 m`) so the body never clips into the tank.
+const TANK_CAP_MIN_IN: f64 = 0.78;
+const TANK_CAP_MAX_OUT: f64 = 1.30;
 
-/// Where the player's look (from `eye`, along `look`) meets the tank's side: the place, and the way into it; none off it or
-/// out of reach.
+/// Where the player's look (from `eye`, along `look`) meets the tank: prefers the exact 3D depth-buffer point under
+/// the crosshair (`pump_eye::aim_hit`) so the nozzle lands right on the aimed tank cap (including top-deck caps),
+/// falling back to the tank-side plane if depth is unavailable.
 fn aimed_at(player: [f64; 3], (eye, look): ([f64; 3], [f64; 3]), truck: &Truck) -> Option<([f64; 3], f32)> {
+    aimed_at_with_hit(player, (eye, look), truck, crate::pump_eye::aim_hit())
+}
+
+fn aimed_at_with_hit(
+    player: [f64; 3],
+    (eye, look): ([f64; 3], [f64; 3]),
+    truck: &Truck,
+    depth_hit: Option<[f64; 3]>,
+) -> Option<([f64; 3], f32)> {
     let [player_side, player_back] = in_vehicle(truck.position, truck.heading, player);
     let side = player_side.signum();
+    let ground = super::freight::truck_ground(truck);
+    let from = f64::from(truck.head[2]) + TANK_FROM_HEAD;
+    let to = super::freight::hook_back(truck) - super::freight::BEFORE_HOOK;
+
+    if let Some(hit) = depth_hit {
+        let [hit_side, hit_back] = in_vehicle(truck.position, truck.heading, hit);
+        let hit_high = hit[1] - ground;
+        let hit_out = hit_side * side;
+        let on_tank = (0.50..=1.35).contains(&hit_out)
+            && (from..to).contains(&hit_back)
+            && (0.35..=1.55).contains(&hit_high)
+            && (player_side - hit_side).hypot(hit_back - player_back) <= ARM;
+        if on_tank {
+            let clamped_out = hit_out.clamp(TANK_CAP_MIN_IN, TANK_CAP_MAX_OUT);
+            let [wx, _, wz] = super::freight::from_vehicle(truck.position, truck.heading, [side * clamped_out, hit_back]);
+            return Some(([wx, ground + hit_high.clamp(0.55, 1.35), wz], toward_truck(side, truck)));
+        }
+    }
+
     let [x, z] = in_vehicle(truck.position, truck.heading, eye);
     let [dx, dz] = in_vehicle([0.0; 3], truck.heading, look);
     if dx * side > -0.05 {
@@ -760,16 +877,14 @@ fn aimed_at(player: [f64; 3], (eye, look): ([f64; 3], [f64; 3]), truck: &Truck) 
     }
     let far = (side * TANK_FACE - x) / dx;
     let (back, high) = (z + dz * far, eye[1] + look[1] * far);
-    let from = f64::from(truck.head[2]) + TANK_FROM_HEAD;
-    let to = super::freight::hook_back(truck) - super::freight::BEFORE_HOOK;
     let on_it = far > 0.0
         && (from..to).contains(&back)
-        && TANK_HIGH.contains(&(high - super::freight::truck_ground(truck)))
+        && TANK_HIGH.contains(&(high - ground))
         && (player_side.abs() - TANK_FACE).hypot(back - player_back) <= ARM;
     on_it.then(|| {
-        // As high as the hand holds it: the look says where along the tank.
+        // Fallback when depth hit is unavailable: side plane along the tank.
         let [wx, _, wz] = super::freight::from_vehicle(truck.position, truck.heading, [side * TANK_IN, back]);
-        ([wx, super::freight::truck_ground(truck) + HELD_TIP[1], wz], toward_truck(side, truck))
+        ([wx, ground + HELD_TIP[1], wz], toward_truck(side, truck))
     })
 }
 
@@ -928,11 +1043,18 @@ pub(super) unsafe fn frame(state: &mut State) {
     }
     // The cargo's papers come first by the truck (the fifth wheel is beside the tank).
     let freights = super::freight::offer(state).is_some();
-    let on_foot = state.walking.as_ref().filter(|walking| walking.climb.is_none() && walking.descend.is_none());
+    // (Nor in the convenience store: `room`.)
+    let on_foot = state
+        .walking
+        .as_ref()
+        .filter(|walking| walking.climb.is_none() && walking.descend.is_none() && !walking.indoors());
     // SAFETY: the walking camera is held (one reference); read guarded.
     let player =
         on_foot.and_then(|walking| unsafe { super::read::<Placement>(walking.camera as usize + super::PLACEMENT) });
     let player = player.map(|placement| placement.world());
+    // SAFETY: on the game's main thread (this function's contract).
+    unsafe { marks(state, player, &truck) };
+
     let refuel = state.refuel.get_or_insert_with(|| Refuel {
         keys: super::freight::Keys::read().activate,
         pump: None,
@@ -1090,7 +1212,7 @@ pub(super) unsafe fn frame(state: &mut State) {
     // Coming by the tank or leaving it, at a pump: in the log, with the fuel (to tell why E is offered or not).
     let by_it = player.is_some_and(|player| by_tank(player, &truck));
     // Come by the tank at a pump without the hose, the tank not full: where it's taken.
-    if by_it && !refuel.was_by_tank && offered && !is_full && refuel.carry.is_none() && !freights {
+    if by_it && !refuel.was_by_tank && offered && refuel.spot.is_some() && !is_full && refuel.carry.is_none() && !freights {
         to_say = Some(Say::TakeTheHose);
     }
     // The pump's place, looked for once the truck stands at it.
@@ -1104,7 +1226,21 @@ pub(super) unsafe fn frame(state: &mut State) {
             log!("refuel: the truck moved, the hose let go");
         }
     }
-    if offered && refuel.spot.is_none() && refuel.guess.is_none() {
+    // The player's own mark first; and nothing looked for where only marks count.
+    let mark = if offered { super::pump_marks::near(&truck) } else { None };
+    let looks = mark.is_none() && crate::needs::pumps_found();
+    if offered && refuel.carry.is_none() {
+        let now = refuel.spot.as_ref().map(|spot| spot.mark);
+        if let Some(place) = mark {
+            if now != Some(Some(place)) {
+                refuel.spot = Some(marked_spot(&truck, place));
+            }
+        } else if now.is_some_and(|was| was.is_some() || !looks) {
+            (refuel.spot, refuel.looking, refuel.guess) = (None, None, None);
+            (refuel.by_guess, refuel.seen_once) = (None, None);
+        }
+    }
+    if offered && looks && refuel.spot.is_none() && refuel.guess.is_none() {
         let since = *refuel.looking.get_or_insert_with(|| {
             // An answer to another place's rays isn't this one's.
             crate::ray::pump_answer();
@@ -1128,6 +1264,7 @@ pub(super) unsafe fn frame(state: &mut State) {
     // Where it really is, seen in the picture: kept once known, not moving as the player looks about.
     if offered
         && refuel.carry.is_none()
+        && (looks || refuel.spot.as_ref().is_some_and(|spot| spot.rise.is_empty()))
         && let Some(player) = player
     {
         crate::pump_eye::look(crate::pump_eye::Area {
@@ -1138,6 +1275,11 @@ pub(super) unsafe fn frame(state: &mut State) {
         let stands = in_vehicle(truck.position, truck.heading, player);
         if let Some(cloud) = crate::pump_eye::take() {
             let near = stands.map(|v| v as f32);
+            // Marked: only the ground from it to the truck, for the hose to lie on.
+            if let Some(spot) = refuel.spot.as_mut().filter(|spot| spot.mark.is_some()) {
+                let at = in_vehicle(truck.position, truck.heading, spot.at).map(|v| v as f32);
+                spot.rise = std::sync::Arc::new(crate::pump_eye::rise(&cloud, at, near));
+            }
             let found = crate::pump_eye::pumps(&cloud, near);
             let known = refuel
                 .spot
@@ -1154,7 +1296,7 @@ pub(super) unsafe fn frame(state: &mut State) {
                         || rays.is_some_and(|r| (r[0] - f64::from(at[0])).hypot(r[1] - f64::from(at[1])) < NEAR_THE_RAYS)
                 })
                 .collect();
-            let now = seen_pump(&found, stands, known);
+            let now = seen_pump(&found, stands, known).filter(|_| looks);
             // Two looks running that agree.
             let sure = now.zip(refuel.seen_once).filter(|(a, b)| (a[0] - b[0]).hypot(a[1] - b[1]) < 0.35);
             refuel.seen_once = now;
@@ -1173,7 +1315,7 @@ pub(super) unsafe fn frame(state: &mut State) {
         }
         // None seen for a while: the one the rays met; or, with none met either, the one guessed once the player waits by
         // it, so the tank can be filled all the same.
-        let by = refuel.guess.as_ref().is_some_and(|guess| refuel.guess_met || apart(player, guess.at) < TAKE_WITHIN);
+        let by = looks && refuel.guess.as_ref().is_some_and(|guess| refuel.guess_met || apart(player, guess.at) < TAKE_WITHIN);
         if refuel.spot.is_some() || !by {
             refuel.by_guess = None;
         } else if refuel.by_guess.get_or_insert_with(Instant::now).elapsed()
@@ -1183,7 +1325,7 @@ pub(super) unsafe fn frame(state: &mut State) {
             refuel.spot = refuel.guess.take();
         }
     }
-    // The hose: Enter by the pump takes it, and puts it back.    // The hose: Enter by the pump takes it, and puts it back.
+    // The hose: Enter by the pump takes it, and puts it back.
     refuel.pump_offered = offered && on_foot.is_some() && refuel.spot.is_some();
     refuel.offer_pump = None;
     let from_pump = refuel.spot.as_ref().zip(player).map(|(spot, player)| apart(player, spot.at));
@@ -1269,7 +1411,7 @@ pub(super) unsafe fn frame(state: &mut State) {
                 // The game fills only a truck switched off, and says so itself; here too.
                 to_say = Some(Say::EngineOff);
             } else {
-                let needs_probe = !notice::pump_price_fresh();
+                let needs_probe = crate::needs::fuel_price().is_none() && !notice::pump_price_fresh();
                 let price_probe_until = needs_probe.then(|| Instant::now() + Duration::from_millis(280));
                 if needs_probe {
                     super::station::hold(true);
@@ -1289,6 +1431,8 @@ pub(super) unsafe fn frame(state: &mut State) {
                     price_probe_until,
                 });
                 super::HELD_STILL.store(true, Ordering::Release);
+                // Install FMOD pump-sound hooks before the player squeezes the trigger.
+                crate::pump_sound::prepare();
                 // Nozzle inserted into the tank.
                 super::steps::door(super::steps::Door::Shut, 0.0);
                 log!("refuel: entered refuelling mode at {fuel:.1} l of {capacity:.0} (price_probe={needs_probe})");
@@ -1367,7 +1511,7 @@ pub(super) unsafe fn frame(state: &mut State) {
                 let now = Instant::now();
                 let dt = now.saturating_duration_since(session.last_tick).min(Duration::from_millis(100));
                 session.last_tick = now;
-                let holds = session.flow.step(dt.as_secs_f32(), risen);
+                let holds = session.flow.step_at(dt.as_secs_f32(), risen, crate::needs::fuel_speed());
                 if holds != session.activate_sent {
                     session.activate_sent = holds;
                     super::station::hold(holds);
@@ -1470,7 +1614,7 @@ pub(super) unsafe fn frame(state: &mut State) {
     }
     if let Some(filled) = filled
         && filled >= BILL_LEAST
-        && let Some(price) = notice::pump_price()
+        && let Some(price) = crate::needs::fuel_price().or_else(notice::pump_price)
     {
         refuel.bills += 1;
         let id = refuel.bills;
@@ -1684,7 +1828,7 @@ pub(super) unsafe fn frame(state: &mut State) {
             };
             let dt = session.shown_at.elapsed().as_secs_f32().min(0.1);
             session.shown_at = Instant::now();
-            Some((session.flow.show(dt, (fuel - session.start_fuel).max(0.0), session.pumping), mode))
+            Some((session.flow.show_at(dt, (fuel - session.start_fuel).max(0.0), session.pumping, crate::needs::fuel_speed()), mode))
         }
         (None, _, Some(bill)) => Some((bill.litres, crate::fuel_meter::MeterMode::Owed)),
         (None, Some((until, litres)), None) if Instant::now() < until => {
@@ -1694,7 +1838,7 @@ pub(super) unsafe fn frame(state: &mut State) {
     };
     crate::fuel_meter::set(reading.map(|(litres, mode)| crate::fuel_meter::Reading {
         amount: unit(litres),
-        price: refuel.bill.as_ref().map(|bill| bill.price).or_else(notice::pump_price),
+        price: refuel.bill.as_ref().map(|bill| bill.price).or_else(|| crate::needs::fuel_price().or_else(notice::pump_price)),
         gallons,
         tank_fill,
         mode,
@@ -1810,6 +1954,32 @@ mod tests {
                 assert!(aimed_at(eye, (eye, look(world(4.0, 0.8, 0.8))), &truck).is_none(), "away from the truck");
                 assert!(aimed_at(eye, (eye, look(world(TANK_FACE, 0.8, 2.9))), &truck).is_none(), "out of reach");
             }
+        }
+    }
+
+    #[test]
+    fn the_crosshair_depth_hit_lands_on_top_deck_cap_safely() {
+        let truck = Truck { heading: 0.25, ..truck() };
+        let ground = super::super::freight::truck_ground(&truck);
+        for side in [-1.0f64, 1.0] {
+            let world = |x: f64, y: f64, z: f64| {
+                let [wx, _, wz] = super::super::freight::from_vehicle(truck.position, truck.heading, [side * x, z]);
+                [wx, ground + y, wz]
+            };
+            let eye = world(1.8, 1.7, 0.6);
+            let cap = world(0.90, 1.04, 0.72);
+            let d: [f64; 3] = std::array::from_fn(|i| cap[i] - eye[i]);
+            let len = d.iter().map(|v| v * v).sum::<f64>().sqrt();
+            let dir = d.map(|v| v / len);
+            let (at, yaw) = aimed_at_with_hit(eye, (eye, dir), &truck, Some(cap)).expect("hits top-deck cap");
+            assert!((0..3).all(|i| (at[i] - cap[i]).abs() < 1e-6), "nozzle lands on exact cap: {at:?} vs {cap:?}");
+            // Even for a deep cap (0.60 m from center), feet stay outside TRUCK_SIDE (1.28 m).
+            let deep_cap = world(0.60, 1.04, 0.72);
+            let (clamped, yaw2) = aimed_at_with_hit(eye, (eye, dir), &truck, Some(deep_cap)).expect("hits deep cap");
+            let stand = stand_for(clamped, yaw2);
+            let [feet_x, _] = in_vehicle(truck.position, truck.heading, [stand.feet[0], 0.0, stand.feet[1]]);
+            assert!(feet_x * side >= TRUCK_SIDE + 0.05, "feet clear of truck: {feet_x}");
+            let _ = yaw;
         }
     }
 

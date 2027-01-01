@@ -383,12 +383,15 @@ pub struct BankBlock {
     pub live_seq: AtomicU32,
     /// Requested RPC action ([`BankAction`]).
     pub action: AtomicU32,
-    /// Offer index for `TakeLoan` or active loan index for `RepayLoan`.
+    /// Offer index for `TakeLoan`, active loan index for `RepayLoan`, or how much for `Pay`.
     pub index: AtomicU32,
     pub request: AtomicU32,
     pub answered: AtomicU32,
     pub answer: AtomicI32,
 }
+
+/// The most one `BankAction::Pay` takes (the game's money).
+pub const PAY_MOST: u32 = 5_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
@@ -396,11 +399,13 @@ pub enum BankAction {
     Refresh = 1,
     TakeLoan = 2,
     RepayLoan = 3,
+    /// Something bought on foot (the station's shop, owner 2026-12-28): `index` is how much, in the game's money.
+    Pay = 4,
 }
 
 impl BankAction {
     pub fn from_code(code: u32) -> Option<Self> {
-        [Self::Refresh, Self::TakeLoan, Self::RepayLoan].into_iter().find(|a| *a as u32 == code)
+        [Self::Refresh, Self::TakeLoan, Self::RepayLoan, Self::Pay].into_iter().find(|a| *a as u32 == code)
     }
 }
 

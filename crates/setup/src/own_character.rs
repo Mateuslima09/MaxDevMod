@@ -121,7 +121,11 @@ const MATERIALS: &str = "automat";
 /// (the woman's: owner 2026-11-05); and
 /// walking into standing, one piece for each eighth of the walk's cycle (`tools/personagem/transicao_parar.py`:
 /// owner 2026-11-06, "no sudden change to standing").
-const ANIMATIONS: [&str; 29] = [
+const ANIMATIONS: [&str; 31] = [
+    // The shop's clerk passing things over the scanner (`caixa/passa.py`, 2026-12-30): the woman's alone.
+    "scan",
+    // Lying relaxed on the hotel bed (`gerar_deitado.js`): watching TV without sleeping.
+    "lie",
     // The wheel's gestures (`gestos.py`, 2026-12-24): from standing and back to it, and the gestures themselves.
     "gesture1", "gesture2",
     // Walking with them (`gestos_andando.py`, 2026-12-24): raised and lowered, walked with, set off with and stopped with.
@@ -231,10 +235,18 @@ fn people_in(dir: &Path) -> Option<People> {
                 }
                 false => (person.model, person.body),
             };
-            text += &mover(person.dir, model, person.prefix, name);
+            text += &mover(person.dir, model, person.prefix, name, name);
             // And in first person, the headless body, if it's there.
             if there(body) {
-                text += &mover(person.dir, body, &format!("{}f", person.prefix), name);
+                text += &mover(person.dir, body, &format!("{}f", person.prefix), name, name);
+            }
+            // The shop's basket is carried by the nozzle's hand, without the nozzle: where it's in the model, two more.
+            if model == nozzle {
+                let basket = if name == "fuel" { "bsk" } else { "bskwalk" };
+                text += &mover(person.dir, person.model, person.prefix, basket, name);
+                if there(person.body) {
+                    text += &mover(person.dir, person.body, &format!("{}f", person.prefix), basket, name);
+                }
             }
         }
     }
@@ -257,11 +269,11 @@ fn pieces(prefix: &str, name: &str) -> Option<u32> {
         "raise" => Some(48 * 25),
         "crank" => Some(32 * 42 + 16 * 32),
         "crup" | "crdown" => Some(61),
-        "gesture1" => Some(2434),
-        "gesture2" => Some(834),
-        "gwalk1" => Some(3296),
-        "gwalk2" => Some(448),
-        "gwalk3" => Some(5198),
+        "gesture1" => Some(4108),
+        "gesture2" => Some(2870),
+        "gwalk1" => Some(4880),
+        "gwalk2" => Some(1024),
+        "gwalk3" => Some(14_510),
         "cstart" => Some(if tattooed { 12 } else { 10 }),
         _ => None,
     }
@@ -292,10 +304,10 @@ fn gather(root: &Path, at: &Path, files: &mut Vec<(String, PathBuf)>) {
     }
 }
 
-/// A mover for one animation: a person's model (in `dir`), played with it, named `<prefix>_<animation>`.
-fn mover(dir: &str, model: &str, prefix: &str, animation: &str) -> String {
+/// A mover for one animation: a person's model (in `dir`), played with it, named `<prefix>_<name>`.
+fn mover(dir: &str, model: &str, prefix: &str, name: &str, animation: &str) -> String {
     format!(
-        "mover_model : mover.{prefix}_{animation}\n{{\n\tmover_name: \"westplay {prefix} {animation}\"\n\tmodel_desc: \"/{dir}/{model}\"\n\tmodel_anim: \"/{dir}/anim/{animation}.pma\"\n}}\n\n"
+        "mover_model : mover.{prefix}_{name}\n{{\n\tmover_name: \"westplay {prefix} {name}\"\n\tmodel_desc: \"/{dir}/{model}\"\n\tmodel_anim: \"/{dir}/anim/{animation}.pma\"\n}}\n\n"
     )
 }
 
@@ -340,6 +352,11 @@ mod tests {
             .collect();
         units.extend([crate::flashlight::MOVER.to_owned(), crate::flashlight::LIGHT.to_owned(), crate::nozzle::MOVER.to_owned()]);
         units.push(crate::chair::MOVER.to_owned());
+        units.extend(westplay_shared::shop_room::MOVERS.map(str::to_owned));
+        units.extend(westplay_shared::hotel_room::MOVERS.map(str::to_owned));
+        units.extend((0..westplay_shared::shop_room::STATIONS * 4).map(westplay_shared::shop_room::outside));
+        units.extend((0..=10).flat_map(|count| (0..11).map(move |item| westplay_shared::shop_room::run(item, count))));
+        units.push(westplay_shared::shop_room::BASKET.to_owned());
         units.extend(westplay_shared::CHARACTER_PEOPLE.iter().map(|name| format!("mover.{name}")));
         for unit in &units {
             assert!(readable(unit), "{unit}");

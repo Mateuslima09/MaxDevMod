@@ -123,6 +123,8 @@ impl Meter {
         if now.duration_since(window.started) >= WINDOW {
             let seconds = now.duration_since(window.started).as_secs_f64();
             let line = self.line(now, &sample);
+            // (By now WebView2 has said which process is which.)
+            self.behind.sound_first(&processes(), &self.parts.borrow());
             // The page's frames since the last line (its count starts again as it's taken: state/frameMeter.ts).
             let asked = cab.run_script("window.westplayFrames?.() ?? -1", {
                 let line = line.clone();

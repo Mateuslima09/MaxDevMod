@@ -165,6 +165,27 @@ export const MOBILE_APPS: Record<AppId, MobileAppManifest> = {
     supportsIpad: true,
     supportsRemote: true,
   },
+  needs: {
+    id: 'needs',
+    category: 'vehicle',
+    chrome: 'standard',
+    supportsIpad: true,
+    supportsRemote: true,
+  },
+  fuel: {
+    id: 'fuel',
+    category: 'vehicle',
+    chrome: 'standard',
+    supportsIpad: true,
+    supportsRemote: true,
+  },
+  hotel: {
+    id: 'hotel',
+    category: 'life',
+    chrome: 'standard',
+    supportsIpad: true,
+    supportsRemote: true,
+  },
   lights: {
     id: 'lights',
     category: 'vehicle',
@@ -236,6 +257,9 @@ export const IPHONE_PAGE_THREE: readonly AppId[] = [
   'radioPx',
   'brakes',
   'gears',
+  'needs',
+  'fuel',
+  'hotel',
   'lights',
   'photoCamera',
   'gallery',
@@ -256,6 +280,9 @@ export const IPAD_PAGE_ONE: readonly AppId[] = [
   'truck',
   'commands',
   'services',
+  'needs',
+  'fuel',
+  'hotel',
   'settings',
 ]
 export const IPAD_PAGE_TWO: readonly AppId[] = [

@@ -4,15 +4,20 @@ use std::sync::atomic::Ordering;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use westplay_shared::{Bridge, BridgeMapping};
+use westplay_shared::Bridge;
+#[cfg(not(test))]
+use westplay_shared::BridgeMapping;
 
+#[cfg(not(test))]
 use crate::log;
 
+#[cfg(not(test))]
 static MAPPING: OnceLock<Option<BridgeMapping>> = OnceLock::new();
 
 /// The bridge, mapped on first use. `None` if the shared memory could not be created.
 /// `None` too while the app that opened it is of another version ([`BridgeMapping::matches`]): nothing is read
 /// from it or written to it then.
+#[cfg(not(test))]
 pub fn get() -> Option<&'static Bridge> {
     let mapping = MAPPING
         .get_or_init(|| match BridgeMapping::open() {
@@ -35,6 +40,18 @@ pub fn get() -> Option<&'static Bridge> {
         return None;
     }
     Some(mapping.bridge())
+}
+
+/// The tests' own, never the game's and the app's running on the same PC: a test read how full the owner's backpack was,
+/// and wrote its basket in their game (2026-12-30).
+#[cfg(test)]
+pub fn get() -> Option<&'static Bridge> {
+    static OWN: OnceLock<usize> = OnceLock::new();
+    // SAFETY: zeroed memory of its size and alignment, never let go: a valid `Bridge`, as a new mapping is.
+    unsafe {
+        let own = *OWN.get_or_init(|| std::alloc::alloc_zeroed(std::alloc::Layout::new::<Bridge>()) as usize);
+        (own as *const Bridge).as_ref()
+    }
 }
 
 /// The app counts as gone when its heartbeat has not changed for this long.
@@ -98,6 +115,7 @@ pub fn usable() -> bool {
         || phone_out()
         || paper_out()
         || backpack_right_out()
+        || (host_alive() && crate::till_screen::using())
 }
 
 /// When the phone was last asked away (`put_phone_away`, milliseconds since the plugin's start), so it isn't

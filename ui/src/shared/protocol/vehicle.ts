@@ -321,6 +321,49 @@ export interface BrakeHudLayout {
 }
 export type ShifterKind = 'arcade' | 'automatic' | 'sequential' | 'hshifter'
 
+/** Where on the screen something of the plugin's stands (the host's `HintsPlace`). */
+export type HintsPlace = 'topLeft' | 'top' | 'topRight' | 'left' | 'right' | 'bottomLeft' | 'bottom' | 'bottomRight'
+
+/** Hours of the game each need lasts from full to empty. */
+export interface NeedsHours {
+  hunger: number
+  thirst: number
+  sleep: number
+  bathroom: number
+  /** Of driving, from calm to stressed out. */
+  stress: number
+}
+
+/** The driver's needs (crates/host/src/needs.rs): level 0 off, 1 to 3 presets, 4 test, 5 the player's own hours. */
+export interface NeedsSettings {
+  level: number
+  custom: NeedsHours
+  food: boolean
+  sleep: boolean
+  bathroom: boolean
+  stress: boolean
+  nods: boolean
+  shakes: boolean
+  weak: boolean
+  /** Too much beer bends the view, whatever the level. */
+  drunk: boolean
+  shop: boolean
+  shopFound: boolean
+  pumpFound: boolean
+  /** Diesel price per litre/gallon in cents (0 = use the game's station price; default 620 = R$ 6.20). */
+  fuelPriceCents: number
+  /** Refuelling flow speed in 0.1 L/s steps (5..=200 => 0.5..=20.0 L/s; 255 = full game speed; default 20 = 2.0 L/s). */
+  fuelSpeed: number
+  shown: boolean
+  coloured: boolean
+  onlyLow: boolean
+  place: HintsPlace
+  offsetX: number
+  offsetY: number
+  sizePct: number
+  opacityPct: number
+}
+
 export interface GearHudSettings {
   enabled: boolean
   corner: BrakeHudCorner
@@ -331,4 +374,5 @@ export interface GearHudSettings {
   offsetY: number
   scalePct: number
   opacityPct: number
+  g29RpmLeds: boolean
 }

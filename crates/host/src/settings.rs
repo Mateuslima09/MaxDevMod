@@ -155,6 +155,9 @@ pub struct Settings {
     /// opacity %, RPM bar toggle, and on-foot visibility.
     #[serde(deserialize_with = "lenient")]
     pub gear_hud: GearHudSettings,
+    /// The driver's hunger, thirst and sleep (owner 2026-12-28, the phone's Vida do Motorista). Off at first.
+    #[serde(deserialize_with = "lenient")]
+    pub needs: crate::needs::NeedsSettings,
     /// The plugin's probes and diagnostics switched on (owner 2026-12-09, the Launcher's admin screen only):
     /// `westplay_shared::probes`'s bits. 0 by default: none runs in the player's game.
     #[serde(deserialize_with = "lenient")]
@@ -402,6 +405,8 @@ pub struct GearHudSettings {
     pub scale_pct: u8,
     #[serde(deserialize_with = "lenient")]
     pub opacity_pct: u8,
+    #[serde(deserialize_with = "lenient")]
+    pub g29_rpm_leds: bool,
 }
 
 impl Default for GearHudSettings {
@@ -416,6 +421,7 @@ impl Default for GearHudSettings {
             offset_y: 0,
             scale_pct: 100,
             opacity_pct: 88,
+            g29_rpm_leds: false,
         }
     }
 }
@@ -1424,6 +1430,19 @@ pub struct Keybinds {
     pub rough_road: Binding,
     /// Opens or closes the driver's backpack (and cabin glovebox inside the truck; owner 2026-12-08).
     pub backpack: Binding,
+    /// Hides the driver's needs' rings, or shows them again (owner 2026-12-28).
+    pub needs: Binding,
+    /// Marks the convenience store where the player stands (owner 2026-12-29).
+    pub shop: Binding,
+    /// Marks the fuel pump by the player (owner 2026-12-30).
+    pub pump: Binding,
+    /// Marks the hotel where the player stands (owner 2026-12-31).
+    pub hotel: Binding,
+    /// The backpack's quick places (owner 2026-12-29).
+    pub quick1: Binding,
+    pub quick2: Binding,
+    pub quick3: Binding,
+    pub quick4: Binding,
 }
 
 impl<'de> Deserialize<'de> for Keybinds {
@@ -1435,7 +1454,7 @@ impl<'de> Deserialize<'de> for Keybinds {
         let binding = |name: &str, default: Binding| {
             file.get(name).and_then(|value| Binding::deserialize(value).ok()).unwrap_or(default)
         };
-        Ok(Self {
+        let mut read = Self {
             volume_up: binding("volumeUp", defaults.volume_up),
             volume_down: binding("volumeDown", defaults.volume_down),
             play_pause: binding("playPause", defaults.play_pause),
@@ -1444,7 +1463,24 @@ impl<'de> Deserialize<'de> for Keybinds {
             hints: binding("hints", defaults.hints),
             rough_road: binding("roughRoad", defaults.rough_road),
             backpack: binding("backpack", defaults.backpack),
-        })
+            needs: binding("needs", defaults.needs),
+            shop: binding("shop", defaults.shop),
+            pump: binding("pump", defaults.pump),
+            hotel: binding("hotel", defaults.hotel),
+            quick1: binding("quick1", defaults.quick1),
+            quick2: binding("quick2", defaults.quick2),
+            quick3: binding("quick3", defaults.quick3),
+            quick4: binding("quick4", defaults.quick4),
+        };
+        // The first ones they had (the number pad's 1 to 4), never changed by the player: as they are now.
+        let quick = [&mut read.quick1, &mut read.quick2, &mut read.quick3, &mut read.quick4];
+        let first = |(i, one): (usize, &&mut Binding)| {
+            one.key.0 == 0x61 + i as u32 && !one.with_interaction_key && one.pad.is_none()
+        };
+        if quick.iter().enumerate().all(first) {
+            quick.into_iter().for_each(|one| one.key.0 += 1);
+        }
+        Ok(read)
     }
 }
 
@@ -1455,6 +1491,7 @@ impl Default for Keybinds {
     /// suspension with 7 (owner 2026-11-22), and the backpack on I alone (owner 2026-12-08).
     fn default() -> Self {
         let with_key = |code| Binding { key: KeyCode(code), with_interaction_key: true, pad: None };
+        let alone = |code| Binding { key: KeyCode(code), with_interaction_key: false, pad: None };
         Self {
             volume_down: with_key(0x31),
             play_pause: with_key(0x32),
@@ -1464,11 +1501,37 @@ impl Default for Keybinds {
             hints: with_key(0x36),
             rough_road: with_key(0x37),
             backpack: Binding { key: KeyCode(0x49), with_interaction_key: false, pad: None },
+            needs: with_key(0x38),
+            shop: with_key(0x45),
+            // B, for "bomba".
+            pump: with_key(0x42),
+            hotel: with_key(0x48),
+            // The number pad's 2 to 5, alone (owner 2026-12-29: Ctrl crouches on foot, Shift changes gear; 2026-12-30:
+            // its 1 has another use).
+            quick1: alone(0x62),
+            quick2: alone(0x63),
+            quick3: alone(0x64),
+            quick4: alone(0x65),
         }
     }
 }
 
 impl Keybinds {
+    /// The key that marks the store, the pump or the hotel as the phone chose it: a letter, with the interaction key. Not one
+    /// another keybind has that way.
+    pub fn with_letter(mut self, marks: Keybind, key: u32) -> Option<Self> {
+        let free = |keybind: Keybind| keybind == marks || keybind.quick().is_some() || self.bridge_values()[keybind as usize] != keybind_value(key, true);
+        let letter = (0x41..=0x5a).contains(&key) && key != 0x57 && Keybind::ALL.into_iter().all(free);
+        let binding = match marks {
+            Keybind::Shop => &mut self.shop,
+            Keybind::Pump => &mut self.pump,
+            Keybind::Hotel => &mut self.hotel,
+            _ => return None,
+        };
+        (binding.key, binding.with_interaction_key) = (KeyCode(key), true);
+        letter.then_some(self)
+    }
+
     /// Each keybind as the bridge carries it ([`westplay_shared::keybind_value`]), in [`Keybind::ALL`]'s order.
     pub fn bridge_values(&self) -> [u32; KEYBIND_COUNT] {
         Keybind::ALL.map(|keybind| {
@@ -1481,6 +1544,14 @@ impl Keybinds {
                 Keybind::Hints => self.hints,
                 Keybind::RoughRoad => self.rough_road,
                 Keybind::Backpack => self.backpack,
+                Keybind::Needs => self.needs,
+                Keybind::Shop => self.shop,
+                Keybind::Pump => self.pump,
+                Keybind::Hotel => self.hotel,
+                Keybind::Quick1 => self.quick1,
+                Keybind::Quick2 => self.quick2,
+                Keybind::Quick3 => self.quick3,
+                Keybind::Quick4 => self.quick4,
             };
             keybind_value(binding.key.virtual_key(), binding.with_interaction_key)
         })
@@ -1499,6 +1570,14 @@ impl Keybinds {
                 Keybind::Hints => self.hints,
                 Keybind::RoughRoad => self.rough_road,
                 Keybind::Backpack => self.backpack,
+                Keybind::Needs => self.needs,
+                Keybind::Shop => self.shop,
+                Keybind::Pump => self.pump,
+                Keybind::Hotel => self.hotel,
+                Keybind::Quick1 => self.quick1,
+                Keybind::Quick2 => self.quick2,
+                Keybind::Quick3 => self.quick3,
+                Keybind::Quick4 => self.quick4,
             };
             binding.pad.and_then(PadBinding::button).map_or((0, 0), |button| (button.value(), button.device()))
         })
@@ -1546,10 +1625,11 @@ pub enum HintsPlace {
     BottomRight,
 }
 
-impl HintsItems {
-    fn look(&self) -> westplay_shared::hints_look::HintsLook {
+impl HintsPlace {
+    /// Across and down: -1 at the left edge or the top, 0 in the middle, 1 at the other.
+    pub fn sides(self) -> (i8, i8) {
         use HintsPlace::*;
-        let (across, down) = match self.place {
+        match self {
             TopLeft => (-1, -1),
             Top => (0, -1),
             TopRight => (1, -1),
@@ -1558,7 +1638,13 @@ impl HintsItems {
             BottomLeft => (-1, 1),
             Bottom => (0, 1),
             BottomRight => (1, 1),
-        };
+        }
+    }
+}
+
+impl HintsItems {
+    fn look(&self) -> westplay_shared::hints_look::HintsLook {
+        let (across, down) = self.place.sides();
         let size = if self.size == 0 { 100 } else { u32::from(self.size) };
         westplay_shared::hints_look::HintsLook { across, down, size }
     }
@@ -1683,7 +1769,7 @@ impl Default for Sensitivity {
 
 /// Deserializes a field, falling back to its default when the stored value doesn't fit (a typo, or a value
 /// a newer version of WestPlay wrote), instead of failing the whole file.
-fn lenient<'de, D: Deserializer<'de>, T: DeserializeOwned + Default>(deserializer: D) -> Result<T, D::Error> {
+pub(crate) fn lenient<'de, D: Deserializer<'de>, T: DeserializeOwned + Default>(deserializer: D) -> Result<T, D::Error> {
     let value = serde_json::Value::deserialize(deserializer)?;
     Ok(T::deserialize(value).unwrap_or_default())
 }
@@ -1734,7 +1820,7 @@ impl SettingsFile {
     pub fn load(&self) -> Settings {
         let json = match std::fs::read_to_string(&self.path) {
             Ok(json) => json,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Settings::default(),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Settings::first(),
             Err(e) => {
                 log!("cannot read {}: {e}", self.path.display());
                 return Settings::default();
@@ -1757,6 +1843,33 @@ impl SettingsFile {
         std::fs::write(&partial, to_json(settings))?;
         std::fs::rename(partial, &self.path)
     }
+}
+
+impl Settings {
+    /// Someone new's: as the defaults, but the brakes' and the gearbox's HUDs off till they turn them on (owner 2026-12-29).
+    /// Not in the defaults, which are also what a file from before those options is read with: whoever has them keeps them.
+    fn first() -> Self {
+        let mut first = Self::default();
+        first.brake_hud = Shown(false);
+        first.gear_hud.enabled = false;
+        first
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn someone_new_has_neither_hud_and_nobody_loses_theirs() {
+    let dir = std::env::temp_dir().join(format!("maxdevmod-first-{}", std::process::id()));
+    let file = SettingsFile::in_dir(&dir);
+    let first = file.load();
+    assert!(!first.brake_hud.0 && !first.gear_hud.enabled);
+    // Saved for anything else, they stay off.
+    file.save(&first).unwrap();
+    assert_eq!(file.load(), first);
+    // A file which doesn't say: as it always was.
+    let old = parse("{}").unwrap();
+    assert!(old.brake_hud.0 && old.gear_hud.enabled);
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 /// The current settings, shared between the app (which changes them) and the host thread (which applies
@@ -1934,6 +2047,20 @@ mod tests {
         );
         // Not an object at all: every default.
         assert_eq!(parse(r#"{"version": 2, "keybinds": 4}"#).unwrap().keybinds, defaults);
+    }
+
+    #[test]
+    fn the_quick_places_first_keys_move_on_and_a_chosen_one_stays() {
+        let keys = |first: u32| {
+            let alone = |key: u32| serde_json::json!({ "key": key, "withInteractionKey": false });
+            let file = serde_json::json!({ "quick1": alone(first), "quick2": alone(0x62), "quick3": alone(0x63), "quick4": alone(0x64) });
+            let read: Keybinds = serde_json::from_value(file).unwrap();
+            [read.quick1, read.quick2, read.quick3, read.quick4].map(|one| one.key.0)
+        };
+        assert_eq!(keys(0x61), [0x62, 0x63, 0x64, 0x65]);
+        assert_eq!(keys(0x70), [0x70, 0x62, 0x63, 0x64]);
+        let now = serde_json::to_value(Keybinds::default()).unwrap();
+        assert_eq!(serde_json::from_value::<Keybinds>(now).unwrap(), Keybinds::default());
     }
 
     #[test]

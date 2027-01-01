@@ -21,7 +21,7 @@ pub fn bridge_name() -> String {
     format!("Local\\MaxDevMod.Bridge.v{BRIDGE_VERSION}")
 }
 pub const BRIDGE_MAGIC: u32 = u32::from_le_bytes(*b"WPB7");
-pub const BRIDGE_VERSION: u32 = 79;
+pub const BRIDGE_VERSION: u32 = 89;
 
 #[repr(C)]
 pub struct Bridge {
@@ -115,7 +115,72 @@ pub struct PluginBlock {
     pub look_heading: AtomicU32,
     /// The player on foot as the others in the Convoy's multiplayer see them (owner 2026-12-21): [`Walker`].
     pub walker: SeqLock<Walker>,
+    /// Presses of `Keybind::Shop` (the plugin's own: none counted).
+    pub shop_presses: AtomicU32,
+    /// Those of `Keybind::Pump` (none counted either).
+    pub pump_presses: AtomicU32,
+    pub quick_presses: [AtomicU32; 4],
+    /// Presses of `Keybind::Needs`, and sleeps slept on the truck's bed (owner 2026-12-28).
+    pub needs_presses: AtomicU32,
+    pub slept: AtomicU32,
+    /// How much the driver has peed (percent of a full bladder, counted on and on).
+    pub relieved: AtomicU32,
+    /// What's been taken off the shop's shelves, how many of each ([`crate::needs::HAD_ITEMS`]' order), to pay at its
+    /// counter with [`crate::NOTE_SHOP`] (none: the shop as a page); and showers had in its bathroom (counted on and on).
+    pub shop_basket: [AtomicU32; crate::needs::HAD_ITEMS.len()],
+    /// How many of each this shop still has, one more than that (0: not said).
+    pub shop_stock: [AtomicU32; crate::needs::HAD_ITEMS.len()],
+    pub washed: AtomicU32,
+    /// Those of `Keybind::Hotel` (none counted either); and the game's minute the player's room at the hotel is theirs till
+    /// (0: none).
+    pub hotel_presses: AtomicU32,
+    pub hotel_until: AtomicU32,
+    /// 1 while the player is in their hotel room, whose computer shows the cab's screen (owner 2026-12-31), 0 elsewhere; and
+    /// their ears from the middle of its monitor (`f32` bits: metres to its right, up, before it; the way they face, turns to
+    /// the left of facing it).
+    pub computer: AtomicU32,
+    pub computer_ears: [AtomicU32; 4],
+    /// The store and the hotel the player marked, the nearest, for the others of the multiplayer: [`Marked`].
+    pub marked: SeqLock<Marked>,
 }
+
+/// Stores (0) and hotels (1) marked, on the ground (world, metres): the player's ([`PluginBlock::marked`]) or the others'
+/// of the multiplayer ([`HostBlock::friends_marked`]), `count` of each.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Marked {
+    count: [u32; Self::KINDS],
+    places: [[[f64; 3]; Self::MOST]; Self::KINDS],
+}
+
+impl Marked {
+    pub const KINDS: usize = 2;
+    const MOST: usize = 4;
+
+    pub fn of(&self, kind: usize) -> &[[f64; 3]] {
+        &self.places[kind][..(self.count[kind] as usize).min(Self::MOST)]
+    }
+
+    /// One more of a kind (none past the most there's room for).
+    pub fn put(&mut self, kind: usize, place: [f64; 3]) {
+        let at = self.count[kind] as usize;
+        if at < Self::MOST {
+            self.places[kind][at] = place;
+            self.count[kind] += 1;
+        }
+    }
+
+    /// This one alone of a kind, or none.
+    pub fn only(&mut self, kind: usize, place: Option<[f64; 3]>) {
+        (self.count[kind], self.places[kind]) = (0, Default::default());
+        if let Some(place) = place {
+            self.put(kind, place);
+        }
+    }
+}
+
+// SAFETY: integers and floats in a `#[repr(C)]` struct (`Plain`'s contract).
+unsafe impl Plain for Marked {}
 
 /// The player on foot (the plugin's, [`PluginBlock::walker`]): `on_foot` 1 while walking, the feet's world place
 /// (metres), the body's heading (radians, the game's way: 0 north, to the left as it grows) and the person chosen
@@ -157,7 +222,20 @@ impl Held {
     pub const PUMPING: u32 = 4;
     pub const CRANK_UP: u32 = 8;
     pub const PHONE: u32 = 16;
+    /// From this bit, what's eaten or drunk (owner 2026-12-29): its place in `needs::HAD_ITEMS`, from 1.
+    const MEAL: u32 = 8;
     const BYTES: usize = 96;
+
+    /// With what's eaten or drunk in the hand.
+    pub fn with_meal(mut self, item: Option<usize>) -> Self {
+        self.flags = self.flags & !(15 << Self::MEAL) | item.map_or(0, |item| (item as u32 + 1 & 15) << Self::MEAL);
+        self
+    }
+
+    /// What's eaten or drunk.
+    pub fn meal(&self) -> Option<usize> {
+        ((self.flags >> Self::MEAL & 15) as usize).checked_sub(1).filter(|&item| item < crate::needs::HAD_ITEMS.len())
+    }
 
     /// As it goes between players: nothing for empty hands.
     pub fn bytes(&self) -> Vec<u8> {
@@ -195,14 +273,31 @@ impl Held {
     }
 }
 
-/// A gesture of the wheel (0 to 8) as [`Walker::doing`] says it. The ninth, sitting, has a bit of its own: a version
-/// before it finds no gesture there (its people stand), not another one.
+/// A gesture (0 to 12) as [`Walker::doing`] says it, in the byte the players send. The ninth, sitting, has a bit of its own: a version
+/// before it finds no gesture there (its people stand), not another one;
+/// so with peeing, smoking, eating and drinking (9 to 12).
 pub const fn doing_word(gesture: Option<usize>) -> u32 {
     match gesture {
         Some(8) => 16,
+        Some(9) => 1,
+        Some(which @ 10..=12) => which as u32 - 8,
         Some(which) => 8 | which as u32 & 7,
         None => 0,
     }
+}
+
+/// The same with what's had sitting on the beach chair (gestures 10 to 12), in the bits left beside sitting's own: a
+/// version before it sees them only sit.
+pub const fn seated_word(with: Option<usize>) -> u32 {
+    match with {
+        Some(what @ 10..=12) => what as u32 - 9,
+        _ => 0,
+    }
+}
+
+/// What's had sitting ([`seated_word`]), as a gesture.
+pub const fn seated_in(word: u32) -> Option<usize> {
+    if word & 16 != 0 && matches!(word & 15, 1..=3) { Some((word & 15) as usize + 9) } else { None }
 }
 
 /// With a [`doing_word`]: crouched (Ctrl held). A version before it reads no gesture in it alone: its people stand.
@@ -217,6 +312,8 @@ pub const fn gesture_in(word: u32) -> Option<usize> {
     match word {
         _ if word & 16 != 0 => Some(8),
         _ if word & 8 != 0 => Some((word & 7) as usize),
+        _ if word & 7 == 1 => Some(9),
+        _ if matches!(word & 7, 2..=4) => Some((word & 7) as usize + 8),
         _ => None,
     }
 }
@@ -229,6 +326,13 @@ impl PluginBlock {
         match keybind {
             Keybind::RoughRoad => &self.rough_road_presses,
             Keybind::Backpack => &self.backpack_presses,
+            Keybind::Needs => &self.needs_presses,
+            Keybind::Shop => &self.shop_presses,
+            Keybind::Pump => &self.pump_presses,
+            Keybind::Hotel => &self.hotel_presses,
+            Keybind::Quick1 | Keybind::Quick2 | Keybind::Quick3 | Keybind::Quick4 => {
+                &self.quick_presses[keybind.quick().unwrap_or(0)]
+            }
             other => &self.keybind_presses[other as usize],
         }
     }
@@ -429,6 +533,27 @@ pub struct HostBlock {
     pub talkers: SeqLock<Talkers>,
     /// The other players on foot near the player, for the plugin to put their people in the game: [`Avatars`].
     pub avatars: SeqLock<Avatars>,
+    /// The driver's needs (owner 2026-12-28): how the rings look ([`crate::needs::NeedsLook`]), how full each is
+    /// ([`crate::needs::NeedsNow`], 0 while it's all off), and the key that hides them.
+    pub needs_look: AtomicU64,
+    pub needs_now: AtomicU64,
+    pub needs_key: AtomicU32,
+    /// The key that marks the convenience store.
+    pub shop_key: AtomicU32,
+    /// The key that marks the pump.
+    pub pump_key: AtomicU32,
+    /// The key that marks the hotel.
+    pub hotel_key: AtomicU32,
+    /// Those of the backpack's quick places.
+    pub quick_keys: [AtomicU32; 4],
+    /// What was bought on the shop's page, how many of each, set before [`Self::note_done`].
+    pub shop_bought: [AtomicU32; crate::needs::HAD_ITEMS.len()],
+    /// How much more the backpack takes (grams), one more than that (0: not said).
+    pub bag_room: AtomicU32,
+    /// Things had from the backpack: what the last was (`needs::had_word`) and, above it, a count of them.
+    pub needs_had: AtomicU32,
+    /// The stores and hotels the others of the multiplayer marked, near the player: [`Marked`].
+    pub friends_marked: SeqLock<Marked>,
 }
 
 /// Another player on foot (the app's, [`HostBlock::avatars`]): who (a number of their own, the same while they
@@ -573,6 +698,13 @@ impl HostBlock {
         match keybind {
             Keybind::RoughRoad => &self.rough_road_key,
             Keybind::Backpack => &self.backpack_key,
+            Keybind::Needs => &self.needs_key,
+            Keybind::Shop => &self.shop_key,
+            Keybind::Pump => &self.pump_key,
+            Keybind::Hotel => &self.hotel_key,
+            Keybind::Quick1 | Keybind::Quick2 | Keybind::Quick3 | Keybind::Quick4 => {
+                &self.quick_keys[keybind.quick().unwrap_or(0)]
+            }
             other => &self.keybinds[other as usize],
         }
     }

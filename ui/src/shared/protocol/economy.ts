@@ -42,7 +42,7 @@ export interface PendingLoan {
 export interface WalletEntry {
   at: number
   gameTime: number | null
-  kind: 'delivered' | 'cancelled' | 'fined' | 'toll' | 'ferry' | 'train' | 'fuel' | 'loan' | 'loanRepay' | 'other'
+  kind: 'delivered' | 'cancelled' | 'fined' | 'toll' | 'ferry' | 'train' | 'fuel' | 'loan' | 'loanRepay' | 'shop' | 'other'
   amount: number
   detail: string
 }

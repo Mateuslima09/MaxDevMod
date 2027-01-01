@@ -553,6 +553,15 @@ const KIND_GLYPHS: Record<WalletEntry['kind'], ReactNode> = {
       strokeLinejoin="round"
     />
   ),
+  shop: (
+    <path
+      d="M5 8h14l1 12H4L5 8Zm3.5 2V7a3.5 3.5 0 0 1 7 0v3"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinejoin="round"
+    />
+  ),
   other: (
     <path d="M4 6h16v12H4Zm0 4h16M7 14h4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
   ),
@@ -585,6 +594,7 @@ const WORDS = {
       fuel: 'Fuel station',
       loan: 'Bank loan',
       loanRepay: 'Loan paid off',
+      shop: 'Convenience store',
     },
     otherOut: 'Other expenses',
     otherIn: 'Other income',
@@ -622,6 +632,7 @@ const WORDS = {
       fuel: 'Posto de combustível',
       loan: 'Empréstimo bancário',
       loanRepay: 'Quitação de financiamento',
+      shop: 'Conveniência',
     },
     otherOut: 'Outros gastos',
     otherIn: 'Outras entradas',

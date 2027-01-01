@@ -66,6 +66,22 @@ export function repayLiveLoan(loanIndex: number): Promise<BankAnswer> {
   })
 }
 
+/** Pays the shop's basket from the game's account (`amount` in the game's money). */
+export function payAtShop(amount: number, detail: string): Promise<BankAnswer> {
+  if (!isInHost()) return Promise.resolve('noAnswer')
+  const id = allocId()
+  return new Promise((resolve) => {
+    const timer = window.setTimeout(() => {
+      if (pendingBank.delete(id)) resolve('noAnswer')
+    }, 6000)
+    pendingBank.set(id, (ans) => {
+      window.clearTimeout(timer)
+      resolve(ans)
+    })
+    postToHost({ type: 'shopPay', id, amount, detail })
+  })
+}
+
 export function refreshFleet(): Promise<{ answer: FleetAnswer; data?: FleetSnapshot }> {
   if (!isInHost()) return Promise.resolve({ answer: 'noAnswer' })
   const id = allocId()

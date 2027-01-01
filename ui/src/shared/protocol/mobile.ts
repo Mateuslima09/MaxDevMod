@@ -60,6 +60,7 @@ export type GameNotificationKind =
   | 'ferry'
   | 'train'
   | 'fuel'
+  | 'shop'
   | 'otherIn'
   | 'otherOut'
   | 'fuelLow'

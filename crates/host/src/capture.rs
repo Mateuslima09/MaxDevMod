@@ -36,6 +36,13 @@ use windows::core::{IInspectable, Interface, Result};
 use crate::cursor::{Look, Painter};
 use crate::gpu::{Gpu, Lock, SharedFrame};
 
+/// The phone's page's own pictures gone out, over every capture of it (not its last one again with the cursor moved).
+static PHONE_PAGES: AtomicU64 = AtomicU64::new(0);
+
+pub fn phone_pages() -> u64 {
+    PHONE_PAGES.load(Ordering::Relaxed)
+}
+
 /// Frames per second published to the game. Chromium renders at the monitor's refresh rate. 30, not the 60 it was:
 /// the game shares the GPU, and on a laptop's it is short of it (owner 2026-11-01: an RTX 2050 at 99%).
 pub const MAX_FPS: u32 = 30;
@@ -181,7 +188,12 @@ impl Capture {
             }
         });
         match sent {
-            Some(true) => self.sent(cursor, now),
+            Some(true) => {
+                if matches!(self.published, Published::Phone) {
+                    PHONE_PAGES.fetch_add(1, Ordering::Relaxed);
+                }
+                self.sent(cursor, now);
+            }
             Some(false) => {
                 self.dropped.fetch_add(1, Ordering::Relaxed);
             }

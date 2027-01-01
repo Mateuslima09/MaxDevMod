@@ -258,6 +258,17 @@ The sounds of the overheated brakes (`crates/plugin/assets`), chosen by the owne
   Creative Commons Attribution 4.0 license (<https://creativecommons.org/licenses/by/4.0/>). Changed: its first
   2.8 s only, fading out over the last 0.12 s, mono at 24 kHz.
 
+## The bathroom's sounds
+
+The toilet's flush and the shower (`crates/plugin/assets`; made by `tools/sons/banheiro.py`, 2026-12-31), from Freesound, both
+dedicated to the public domain (CC0 1.0, <https://creativecommons.org/publicdomain/zero/1.0/>):
+
+- `flush.raw`: "24 Flushing Toilet.wav" by adegenerate (<https://freesound.org/people/adegenerate/sounds/71218/>), cut to 5 s.
+- `shower.raw`: "Shower" by 13GPanska_Stanek_Vojtech
+  (<https://freesound.org/people/13GPanska_Stanek_Vojtech/sounds/371906/>), 9.5 s of it, warmed and its highs lowered.
+- `stomach.raw`: "Stomach Rumble" by yrdn
+  (<https://freesound.org/people/yrdn/sounds/473989/>), CC0 1.0, mono 16-bit 24 kHz, trimmed to 2.95 s.
+
 ## distributed-topic-tracker
 
 How players of the same Convoy find each other. A copy with one change (`crates/terceiros`):

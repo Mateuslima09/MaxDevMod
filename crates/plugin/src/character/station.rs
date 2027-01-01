@@ -69,7 +69,9 @@ unsafe fn offered(way: &Way) -> Option<usize> {
 
 /// Holds the pump, or lets it go: from the next `frame` on.
 pub(super) fn hold(held: bool) {
-    WANTED.store(held, Ordering::Release);
+    if WANTED.swap(held, Ordering::AcqRel) != held {
+        crate::pump_sound::gate(held);
+    }
 }
 
 /// Each frame, at its end, after `refuel`'s: the pump held for the game's next one.

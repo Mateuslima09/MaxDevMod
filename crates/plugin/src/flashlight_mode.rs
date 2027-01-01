@@ -309,17 +309,23 @@ float4 LightPS(VSOut inp) : SV_Target {
             float rangeFade = smoothstep(maxRange, maxRange * 0.58, dist);
             float atten = rangeFade / (1.0 + gAtten.x * dist + gAtten.y * dist * dist);
 
-            // Crisp 3D surface shading: minimal wrap preserves rich curvature & panel contrast (never chalky flat!).
+            // Crisp 3D surface shading: indoor room fill (`gInterior.w > 0.5`) uses soft overhead room bounce so
+            // dynamic characters (player, hotel receptionist, shop clerk) look naturally lit inside the room at night.
             float ndotl = saturate(dot(nrm, -Ldir));
-            float diffTerm = pow(ndotl, 0.90) * 0.93 + 0.07;
+            float diffTerm = (gInterior.w > 0.5)
+                ? (0.48 + 0.52 * saturate(dot(nrm, normalize(float3(0.15, 0.85, 0.50)))))
+                : (pow(ndotl, 0.90) * 0.93 + 0.07);
 
             float3 halfV = normalize(-rayDir - Ldir);
             float ndoth = saturate(dot(nrm, halfV));
             float ndotv = saturate(dot(nrm, -rayDir));
             float fresnel = pow(1.0 - ndotv, 4.0);
 
-            // Headroom protection so headlights, taillights & already-lit daytime highlights never blow out!
-            float headroom = 1.0 - smoothstep(0.62, 0.97, bgLuma);
+            // Headroom protection: in indoor room fill mode (`gInterior.w > 0.5`), illuminate ONLY dark unlit models
+            // while keeping already-bright baked walls/furniture untouched!
+            float headroom = (gInterior.w > 0.5)
+                ? (1.0 - smoothstep(0.06, 0.24, bgLuma))
+                : (1.0 - smoothstep(0.62, 0.97, bgLuma));
             float irr = beam * atten * gLightDir.w * gAtten.z * headroom;
 
             if (gAtten.w > 0.5) {
@@ -1342,6 +1348,138 @@ impl FlashlightRenderer {
             context.OMSetRenderTargets(Some(&[None]), None);
         }
     }
+    /// Indoor warm room fill light for underground rooms (hotel & convenience store) at night: uses world depth +
+    /// G-buffer albedo/normals with `interior.w = 1.0` so ONLY dark dynamic characters (player, receptionist, clerk)
+    /// receive soft overhead indoor lighting while baked room walls remain untouched.
+    fn render_indoor(
+        &mut self,
+        context: &ID3D11DeviceContext,
+        backbuffer: &ID3D11Texture2D,
+        bb_desc: &D3D11_TEXTURE2D_DESC,
+        rtv: &ID3D11RenderTargetView,
+        frame: &FlashlightRenderFrame<'_>,
+    ) {
+        let night_factor = 1.0 - ((frame.daylight - 0.20) / 0.80).clamp(0.0, 1.0);
+        if night_factor <= 0.02 {
+            return;
+        }
+        let Some(inv_proj) = invert_m4(&frame.proj) else { return };
+        let (w, h) = (bb_desc.Width, bb_desc.Height);
+        if w == 0 || h == 0 || frame.depth_w == 0 || frame.depth_h == 0 {
+            return;
+        }
+        let Some((copy_tex, scene_srv)) = self.ensure_scene_copy(w, h, bb_desc.Format) else { return };
+        let has_albedo = frame.albedo_srv.is_some() && frame.albedo_w > 0 && frame.albedo_h > 0;
+        let has_normal = has_albedo && frame.normal_srv.is_some();
+        let has_spec = has_albedo && frame.spec_srv.is_some();
+        let t = Instant::now().saturating_duration_since(self.epoch).as_secs_f32();
+        let light_data = LightCB {
+            inv_proj,
+            viewport: [1.0 / w as f32, 1.0 / h as f32, frame.z_min, frame.z_max],
+            depth_info: [
+                frame.depth_w as f32 / w as f32,
+                frame.depth_h as f32 / h as f32,
+                frame.depth_w.saturating_sub(1) as f32,
+                frame.depth_h.saturating_sub(1) as f32,
+            ],
+            albedo_info: if has_albedo {
+                [
+                    frame.albedo_w as f32 / w as f32,
+                    frame.albedo_h as f32 / h as f32,
+                    frame.albedo_w.saturating_sub(1) as f32,
+                    frame.albedo_h.saturating_sub(1) as f32,
+                ]
+            } else {
+                [0.0; 4]
+            },
+            light_origin: [0.0, 1.8, -1.5, 16.0],
+            light_dir: [0.0, -1.0, 0.0, 0.72],
+            cone: [-1.0, -3.0, -1.0, -3.0],
+            tint: [1.0, 0.92, 0.80, 0.0],
+            atten: [0.03, 0.005, night_factor, if has_albedo { 1.0 } else { 0.0 }],
+            extra: [
+                t,
+                if frame.albedo_linear { 1.0 } else { 0.0 },
+                if has_normal { 1.0 } else { 0.0 },
+                if has_spec { 1.0 } else { 0.0 },
+            ],
+            // World depth (`x = 0.0`), indoor dark-model fill mask (`w = 1.0`).
+            interior: [0.0, frame.z_max, 1.0, 1.0],
+        };
+        // SAFETY: live immediate context, RTV, and SRVs on the game's render thread; state restored via DeviceContextState.
+        unsafe {
+            context.CopyResource(&copy_tex, backbuffer);
+            let _state_guard = crate::d3d::D3dStateGuard::save(context);
+            let vp = D3D11_VIEWPORT { TopLeftX: 0.0, TopLeftY: 0.0, Width: w as f32, Height: h as f32, MinDepth: 0.0, MaxDepth: 1.0 };
+            context.RSSetViewports(Some(&[vp]));
+            context.RSSetState(&self.raster);
+            context.OMSetBlendState(&self.blend_off, None, 0xFFFF_FFFF);
+            let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+            if context.Map(&self.light_cb, 0, D3D11_MAP_WRITE_DISCARD, 0, Some(&mut mapped)).is_ok() {
+                std::ptr::copy_nonoverlapping(&light_data, mapped.pData as *mut LightCB, 1);
+                context.Unmap(&self.light_cb, 0);
+                context.OMSetRenderTargets(Some(&[Some(rtv.clone())]), None);
+                context.OMSetDepthStencilState(&self.depth_off, 0);
+                context.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+                context.IASetInputLayout(None);
+                context.VSSetShader(&self.light_vs, None);
+                context.PSSetShader(&self.light_ps, None);
+                context.PSSetShaderResources(
+                    0,
+                    Some(&[
+                        Some(frame.depth_srv.clone()),
+                        Some(scene_srv),
+                        frame.albedo_srv.cloned(),
+                        frame.normal_srv.cloned(),
+                        frame.spec_srv.cloned(),
+                    ]),
+                );
+                context.PSSetConstantBuffers(0, Some(&[Some(self.light_cb.clone())]));
+                context.Draw(3, 0);
+                context.PSSetShaderResources(0, Some(&[None, None, None, None, None]));
+            }
+            context.OMSetRenderTargets(Some(&[None]), None);
+        }
+    }
+}
+
+/// Draws warm indoor ceiling fill lighting for underground rooms (hotel & convenience store) at night.
+///
+/// # Safety
+/// Must be called on the game's render thread inside `Present` with a live `IDXGISwapChain`.
+pub unsafe fn render_indoor_on_present(swapchain: &IDXGISwapChain, frame: &FlashlightRenderFrame<'_>) {
+    if frame.depth_w == 0 || frame.depth_h == 0 {
+        return;
+    }
+    // SAFETY: live swapchain on the game's render thread.
+    unsafe {
+        let Ok(device) = swapchain.GetDevice::<ID3D11Device>() else { return };
+        let Ok(context) = device.GetImmediateContext() else { return };
+        let Ok(backbuffer) = swapchain.GetBuffer::<ID3D11Texture2D>(0) else { return };
+        let mut bb_desc = D3D11_TEXTURE2D_DESC::default();
+        backbuffer.GetDesc(&mut bb_desc);
+        if bb_desc.Width == 0 || bb_desc.Height == 0 {
+            return;
+        }
+        let mut guard = RENDERER.lock().unwrap_or_else(|e| e.into_inner());
+        let needs_init = match guard.as_ref() {
+            None => true,
+            Some(Ok(r)) => r.device != device,
+            Some(Err(())) => false,
+        };
+        if needs_init {
+            *guard = Some(FlashlightRenderer::new(&device).map_err(|e| {
+                log!("flashlight: failed to init D3D11 renderer: {e}");
+            }));
+        }
+        let Some(Ok(r)) = guard.as_mut() else { return };
+        let mut rtv: Option<ID3D11RenderTargetView> = None;
+        if device.CreateRenderTargetView(&backbuffer, None, Some(&mut rtv)).is_err() {
+            return;
+        }
+        let Some(rtv) = rtv else { return };
+        r.render_indoor(&context, &backbuffer, &bb_desc, &rtv, frame);
+    }
 }
 
 /// The ceiling light's fall with distance (`1 / (1 + k_lin d + k_quad d²)`): a small lamp, most of it within a metre
@@ -1392,9 +1530,9 @@ pub unsafe fn render_lamp_on_present(
     }
 }
 
-/// Whether the G-buffer's targets are wanted this frame (the flashlight on, or the cab's ceiling light).
+/// Whether the G-buffer's targets are wanted this frame (flashlight, cab ceiling light, or indoor room night fill).
 pub fn wants_gbuffer() -> bool {
-    is_active() || crate::cab_light::is_on()
+    is_active() || crate::cab_light::is_on() || crate::rain::is_indoors()
 }
 
 unsafe fn render_passes_on_present(

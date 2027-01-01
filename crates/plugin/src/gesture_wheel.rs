@@ -25,13 +25,13 @@ use crate::handset::{Quad, view_format};
 use crate::log;
 
 /// How many gestures there are, clockwise from the top, in the animations' own order (`gestos.py`).
-pub(crate) const GESTURES: usize = 9;
+pub(crate) const GESTURES: usize = 10;
 const PT: [&str; GESTURES] =
-    ["Acenar", "Joinha", "Vem cá", "Bater palma", "Continência", "Rendido", "Mãos na cabeça", "Encostar", "Sentar"];
+    ["Acenar", "Joinha", "Vem cá", "Bater palma", "Continência", "Rendido", "Mãos na cabeça", "Encostar", "Sentar", "Mijar"];
 const ES: [&str; GESTURES] =
-    ["Saludar", "Pulgar arriba", "Ven aquí", "Aplaudir", "Saludo militar", "Rendirse", "Manos en la cabeza", "Apoyarse", "Sentarse"];
+    ["Saludar", "Pulgar arriba", "Ven aquí", "Aplaudir", "Saludo militar", "Rendirse", "Manos en la cabeza", "Apoyarse", "Sentarse", "Orinar"];
 const EN: [&str; GESTURES] =
-    ["Wave", "Thumbs up", "Come here", "Clap", "Salute", "Hands up", "Hands on head", "Lean", "Sit"];
+    ["Wave", "Thumbs up", "Come here", "Clap", "Salute", "Hands up", "Hands on head", "Lean", "Sit", "Pee"];
 
 /// How far the mouse goes at the most, and to leave the middle (its counts, `HELD` a part of them).
 const FAR: f32 = 176.0;
@@ -159,12 +159,25 @@ const POSES: [([f32; 2], [f32; 2], u8); GESTURES] = [
     ([24.0, -100.0], [24.0, -84.0], 0),
     // Drawn from the side, on the chair (`seated`).
     ([0.0; 2], [0.0; 2], SEATED),
+    // From the side, the stream in front (`relieved`).
+    ([0.0; 2], [0.0; 2], RELIEVED),
 ];
 
 type Point = [f32; 2];
 
 /// The one sitting, not standing (in place of its hand).
 const SEATED: u8 = 3;
+const RELIEVED: u8 = 4;
+
+/// How far `p` is outside of the little person peeing, seen from the side: the body, and the arm with the stream's drops.
+fn relieved(p: Point) -> (f32, f32) {
+    let line = |a: Point, b: Point, half: f32| from_line(p, a, b) - half;
+    let head = (p[0] + 9.0).hypot(p[1] + 23.0) - 9.0;
+    let body = head.min(line([-11.0, -5.0], [-9.0, 14.0], 7.0)).min(line([-9.0, 14.0], [-10.0, 37.0], 5.0)).min(line([-10.0, 38.0], [-3.0, 38.0], 2.4));
+    let arm = line([-11.0, -5.0], [-8.0, 8.0], 2.8).min(line([-8.0, 8.0], [2.0, 12.0], 2.6));
+    let drops = [[8.0, 12.0], [14.0, 16.0], [18.5, 23.0], [21.0, 31.0], [22.5, 39.0]];
+    (body, drops.iter().fold(arm, |least, d| least.min((p[0] - d[0]).hypot(p[1] - d[1]) - 2.3)))
+}
 
 /// How far `p` is outside of the little person sitting on the chair, seen from the side: the body, and the chair with the arm.
 fn seated(p: Point) -> (f32, f32) {
@@ -191,6 +204,9 @@ fn from_line(p: Point, a: Point, b: Point) -> f32 {
 fn person(p: Point, (left, right, hand): ([f32; 2], [f32; 2], u8)) -> (f32, f32) {
     if hand == SEATED {
         return seated(p);
+    }
+    if hand == RELIEVED {
+        return relieved(p);
     }
     // A torso narrower at the waist, and the head.
     let waist = ((p[1] - 1.0) / 36.0).clamp(0.0, 1.0);
@@ -466,7 +482,7 @@ mod tests {
         let now = Instant::now();
         let late = now + Duration::from_secs(1);
         let mut wheel = Wheel::NEW;
-        for (way, which) in [((0, -200), 0), ((200, -200), 1), ((200, 0), 2), ((20, 200), 4), ((-200, 60), 6), ((-200, 0), 7), ((-200, -200), 8)] {
+        for (way, which) in [((0, -200), 0), ((200, -200), 1), ((200, -40), 2), ((20, 200), 5), ((-200, 60), 7), ((-200, -20), 8), ((-200, -200), 9)] {
             assert_eq!(wheel.step(true, true, false, now), None);
             wheel.move_by(way.0, way.1);
             assert_eq!(wheel.picked(), Some(which), "{way:?}");
@@ -477,12 +493,12 @@ mod tests {
         assert_eq!(wheel.step(false, true, false, late), None);
         wheel.step(true, true, false, now);
         wheel.move_by(20, 10);
-        assert_eq!(wheel.step(false, true, false, now + Duration::from_millis(100)), Some(Choice::Tap(Some(8))));
+        assert_eq!(wheel.step(false, true, false, now + Duration::from_millis(100)), Some(Choice::Tap(Some(9))));
         // Far out one way, back the other: straight to that side.
         wheel.step(true, true, false, now);
         wheel.move_by(5000, 0);
-        wheel.move_by(-600, 0);
-        assert_eq!(wheel.picked(), Some(7));
+        wheel.move_by(-600, -40);
+        assert_eq!(wheel.picked(), Some(8));
         // Cancelled, G still held: nothing until it's let go and held again.
         assert_eq!(wheel.step(true, true, true, now), None);
         assert_eq!(wheel.step(true, true, false, now), None);

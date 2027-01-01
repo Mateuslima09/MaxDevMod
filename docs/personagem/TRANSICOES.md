@@ -782,7 +782,9 @@ A tecla muda no Launcher, em Controles > Modo Personagem (`/character/gestureKey
 - **Animação** (`tools/personagem/gestos_andando.py`): pernas do andar, braços do gesto amarrados ao ciclo do passo (31 quadros; 29 nas mulheres, `Strolled::cycle`), então
   a fase do passo diz o corpo inteiro. `gwalk1` (3296 quadros): levantar e depois abaixar, um pedaço por oitavo do passo.
   `gwalk2` (448): duas passadas com cada gesto. `gwalk3` (5198): sair do gesto parado e parar com ele (16 pontos do passo).
-  Usa `sair` e `andar_parar` da cena: refeitos esses, refazer este. As durações estão também em `Strolled` (`animation.rs`).
+  Fumar andando (29/12/2026, `base/fumar/fuma_andando.py`) vem depois, no fim de cada um: 3824, 640 e 8302 quadros ao todo.
+  Comer e beber (29/12/2026, `base/comer/come_bebe.py`) vêm depois de fumar: `gesture1` 2560, `gesture2` 2774, `gwalk1` 4880, `gwalk2` 1024 e `gwalk3` 14510 quadros ao todo. A mão fecha em volta do item de verdade por `base/comer/pega.py`; a palma vem dos ossos (`palma_dos_ossos`), e nos que têm uma cadeia só para os quatro dedos (obra, tatuado, woman) vale a palma medida na malha.
+  Usa `sair` e `andar_parar` da cena: refeitos esses, refazer este (e o de fumar). As durações estão também em `Strolled` (`animation.rs`).
 - **Plugin** (`Strolled`, papéis 24 a 26; `GESTURE_GO`, `GESTURE_STROLLS`, `GESTURE_CARRIES` em `mod.rs`): só no passo normal, com Shift
   segurado também. Apertar Shift no meio, pular ou agachar baixa os braços. Tecla solta com o braço a caminho: o passo termina
   (o plugin leva o corpo, até 0,8 s). Os que ficam continuam ao parar; os outros duram duas passadas.
@@ -795,7 +797,17 @@ O nono gesto da roleta do G ("Sentar"). A cadeira aparece atrás, a pessoa senta
 
 - **Cadeira:** `tools/personagem/base/cadeira/cadeira.py` (54,5 × 53 × 72,5 cm, das fotos do dono), `modelo.py` escreve `crates/setup/assets/chair.bin` e `chair.dds`; `crates/setup/src/chair.rs` põe no mod (`mover.wp_chair`), como o bico da bomba.
 - **Animação:** `senta_todos.py` (`todos.sh` faz os oito) calcula a pose por pessoa, encostando a malha no tecido, e escreve direto nos `.pma`, no fim dos dois arquivos dos gestos: `gesture2` 716 → 834 quadros (52 sentando + 64 respirando + 2) e `gesture1` 2384 → 2434 (uma volta só, 44 + 6; gesto mantido só sai pela primeira). Arquivo de antes não ganha mover (`own_character::pieces`).
+- **Fumar, comer e beber sentado** (pedido do dono, 31/12/2026; `base/sentado/fuma_come_sentado.py`, roda depois de `comer/todos.sh`): corpo no quadro sentado do próprio arquivo, só o braço direito muda. Levantar a mão e continuar vai no fim de `gesture1` (2560 → 4108 quadros), porque sentado toca o `gesture2`; abaixar vai no fim de `gesture2` (2774 → 2870), e ele continua sentado ali. No plugin: `Gesturing::With` e `Without`, `SEAT_ASKED`; lugares do item em `hand_items/*_seat_*.bin` e `stroll_smoke/*_seat.bin`; para os amigos, `seated_word` nos bits livres do sentar.
 - **Onde a cadeira fica** e quanto a cabeça desce, por pessoa: `animation::chair`, medido pelo mesmo script.
 - **Primeira pessoa:** o corpo fica onde sentou (`Walking::seat`), a vista gira solta e os olhos descem.
 - **Multijogador:** `doing_word` manda o 8 no bit 16; versão antiga lê "nenhum gesto" e mostra a pessoa em pé.
 - A cadeira não tem colisão: não confere parede atrás.
+
+## 24. O amigo piscava ao trocar de animação (2026-12-29)
+
+O dono: "os personagens do meu amigo ficam piscando de vez em quando, acho que quando troca a animação".
+
+- **Causa (pela leitura do código; falta o dono confirmar no jogo):** cada animação é uma pessoa, e a recém-trocada sai errada no primeiro
+  quadro. O personagem do jogador já fica com a anterior desenhada por cima por `OVERLAP` quadros; o dos amigos não ficava.
+- **Correção:** `person::draw_remote` guarda a anterior em `REMOTE_BEFORE` pelo mesmo tempo. Enquanto está na tela ela não é mandada para o
+  ponto de espera nem apagada (`person::still_drawn`).

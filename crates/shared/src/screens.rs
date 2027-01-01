@@ -266,6 +266,10 @@ pub const NOTE_LEGS_UP: u32 = 5;
 pub const NOTE_LEGS_DOWN: u32 = 6;
 /// Police / Weigh Station inspection (`inspection.rs`): officer asks for CNH, CRV, DANFE, and checks weight.
 pub const NOTE_INSPECTION: u32 = 7;
+/// The fuel station's convenience store (`shop.rs`, owner 2026-12-28): not a paper either, only ever put down.
+pub const NOTE_SHOP: u32 = 8;
+/// A night at the hotel, paid at its desk (`hotel.rs`, owner 2026-12-31).
+pub const NOTE_HOTEL: u32 = 9;
 /// `HostBlock::note_done`: the paper was put down without being collected.
 pub const NOTE_LEFT: u32 = 0xff;
 /// `HostBlock::note_done`: not done yet, the trailer's crank turned so far (thousandths of the way, added to this).

@@ -732,7 +732,7 @@ pub(crate) fn composite_text(pixels: &mut [u8], text_dib: &[u8], width: u32, hei
 }
 
 /// Anti-aliased geometric icon primitives in normalized `[0..1] x [0..1]` icon space.
-fn sd_segment(px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
+pub(crate) fn sd_segment(px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
     let (vx, vy) = (bx - ax, by - ay);
     let (wx, wy) = (px - ax, py - ay);
     let len2 = vx * vx + vy * vy;
@@ -830,6 +830,7 @@ fn icon_sdf(u: f32, v: f32, w: f32, action: Action) -> f32 {
         | Action::StopRefuel
         | Action::PumpFuel
         | Action::TakeHose
+        | Action::MarkPump
         | Action::PutHose
         | Action::AimNozzle
         | Action::PutNozzleIn => {
@@ -840,7 +841,33 @@ fn icon_sdf(u: f32, v: f32, w: f32, action: Action) -> f32 {
                 .min(line(0.68, 0.66, 0.78, 0.66));
             pump.min(hose)
         }
-        Action::PayFuel => {
+        Action::EnterShop
+        | Action::MarkShop
+        | Action::TakeProduct
+        | Action::BuyAtShop
+        | Action::UseBathroom
+        | Action::UseToilet
+        | Action::LeaveShop
+        | Action::LeaveHotel => {
+            // Shopping bag
+            box_outline(0.20, 0.36, 0.80, 0.86, 0.06)
+                .min(line(0.36, 0.36, 0.40, 0.18))
+                .min(line(0.40, 0.18, 0.60, 0.18))
+                .min(line(0.60, 0.18, 0.64, 0.36))
+        }
+        Action::UseComputer | Action::LeaveComputer | Action::UseTv | Action::LeaveTv => {
+            // A monitor on its foot
+            box_outline(0.14, 0.20, 0.86, 0.66, 0.04).min(line(0.50, 0.66, 0.50, 0.82)).min(line(0.32, 0.82, 0.68, 0.82))
+        }
+        Action::EnterHotel | Action::MarkHotel | Action::OpenDoor | Action::ShutDoor | Action::SleepAtHotel | Action::LieOnBed | Action::LeaveBed => {
+            // A bed: its head, the mattress, the legs
+            line(0.14, 0.24, 0.14, 0.80)
+                .min(line(0.14, 0.66, 0.86, 0.66))
+                .min(line(0.86, 0.50, 0.86, 0.80))
+                .min(line(0.14, 0.50, 0.86, 0.50))
+                .min(box_outline(0.22, 0.34, 0.44, 0.50, 0.04))
+        }
+        Action::PayFuel | Action::PayShop | Action::RentRoom => {
             // Payment card
             box_outline(0.14, 0.24, 0.86, 0.76, 0.07)
                 .min(line(0.16, 0.41, 0.84, 0.41))

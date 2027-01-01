@@ -46,7 +46,7 @@ pub fn on_frame() {
         };
         let down = input::key_down(key);
         // First: every frame's key state is kept, whether the press counts or not.
-        if input::newly_down(&WAS_DOWN[i], down) && in_game && counts(with_interaction_key) {
+        if input::newly_down(&WAS_DOWN[i], down) && in_game && key_counts(keybind, with_interaction_key) {
             press(bridge, keybind, "key");
         }
     }
@@ -70,6 +70,18 @@ pub fn shutdown() {
 fn press(bridge: &westplay_shared::Bridge, keybind: Keybind, by: &str) {
     if keybind == Keybind::Hints {
         crate::hints::toggle();
+        return;
+    }
+    if keybind == Keybind::Shop {
+        crate::character::mark_shop();
+        return;
+    }
+    if keybind == Keybind::Hotel {
+        crate::character::mark_hotel();
+        return;
+    }
+    if keybind == Keybind::Pump {
+        crate::character::mark_pump();
         return;
     }
     bridge.plugin.keybind_press_slot(keybind).fetch_add(1, Ordering::AcqRel);
@@ -152,16 +164,29 @@ fn counts(with_interaction_key: bool) -> bool {
     }
 }
 
+/// Whether `keybind`'s key counts now: [`counts`], but the backpack's quick places' are with Shift held, if with any,
+/// and the game's in its menus (it answers there with 1 to 4), and the speakers' while they're placed.
+fn key_counts(keybind: Keybind, with_held: bool) -> bool {
+    if keybind.quick().is_none() {
+        return counts(with_held);
+    }
+    counts(false)
+        && !crate::telemetry::paused()
+        && !crate::speaker_place::takes(0x31)
+        && (!with_held
+            || !input::interaction_key_down()
+                && (input::key_down(vk(VK_LSHIFT)) || input::key_down(vk(VK_RSHIFT))))
+}
+
 /// Whether the game is kept from `key` (a virtual-key code; the generic Shift, Ctrl and Alt stand for both
 /// sides) now: a keyboard key bound whose binding counts.
 pub fn taken(key: u32) -> bool {
     let Some(bridge) = bridge::get() else { return false };
     let sides = sides(key);
-    Keybind::ALL.into_iter().filter_map(|kb| keybind_of(bridge.host.keybind_slot(kb).load(Ordering::Acquire))).any(
-        |(bound, with_interaction_key)| {
-            !is_mouse_button(bound) && sides.contains(&bound) && counts(with_interaction_key)
-        },
-    )
+    Keybind::ALL.into_iter().any(|kb| {
+        keybind_of(bridge.host.keybind_slot(kb).load(Ordering::Acquire))
+            .is_some_and(|(bound, held)| !is_mouse_button(bound) && sides.contains(&bound) && key_counts(kb, held))
+    })
 }
 
 /// The keys `key` stands for: both sides for the generic Shift, Ctrl and Alt, else itself.

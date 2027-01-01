@@ -23,7 +23,7 @@ use std::path::Path;
 
 use crate::signin::{self, Confirming, Progress, SignInWindow};
 use crate::speakers::{self, Equalizer, Head, Speaker};
-use crate::webview::{self, Layers, OffscreenWebView, PageSize, Stage};
+use crate::webview::{self, Layers, OffscreenWebView, PageSize, Stage, VisualMirror};
 
 /// What the cabin page asks of YouTube's player, or of YouTube (`youtube` in ui/src/shared/host.ts).
 #[derive(Debug, PartialEq, serde::Deserialize, serde::Serialize)]
@@ -714,6 +714,18 @@ pub struct YouTube {
     cab: RefCell<Told>,
     /// Whether the video visual is currently attached under the in-game phone/iPad (`Layers`) instead of `Stage`.
     on_phone: Cell<bool>,
+    /// Where the cab/computer/TV currently wants the video (`None`: hidden on cab).
+    cab_rect: Cell<Option<(f32, f32, u32, u32, bool)>>,
+    /// Where the in-game phone/iPad currently wants the video (`None`: hidden on phone).
+    phone_rect: Cell<Option<(f32, f32, u32, u32, bool)>>,
+    /// Whether the in-game phone/iPad is currently pulled out.
+    phone_shown: Cell<bool>,
+    /// Current in-game phone/iPad dimensions.
+    phone_bounds: Cell<(u32, u32)>,
+    /// Whether the cab video is covered by the reversing camera.
+    cab_covered: Cell<bool>,
+    /// Live mirror of `view` inside `phone_layers` when BOTH cab/computer/TV and phone show YouTube simultaneously.
+    phone_mirror: RefCell<Option<VisualMirror>>,
 }
 
 impl YouTube {
@@ -742,12 +754,18 @@ impl YouTube {
             pending: RefCell::new(Vec::new()),
             cab: RefCell::new((None, None, None, None, None)),
             on_phone: Cell::new(false),
+            cab_rect: Cell::new(None),
+            phone_rect: Cell::new(None),
+            phone_shown: Cell::new(false),
+            phone_bounds: Cell::new((westplay_shared::PHONE_WIDTH, westplay_shared::PHONE_HEIGHT)),
+            cab_covered: Cell::new(false),
+            phone_mirror: RefCell::new(None),
         })
     }
 
-    /// Whether YouTube's visual is currently attached under the in-game phone/iPad layers.
-    pub fn is_on_phone(&self) -> bool {
-        self.on_phone.get()
+    /// Whether the in-game phone/iPad is currently displaying YouTube (either directly or via live mirror).
+    pub fn showing_on_phone(&self) -> bool {
+        self.phone_shown.get() && self.phone_rect.get().is_some()
     }
 
     /// Moves YouTube's video visual under the in-game phone/iPad layers so the iPad YouTube app can show it live.
@@ -772,6 +790,151 @@ impl YouTube {
         Ok(())
     }
 
+    /// Records the cab/computer/TV's requested video hole and updates both visuals.
+    pub fn cab_show(
+        &self,
+        stage: &Stage,
+        layers: Option<&Layers>,
+        x: f32,
+        y: f32,
+        width: u32,
+        height: u32,
+        crop: bool,
+    ) -> windows::core::Result<()> {
+        self.cab_rect.set(Some((x, y, width, height, crop)));
+        self.sync_visuals(stage, layers)
+    }
+
+    /// Clears the cab/computer/TV's video hole without interrupting the phone's playback.
+    pub fn cab_hide(&self, stage: &Stage, layers: Option<&Layers>) -> windows::core::Result<()> {
+        self.cab_rect.set(None);
+        self.sync_visuals(stage, layers)
+    }
+
+    /// Records the phone/iPad's requested video hole and updates both visuals (simultaneous with cab if both want it).
+    #[allow(clippy::too_many_arguments)]
+    pub fn phone_show(
+        &self,
+        stage: &Stage,
+        layers: Option<&Layers>,
+        bounds: (u32, u32),
+        shown: bool,
+        x: f32,
+        y: f32,
+        width: u32,
+        height: u32,
+        crop: bool,
+    ) -> windows::core::Result<()> {
+        self.phone_bounds.set(bounds);
+        self.phone_shown.set(shown);
+        self.phone_rect.set(Some((x, y, width, height, crop)));
+        self.sync_visuals(stage, layers)
+    }
+
+    /// Clears the phone/iPad's video hole without interrupting the cab/computer/TV's playback.
+    pub fn phone_hide(&self, stage: &Stage, layers: Option<&Layers>) -> windows::core::Result<()> {
+        self.phone_rect.set(None);
+        self.sync_visuals(stage, layers)
+    }
+
+    /// Updates whether the phone/iPad is currently pulled out and its dimensions; re-syncs only when changed.
+    pub fn set_phone_state(
+        &self,
+        stage: &Stage,
+        layers: Option<&Layers>,
+        bounds: (u32, u32),
+        shown: bool,
+    ) -> windows::core::Result<()> {
+        if self.phone_bounds.get() == bounds && self.phone_shown.get() == shown {
+            return Ok(());
+        }
+        self.phone_bounds.set(bounds);
+        self.phone_shown.set(shown);
+        self.sync_visuals(stage, layers)
+    }
+
+    /// Updates whether the cab video is covered by the reversing camera.
+    pub fn set_cab_covered(
+        &self,
+        stage: &Stage,
+        layers: Option<&Layers>,
+        covered: bool,
+    ) -> windows::core::Result<()> {
+        if self.cab_covered.replace(covered) == covered {
+            return Ok(());
+        }
+        self.sync_visuals(stage, layers)
+    }
+
+    /// Reconciles `Stage` (cab/computer/TV) and `Layers` (phone/iPad) so YouTube renders on whichever surface(s)
+    /// want it — including BOTH simultaneously via `VisualMirror` when both are open at once.
+    fn sync_visuals(&self, stage: &Stage, layers: Option<&Layers>) -> windows::core::Result<()> {
+        let want_cab = if self.cab_covered.get() { None } else { self.cab_rect.get() };
+        let want_phone = if self.phone_shown.get() { self.phone_rect.get() } else { None };
+        match (want_cab, want_phone) {
+            (Some((cx, cy, cw, ch, ccrop)), Some((px, py, pw, ph, pcrop))) => {
+                // Both cab/computer/TV and phone/iPad active: keep WebView on Stage and live-mirror it onto phone_layers!
+                if let Some(layers) = layers {
+                    self.attach_to_stage(stage, layers)?;
+                }
+                self.place_on_stage(cx, cy, cw, ch, ccrop)?;
+                if let Some(layers) = layers {
+                    let mut mirror_slot = self.phone_mirror.borrow_mut();
+                    if mirror_slot.is_none() {
+                        *mirror_slot = Some(stage.mirror(&self.view, layers)?);
+                    }
+                    if let Some(mirror) = mirror_slot.as_ref() {
+                        let (mx, my, mw, mh) = within(self.phone_bounds.get(), px, py, pw, ph);
+                        mirror.show(self.view.layout_size(), mx, my, mw, mh, pcrop)?;
+                    }
+                }
+            }
+            (Some((cx, cy, cw, ch, ccrop)), None) => {
+                if let Some(mirror) = self.phone_mirror.borrow().as_ref() {
+                    let _ = mirror.hide();
+                }
+                if let Some(layers) = layers {
+                    self.attach_to_stage(stage, layers)?;
+                }
+                self.place_on_stage(cx, cy, cw, ch, ccrop)?;
+            }
+            (None, Some((px, py, pw, ph, pcrop))) => {
+                if let Some(mirror) = self.phone_mirror.borrow().as_ref() {
+                    let _ = mirror.hide();
+                }
+                if let Some(layers) = layers {
+                    self.attach_to_layers(stage, layers)?;
+                    self.show_in(self.phone_bounds.get(), px, py, pw, ph, pcrop)?;
+                }
+            }
+            (None, None) => {
+                if let Some(mirror) = self.phone_mirror.borrow().as_ref() {
+                    let _ = mirror.hide();
+                }
+                if let Some(layers) = layers {
+                    self.attach_to_stage(stage, layers)?;
+                }
+                self.view.show(false)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn place_on_stage(&self, x: f32, y: f32, width: u32, height: u32, crop: bool) -> windows::core::Result<()> {
+        self.pass(&Command::Crop { on: crop })?;
+        let page = self.frame.get();
+        let (x, y, width, height) = within(page, x, y, width, height);
+        // A small picture (Now playing's) is the whole page scaled down: YouTube keeps playing at the
+        // screen's quality, ready to be full screen again; a large one is the page at its size.
+        if width * 2 < page.0 {
+            self.view.fit(page, x, y, width, height)?;
+        } else {
+            self.view.place(x, y, width, height)?;
+        }
+        let _ = self.view.cover(false);
+        self.view.show(true)
+    }
+
     /// Shows the video inside an alternate container of size `bounds` (the in-game iPad/phone), fitted from HD so
     /// YouTube keeps full HD quality while scaling crisply into the player rectangle.
     pub fn show_in(
@@ -787,11 +950,6 @@ impl YouTube {
         let (x, y, width, height) = within(bounds, x, y, width, height);
         self.view.fit((1280, 720), x, y, width, height)?;
         self.view.show(true)
-    }
-
-    /// Its picture put away while the reversing camera shows (`OffscreenWebView::cover`).
-    pub fn cover(&self, covered: bool) -> windows::core::Result<()> {
-        self.view.cover(covered)
     }
 
     /// Carries out the page's command (`Close` is the caller's: [`YouTube::close`]).
@@ -932,8 +1090,11 @@ impl YouTube {
         self.view.take_failure().is_some()
     }
 
-    /// Takes the WebView off whichever container currently holds it; it closes as it's dropped.
+    /// Takes the WebView (and any live phone mirror) off whichever container currently holds it; closes on drop.
     pub fn close(self, stage: &Stage, layers: Option<&Layers>) {
+        if let (Some(mirror), Some(layers)) = (self.phone_mirror.borrow_mut().take(), layers) {
+            let _ = mirror.remove(layers);
+        }
         if self.on_phone.get() {
             if let Some(layers) = layers {
                 let _ = layers.remove(&self.view);

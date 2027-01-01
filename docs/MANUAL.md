@@ -120,7 +120,7 @@ A música sai das caixas do caminhão, então muda conforme você vira a cabeça
 | **Caminhão** | Velocidade, diesel, sujeira e gotas de chuva. |
 | **Comandos** | Vidros, buzinas, luzes, eixo, freio de mão, ignição e motor. |
 | **Suspensão** | Subir e baixar o caminhão e a carreta, ou deixar no automático. |
-| **Freios** e **Câmbio** | Os HUDs de temperatura dos freios e de marcha. |
+| **Freios** e **Câmbio** | Os HUDs de temperatura dos freios e de marcha. Numa instalação nova, os dois vêm desligados: ligue aqui. |
 | **Faróis** | Faróis e luz de teto da cabine. |
 | **Tela** | A tela flutuante. |
 | **Mangueira** | A mangueira de ar da cabine. |
@@ -136,7 +136,13 @@ A música sai das caixas do caminhão, então muda conforme você vira a cabeça
 
 ### Mochila
 
-Aperte **I** para abrir a mochila. Dentro do caminhão, ela abre também o porta-luvas.
+Aperte **I** para abrir a mochila. Ela aguenta **6 kg**. Dentro do caminhão, ela abre também o porta-luvas, onde dá para guardar o que sobrar. Ao comer, beber ou fumar, a mochila fecha sozinha.
+
+**Acesso rápido:** a pé, com a mochila aberta, arraste até quatro itens para os quadradinhos de cima (ou use o botão **☆ 2–5**). Depois, use cada um a qualquer hora com **2 a 5 do teclado numérico**, sem abrir a mochila, a pé ou dirigindo. A CNH, o CRV e o teclado da central também funcionam e abrem na tela. Para trocar as teclas, vá ao Launcher, em **Controles**.
+
+Comida e bebida compradas na conveniência ficam aqui: escolha o item e clique em **Comer** ou **Beber**.
+
+**Jogar fora:** escolha o item, na mochila ou no porta-luvas, e clique em **Jogar fora**. Ele não volta. Documentos e o teclado da central não podem ser jogados fora.
 
 ## 5. O seu celular de verdade
 
@@ -185,7 +191,7 @@ Com o personagem **Novo (teste)** escolhido, a mesma tela mostra **Personalizar*
 
 ### Roleta de gestos
 
-Segure **G**, aponte com o mouse e solte. São 9 gestos: acenar, joinha, vem cá, bater palma, continência, rendido, mãos na cabeça, encostar na parede e sentar na cadeira de praia. Todos funcionam andando, menos encostar e sentar. Para levantar da cadeira, toque no **G** ou ande.
+Segure **G**, aponte com o mouse e solte. São 10 gestos: acenar, joinha, vem cá, bater palma, continência, rendido, mãos na cabeça, encostar na parede, sentar na cadeira de praia e mijar. Todos funcionam andando, menos os três últimos. Para levantar da cadeira, toque no **G** ou ande. Sentado também dá para fumar, comer e beber: abra a mochila (**I**) e escolha o item.
 
 ### Nota fiscal
 
@@ -208,16 +214,56 @@ Para **desengatar**, faça ao contrário: gire a manivela **10 voltas no sentido
 ### Abastecer
 
 1. Pare na bomba, desligue o motor e desça.
-2. Vá até a bomba, onde aparece um balãozinho, e aperte **Enter** para pegar a mangueira.
-3. Leve a mangueira até o tanque e aperte **E** para ligar a mira.
-4. Mire no tanque. Quando a mira ficar verde, clique com o **botão direito do mouse** para encaixar o bico.
-5. **Segure o botão esquerdo do mouse** para abastecer. Aperte **E** para tirar o bico.
-6. Volte até a bomba e aperte **Enter** para devolver a mangueira.
-7. O **frentista** aparece na frente do caminhão. Vá até ele, aperte **E** e pague pelo Nupay.
+2. Na primeira vez em cada bomba, vá até ela, olhe para ela e aperte **Alt + B** para marcar. O balãozinho aparece ali e o lugar fica guardado.
+3. Aperte **Enter** para pegar a mangueira.
+4. Leve a mangueira até o tanque e aperte **E** para ligar a mira.
+5. Mire no tanque. Quando a mira ficar verde, clique com o **botão direito do mouse** para encaixar o bico.
+6. **Segure o botão esquerdo do mouse** para abastecer. Aperte **E** para tirar o bico.
+7. Volte até a bomba e aperte **Enter** para devolver a mangueira.
+8. O **frentista** aparece na frente do caminhão. Vá até ele, aperte **E** e pague pelo Nupay.
 
 A mangueira estica até uns 10 metros. Se você for mais longe, ela volta sozinha para a bomba.
 
 > Apareceu "A bomba não abasteceu"? Ande um pouco com o caminhão e pare de novo na bomba. Pode acontecer quando você carrega o jogo já parado ali.
+
+**Para mudar de lugar,** aperte **Alt + B** na bomba certa. Para apagar, aperte de novo no mesmo lugar.
+
+**Quer que o mod procure a bomba sozinho?** No app **Abastecimento**, em **Lugar da bomba**, escolha **Automático**. Ele pode errar o lugar em alguns postos; a bomba marcada por você vale mais.
+
+No celular, o app **Abastecimento** junta tudo: diesel e autonomia, abastecer a pé, pagar ao frentista, o lugar da bomba e o da conveniência (**Eu marco** ou **Automático**), as teclas para marcar e um passo a passo de como marcar a bomba e usar a lojinha.
+
+### Conveniência do posto
+
+1. Pare o caminhão na bomba e desça.
+2. Na primeira vez em cada loja, vá a pé até a porta e aperte **Alt + E** para marcar. Ela fica guardada para as próximas vezes.
+3. Aperte **E** para entrar, escolha com o mouse e clique em **Pagar**.
+
+O valor sai do dinheiro do jogo e a compra vai para a mochila. Para desligar a conveniência, abra o app **Abastecimento** no celular e mude **Ter conveniência** para **Não**.
+
+**Cerveja:** a geladeira tem em lata e em garrafa.
+
+**Peso:** a mochila aguenta **6 kg**. Encheu? Dentro do caminhão, passe coisas para o porta-luvas.
+
+**Estoque:** cada loja tem o seu. O que acabou volta depois de 6 horas do jogo; outra loja tem estoque próprio.
+
+**Mudar o lugar da loja:** para mudar de lugar, aperte **Alt + E** em outra porta do mesmo posto; para apagar, aperte de novo em cima da marca. No app **Abastecimento**, em **Lugar da loja**, dá para escolher **Automático**: o mod procura a loja sozinho, mas pode errar o lugar em alguns postos. A marcada por você vale mais. Em **Tecla para marcar** troque a letra.
+
+### Fome, sede, sono, bexiga e estresse
+
+Vem desligado. No celular, abra o app **Motorista** e escolha um modo: Leve, Realista, Difícil, Teste ou Personalizado. Cinco anéis aparecem na tela. Os de fome, sede e sono esvaziam com o tempo do jogo; os de bexiga e estresse enchem. Cada um tem a sua cor: laranja é fome, azul é sede, roxo é sono, amarelo é bexiga e verde é estresse. Vermelho piscando é urgente.
+
+- **Fome e sede:** coma e beba pela mochila (**I**). A comida vem da conveniência do posto.
+- **Sono:** pare o caminhão, vá para a cama, olhe para a frente e aperte **Enter**. O motorista dorme uns segundos e levanta descansado. Café e energético tiram só um pouco do sono.
+- **Bexiga:** desça do caminhão, segure o **G** e escolha **Mijar**. Funciona no posto ou na beira da estrada, e termina sozinho.
+- **Estresse:** sobe dirigindo, com multa e com batida. Baixa parado, dormindo, na cadeira de praia, com chocolate e, mais ainda, com cigarro.
+- **Cigarro:** compre na conveniência e escolha **Fumar** na mochila. A pé, o personagem fuma parado, andando ou sentado na cadeira de praia (com o cigarro na mão ele não corre); na cabine, aparece a sua mão com o cigarro e a fumaça.
+- **Comer e beber a pé:** escolha o item na mochila e o personagem come ou bebe, parado, andando ou sentado na cadeira de praia, com ele na mão. Os amigos no multijogador também veem.
+- **Comer e beber na cabine:** escolha o item na mochila e guarde o celular. A mão do seu personagem leva o item à boca, com som.
+- **Cerveja:** a partir da segunda, o motorista fica bêbado: a visão balança devagar, dobra e embaça, cada vez mais. Passa com o tempo, com um banho ou dormindo. Funciona mesmo com o modo desligado. Para desligar, use **Ficar bêbado** neste app ou no Launcher, em **Controles**.
+- **O que acontece quando fica crítico:** com muita fome ou muito apertado, o motorista não corre. Com muita sede, a tela escurece nas bordas. Com muito estresse, a visão treme na cabine e o coração bate forte. Dá para desligar no app.
+- **Dormir no volante:** com pouco sono, os olhos pesam. Quando acaba, eles fecham por uns segundos com o caminhão andando. Dá para desligar no app.
+
+No mesmo app você muda o tamanho, a transparência e o lugar dos anéis, e escolhe entre coloridos e brancos. **Alt+8** esconde e mostra.
 
 ### Lavar o caminhão
 
@@ -260,7 +306,7 @@ Os freios, os HUDs, a suspensão automática e a fiscalização ligam e desligam
 
 ## 8. Multijogador (em teste)
 
-Quem usa o MaxDevMod no mesmo servidor de **Convoy** vê o personagem do outro a pé, com tudo o que ele faz (gestos, celular, manivela, abastecimento), e ouve a voz dele. Não funciona no TruckersMP, e todos precisam da mesma versão.
+Quem usa o MaxDevMod no mesmo servidor de **Convoy** vê o personagem do outro a pé, com tudo o que ele faz (gestos, celular, manivela, abastecimento), e ouve a voz dele. A loja que você marcar com **Alt + E** também aparece para os amigos, no mesmo lugar. Não funciona no TruckersMP, e todos precisam da mesma versão.
 
 ### Jogar com os amigos
 
@@ -296,7 +342,11 @@ Estas são as teclas de fábrica.
 | **Alt+5** | Abrir o app Personagem |
 | **Alt+6** | Abrir ou fechar a lista de teclas |
 | **Alt+7** | Suspensão de emergência, para estrada ruim |
+| **Alt+8** | Esconder ou mostrar os anéis do motorista |
 | **I** | Mochila |
+| **Num 2 a Num 5** | Acesso rápido da mochila |
+| **Alt + E** | A pé: marcar (ou apagar) a conveniência |
+| **Alt + B** | A pé, na bomba: marcar (ou apagar) a bomba |
 
 ### Na cabine
 

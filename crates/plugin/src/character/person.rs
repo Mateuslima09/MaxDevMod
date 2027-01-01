@@ -88,6 +88,18 @@ const SAYS_NONE: [(usize, u8); 10] = [
 /// The look [`given_look`] says (the outfit's colours), and the variant [`given_variant`] does (its pieces).
 static LOOK: AtomicU64 = AtomicU64::new(0);
 static VARIANT: AtomicU64 = AtomicU64::new(0);
+/// Whether the player is currently lying awake on the hotel bed (switches to `<prefix>_lie` animation).
+static LYING: AtomicBool = AtomicBool::new(false);
+/// Whether the currently shown character has a dedicated `<prefix>_lie` mover loaded.
+static HAS_LYING: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn set_lying(on: bool) {
+    LYING.store(on, Ordering::Release);
+}
+
+pub(super) fn has_lying() -> bool {
+    HAS_LYING.load(Ordering::Acquire)
+}
 
 /// Our answer to the game asking an owner's look.
 unsafe extern "system" fn given_look(_owner: *mut u8, look: *mut u64) -> *mut u64 {
@@ -179,10 +191,27 @@ static DRAWN_OTHER: AtomicUsize = AtomicUsize::new(0);
 /// The other players' people in the Convoy's multiplayer (`remote`), each in a slot of its own, 0: none.
 pub(super) const REMOTE_SLOTS: usize = westplay_shared::MOST_TALKERS;
 static DRAWN_REMOTE: [AtomicUsize; REMOTE_SLOTS] = [const { AtomicUsize::new(0) }; REMOTE_SLOTS];
+/// The one drawn in each of those slots before its last switch, drawn too for `OVERLAP` frames more as the player's own is
+/// (`DRAWN_BEFORE`): without it a friend blinked at each change of animation (owner 2026-12-29). And the frames left.
+static REMOTE_BEFORE: [AtomicUsize; REMOTE_SLOTS] = [const { AtomicUsize::new(0) }; REMOTE_SLOTS];
+static REMOTE_LEFT: [AtomicUsize; REMOTE_SLOTS] = [const { AtomicUsize::new(0) }; REMOTE_SLOTS];
 /// The beach chairs they sit on: the other players' in their own slots, the player's in the last one.
 static DRAWN_CHAIR: [AtomicUsize; REMOTE_SLOTS + 1] = [const { AtomicUsize::new(0) }; REMOTE_SLOTS + 1];
 /// The other players' nozzles, on their own.
 static DRAWN_NOZZLE: [AtomicUsize; REMOTE_SLOTS] = [const { AtomicUsize::new(0) }; REMOTE_SLOTS];
+/// The convenience store's room (`room`), its parts.
+const ROOM_PARTS: usize = westplay_shared::shop_room::MOVERS.len();
+static DRAWN_ROOM: [AtomicUsize; ROOM_PARTS + 1] = [const { AtomicUsize::new(0) }; ROOM_PARTS + 1];
+/// What's seen through its windows (two views in the hotel), and the basket last.
+const OUTSIDES: usize = 4;
+static DRAWN_OUTSIDE: [AtomicUsize; OUTSIDES + 1] = [const { AtomicUsize::new(0) }; OUTSIDES + 1];
+/// What's on its shelves, each place's two at most (one going, one coming), and the ones on their own: in the basket, on the
+/// counter, in the clerk's hand.
+pub(super) const PILES: usize = westplay_shared::shop_room::SPOTS.len() * 2;
+pub(super) const LOOSE: usize = 14;
+static DRAWN_GOODS: [AtomicUsize; PILES + LOOSE] = [const { AtomicUsize::new(0) }; PILES + LOOSE];
+/// The clerk passing things over the scanner, in the place of the one standing.
+static DRAWN_SCANNER: AtomicUsize = AtomicUsize::new(0);
 pub(super) const OWN_CHAIR: usize = REMOTE_SLOTS;
 const CHAIR: &str = "mover.wp_chair";
 const OVERLAP: u8 = 2;
@@ -209,9 +238,14 @@ unsafe extern "system" fn gather(this: *mut u8, context: *mut u8) -> usize {
     let too = DRAWN_TOO.load(Ordering::Acquire);
     let other = DRAWN_OTHER.load(Ordering::Acquire);
     let remote = DRAWN_REMOTE.each_ref().map(|slot| slot.load(Ordering::Acquire));
+    let remote_before = REMOTE_BEFORE.each_ref().map(|slot| slot.load(Ordering::Acquire));
     let nozzles = DRAWN_NOZZLE.each_ref().map(|slot| slot.load(Ordering::Acquire));
     let chairs = DRAWN_CHAIR.each_ref().map(|slot| slot.load(Ordering::Acquire));
-    if instance == 0 && too == 0 && other == 0 && remote.iter().chain(&chairs).chain(&nozzles).all(|&r| r == 0) {
+    let room = DRAWN_ROOM.each_ref().map(|part| part.load(Ordering::Acquire));
+    let outside = DRAWN_OUTSIDE.each_ref().map(|part| part.load(Ordering::Acquire));
+    let goods = DRAWN_GOODS.each_ref().map(|part| part.load(Ordering::Acquire));
+    let scanner = DRAWN_SCANNER.load(Ordering::Acquire);
+    if instance == 0 && too == 0 && other == 0 && scanner == 0 && goods.iter().all(|&r| r == 0) && remote.iter().chain(&chairs).chain(&nozzles).chain(&room).chain(&outside).all(|&r| r == 0) {
         return result;
     }
     // SAFETY: a plain query.
@@ -229,7 +263,7 @@ unsafe extern "system" fn gather(this: *mut u8, context: *mut u8) -> usize {
             if read::<u32>(context as usize + 0x18).is_some_and(|passes| passes & 0xf != 0) {
                 let draw = std::mem::transmute::<usize, Draw>(DRAW.load(Ordering::Acquire));
                 let before = DRAWN_BEFORE.load(Ordering::Acquire);
-                for drawn in [before, instance, too, other].into_iter().chain(remote).chain(chairs).chain(nozzles).filter(|&i| i != 0) {
+                for drawn in [before, instance, too, other, scanner].into_iter().chain(goods).chain(remote_before).chain(remote).chain(chairs).chain(nozzles).chain(room).chain(outside).filter(|&i| i != 0) {
                     draw(drawn as *mut u8, context);
                 }
             }
@@ -306,6 +340,9 @@ pub(super) struct Body {
     /// The pump's nozzle in the hand (`super::refuel`, owner 2026-12-26): its people's movers (standing, walking), and
     /// they, made at a pump and let go away from it, with how many frames they've been.
     nozzle_models: Option<[Vec<u8>; 2]>,
+    /// The same without the nozzle, to carry the shop's basket (`room`); and whether the two made are those.
+    basket_models: Option<[Vec<u8>; 2]>,
+    holds_basket: bool,
     /// Whether those models have the nozzle in them (`wb`'s); else the one on its own goes in the hand.
     nozzle_in_model: bool,
     holding: Option<(Person, Person, u8)>,
@@ -350,6 +387,8 @@ pub(super) struct Body {
     /// Walking with them ([`Strolled`]): their people (raised and lowered, walked with, set off and stopped with), and it.
     stroller: Option<(Person, Person, Person)>,
     stroll: Option<Strolled>,
+    /// Lying relaxed on the hotel bed (`<prefix>_lie`), when present in the character pack.
+    lying: Option<Person>,
     gaits: (Gait, Option<Gait>),
     /// Running's cycle after walking's at the same foot (`Profile::run_phase`).
     run_phase: f32,
@@ -370,6 +409,15 @@ impl Body {
     /// The hose's end at the nozzle in its hand, this frame (its place and the way the hose leaves it, in the person's
     /// own space: right, up, back); none when it isn't shown holding it.
     pub(super) fn nozzle_end(&self) -> Option<[f32; 6]> {
+        self.hand_end().filter(|_| !self.holds_basket)
+    }
+
+    /// The same of the hand that carries the shop's basket, the nozzle there would be in it.
+    pub(super) fn basket_end(&self) -> Option<[f32; 6]> {
+        self.hand_end().filter(|_| self.holds_basket)
+    }
+
+    fn hand_end(&self) -> Option<[f32; 6]> {
         match self.shown {
             Some(HOLDING) => Some(super::hose_end::STANDING),
             Some(HOLDING_WALKING) => {
@@ -378,6 +426,11 @@ impl Body {
             }
             _ => None,
         }
+    }
+
+    /// The gesture it's at, stood still.
+    pub(super) fn gesture(&self) -> Option<Gesture> {
+        self.gesture
     }
 
     /// Sitting on the beach chair, how far down (0 to 1); none when it isn't ([`Gesture::sat`]).
@@ -708,6 +761,10 @@ unsafe fn show_as(game: &Game, placement: &Placement, walking: &str, first: bool
         let txwalking = phoning.as_ref().and_then(|(_, walk, _)| phone_person(walk));
         let nozzle_models = own
             .and_then(|_| Some([mover(&named("fuel")?), mover(&named("nzwalk")?)]));
+        let basket_models = match own {
+            Some(own) if own.prefix == "wb" => named("bsk").zip(named("bskwalk")).map(|(stood, walked)| [mover(&stood), mover(&walked)]),
+            _ => nozzle_models.clone(),
+        };
         let stopping = stopping_name.and_then(|(name, stop)| {
             show_one(game, placement, &[mover(&name)])
                 .inspect_err(|why| log!("character: no stopping person ({name}): {why}"))
@@ -842,6 +899,13 @@ unsafe fn show_as(game: &Game, placement: &Placement, walking: &str, first: bool
             let walker = made.pop()?;
             Some((walker, starter, settler, timing))
         });
+        let lying = own.and_then(|_| {
+            let name = named("lie")?;
+            show_one(game, placement, &[mover(&name)])
+                .inspect_err(|why| log!("character: no lying ({name}): {why}"))
+                .ok()
+        });
+        HAS_LYING.store(lying.is_some(), Ordering::Release);
         // Twins of the running person, once a session, for the log (`probe::Twins`).
         // Only with its switch (the Launcher's admin screen, off by default).
         let twins = if !crate::probes::on(crate::probes::Probe::Animation) || TWINS_MADE.swap(true, Ordering::AcqRel) {
@@ -899,11 +963,14 @@ unsafe fn show_as(game: &Game, placement: &Placement, walking: &str, first: bool
             gesture: None,
             stroller,
             stroll: None,
+            lying,
             stopping,
             stop: None,
             texting,
             txwalking,
             nozzle_models,
+            basket_models,
+            holds_basket: false,
             nozzle_in_model: own.is_some_and(|person| person.prefix == "wb"),
             holding: None,
             text: None,
@@ -1125,8 +1192,11 @@ pub(super) unsafe fn place(
     // The nozzle in the hand: its two people made as the player comes to a pump on foot, let go away from it.
     let unseen_holding =
         !matches!(body.shown, Some(HOLDING | HOLDING_WALKING)) && DRAWN_BEFORE.load(Ordering::Acquire) == 0;
-    if super::refuel::hose_soon() {
-        if body.holding.is_none() && let Some([standing, walking]) = body.nozzle_models.clone() {
+    // (Or the shop's basket, once in there: the one hand or the other's people.)
+    let basket_soon = super::room::basket_soon();
+    if (basket_soon || super::refuel::hose_soon()) && (body.holding.is_none() || body.holds_basket == basket_soon) {
+        let models = if basket_soon { &body.basket_models } else { &body.nozzle_models };
+        if body.holding.is_none() && let Some([standing, walking]) = models.clone() {
             // SAFETY: as `place` (the caller's contract).
             let made = unsafe {
                 match (show_one(game, placement, &[standing]), show_one(game, placement, &[walking])) {
@@ -1139,10 +1209,10 @@ pub(super) unsafe fn place(
                 }
             };
             match made {
-                Ok(made) => body.holding = Some(made),
+                Ok(made) => (body.holding, body.holds_basket) = (Some(made), basket_soon),
                 Err(why) => {
-                    log!("character: no person holding the nozzle: {why}");
-                    body.nozzle_models = None;
+                    log!("character: no person holding the {}: {why}", if basket_soon { "basket" } else { "nozzle" });
+                    *(if basket_soon { &mut body.basket_models } else { &mut body.nozzle_models }) = None;
                 }
             }
         }
@@ -1519,10 +1589,14 @@ pub(super) unsafe fn place(
         // To walk with it (`Strolled`): wanted by the keys, for a gesture that can be.
         let go = super::GESTURE_GO.load(Ordering::Acquire);
         let mut sets_off = false;
+        // Something to be had sitting (`Gesturing::With`): the ways' animation sent to where it begins, then begun.
+        let had = usize::try_from(super::SEAT_ASKED.load(Ordering::Acquire))
+            .ok()
+            .filter(|_| !stop && was.is_some_and(|gesture| gesture.rests()));
         if let (Some(Gesture { which, now: Gesturing::Doing { at } }), Some((.., ends))) = (was, body.stroller.as_ref())
             && go
             && !stop
-            && which < Strolled::WHICH
+            && Strolled::can(which)
         {
             let (point, when) = Strolled::sets_off(which, at);
             let setting = Strolled::setting(which, point, at, body.gaits.0.cycle);
@@ -1540,13 +1614,13 @@ pub(super) unsafe fn place(
             }
             // Not begun yet: walking first, then raised walking.
             Some(Gesture { which, now: Gesturing::Coming { at, .. } })
-                if go && at < 0.0 && which < Strolled::WHICH && body.stroller.is_some() =>
+                if go && at < 0.0 && Strolled::can(which) && body.stroller.is_some() =>
             {
                 super::GESTURE_ASKED.store(which as i32, Ordering::Release);
                 None
             }
             _ if body.stroll.is_some() => None,
-            None if go && asked.is_some_and(|which| which < Strolled::WHICH) && body.stroller.is_some() => None,
+            None if go && asked.is_some_and(|which| Strolled::can(which)) && body.stroller.is_some() => None,
             _ if jumping.is_some() || crouched || worked || phone || body.crank.is_some() => {
                 strolls = None;
                 super::GESTURE_ASKED.store(-1, Ordering::Release);
@@ -1567,8 +1641,21 @@ pub(super) unsafe fn place(
                 }
                 _ => None,
             },
+            Some(gesture)
+                if had.is_some_and(|what| ahead(ways.clock, Gesture::with_starts(what), Gesture::WAYS_LENGTH) <= 2.0 * frame)
+                    && ways_free =>
+            {
+                super::SEAT_ASKED.store(-1, Ordering::Release);
+                had.map(|what| Gesture { now: Gesturing::With { what, at: 0.0 }, ..gesture })
+            }
             Some(gesture) => {
                 let ready = match gesture.now {
+                    Gesturing::With { what, .. } => {
+                        ahead(moves.clock, Gesture::without_starts(what), Gesture::MOVES_LENGTH) <= 4.0 * frame
+                    }
+                    Gesturing::Without { .. } => {
+                        ahead(ways.clock, Gesture::goes(gesture.which, 0), Gesture::WAYS_LENGTH) <= 4.0 * frame
+                    }
                     Gesturing::Doing { at } => {
                         let to = Gesture::goes(gesture.which, gesture.leaves(at).0);
                         ahead(ways.clock, to, Gesture::WAYS_LENGTH) <= 4.0 * frame
@@ -1591,7 +1678,21 @@ pub(super) unsafe fn place(
                         moves_by = begins(now.which);
                     }
                 }
-                Gesturing::Doing { at } => {
+                Gesturing::With { what, .. } => {
+                    ways_by = ahead(ways.clock, now.clock(), Gesture::WAYS_LENGTH);
+                    if moves_free {
+                        let to = Gesture::without_starts(what);
+                        moves_by = ahead(moves.clock, to, Gesture::MOVES_LENGTH).min(40.0 * STEP);
+                    }
+                }
+                Gesturing::Doing { .. } | Gesturing::Without { .. } if had.is_some() => {
+                    moves_by = ahead(moves.clock, now.clock(), Gesture::MOVES_LENGTH);
+                    if ways_free && let Some(what) = had {
+                        let to = Gesture::with_starts(what);
+                        ways_by = ahead(ways.clock, to, Gesture::WAYS_LENGTH).min(40.0 * STEP);
+                    }
+                }
+                Gesturing::Doing { at } | Gesturing::Without { at, .. } => {
                     moves_by = ahead(moves.clock, now.clock(), Gesture::MOVES_LENGTH);
                     if ways_free {
                         let to = Gesture::goes(now.which, now.leaves(at).0) - frame;
@@ -1623,7 +1724,7 @@ pub(super) unsafe fn place(
     if let (Some((ties, with, ends)), Some((_, go)), Some(idle)) = (body.stroller.as_ref(), body.goer.as_ref(), idle) {
         let was = body.stroll;
         let asked = usize::try_from(super::GESTURE_ASKED.load(Ordering::Acquire)).ok().filter(|&which| which < Gesture::ALL);
-        let wanted = asked.filter(|&which| which < Strolled::WHICH);
+        let wanted = asked.filter(|&which| Strolled::can(which));
         let stop = super::GESTURE_STOP.load(Ordering::Acquire) || asked.is_some();
         let before = DRAWN_BEFORE.load(Ordering::Acquire) != 0;
         let free = |role: usize| !before && body.shown != Some(role);
@@ -1667,7 +1768,7 @@ pub(super) unsafe fn place(
                         None
                     }
                     Strolls::Held => {
-                        body.gesture = Some(Strolled::held(now.which));
+                        body.gesture = Some(now.stood());
                         None
                     }
                 }
@@ -1675,7 +1776,7 @@ pub(super) unsafe fn place(
         };
         // Each of its people where it plays, or waiting where it would next.
         let waits = |clock: f32, to: f32, length: f32, most: f32| ahead(clock, to, length).min(most * STEP);
-        let aimed = wanted.or_else(crate::gesture_wheel::aimed).filter(|&which| which < Strolled::WHICH);
+        let aimed = wanted.or_else(crate::gesture_wheel::aimed).filter(|&which| Strolled::can(which));
         if let Some(now) = body.stroll {
             let to = now.clock();
             match now.now {
@@ -1690,18 +1791,18 @@ pub(super) unsafe fn place(
                 with_by = waits(with.clock, Strolled::starts(now.which), Strolled::WITH_LENGTH, 40.0);
             }
             if !matches!(now.now, Strolling::Setting { .. } | Strolling::Stopping { .. }) && free(26) {
-                ends_by = waits(ends.clock, Strolled::ends(now.which, true), Strolled::ENDS_LENGTH, 120.0);
+                ends_by = waits(ends.clock, now.stop_waits(), Strolled::ENDS_LENGTH, 120.0);
             }
             if let (Some((_, moves)), true) = (body.gesturer.as_ref(), free(23)) {
-                moves_by = waits(moves.clock, Strolled::held(now.which).clock(), Gesture::MOVES_LENGTH, 40.0);
+                moves_by = waits(moves.clock, now.stood().clock(), Gesture::MOVES_LENGTH, 40.0);
             }
         } else {
-            if let Some(gesture) = body.gesture.filter(|gesture| gesture.which < Strolled::WHICH) {
+            if let Some(gesture) = body.gesture.filter(|gesture| Strolled::can(gesture.which)) {
                 if was.is_some() && let Some((_, moves)) = body.gesturer.as_ref() {
                     moves_by = ahead(moves.clock, gesture.clock(), Gesture::MOVES_LENGTH);
                 }
                 if free(26) {
-                    ends_by = waits(ends.clock, Strolled::ends(gesture.which, false), Strolled::ENDS_LENGTH, 120.0);
+                    ends_by = waits(ends.clock, Strolled::off_waits(gesture), Strolled::ENDS_LENGTH, 120.0);
                 }
             }
             if let (Some(which), true) = (aimed, free(24)) {
@@ -1717,8 +1818,9 @@ pub(super) unsafe fn place(
     // Held still: at a gesture standing, or stopping with one past walking again.
     let stopping = stroll.is_some_and(|stroll| matches!(stroll.now, Strolling::Stopping { .. }) && stroll.again().is_none());
     super::GESTURE_BUSY.store(body.gesture.is_some() || stopping, Ordering::Release);
+    super::SEATED.store(body.gesture.is_some_and(|gesture| gesture.rests()), Ordering::Release);
     super::GESTURE_WALKS.store(
-        body.stroller.is_some() && body.gesture.is_some_and(|gesture| gesture.which < Strolled::WHICH),
+        body.stroller.is_some() && body.gesture.is_some_and(|gesture| Strolled::can(gesture.which)),
         Ordering::Release,
     );
     if let (Some((goer, timing)), Some(idle)) = (body.goer.as_ref(), idle) {
@@ -1773,7 +1875,7 @@ pub(super) unsafe fn place(
             Strolling::Setting { .. } | Strolling::Stopping { .. } => 26,
         }
     } else if let Some(gesture) = body.gesture {
-        if matches!(gesture.now, Gesturing::Doing { .. }) { 23 } else { 22 }
+        if gesture.in_ways() { 22 } else { 23 }
     } else if let Some(take) = body.take {
         if take.has_it() { 19 } else { 18 }
     } else if texting {
@@ -1855,13 +1957,18 @@ pub(super) unsafe fn place(
         _ => role,
     };
     // The nozzle in the hand: over all but a jump, the knee, the hands at work and the crank.
-    let holds = super::refuel::in_hand()
-        && !matches!(role, 3..=5 | 10..=13 | 20 | 21)
+    // (The basket gives way to a gesture and the phone too.)
+    let holds = (super::refuel::in_hand() && !body.holds_basket && !matches!(role, 3..=5 | 10..=13 | 20 | 21)
+        || super::room::basket_in_hand() && body.holds_basket && matches!(role, 0..=2 | 6 | 9 | 14 | 15))
         && body.holding.as_ref().is_some_and(|(_, _, frames)| *frames >= 2);
-    let role = match holds {
-        true if moving => HOLDING_WALKING,
-        true => HOLDING,
-        false => role,
+    let role = if LYING.load(Ordering::Acquire) && body.lying.is_some() {
+        29
+    } else {
+        match holds {
+            true if moving => HOLDING_WALKING,
+            true => HOLDING,
+            false => role,
+        }
     };
     body.was_running = match (body.shift, body.pace) {
         // In a jump, as it was before it.
@@ -2089,10 +2196,14 @@ pub(super) unsafe fn place(
             hide_one(game, a);
             hide_one(game, b);
         }
+        let lying = body.lying.as_mut().map(|person| {
+            place_one(game, person, placement, if role == 29 { seconds } else { 0.0 });
+            person.instance(game)
+        });
         let all = [
             standing, walking, run, jump, leap, crouch, stop, text, txwalk, settle, cstart, cwalk, csettle, work, shift, go,
             putin, putout, take, raise, crank, crank_turn, gesture_way, gesture, ties,
-            with, ends, hold, hold_walk,
+            with, ends, hold, hold_walk, lying,
         ];
         DRAWN.store(all[role].unwrap_or(0), Ordering::Release);
         // Each switch of the person shown, in the log. One a stop (the owner's test, 2026-11-05): the blink is the
@@ -2135,7 +2246,8 @@ pub(super) unsafe fn place(
                     "walking with a gesture",
                     "setting off with a gesture, or stopping",
                     "standing with the nozzle",
-                    "walking with the nozzle"
+                    "walking with the nozzle",
+                    "lying on the bed"
                 ][role]
             );
         } else if body.overlap > 0 {
@@ -2317,6 +2429,133 @@ pub(super) unsafe fn nozzle_at(game: &Game, slot: usize, nozzle: &mut Option<Per
     unsafe { thing_at(game, &DRAWN_NOZZLE[slot], (super::NOZZLE, &MISSING), nozzle, at) }
 }
 
+/// Whether the game has a thing's model read (its first update done): drawn from then on.
+pub(super) fn ready(game: &Game, one: &mut Person) -> bool {
+    let instance = one.instance(game);
+    // SAFETY: a read guarded, of an instance alive.
+    instance != 0 && unsafe { read::<u8>(instance + FLAGS) }.is_some_and(|flags| flags & STARTED != 0)
+}
+
+/// The convenience store's clerk ([`show_other`], beside the freight's own): the last of the room's drawn.
+///
+/// # Safety
+/// As `show`.
+pub(super) unsafe fn show_clerk(game: &Game, placement: &Placement, names: &[&str]) -> Result<Person, &'static str> {
+    let models: Vec<Vec<u8>> = names.iter().map(|name| unit_name(name)).collect();
+    // SAFETY: as `show_one` (the caller's contract).
+    unsafe {
+        let mut clerk = show_one(game, placement, &models)?;
+        clerk.probe = None;
+        DRAWN_ROOM[ROOM_PARTS].store(clerk.instance(game), Ordering::Release);
+        Ok(clerk)
+    }
+}
+
+/// Puts them at `placement`, their animation `seconds` on.
+///
+/// # Safety
+/// As `place`, `clerk` as `show_clerk` made them.
+pub(super) unsafe fn place_clerk(game: &Game, clerk: &mut Person, placement: &Placement, seconds: f32) {
+    // SAFETY: as `place_one` (the caller's contract).
+    unsafe {
+        place_one(game, clerk, placement, seconds);
+        DRAWN_ROOM[ROOM_PARTS].store(clerk.instance(game), Ordering::Release);
+    }
+}
+
+/// Lets them go.
+///
+/// # Safety
+/// As `hide`, `clerk` as `show_clerk` made them.
+pub(super) unsafe fn hide_clerk(game: &Game, clerk: Person) {
+    DRAWN_ROOM[ROOM_PARTS].store(0, Ordering::Release);
+    // SAFETY: as `hide_one` (the caller's contract).
+    unsafe { hide_one(game, clerk) };
+}
+
+/// The convenience store's room, its part `which`, the same way.
+///
+/// # Safety
+/// As [`chair_at`].
+pub(super) unsafe fn room_at(game: &Game, which: usize, part: &mut Option<Person>, at: Option<&Placement>) -> bool {
+    static MISSING: [AtomicBool; ROOM_PARTS] = [const { AtomicBool::new(false) }; ROOM_PARTS];
+    // SAFETY: the caller's contract.
+    unsafe { thing_at(game, &DRAWN_ROOM[which], (westplay_shared::shop_room::MOVERS[which], &MISSING[which]), part, at) }
+}
+
+/// The hotel's part `which`, the same way, in the shop's places: one is never in both.
+///
+/// # Safety
+/// As [`chair_at`].
+pub(super) unsafe fn hotel_at(game: &Game, which: usize, part: &mut Option<Person>, at: Option<&Placement>) -> bool {
+    const PARTS: usize = westplay_shared::hotel_room::MOVERS.len();
+    const { assert!(PARTS <= ROOM_PARTS) };
+    static MISSING: [AtomicBool; PARTS] = [const { AtomicBool::new(false) }; PARTS];
+    // SAFETY: the caller's contract.
+    unsafe { thing_at(game, &DRAWN_ROOM[which], (westplay_shared::hotel_room::MOVERS[which], &MISSING[which]), part, at) }
+}
+
+/// Some of the shop's things, `count` of `item` together (`shop_room::run`), in the place `slot` of those drawn.
+///
+/// # Safety
+/// As [`chair_at`]; `some` the same thing as in the call before, or none.
+pub(super) unsafe fn goods_at(game: &Game, slot: usize, (item, count): (usize, u32), some: &mut Option<Person>, at: Option<&Placement>) -> bool {
+    const ITEMS: usize = westplay_shared::needs::HAD_ITEMS.len();
+    static MISSING: [AtomicBool; ITEMS * 11] = [const { AtomicBool::new(false) }; ITEMS * 11];
+    let missing = &MISSING[item * 11 + count.min(10) as usize];
+    // SAFETY: the caller's contract.
+    unsafe { thing_at(game, &DRAWN_GOODS[slot], (&westplay_shared::shop_room::run(item, count), missing), some, at) }
+}
+
+/// The clerk passing things over the scanner: made not drawn, drawn as `shown`, their animation `seconds` on.
+///
+/// # Safety
+/// As `place`, `clerk` as [`make_scanner`] made them.
+pub(super) unsafe fn place_scanner(game: &Game, clerk: &mut Person, placement: &Placement, seconds: f32, shown: bool) {
+    // SAFETY: as `place_one` (the caller's contract).
+    unsafe { place_one(game, clerk, placement, seconds) };
+    DRAWN_SCANNER.store(if shown { clerk.instance(game) } else { 0 }, Ordering::Release);
+    if shown {
+        DRAWN_ROOM[ROOM_PARTS].store(0, Ordering::Release);
+    }
+}
+
+/// # Safety
+/// As `show`.
+pub(super) unsafe fn make_scanner(game: &Game, placement: &Placement) -> Result<Person, &'static str> {
+    // SAFETY: as `show_one` (the caller's contract).
+    let mut clerk = unsafe { show_one(game, placement, &[unit_name("wm_scan")]) }?;
+    clerk.probe = None;
+    Ok(clerk)
+}
+
+/// # Safety
+/// As `hide`, `clerk` as [`make_scanner`] made them.
+pub(super) unsafe fn hide_scanner(game: &Game, clerk: Person) {
+    DRAWN_SCANNER.store(0, Ordering::Release);
+    // SAFETY: as `hide_one` (the caller's contract).
+    unsafe { hide_one(game, clerk) };
+}
+
+/// What's seen through its windows, its half `which`, a station's by day or by night (`mover`: `shop_room::outside`), and the
+/// basket, the same way.
+///
+/// # Safety
+/// As [`chair_at`].
+pub(super) unsafe fn outside_at(game: &Game, which: usize, mover: usize, part: &mut Option<Person>, at: Option<&Placement>) -> bool {
+    static MISSING: [AtomicBool; 16] = [const { AtomicBool::new(false) }; 16];
+    // SAFETY: the caller's contract.
+    unsafe { thing_at(game, &DRAWN_OUTSIDE[which], (&westplay_shared::shop_room::outside(mover), &MISSING[mover]), part, at) }
+}
+
+/// # Safety
+/// As [`chair_at`].
+pub(super) unsafe fn basket_at(game: &Game, basket: &mut Option<Person>, at: Option<&Placement>) -> bool {
+    static MISSING: AtomicBool = AtomicBool::new(false);
+    // SAFETY: the caller's contract.
+    unsafe { thing_at(game, &DRAWN_OUTSIDE[OUTSIDES], (westplay_shared::shop_room::BASKET, &MISSING), basket, at) }
+}
+
 /// # Safety
 /// As [`chair_at`].
 unsafe fn thing_at(
@@ -2339,7 +2578,11 @@ unsafe fn thing_at(
             Some(chair) => place_one(game, chair, at, 0.0),
             None if missing.load(Ordering::Relaxed) => return false,
             None => match show_one(game, at, &[format!("{name}\0").into_bytes()]) {
-                Ok(made) => *chair = Some(made),
+                // (Updated at once: its model read before, it's drawn this very frame.)
+                Ok(mut made) => {
+                    place_one(game, &mut made, at, 0.0);
+                    *chair = Some(made);
+                }
                 Err(why) => {
                     log!("character: no {name} (WestPlay's mod): {why}");
                     missing.store(true, Ordering::Relaxed);
@@ -2429,11 +2672,21 @@ pub(super) fn clock_of(other: &Person) -> f32 {
     other.clock
 }
 
+/// Smoking on the move, how it goes ([`Smoked`]); none stood still.
+pub(super) fn smoked(body: &Body) -> Option<Smoked> {
+    body.stroll.and_then(|stroll| stroll.smoked())
+}
+
 /// The wheel's gesture the player's body is at, for the others in the multiplayer: until it's let go (they lower it
 /// themselves).
 pub(super) fn gesture_of(body: &Body) -> Option<usize> {
     let still = body.gesture.filter(|g| !matches!(g.now, Gesturing::Going { .. })).map(|g| g.which);
     still.or_else(|| body.stroll.filter(|s| !matches!(s.now, Strolling::Lowering { .. })).map(|s| s.which))
+}
+
+/// What the player has sitting on the beach chair, for the others.
+pub(super) fn seated_with(body: &Body) -> Option<usize> {
+    body.gesture.and_then(|gesture| gesture.with())
 }
 
 /// The trailer's crank in the player's body's hands, for the others: how far they've turned it; none once let go.
@@ -2445,9 +2698,31 @@ pub(super) fn cranking(body: &Body) -> Option<f32> {
     }
 }
 
-/// The one drawn in `slot` (below [`REMOTE_SLOTS`]): `other`, or none.
+/// The one drawn in `slot` (below [`REMOTE_SLOTS`]): `other`, the one before over it for a few frames; or none at all.
+/// Once a frame.
 pub(super) fn draw_remote(game: &Game, slot: usize, other: Option<&mut Person>) {
-    DRAWN_REMOTE[slot].store(other.map_or(0, |other| other.instance(game)), Ordering::Release);
+    let now = other.map_or(0, |other| other.instance(game));
+    let was = DRAWN_REMOTE[slot].swap(now, Ordering::AcqRel);
+    let over = (REMOTE_BEFORE[slot].load(Ordering::Acquire), REMOTE_LEFT[slot].load(Ordering::Acquire));
+    let (before, left) = drawn_over(was, now, over);
+    REMOTE_BEFORE[slot].store(before, Ordering::Release);
+    REMOTE_LEFT[slot].store(left, Ordering::Release);
+}
+
+/// The one drawn over `now` and the frames it has left: `was` the one drawn last frame, `over` what this said then.
+fn drawn_over(was: usize, now: usize, over: (usize, usize)) -> (usize, usize) {
+    match over {
+        _ if now == 0 => (0, 0),
+        _ if was != 0 && was != now => (was, usize::from(OVERLAP)),
+        (before, left) if left > 0 => (before, left - 1),
+        _ => (0, 0),
+    }
+}
+
+/// Whether `other` is still drawn over the one that came after it: to be kept as it is, and not let go of.
+pub(super) fn still_drawn(game: &Game, other: &mut Person) -> bool {
+    let instance = other.instance(game);
+    instance != 0 && REMOTE_BEFORE.iter().any(|slot| slot.load(Ordering::Acquire) == instance)
 }
 
 /// Lets them go (not drawn: [`draw_remote`] told so first).
@@ -2478,9 +2753,12 @@ pub(super) fn standing_of(walking: &str) -> Vec<String> {
 /// # Safety
 /// On the game's main thread, `person` as `show` made it.
 pub(super) unsafe fn hide(game: &Game, body: Body) {
-    for flag in [&super::CRANKS, &super::CRANK_BUSY, &super::CRANK_HELD, &super::GESTURES, &super::GESTURE_BUSY] {
+    for flag in [&super::CRANKS, &super::CRANK_BUSY, &super::CRANK_HELD, &super::GESTURES, &super::GESTURE_BUSY, &super::SEATED] {
         flag.store(false, Ordering::Release);
     }
+    super::SEAT_ASKED.store(-1, Ordering::Release);
+    // Keep `LYING` intact across 1st/3rd-person body swaps (`hotel::ended` / `Stay::get_up` clear it).
+    HAS_LYING.store(false, Ordering::Release);
     DRAWN.store(0, Ordering::Release);
     DRAWN_BEFORE.store(0, Ordering::Release);
     // SAFETY: as `hide_one` (the caller's contract).
@@ -2518,6 +2796,9 @@ pub(super) unsafe fn hide(game: &Game, body: Body) {
         if let Some((standing, walking, _)) = body.holding {
             hide_one(game, standing);
             hide_one(game, walking);
+        }
+        if let Some(lying) = body.lying {
+            hide_one(game, lying);
         }
         if let Some((a, b, _)) = body.twins {
             hide_one(game, a);
@@ -2562,6 +2843,13 @@ pub(super) unsafe fn hide(game: &Game, body: Body) {
     }
 }
 
+/// Those of `drawn` that are `instance`, drawn no more; the others as they were.
+fn not_drawn(drawn: &[&AtomicUsize], instance: usize) {
+    for one in drawn {
+        let _ = one.compare_exchange(instance, 0, Ordering::AcqRel, Ordering::Acquire);
+    }
+}
+
 /// Lets one person go.
 ///
 /// # Safety
@@ -2570,9 +2858,9 @@ unsafe fn hide_one(game: &Game, mut person: Person) {
     // SAFETY: the passenger's own release (the instance and the model let go), then the owner's own destructor,
     // not freeing (the memory is the plugin's).
     unsafe {
-        // Nothing of the body drawn once one of its people is let go (`place` puts the others back).
-        DRAWN.store(0, Ordering::Release);
-        DRAWN_BEFORE.store(0, Ordering::Release);
+        // Not drawn once let go. Only if it's this one: a thing let go took the player's body with it for a frame (owner
+        // 2026-12-30: they blinked at each thing the clerk passed).
+        not_drawn(&[&DRAWN, &DRAWN_BEFORE], person.instance(game));
         (game.release)(person.at());
         drop_owner(game, &mut person);
     }
@@ -2595,6 +2883,15 @@ unsafe fn drop_owner(game: &Game, person: &mut Person) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn letting_a_thing_go_leaves_the_body_drawn() {
+        let (body, before) = (AtomicUsize::new(7), AtomicUsize::new(9));
+        not_drawn(&[&body, &before], 5);
+        assert_eq!((body.load(Ordering::Relaxed), before.load(Ordering::Relaxed)), (7, 9));
+        not_drawn(&[&body, &before], 9);
+        assert_eq!((body.load(Ordering::Relaxed), before.load(Ordering::Relaxed)), (7, 0));
+    }
 
     #[test]
     fn a_walker_stands_as_its_own_idle_then_as_the_games_man() {
@@ -2893,5 +3190,24 @@ mod tests {
         assert_eq!(run_phase("wm_walk"), 0.06);
         assert_eq!(run_phase("m_walk_06"), 0.0);
         assert_eq!(gaits("wm_walk"), (PEOPLE[1].walk, PEOPLE[1].run));
+    }
+}
+
+#[cfg(test)]
+mod drawn_over_tests {
+    use super::{OVERLAP, drawn_over};
+
+    #[test]
+    fn a_friend_is_never_without_the_one_before_when_they_change() {
+        let mut over = (0, 0);
+        let mut seen = Vec::new();
+        let people = [0, 7, 7, 8, 8, 8, 8, 8, 9, 7, 7, 7, 7, 0, 0];
+        for pair in people.windows(2) {
+            over = drawn_over(pair[0], pair[1], over);
+            seen.push(over.0);
+        }
+        // Come: nobody before. Changed: the one before that frame and `OVERLAP` more. Gone: at once.
+        assert_eq!(OVERLAP, 2);
+        assert_eq!(seen, [0, 0, 7, 7, 7, 0, 0, 8, 9, 9, 9, 0, 0, 0]);
     }
 }

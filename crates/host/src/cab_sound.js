@@ -94,6 +94,8 @@ window.westplayCabSound = (media, say) => {
   // broad bell round 1 kHz, the treble a shelf over 8 kHz); the whole turned down by the most any band lifts, so
   // a boost shapes the sound without pushing it past full. Set as it's changed, gliding (no click).
   let equalizer = { bass: 0, mid: 0, treble: 0 }
+  // How much sound is worked out ahead (seconds).
+  const AHEAD = 0.12
   const TONE = [
     ['bass', { type: 'lowshelf', frequency: 100 }],
     ['mid', { type: 'peaking', frequency: 1000, Q: 0.7 }],
@@ -191,8 +193,10 @@ window.westplayCabSound = (media, say) => {
       // 'playback': a bigger buffer for the sound card (tens of ms more, unnoticed in music), so the sound keeps
       // playing through a hitch of the game's: with the default ('interactive', ~10 ms) the speakers' HRTF and
       // filters ran out of time whenever the PC was busy for a moment, and the music broke up with the game
-      // (owner 2026-12-01: "quando dá uma pesadinha, a música trava").
-      audio = { context: new AudioContext({ latencyHint: 'playback' }), video: null, source: null, nodes: [], meters: null, muffle: null, wired: undefined }
+      // (owner 2026-12-01: "quando dá uma pesadinha, a música trava"). 'playback' was only 20 ms, not enough with the
+      // game and a live stream on the same PC, the head moving all the while (owner 2026-12-30: the sound drops and comes
+      // back, the picture going on): AHEAD, still too little for lips to look late.
+      audio = { context: new AudioContext({ latencyHint: AHEAD }), video: null, source: null, nodes: [], meters: null, muffle: null, wired: undefined }
     }
     const { context } = audio
     if (audio.video !== video) {
@@ -246,11 +250,16 @@ window.westplayCabSound = (media, say) => {
     split.connect(channels.both, 0)
     split.connect(channels.both, 1)
     // Made up for the distance as the speakers' power adds up at the seat (each plays its own part of the
-    // sound): their loudnesses there, squared, summed. (Their average made it up far too much: a loud song
-    // went past full, and the limiter squashed it all the time.)
+    // sound): their loudnesses there, squared, summed. Clamp calibration distance to a normal listening distance
+    // (~1.35 m) so entering a hotel room 5 m from the monitor/TV never locks `inside` at 6x (+15.5 dB clipping).
     const from = seated ?? head
+    const seatFall = (at, listener) => {
+      if (!listener) return 1
+      const d = Math.min(1.35, Math.hypot(at[0] - listener.x, at[1] - listener.y, at[2] - listener.z))
+      return NEAR / Math.max(NEAR, d)
+    }
     const seat = Math.sqrt(
-      speakers.reduce((sum, speaker) => sum + (fall(speaker.at, from) * 10 ** ((speaker.level ?? 0) / 20)) ** 2, 0),
+      speakers.reduce((sum, speaker) => sum + (seatFall(speaker.at, from) * 10 ** ((speaker.level ?? 0) / 20)) ** 2, 0),
     )
     // With 2 dB to spare (a loud song's peaks from the seat stay under the limiter).
     const HEADROOM = 10 ** (-2 / 20)

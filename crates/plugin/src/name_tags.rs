@@ -58,6 +58,42 @@ static TAGS: Mutex<Option<(Instant, Vec<Tag>)>> = Mutex::new(None);
 pub fn camera_on_foot(at: [f64; 3], yaw: f32, pitch: f32) {
     let ((sy, cy), (sp, cp)) = (f64::from(yaw).sin_cos(), f64::from(pitch).sin_cos());
     camera(at, [-sy * cp, sp, -cy * cp], crate::brake_smoke::walking_fov_y());
+    let mut walked = WALKED.lock().unwrap_or_else(|e| e.into_inner());
+    walked.insert(0, (Instant::now(), at, crate::hose_draw::view_of(yaw, pitch)));
+    walked.truncate(WALKED_KEPT);
+}
+
+type Walked = (Instant, [f64; 3], [[f32; 3]; 3]);
+/// The walking camera of the last frames, the newest first: its place and its turn (world -> view).
+static WALKED: Mutex<Vec<Walked>> = Mutex::new(Vec::new());
+const WALKED_KEPT: usize = 6;
+
+/// The walking camera's turn (world -> view), if it's the one now.
+pub fn walking_turn() -> Option<[[f32; 3]; 3]> {
+    let walked = WALKED.lock().unwrap_or_else(|e| e.into_inner());
+    walked.first().filter(|(when, _, _)| when.elapsed() < FRESH).map(|(_, _, turn)| *turn)
+}
+
+/// Where the walking camera was when it was turned as `rot` (the picture is a frame or two behind it); the newest
+/// while it isn't turning.
+pub fn walked_at(rot: &[[f32; 3]; 3]) -> Option<[f64; 3]> {
+    let walked = WALKED.lock().unwrap_or_else(|e| e.into_inner());
+    let off = |turn: &[[f32; 3]; 3]| -> f32 { (0..9).map(|i| (turn[i / 3][i % 3] - rot[i / 3][i % 3]).powi(2)).sum::<f32>().sqrt() };
+    let mut best: Option<(f32, [f64; 3])> = None;
+    for (_, at, turn) in walked.iter().filter(|(when, _, _)| when.elapsed() < FRESH) {
+        let off = off(turn);
+        if best.is_none_or(|(least, _)| off < least - 1e-3) {
+            best = Some((off, *at));
+        }
+    }
+    best.map(|(_, at)| at)
+}
+
+/// How far `at` is from where the walking camera was in one of the last frames.
+pub fn off_walked(at: [f64; 3]) -> Option<f64> {
+    let walked = WALKED.lock().unwrap_or_else(|e| e.into_inner());
+    let off = |from: &[f64; 3]| (0..3).map(|i| (from[i] - at[i]).powi(2)).sum::<f64>().sqrt();
+    walked.iter().filter(|(when, _, _)| when.elapsed() < FRESH).map(|(_, from, _)| off(from)).min_by(f64::total_cmp)
 }
 
 /// The camera this frame: its place, the way it looks (a world direction) and its vertical field of view (radians).

@@ -95,11 +95,20 @@ pub(crate) enum HandsetMessage {
     /// One notification of each group, to see and hear them.
     TestAlerts,
     /// The cargo's paper collected (signed), or put down (`collected` false).
-    PaperDone { collected: bool },
+    PaperDone {
+        collected: bool,
+        /// What was bought on the shop's page, how many of each (by its id).
+        #[serde(default)]
+        bought: std::collections::HashMap<String, u32>,
+    },
+    /// How much more the backpack takes (grams).
+    BackpackRoom { grams: u32 },
     /// The trailer's crank turned so far (0 to 1), not done yet.
     CrankTurned { share: f32 },
     /// The fuel's bill (its `id`) paid on Nupay: `amount` in the game's money (negative), about `detail`.
     FuelPaid { id: u32, amount: i64, detail: String },
+    /// The basket of the station's shop, to pay from the game's account: `amount` in the game's money.
+    ShopPay { id: u32, amount: u32, detail: String },
     /// The fuel's bill put down without paying.
     FuelPutDown { id: u32 },
     /// The phone's Câmera: the phone put away for the player to frame the game's view and click (gallery.rs).
@@ -114,6 +123,8 @@ pub(crate) enum HandsetMessage {
     GalleryForget { country: String, plate: String },
     /// The standalone backpack/glovebox overlay closed via its close button.
     CloseBackpack,
+    /// A document or the keypad of the backpack's quick places: the backpack opened, for it to be shown on.
+    OpenBackpack,
     /// Weigh-station / Police inspection system toggle from the phone.
     PoliceInspection { on: bool },
     /// Manual trigger to spawn the Police Officer NPC for testing the weigh-station inspection.
@@ -127,7 +138,15 @@ pub(crate) enum HandsetMessage {
 
 /// `{"type":"paper","stage":"pickup"}`: the cargo's paper for the phone's page to show in place of the phone
 /// (`pickup`: the nota fiscal to sign; `delivery`: the recipient's signature), `null` for none.
-pub(crate) fn paper_message(paper: Option<u32>) -> String {
+///
+/// The shop's with what was taken off its shelves (`basket`: each thing's name and how many), if it was walked into.
+///
+/// And with what it still has of each (`stock`), if said.
+pub(crate) fn paper_message(
+    paper: Option<u32>,
+    basket: [u32; westplay_shared::needs::HAD_ITEMS.len()],
+    stock: [Option<u32>; westplay_shared::needs::HAD_ITEMS.len()],
+) -> String {
     let stage = paper.map(|kind| match kind {
         westplay_shared::NOTE_DELIVERY => "delivery",
         // The coupling's steps by hand (owner 2026-11-19): the fifth wheel's lock, the trailer's legs.
@@ -136,9 +155,25 @@ pub(crate) fn paper_message(paper: Option<u32>) -> String {
         westplay_shared::NOTE_LEGS_UP => "legsUp",
         westplay_shared::NOTE_LEGS_DOWN => "legsDown",
         westplay_shared::NOTE_INSPECTION => "inspection",
+        westplay_shared::NOTE_SHOP => "shop",
+        westplay_shared::NOTE_HOTEL => "hotel",
         _ => "pickup",
     });
-    serde_json::json!({ "type": "paper", "stage": stage }).to_string()
+    let taken: serde_json::Map<String, serde_json::Value> = westplay_shared::needs::HAD_ITEMS
+        .iter()
+        .zip(basket)
+        .filter(|&(_, count)| count > 0 && paper == Some(westplay_shared::NOTE_SHOP))
+        .map(|(item, count)| ((*item).to_owned(), count.min(westplay_shared::shop_room::MOST_OF_ONE).into()))
+        .collect();
+    let basket = (!taken.is_empty()).then_some(taken);
+    let left: serde_json::Map<String, serde_json::Value> = westplay_shared::needs::HAD_ITEMS
+        .iter()
+        .zip(stock)
+        .filter(|_| paper == Some(westplay_shared::NOTE_SHOP))
+        .filter_map(|(item, count)| Some(((*item).to_owned(), count?.into())))
+        .collect();
+    let stock = (!left.is_empty()).then_some(left);
+    serde_json::json!({ "type": "paper", "stage": stage, "basket": basket, "stock": stock }).to_string()
 }
 
 /// `{"type":"fuelBill","bill":{…}}`: the fuel filled by hand for the phone's page to show on Nupay, to pay (`null`:
@@ -168,7 +203,10 @@ pub(crate) fn keybind_message(keybind: Keybind) -> Option<String> {
         Keybind::VolumeUp => "volumeUp",
         Keybind::VolumeDown => "volumeDown",
         Keybind::PlayPause => "playPause",
-        Keybind::Phone | Keybind::Character | Keybind::Hints | Keybind::RoughRoad | Keybind::Backpack => return None,
+        Keybind::Phone | Keybind::Character | Keybind::Hints | Keybind::RoughRoad | Keybind::Backpack | Keybind::Needs | Keybind::Shop | Keybind::Pump | Keybind::Hotel => return None,
+        Keybind::Quick1 | Keybind::Quick2 | Keybind::Quick3 | Keybind::Quick4 => {
+            return Some(serde_json::json!({ "type": "quickSlot", "slot": keybind.quick() }).to_string());
+        }
     };
     Some(serde_json::json!({ "type": "keybind", "action": action }).to_string())
 }
@@ -226,7 +264,7 @@ pub(crate) fn screen_message(layout: u32) -> String {
 /// `{"type":"settings","truckStrip":"auto","wallpaper":"plain","iconSet":null,"iconStyle":"auto","equalizer":…}`: the
 /// settings the cabin page applies itself.
 pub(crate) fn settings_message(settings: &settings::Settings) -> String {
-    serde_json::json!({
+    let mut message = serde_json::json!({
         "type": "settings",
         "truckStrip": settings.screen.truck_strip,
         "split": settings.screen.split,
@@ -268,8 +306,10 @@ pub(crate) fn settings_message(settings: &settings::Settings) -> String {
         "audioOutput": settings.audio_output,
         "headlights": settings.headlights,
         "gearHud": settings.gear_hud,
-    })
-    .to_string()
+    });
+    // (Apart: one json! for all would pass the macro's depth.)
+    message["needs"] = serde_json::json!(settings.needs);
+    message.to_string()
 }
 
 /// `{"type":"customize","wallpapers":[…],"iconSets":[…]}`: the player's own wallpapers and icon sets
@@ -476,7 +516,20 @@ pub(crate) enum PageMessage {
         offset_y: Option<i8>,
         scale_pct: Option<u8>,
         opacity_pct: Option<u8>,
+        g29_rpm_leds: Option<bool>,
     },
+    /// Vida do Motorista: what changed of `needs::NeedsSettings`.
+    NeedsConfig { patch: serde_json::Value },
+    /// Something eaten or drunk from the backpack (its id there).
+    NeedsHad { item: String },
+    /// Everything full again (Vida do Motorista's button).
+    NeedsFill,
+    /// The letter that marks the convenience store, with the interaction key.
+    ShopKey { key: u32 },
+    /// The one that marks the pump.
+    PumpKey { key: u32 },
+    /// The one that marks the hotel.
+    HotelKey { key: u32 },
 }
 
 /// The page's rectangle for the mirrors as the bridge has it (whole pixels, within the frame): none (all 0) if it's
@@ -646,3 +699,30 @@ pub(crate) fn route_message_for(update: &RouteUpdate) -> String {
     }
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_quick_place_with_papers_or_the_keypad_opens_the_backpack() {
+        let message = serde_json::from_str::<HandsetMessage>(r#"{"type":"openBackpack"}"#);
+        assert!(matches!(message, Ok(HandsetMessage::OpenBackpack)), "{message:?}");
+    }
+
+    #[test]
+    fn the_shops_page_is_opened_and_its_basket_read() {
+        let none = [0; westplay_shared::needs::HAD_ITEMS.len()];
+        assert!(paper_message(Some(westplay_shared::NOTE_SHOP), none, [None; westplay_shared::needs::HAD_ITEMS.len()]).contains(r#""basket":null,"stage":"shop","stock":null"#));
+        let mut two = none;
+        two[1] = 2;
+        assert!(paper_message(Some(westplay_shared::NOTE_SHOP), two, [Some(3); westplay_shared::needs::HAD_ITEMS.len()]).contains(r#""basket":{"agua":2}"#));
+        assert!(paper_message(Some(westplay_shared::NOTE_PICKUP), two, [Some(3); westplay_shared::needs::HAD_ITEMS.len()]).contains(r#""basket":null"#));
+        let pay = r#"{"type":"shopPay","id":7,"amount":22,"detail":"2x Café"}"#;
+        assert_eq!(
+            serde_json::from_str::<HandsetMessage>(pay).unwrap(),
+            HandsetMessage::ShopPay { id: 7, amount: 22, detail: "2x Café".into() }
+        );
+        assert!(serde_json::from_str::<HandsetMessage>(r#"{"type":"shopPay","id":7,"amount":-5,"detail":""}"#).is_err());
+    }
+}

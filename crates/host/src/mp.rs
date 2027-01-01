@@ -47,6 +47,7 @@ const ALPN: &[u8] = b"maxdevmod/mp/1";
 /// How often a node says hello, and sends where it is.
 const HELLO_EVERY: Duration = Duration::from_secs(3);
 const PLACE_EVERY: Duration = Duration::from_millis(100);
+const MARKED_EVERY: Duration = Duration::from_secs(1);
 /// Over HTTPS (`web_find`): how often a node leaves its note again, and reads those of the players not linked yet.
 const NOTE_EVERY: Duration = Duration::from_secs(120);
 const NOTES_READ_EVERY: Duration = Duration::from_secs(5);
@@ -268,6 +269,9 @@ struct Shared {
     talkers: Mutex<westplay_shared::Talkers>,
     /// The other players on foot, for the plugin to put their people in the game ([`Net::avatars`]).
     avatars: Mutex<westplay_shared::Avatars>,
+    /// The stores and hotels the player marked ([`Net::marked`]) and the others' ([`Net::friends_marked`]).
+    marked: Mutex<westplay_shared::Marked>,
+    friends_marked: Mutex<crate::mp_marks::Friends>,
     #[cfg(test)]
     linked_places: AtomicUsize,
     #[cfg(test)]
@@ -314,6 +318,8 @@ impl Net {
             nearest: AtomicUsize::new(10),
             talkers: Mutex::new(westplay_shared::Talkers::default()),
             avatars: Mutex::new(westplay_shared::Avatars::default()),
+            marked: Mutex::new(westplay_shared::Marked::default()),
+            friends_marked: Mutex::new(crate::mp_marks::Friends::default()),
             #[cfg(test)]
             linked_places: AtomicUsize::new(0),
             #[cfg(test)]
@@ -372,6 +378,19 @@ impl Net {
     /// The other players on foot near the player, the nearest first.
     pub fn avatars(&self) -> westplay_shared::Avatars {
         self.shared.avatars.lock().map(|a| *a).unwrap_or_default()
+    }
+
+    /// The stores and hotels the player marked by them.
+    pub fn marked(&self, marked: westplay_shared::Marked) {
+        if let Ok(mut now) = self.shared.marked.lock() {
+            *now = marked;
+        }
+    }
+
+    /// The nearest to the player of those the others marked.
+    pub fn friends_marked(&self) -> westplay_shared::Marked {
+        let Some(here) = self.shared.here.lock().ok().and_then(|here| *here) else { return Default::default() };
+        self.shared.friends_marked.lock().map(|friends| friends.near(here.pos, Instant::now())).unwrap_or_default()
     }
 
     pub fn here(&self, here: Option<Here>) {
@@ -760,6 +779,13 @@ impl Room {
                     }
                 }
             }
+            Some(b'M') if !self.fake => {
+                if let Some(said) = crate::mp_marks::read(datagram)
+                    && let Ok(mut friends) = self.shared.friends_marked.lock()
+                {
+                    friends.heard(key(id), said, Instant::now());
+                }
+            }
             Some(b'O' | b'R' | b'r') if !self.only_web(id) => {
                 if let Some((n, heard)) = Heard::read(datagram) {
                     self.take_voice(id, n, heard);
@@ -987,7 +1013,7 @@ impl Room {
 
     /// Sends a datagram to every linked player (the voice, not to those found only over HTTPS).
     fn send(&self, datagram: Vec<u8>) {
-        let voice = !matches!(datagram.first(), Some(b'P' | b'A'));
+        let voice = !matches!(datagram.first(), Some(b'P' | b'A' | b'M'));
         let datagram = bytes::Bytes::from(datagram);
         let links: Vec<(EndpointId, Connection)> =
             self.links.lock().map(|l| l.iter().map(|(id, link)| (*id, link.clone())).collect()).unwrap_or_default();
@@ -1213,6 +1239,9 @@ impl Drop for Leave {
             if let Ok(mut avatars) = self.0.shared.avatars.lock() {
                 *avatars = westplay_shared::Avatars::default();
             }
+            if let Ok(mut friends) = self.0.shared.friends_marked.lock() {
+                *friends = Default::default();
+            }
         }
     }
 }
@@ -1395,6 +1424,7 @@ async fn node(
         let mut every = tokio::time::interval(PLACE_EVERY);
         let mut logged = Instant::now();
         let mut spot = None;
+        let mut marked = Instant::now();
         loop {
             every.tick().await;
             if let Some((at, body)) = room.place(started, &mut spot) {
@@ -1405,6 +1435,11 @@ async fn node(
                 }
                 room.send(datagram);
                 room.send(Body::datagram(body));
+                if !fake && marked.elapsed() > MARKED_EVERY {
+                    marked = Instant::now();
+                    let mine = room.shared.marked.lock().map(|mine| *mine).unwrap_or_default();
+                    room.send(crate::mp_marks::datagram(at, &mine));
+                }
             }
             let log = logged.elapsed() > Duration::from_secs(5);
             if log {
@@ -1653,6 +1688,9 @@ mod tests {
         let (me, friend) = (Net::start(false), Net::start(false));
         me.here(here(100.0));
         friend.here(here(110.0));
+        let mut shop = westplay_shared::Marked::default();
+        shop.put(0, [104.0, 3.4, 203.0]);
+        me.marked(shop);
         let want = |name: &str, fake: Option<&str>| Wanted {
             me: Some(name.into()),
             fake: fake.map(Into::into),
@@ -1677,6 +1715,9 @@ mod tests {
         until("only the friend, no fake player", &|| {
             me.shared.people() == ["Teste-Amigo"] && friend.shared.people() == ["Teste-Eu"]
         });
+        until("the friend sees the shop marked", &|| friend.friends_marked() == shop);
+        me.marked(Default::default());
+        until("and it's gone once taken away", &|| friend.friends_marked() == Default::default());
         friend.want(Wanted::default());
         std::thread::sleep(Duration::from_secs(4));
         friend.want(want("Teste-Amigo", None));
@@ -1872,13 +1913,20 @@ mod tests {
         let dressed = Body { person: 7 | 0xfedcba << 8, ..body };
         assert_eq!(Body::read(&Body::datagram(Some(dressed))), Some(Some(dressed)));
         // At a gesture; and as a version before the gestures says it.
-        for which in 0..9 {
+        for which in 0..13 {
             let at_it = Body { doing: westplay_shared::doing_word(Some(which)), ..dressed };
             let sent = Body::datagram(Some(at_it));
             let read = Body::read(&sent).flatten().unwrap();
             assert_eq!((read, westplay_shared::gesture_in(read.doing)), (at_it, Some(which)));
             assert_eq!(Body::read(&sent[..sent.len() - 1]), Some(Some(dressed)));
         }
+        // Something had sitting: sitting still, for a version before it too.
+        for what in [None, Some(10), Some(11), Some(12)] {
+            let doing = westplay_shared::doing_word(Some(8)) | westplay_shared::seated_word(what);
+            assert_eq!((westplay_shared::gesture_in(doing), westplay_shared::seated_in(doing)), (Some(8), what));
+            assert!(doing < 32);
+        }
+        assert_eq!(westplay_shared::seated_in(westplay_shared::doing_word(Some(10))), None);
         // Crouched, no gesture.
         let low = Body { doing: westplay_shared::DOING_CROUCHED, ..dressed };
         assert_eq!(Body::read(&Body::datagram(Some(low))), Some(Some(low)));

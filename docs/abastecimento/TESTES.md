@@ -368,3 +368,14 @@ O braço ficava caído e o bico flutuava ao lado. Cada um ganhou a pose parado e
 - [ ] Pegar a mangueira com cada personagem: a mão fecha no cabo do bico, parado e andando.
 - [ ] Mirar, encaixar no tanque e abastecer: a mão continua no bico.
 - [ ] Em primeira pessoa: o braço aparece com um bico só.
+
+## Conveniência do posto (28/12/2026, falta ver no jogo)
+
+- [ ] Parar na bomba e descer: em uns segundos aparece "Tem conveniência aqui" e o balãozinho laranja na construção do posto.
+- [ ] O balãozinho está numa construção de verdade (no `plugin.log`: "shop: a building … m from the pump"); num posto sem construção, perto do caminhão.
+- [ ] Perto da bomba, "Enter · Pegar" continua aparecendo; andando para a loja, o balãozinho da loja toma o lugar.
+- [ ] E perto do balãozinho abre a loja, com o sininho; o mouse escolhe e o personagem fica parado.
+- [ ] A prateleira aparece nítida e os preços ficam no trilho; clicar num produto põe na compra, o − tira.
+- [ ] Pagar: o saldo cai o valor certo, uma vez só, e o Nupay mostra "Conveniência" com os itens.
+- [ ] A mochila (I) mostra a compra; Comer e Beber tiram um de cada vez, com som.
+- [ ] Sair da loja devolve o controle; abastecer e pagar o frentista continuam iguais.

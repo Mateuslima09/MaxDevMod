@@ -32,7 +32,7 @@ use windows::Win32::Graphics::Direct3D11::{
     ID3D11PixelShader, ID3D11RasterizerState, ID3D11RenderTargetView, ID3D11SamplerState, ID3D11ShaderResourceView,
     ID3D11Texture2D, ID3D11VertexShader, };
 use windows::Win32::Graphics::Dxgi::Common::{
-    DXGI_FORMAT_B8G8R8A8_TYPELESS, DXGI_FORMAT_B8G8R8A8_UNORM_SRGB, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, DXGI_FORMAT_R11G11B10_FLOAT, DXGI_FORMAT_R16G16B16A16_FLOAT,
+    DXGI_FORMAT_B8G8R8A8_TYPELESS, DXGI_FORMAT_B8G8R8A8_UNORM_SRGB, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, DXGI_FORMAT_R11G11B10_FLOAT, DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R16G16B16A16_TYPELESS,
     DXGI_SAMPLE_DESC,
 };
 use windows::Win32::Graphics::Dxgi::IDXGISwapChain;
@@ -239,17 +239,27 @@ fn state() -> std::sync::MutexGuard<'static, Shared> {
     STATE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Whether we already logged detecting a deferred mirror G-buffer pass (`r_deferred_mirrors "1"`).
+static DEFERRED_LOGGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether a target has portrait mirror proportions (standard 1:2, e.g. 256x512 / 512x1024 / 1024x2048,
+/// or asymmetric mirror scale ratios such as 1:2.5 when `r_mirror_scale_x != r_mirror_scale_y`).
+pub(crate) fn is_portrait(width: u32, height: u32) -> bool {
+    width > 0 && height * 2 >= width * 3 && height <= width * 3
+}
+
 /// Whether a target is one of the game's mirrors: its own picture, lit (R11G11B10), 128 to 2048 wide (the game's
 /// mirror resolution: 256 by default, 512 and more set higher, owner 2026-11-14: set higher, the camera broke), square
-/// or twice as tall or as wide. Not RGBA16F: with the mirrors' quality set high the game draws them in steps into
-/// such targets first (its objects at half size, four targets at once, then their light), then into one of these;
-/// and the game's menu draws into RGBA16F targets too (taken for mirrors, its icons were hidden, owner 2026-11-14).
+/// or portrait/landscape mirror aspect. Not RGBA16F: with the mirrors' quality set high (`r_deferred_mirrors "1"`)
+/// the game draws them in deferred steps into RGBA16F targets first (4 targets in vanilla, 5-7 targets in ETS2 1.62
+/// and with SnowyMoon TAA/DLSS), then their light, then into one of these; and the game's menu draws into RGBA16F
+/// targets too (taken for mirrors, its icons were hidden, owner 2026-11-14).
 pub(crate) fn mirror_like(desc: &D3D11_TEXTURE2D_DESC) -> bool {
     desc.Format == DXGI_FORMAT_R11G11B10_FLOAT
         && (128..=2048).contains(&desc.Width)
         && desc.ArraySize == 1
         && desc.SampleDesc.Count == 1
-        && (desc.Height == desc.Width * 2 || desc.Height == desc.Width || desc.Height * 2 == desc.Width)
+        && (is_portrait(desc.Width, desc.Height) || desc.Height == desc.Width || desc.Height * 2 == desc.Width)
 }
 
 pub(crate) fn is_mirrors(desc: &D3D11_TEXTURE2D_DESC) -> bool {
@@ -314,7 +324,8 @@ pub unsafe fn on_set_render_targets(context: *mut c_void, count: u32, views: *co
         // camera mirrors two 256 x 512, a Scania's glass ones one, owner 2026-11-14). Not the mirrors put together
         // (512 x 1024, the DAF's only): a glass-mirrored truck has none.
         // (And the high quality's steps, RGBA16F, logged: so it's told in the log the mirrors' quality is high.)
-        let step = desc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT && (32..=2048).contains(&desc.Width);
+        let step = matches!(desc.Format, DXGI_FORMAT_R16G16B16A16_FLOAT | DXGI_FORMAT_R16G16B16A16_TYPELESS)
+            && (32..=2048).contains(&desc.Width);
         if mirror_like(&desc) || step {
             let frame = FRAME.load(Ordering::Relaxed);
             if state.mirrors_now.0 != frame {
@@ -328,32 +339,53 @@ pub unsafe fn on_set_render_targets(context: *mut c_void, count: u32, views: *co
                 format!(" {}x{}", desc.Width, desc.Height)
             });
         }
-        // The mirrors' high quality: a main mirror drawn in steps, its objects first (half its size, RGBA16F, four
-        // targets at once), then their light (two, then one), then into its own picture. Our camera is made in all
-        // its steps: its objects are drawn in the first (owner 2026-11-14: with the high quality the camera showed the
-        // mirror). Which main mirror's steps these are is told by their order in the frame.
-        let step_portrait = step && desc.Height == desc.Width * 2 && desc.ArraySize == 1;
+        // The mirrors' high/ultra quality (`r_deferred_mirrors "1"`): a main mirror drawn in deferred steps, its 3D
+        // objects first (portrait RGBA16F G-buffer with 4+ targets — 4 in older ETS2, 5-7 in ETS2 1.62 / SnowyMoon),
+        // then lighting/auxiliary passes, then into its own R11G11B10 picture. Our camera is moved during its steps.
+        let step_portrait = step && is_portrait(desc.Width, desc.Height) && desc.ArraySize == 1;
         let camera_now = !alternating() || CAMERA_FRAME.load(Ordering::Relaxed);
-        if step_portrait && count == 4 {
-            let index = GROUPS_NOW.fetch_add(1, Ordering::Relaxed);
-            let tag = index as usize + 1;
-            // Only one drawn last frame (the virtual mirrors off), it's ours whichever was chosen (owner 2026-12-01: the
-            // second chosen, one drawn, our camera moved nothing for 4 s and the screen kept an old picture).
-            let last = GROUPS_LAST.load(Ordering::Relaxed);
-            let chosen = OUR_GROUP.load(Ordering::Relaxed);
-            let ours = index == if last > 0 { chosen.min(last - 1) } else { chosen };
-            IN_GROUP.store(true, Ordering::Relaxed);
-            GROUP_TAG.store(tag, Ordering::Relaxed);
-            GROUP_OURS.store(ours, Ordering::Relaxed);
-            DRAWING_OURS.store(ours && camera_now, Ordering::Relaxed);
-            MAIN_PASS.store(tag, Ordering::Relaxed);
+        if step_portrait && count >= 4 {
+            if !IN_GROUP.load(Ordering::Relaxed) {
+                let index = GROUPS_NOW.fetch_add(1, Ordering::Relaxed);
+                let tag = index as usize + 1;
+                // Only one drawn last frame (the virtual mirrors off), it's ours whichever was chosen (owner 2026-12-01: the
+                // second chosen, one drawn, our camera moved nothing for 4 s and the screen kept an old picture).
+                let last = GROUPS_LAST.load(Ordering::Relaxed);
+                let chosen = OUR_GROUP.load(Ordering::Relaxed);
+                let ours = index == if last > 0 { chosen.min(last - 1) } else { chosen };
+                IN_GROUP.store(true, Ordering::Relaxed);
+                GROUP_TAG.store(tag, Ordering::Relaxed);
+                GROUP_OURS.store(ours, Ordering::Relaxed);
+                DRAWING_OURS.store(ours && camera_now, Ordering::Relaxed);
+                MAIN_PASS.store(tag, Ordering::Relaxed);
+                if !DEFERRED_LOGGED.swap(true, Ordering::Relaxed) {
+                    log!(
+                        "retrovisor: deferred mirror G-buffer found ({}x{} fmt={} count={count})",
+                        desc.Width, desc.Height, desc.Format.0
+                    );
+                }
+            } else {
+                DRAWING_OURS.store(GROUP_OURS.load(Ordering::Relaxed) && camera_now, Ordering::Relaxed);
+                MAIN_PASS.store(GROUP_TAG.load(Ordering::Relaxed), Ordering::Relaxed);
+            }
             return;
         }
         if step_portrait && IN_GROUP.load(Ordering::Relaxed) {
             DRAWING_OURS.store(GROUP_OURS.load(Ordering::Relaxed) && camera_now, Ordering::Relaxed);
+            MAIN_PASS.store(GROUP_TAG.load(Ordering::Relaxed), Ordering::Relaxed);
             return;
         }
-        let portrait = mirror_like(&desc) && desc.Height == desc.Width * 2;
+        let portrait = mirror_like(&desc) && is_portrait(desc.Width, desc.Height);
+        // Preserve `IN_GROUP` across intermediate portrait helper passes (e.g. SSAO / depth / velocity targets)
+        // between a deferred mirror's G-buffer pass and its final R11G11B10 target.
+        if !portrait
+            && IN_GROUP.load(Ordering::Relaxed)
+            && is_portrait(desc.Width, desc.Height)
+            && desc.ArraySize == 1
+            && (32..=2048).contains(&desc.Width)
+        {
+            return;
+        }
         // A main mirror's own picture, after its steps (the high quality's): ours if its steps were.
         let grouped = portrait && IN_GROUP.swap(false, Ordering::Relaxed);
         if !portrait {
@@ -1099,6 +1131,16 @@ mod tests {
         let place = mirrors_place([100, 0, 300, 720]);
         assert!(place[4].abs() < 1e-5 && (place[6] - 1.0).abs() < 1e-5);
         assert!(place[5] < 0.0);
+    }
+
+    #[test]
+    fn portrait_mirror_detection_covers_all_quality_and_scale_ratios() {
+        for (w, h) in [(64, 128), (128, 256), (256, 512), (512, 1024), (1024, 2048), (256, 640)] {
+            assert!(is_portrait(w, h), "expected portrait for {w}x{h}");
+        }
+        for (w, h) in [(1920, 1080), (1920, 1352), (512, 512), (512, 256), (0, 512)] {
+            assert!(!is_portrait(w, h), "did not expect portrait for {w}x{h}");
+        }
     }
 }
 

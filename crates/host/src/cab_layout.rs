@@ -193,6 +193,18 @@ pub fn starter(head: [f32; 3]) -> Vec<CabSpeaker> {
     ]
 }
 
+/// The hotel room's computer's (owner 2026-12-31): one each side of its monitor, from the monitor's middle.
+pub fn beside_monitor() -> Vec<CabSpeaker> {
+    let one = |kind, x: f32, y: f32| CabSpeaker { kind, at: [x, y, 0.05], level: 0.0 };
+    vec![
+        one(Kind::Mid, -0.42, -0.15),
+        one(Kind::Mid, 0.42, -0.15),
+        one(Kind::Tweeter, -0.42, -0.05),
+        one(Kind::Tweeter, 0.42, -0.05),
+        one(Kind::Bass, 0.0, -0.6),
+    ]
+}
+
 /// What the Launcher's "Som da cabine" shows of the truck played: which it is, where the driver's head is by
 /// default (cab space), its own speakers as dots (or, `known` false, [`starter`]'s) and the player's, if placed.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]

@@ -55,10 +55,15 @@ pub enum Probe {
     WebPath = 18,
     /// The trailer's legs of the game's own moved as the player cranks them (`character/legs.rs`).
     TrailerLegs = 19,
+    /// The convenience store walked into, its shelves, clerk and bathroom, till the owner has tried it
+    /// (`character/room.rs`).
+    ShopRoom = 20,
+    /// The hotel (`character/hotel.rs`): marked, walked into, its room rented, till the owner has tried it.
+    Hotel = 21,
 }
 
 impl Probe {
-    pub const ALL: [Probe; 20] = [
+    pub const ALL: [Probe; 22] = [
         Probe::Seat,
         Probe::Animation,
         Probe::Measure,
@@ -79,6 +84,8 @@ impl Probe {
         Probe::CabDepth,
         Probe::WebPath,
         Probe::TrailerLegs,
+        Probe::ShopRoom,
+        Probe::Hotel,
     ];
 
     pub const fn bit(self) -> u32 {
@@ -108,6 +115,8 @@ impl Probe {
             Probe::CabDepth => "cab depth",
             Probe::WebPath => "web path",
             Probe::TrailerLegs => "trailer legs",
+            Probe::ShopRoom => "shop room",
+            Probe::Hotel => "hotel",
         }
     }
 }
@@ -138,7 +147,7 @@ mod tests {
 
     #[test]
     fn unknown_bits_are_dropped() {
-        assert_eq!(effective(ALL_ON | 1 << 20 | Probe::MapaVivo.bit()), Probe::MapaVivo.bit());
+        assert_eq!(effective(ALL_ON | 1 << 22 | Probe::MapaVivo.bit()), Probe::MapaVivo.bit());
     }
 
     #[test]

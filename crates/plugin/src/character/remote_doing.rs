@@ -30,6 +30,11 @@ impl Cast {
         self.drawn.is_some()
     }
 
+    /// Whether the one of `role` is still drawn over the one after it.
+    fn still_drawn(&mut self, game: &person::Game, role: usize) -> bool {
+        self.people.as_mut().and_then(|people| people.get_mut(role)).is_some_and(|one| person::still_drawn(game, one))
+    }
+
     /// Made, all or none of them.
     ///
     /// # Safety
@@ -69,10 +74,11 @@ impl Cast {
     unsafe fn put(&mut self, game: &person::Game, at: &Placement, lengths: &[f32], plays: Option<(usize, f32)>, waits: &[f32]) {
         let last = std::mem::replace(&mut self.drawn, plays.map(|(role, _)| role));
         for role in 0..lengths.len() {
+            let kept = last == Some(role) || self.still_drawn(game, role);
             let by = match plays {
                 Some((playing, to)) if playing == role => self.left(role, to, lengths[role]),
-                // The one drawn last frame is left as it was this one.
-                _ if last == Some(role) => 0.0,
+                // The one drawn last frame, or still over the next, is left as it was.
+                _ if kept => 0.0,
                 _ => self.left(role, waits[role], lengths[role]).min(SENT_ON),
             };
             if let Some(one) = self.people.as_mut().and_then(|people| people.get_mut(role)) {
@@ -542,7 +548,9 @@ impl Carrying {
         unsafe {
             person::nozzle_at(game, slot, &mut self.nozzle, None);
             // Not in the frame it was still drawn: `remote` says who's drawn after this.
-            if self.cast.drawn.take().is_none() {
+            // Nor while one is still drawn over the next.
+            let drawn = self.cast.drawn.take().is_some();
+            if !drawn && !(0..2).any(|role| self.cast.still_drawn(game, role)) {
                 self.cast.let_go(game);
             }
         }

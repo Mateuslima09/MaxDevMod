@@ -391,13 +391,13 @@ fn write_guard(word: &str) {
 }
 
 /// Whether TruckersMP's client is in the game.
-fn under_truckersmp() -> bool {
+pub(crate) fn under_truckersmp() -> bool {
     // SAFETY: plain queries of the process's modules by name.
     crate::truckersmp::loaded()
         || unsafe { GetModuleHandleW(w!("core_ets2mp.dll")).is_ok() || GetModuleHandleW(w!("core_atsmp.dll")).is_ok() }
 }
 
-fn pattern(text: &str) -> Vec<Option<u8>> {
+pub(crate) fn pattern(text: &str) -> Vec<Option<u8>> {
     text.split_whitespace().map(|t| if t == "??" { None } else { u8::from_str_radix(t, 16).ok() }).collect()
 }
 
@@ -577,12 +577,16 @@ static PUMP: Mutex<PumpRays> = Mutex::new(PumpRays { ask: None, answer: None });
 
 /// Asks for these rays (from, to: world metres), all in one go.
 pub fn pump_ask(rays: &[([f64; 3], [f64; 3])]) {
+    ask(&PUMP, rays);
+}
+
+fn ask(of: &Mutex<PumpRays>, rays: &[([f64; 3], [f64; 3])]) {
     let ask = rays.iter().map(|(from, to)| {
         let d: [f64; 3] = std::array::from_fn(|i| to[i] - from[i]);
         let length = d.iter().map(|v| v * v).sum::<f64>().sqrt().max(0.05);
         Ray { from: *from, along: d.map(|v| v / length), length }
     });
-    if let Ok(mut pump) = PUMP.lock() {
+    if let Ok(mut pump) = of.lock() {
         pump.ask = Some(ask.collect());
     }
 }
@@ -592,19 +596,32 @@ pub fn pump_answer() -> Option<Vec<Option<f32>>> {
     PUMP.lock().ok()?.answer.take()
 }
 
-/// The pump's rays, if asked, in `world` if it's a checked one.
+/// The pump's rays (or the shop's: `of`), if asked, in `world` if it's a checked one.
 ///
 /// # Safety
 /// As [`after_game_ray`].
-unsafe fn cast_pump(state: &State, world: usize, original: Casing) {
+unsafe fn cast_pump(of: &Mutex<PumpRays>, state: &State, world: usize, original: Casing) {
     if !state.worlds.iter().any(|(w, ground)| *w == world && ground.is_some()) {
         return;
     }
-    let Ok(mut pump) = PUMP.try_lock() else { return };
+    let Ok(mut pump) = of.try_lock() else { return };
     let Some(rays) = pump.ask.take() else { return };
     // SAFETY: as this function's contract says.
     let hits = rays.into_iter().map(|ray| unsafe { cast(original, world, ray, FIXED_WORLD) }.map(|(d, _)| d));
     pump.answer = Some(hits.collect());
+}
+
+/// The station's building for its shop (`character::shop`, owner 2026-12-28): as the pump's rays, on their own.
+static SHOP: Mutex<PumpRays> = Mutex::new(PumpRays { ask: None, answer: None });
+
+/// Asks for these rays (from, to: world metres), all in one go.
+pub fn shop_ask(rays: &[([f64; 3], [f64; 3])]) {
+    ask(&SHOP, rays);
+}
+
+/// Their answer, taken: how far each went, none where nothing was met.
+pub fn shop_answer() -> Option<Vec<Option<f32>>> {
+    SHOP.lock().ok()?.answer.take()
 }
 
 /// The game's casing, hooked: the game's own ray, then the plugin's (if a frame asked), from inside it.
@@ -670,15 +687,17 @@ unsafe fn after_game_ray(world: usize, original: Casing) {
         unsafe { cast_ground(&state, world, original) };
         CASTING.with(|c| c.set(false));
     }
-    // SAFETY: reads guarded.
-    if state.guard == Guard::Confirmed
-        && PUMP.try_lock().is_ok_and(|p| p.ask.is_some())
-        && unsafe { scene_is_known(&state, world) }
-    {
-        CASTING.with(|c| c.set(true));
-        // SAFETY: as this function's contract says.
-        unsafe { cast_pump(&state, world, original) };
-        CASTING.with(|c| c.set(false));
+    for of in [&PUMP, &SHOP] {
+        // SAFETY: reads guarded.
+        if state.guard == Guard::Confirmed
+            && of.try_lock().is_ok_and(|p| p.ask.is_some())
+            && unsafe { scene_is_known(&state, world) }
+        {
+            CASTING.with(|c| c.set(true));
+            // SAFETY: as this function's contract says.
+            unsafe { cast_pump(of, &state, world, original) };
+            CASTING.with(|c| c.set(false));
+        }
     }
     if state.request.is_none() {
         return;

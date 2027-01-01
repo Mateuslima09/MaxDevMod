@@ -58,6 +58,18 @@ pub(super) fn publish_hints(state: &State) {
                 hints.push(Hint::single(lmb_label.into(), 0x01, Action::PumpFuel));
                 let interact_vk = u32::from(virtual_key((b'E' as u16, 0x12)));
                 hints.push(Hint::single(key_name(interact_vk), interact_vk, Action::StopRefuel));
+            } else if walking_in_shop(state) {
+                if let Some(action) = super::hotel::offer(state).or_else(|| super::shop::offer(state)) {
+                    let interact_vk = u32::from(virtual_key((b'E' as u16, 0x12)));
+                    hints.push(Hint::single(key_name(interact_vk), interact_vk, action));
+                    if action == Action::UseBathroom {
+                        let toilet_vk = u32::from(virtual_key(super::shop::TOILET_KEY));
+                        hints.push(Hint::single(key_name(toilet_vk), toilet_vk, Action::UseToilet));
+                    } else if action == Action::SleepAtHotel {
+                        let lie_vk = u32::from(virtual_key(super::shop::TOILET_KEY));
+                        hints.push(Hint::single(key_name(lie_vk), lie_vk, Action::LieOnBed));
+                    }
+                }
             } else {
                 if let Some(action) = refuel::offer_at_pump(state) {
                     let vk = refuel::activate_vk(state);
@@ -67,7 +79,7 @@ pub(super) fn publish_hints(state: &State) {
                     let rmb_label = if language() == "pt" { "Mouse Dir" } else { "RMB" };
                     hints.push(Hint::single(rmb_label.into(), 0x02, Action::PutNozzleIn));
                 }
-                if let Some(action) = freight::offer(state).or_else(|| refuel::offer(state)) {
+                if let Some(action) = freight::offer(state).or_else(|| refuel::offer(state)).or_else(|| super::shop::offer(state)).or_else(|| super::hotel::offer(state)) {
                     let interact_vk = u32::from(virtual_key((b'E' as u16, 0x12)));
                     hints.push(Hint::single(key_name(interact_vk), interact_vk, action));
                 }
@@ -190,6 +202,27 @@ pub(super) fn publish_hints(state: &State) {
     {
         hints.push(hint);
     }
+    if state.walking.is_some()
+        && enabled()
+        && crate::needs::shops()
+        && !crate::truckersmp::loaded()
+        && let Some(hint) = keybind(westplay_shared::Keybind::Shop, Action::MarkShop)
+    {
+        hints.push(hint);
+    }
+    if super::hotel::may_mark(state)
+        && enabled()
+        && let Some(hint) = keybind(westplay_shared::Keybind::Hotel, Action::MarkHotel)
+    {
+        hints.push(hint);
+    }
+    if state.walking.is_some()
+        && refuel::at_a_pump()
+        && !refuel::hands_full()
+        && let Some(hint) = keybind(westplay_shared::Keybind::Pump, Action::MarkPump)
+    {
+        hints.push(hint);
+    }
     if show_hint(5)
         && let Some(hint) = keybind(westplay_shared::Keybind::Hints, Action::HideBar)
     {
@@ -198,3 +231,8 @@ pub(super) fn publish_hints(state: &State) {
     crate::hints::set(hints);
 }
 
+
+/// In the convenience store's room (`room`): nothing of the station's is offered there.
+fn walking_in_shop(state: &super::State) -> bool {
+    state.walking.as_ref().is_some_and(|walking| walking.indoors())
+}

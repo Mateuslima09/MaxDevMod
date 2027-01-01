@@ -95,6 +95,19 @@ impl std::fmt::Display for BrowserGone {
 impl std::error::Error for BrowserGone {}
 
 
+/// How long the game's window must be gone to count as gone.
+const GONE_FOR: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Whether the game counts as showing, its window seen `shown` now: a hitch of the PC's, the window gone for a moment,
+/// must not turn the music down and up again. `since`: when it was first seen gone.
+pub(crate) fn still_shown(shown: bool, since: &mut Option<std::time::Instant>, now: std::time::Instant) -> bool {
+    if shown {
+        *since = None;
+        return true;
+    }
+    now.duration_since(*since.get_or_insert(now)) < GONE_FOR
+}
+
 /// Whether the process `game` (its pid; 0: no game) has a window showing: shown, not minimised, not cloaked
 /// (on another virtual desktop). In front or not: Lossless Scaling's window is in front of a game it scales,
 /// and a window over the game leaves it showing (owner 2026-10-28). Without a game, it counts as showing

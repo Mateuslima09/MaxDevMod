@@ -977,6 +977,7 @@ unsafe fn on_present(swapchain: *mut c_void) {
                 crate::float_screen::on_present(swapchain);
                 crate::air_hose::on_present(swapchain);
                 crate::radio_px::on_present(swapchain);
+                crate::cab_hands::on_present(swapchain);
                 crate::handset::on_present(swapchain);
             }
             if iso != 2 {
@@ -989,6 +990,7 @@ unsafe fn on_present(swapchain: *mut c_void) {
                 crate::gesture_wheel::on_present(swapchain);
                 crate::brake_hud::on_present(swapchain);
                 crate::gear_hud::on_present(swapchain);
+                crate::needs::draw_rings(swapchain);
                 crate::speaker_place::on_present(swapchain);
             }
             if iso != 4 {
@@ -1003,6 +1005,8 @@ unsafe fn on_present(swapchain: *mut c_void) {
             }
             // Last, over everything: the screen faded to black and back (run over on foot: `character`).
             if iso != 2 {
+                crate::drunk::on_present(swapchain);
+                crate::needs::draw_eyes(swapchain);
                 crate::fade::on_present(swapchain);
             }
         }

@@ -110,7 +110,7 @@ pub(crate) fn counts(shape: &[u8]) -> (usize, usize) {
 
 const PMG_MAGIC: u32 = 0x506d_6715;
 /// A vertex: place, normal, colour (its middle: as it is), a texture coordinate.
-const STRIDE: usize = 36;
+pub(crate) const STRIDE: usize = 36;
 const PIECE: usize = 100;
 
 /// The geometry: one part, one piece, no bones, no locators.
@@ -120,10 +120,22 @@ fn geometry() -> Vec<u8> {
 
 /// The geometry of a thing named `name`, of a shape kept as `SHAPE` is.
 pub(crate) fn shaped(name: &str, shape: &[u8]) -> Vec<u8> {
-    let (vertex_count, index_count) = counts(shape);
+    let (vertex_count, _) = counts(shape);
     let (vertices, indices) = shape[8..].split_at(vertex_count * KEPT);
-    let (mut low, mut high) = ([f32::MAX; 3], [f32::MIN; 3]);
+    let mut coloured = Vec::with_capacity(vertex_count * STRIDE);
     for vertex in vertices.chunks_exact(KEPT) {
+        coloured.extend(&vertex[..24]);
+        coloured.extend([0x80, 0x80, 0x80, 0xff]);
+        coloured.extend(&vertex[24..]);
+    }
+    made(name, &coloured, indices)
+}
+
+/// The geometry of a thing named `name`: its vertices as the game keeps them ([`STRIDE`]), its indices (`u16`).
+pub(crate) fn made(name: &str, vertices: &[u8], indices: &[u8]) -> Vec<u8> {
+    let (vertex_count, index_count) = (vertices.len() / STRIDE, indices.len() / 2);
+    let (mut low, mut high) = ([f32::MAX; 3], [f32::MIN; 3]);
+    for vertex in vertices.chunks_exact(STRIDE) {
         for i in 0..3 {
             let v = f32::from_le_bytes(vertex[i * 4..i * 4 + 4].try_into().expect("four bytes"));
             low[i] = low[i].min(v);
@@ -163,11 +175,7 @@ pub(crate) fn shaped(name: &str, shape: &[u8]) -> Vec<u8> {
     words(&mut out, &[none, none, none, none, at(indices_at)]);
     align(&mut out, 16);
     debug_assert_eq!(out.len(), vertices_at);
-    for vertex in vertices.chunks_exact(KEPT) {
-        out.extend(&vertex[..24]);
-        out.extend([0x80, 0x80, 0x80, 0xff]);
-        out.extend(&vertex[24..]);
-    }
+    out.extend(vertices);
     out.resize(indices_at, 0);
     out.extend(indices);
     out.resize(indices_at + indices_size, 0);

@@ -27,7 +27,10 @@ use webview2_com::{
     PermissionRequestedEventHandler, ProcessFailedEventHandler, WebMessageReceivedEventHandler,
 };
 use windows::System::DispatcherQueueController;
-use windows::UI::Composition::{Compositor, ContainerVisual, Visual};
+use windows::UI::Composition::{
+    CompositionStretch, CompositionSurfaceBrush, CompositionVisualSurface, Compositor, ContainerVisual, SpriteVisual,
+    Visual,
+};
 use windows::Win32::Foundation::{E_POINTER, HWND, POINT, RECT};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::WinRT::{
@@ -182,6 +185,22 @@ impl Stage {
         Ok(Layers { root })
     }
 
+    /// Creates a live mirror of `view`'s unscaled visual inside `layers` (at the bottom, under the phone page),
+    /// so `view` can remain on `Stage` (cab/computer/TV) while simultaneously rendering on the in-game phone/iPad.
+    pub fn mirror(&self, view: &OffscreenWebView, layers: &Layers) -> windows::core::Result<VisualMirror> {
+        let surface = self.compositor.CreateVisualSurface()?;
+        surface.SetSourceVisual(&view.root)?;
+        let (w, h) = view.layout_size();
+        surface.SetSourceSize(Vector2 { X: w as f32, Y: h as f32 })?;
+        let brush = self.compositor.CreateSurfaceBrushWithSurface(&surface)?;
+        brush.SetStretch(CompositionStretch::Uniform)?;
+        let sprite = self.compositor.CreateSpriteVisual()?;
+        sprite.SetBrush(&brush)?;
+        sprite.SetIsVisible(false)?;
+        layers.root.Children()?.InsertAtBottom(&sprite)?;
+        Ok(VisualMirror { surface, brush, sprite })
+    }
+
     /// Lays what's on the frame out `height` tall (the frame's width), squeezed into the frame's height when
     /// it's taller: a screen the game shows the frame on in another shape stretches it back
     /// (`westplay_shared::page_height`). The WebViews on it are sized by their owners.
@@ -224,6 +243,42 @@ impl Layers {
     }
 }
 
+/// Live GPU mirror of an [`OffscreenWebView`] inside a [`Layers`] container (via `CompositionVisualSurface`).
+pub struct VisualMirror {
+    surface: CompositionVisualSurface,
+    brush: CompositionSurfaceBrush,
+    sprite: SpriteVisual,
+}
+
+impl VisualMirror {
+    /// Displays the mirrored visual fitted (or cropped) into `(x, y, width, height)` inside its `Layers`.
+    pub fn show(
+        &self,
+        source_size: (u32, u32),
+        x: f32,
+        y: f32,
+        width: u32,
+        height: u32,
+        crop: bool,
+    ) -> windows::core::Result<()> {
+        self.surface.SetSourceSize(Vector2 { X: source_size.0.max(1) as f32, Y: source_size.1.max(1) as f32 })?;
+        self.brush.SetStretch(if crop { CompositionStretch::UniformToFill } else { CompositionStretch::Uniform })?;
+        self.sprite.SetOffset(windows_numerics::Vector3 { X: x, Y: y, Z: 0.0 })?;
+        self.sprite.SetSize(Vector2 { X: width as f32, Y: height as f32 })?;
+        self.sprite.SetIsVisible(true)
+    }
+
+    /// Hides the mirrored visual without detaching it.
+    pub fn hide(&self) -> windows::core::Result<()> {
+        self.sprite.SetIsVisible(false)
+    }
+
+    /// Removes the mirrored sprite from `layers` before dropping.
+    pub fn remove(&self, layers: &Layers) -> windows::core::Result<()> {
+        layers.root.Children()?.Remove(&self.sprite)
+    }
+}
+
 /// What else is given every message posted to the page (`set_mirror`).
 type Mirror = Box<dyn Fn(&str)>;
 
@@ -246,6 +301,8 @@ pub struct OffscreenWebView {
     /// Whether it's to show (`show`), and whether it's put away meanwhile (`cover`): shown only if both say so.
     wanted: Cell<bool>,
     covered: Cell<bool>,
+    /// Current unscaled layout dimensions of `root` (as passed to `place`/`fit`), for [`VisualMirror`].
+    layout: Cell<(u32, u32)>,
 }
 
 impl OffscreenWebView {
@@ -411,6 +468,7 @@ impl OffscreenWebView {
             mirror: RefCell::new(None),
             wanted: Cell::new(true),
             covered: Cell::new(false),
+            layout: Cell::new((width, height)),
         })
     }
 
@@ -472,8 +530,14 @@ impl OffscreenWebView {
         unsafe { self.webview.Reload() }
     }
 
+    /// Current unscaled layout size of this WebView's visual (before any `fit` scaling).
+    pub fn layout_size(&self) -> (u32, u32) {
+        self.layout.get()
+    }
+
     /// Where on the stage the WebView shows, and its size: the page lays itself out at that size.
     pub fn place(&self, x: f32, y: f32, width: u32, height: u32) -> windows::core::Result<()> {
+        self.layout.set((width, height));
         self.root.SetOffset(windows_numerics::Vector3 { X: x, Y: y, Z: 0.0 })?;
         self.root.SetScale(windows_numerics::Vector3 { X: 1.0, Y: 1.0, Z: 1.0 })?;
         self.root.SetSize(Vector2 { X: width as f32, Y: height as f32 })?;

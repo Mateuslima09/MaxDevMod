@@ -1245,3 +1245,30 @@
   font-weight: 800;
   text-align: center;
 }
+
+/* The machine as big as one in the hand, not the whole page (owner 2026-12-30: "far too big"): what's behind it is seen,
+ * and its shadow has room to fade in. The iPad's page is wide; the phone's is as wide as the machine was drawn for. */
+.handset.is-paper:has(> .pos-shell, > .pos-nocard, > .pos-receipt-stage) {
+  display: grid;
+  place-items: center;
+}
+
+.handset.is-paper > :is(.pos-shell, .pos-nocard, .pos-receipt-stage) {
+  width: 324px;
+  height: 640px;
+  max-height: none;
+  box-sizing: border-box;
+  zoom: 0.74;
+}
+
+@media (min-width: 500px) {
+  .handset.is-paper > :is(.pos-shell, .pos-nocard, .pos-receipt-stage) {
+    width: 350px;
+    zoom: 1;
+  }
+}
+
+.pos-nocard .pos-close-btn {
+  top: 8px;
+  transform: none;
+}

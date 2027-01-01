@@ -369,15 +369,16 @@
 }
 
 .prf-bag-ico {
-  width: 34px;
-  height: 34px;
+  width: 46px;
+  height: 46px;
   display: block;
 }
 
-.prf-bag-ico svg {
+.prf-bag-ico img {
   width: 100%;
   height: 100%;
   display: block;
+  object-fit: contain;
 }
 
 .prf-bag-name {

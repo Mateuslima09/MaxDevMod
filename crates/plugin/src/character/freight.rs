@@ -600,6 +600,8 @@ fn layout_vk(scancode: u32, us_vk: u32) -> u32 {
 
 /// A key as ETS2/ATS names it in `controls.sii`, as `(Windows virtual key, DirectInput scan code)`.
 fn key_spec_of(name: &str) -> Option<KeySpec> {
+    // (The game writes the row of numbers as `key1`.)
+    let name = name.strip_prefix("key").filter(|digit| digit.len() == 1).unwrap_or(name);
     let (vk, sc) = match name {
         // Letters (US QWERTY DIK scan codes; VK is ASCII uppercase).
         "a" => (u32::from(b'A'), 0x1e),
@@ -743,6 +745,44 @@ pub(super) fn changed_key(control: &str, seen: &mut Option<(PathBuf, SystemTime)
     let key = latest.as_ref().and_then(|(file, _)| std::fs::read_to_string(file).ok()).and_then(|text| key_in(&text, control));
     *seen = latest;
     Some(key)
+}
+
+/// The keyboard's keys the cab's camera (`cam1`) and camera 0 (`camdbg`) are on, once the controls' file changed since
+/// `seen`; none for one on no key.
+pub(super) fn changed_cameras(seen: &mut Option<(PathBuf, SystemTime)>) -> Option<[Option<KeySpec>; 2]> {
+    let latest = latest_controls_file();
+    if latest == *seen {
+        return None;
+    }
+    let text = latest.as_ref().and_then(|(file, _)| std::fs::read_to_string(file).ok()).unwrap_or_default();
+    *seen = latest;
+    Some(["cam1", "camdbg"].map(|control| plain_key(&text, control)))
+}
+
+/// The first key a control is on by itself: not one it's on with Shift, Ctrl or Alt held (`modifier(shift_only, …)`).
+fn plain_key(controls: &str, control: &str) -> Option<KeySpec> {
+    let mix = mix_expr(controls, control)?;
+    let mut from = 0;
+    while let Some(at) = mix[from..].find("keyboard.").map(|at| from + at) {
+        let key = key_specs_of(&mix[at..]).into_iter().next();
+        let with = mix[from..at].rfind("modifier(").is_some_and(|m| !mix[from + m..at].contains("no_modifier"));
+        if !with && key.is_some_and(|key| key.scancode != 0) {
+            return key;
+        }
+        from = at + "keyboard.".len();
+    }
+    None
+}
+
+#[cfg(test)]
+#[test]
+fn the_cabs_cameras_key_is_the_players_own() {
+    let on = |mix: &str| plain_key(&format!(" config_lines[223]: \"mix cam1 `{mix}`\"\n"), "cam1").map(|key| (key.vk, key.scancode));
+    assert_eq!(on("keyboard.key1?0 || long_press(joy.pov1_up?0) | semantical.cam1?0"), Some((0x31, 0x02)));
+    assert_eq!(on("modifier(no_modifier, keyboard.key1?0) | semantical.cam1?0"), Some((0x31, 0x02)));
+    assert_eq!(on("keyboard.f7?0 | semantical.cam1?0"), Some((0x76, 0x41)));
+    assert_eq!(on("modifier(shift_only, keyboard.key1?0) | keyboard.num7?0"), Some((0x67, 0x47)));
+    assert_eq!(on("joy.b3?0 | semantical.cam1?0"), None);
 }
 
 fn key_in(controls: &str, control: &str) -> Option<u32> {
@@ -1633,7 +1673,11 @@ pub(super) unsafe fn frame(state: &mut State) {
         (freight.loaded_at, freight.left_said) = (None, false);
     }
     // Where the player is: on foot, their eyes; else the truck.
-    let on_foot = state.walking.as_ref().filter(|walking| walking.climb.is_none() && walking.descend.is_none());
+    // (Nor in the convenience store: `room`.)
+    let on_foot = state
+        .walking
+        .as_ref()
+        .filter(|walking| walking.climb.is_none() && walking.descend.is_none() && !walking.indoors());
     // SAFETY: the walking camera is held (one reference); read guarded.
     let player =
         on_foot.and_then(|walking| unsafe { super::read::<Placement>(walking.camera as usize + super::PLACEMENT) });

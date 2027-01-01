@@ -1139,6 +1139,7 @@ unsafe fn match_block(context: *mut c_void, numbers: &[f32; 32]) -> bool {
         }
     }
     let mv = rows(numbers, 0);
+    let of_room = is_unit_scale && match_room(&rot, &proj, [mv[0][3], mv[1][3], mv[2][3]]);
 
     if is_unit_scale && rot[1][1] >= -0.1 {
         let key = rot_key(&rot, 200.0);
@@ -1708,7 +1709,8 @@ unsafe fn match_block(context: *mut c_void, numbers: &[f32; 32]) -> bool {
     if unmatched && crate::dirt_render::wants_material_tags() {
         crate::dirt_render::set_material_near(near);
     }
-    !unmatched || at_origin || near
+    // (The room's are read every frame, as the units'.)
+    !unmatched || at_origin || near || of_room
 }
 
 /// A body piece matched by the tests: its unit, its pivot and turn in the unit, and the frame it was last matched.
@@ -1904,13 +1906,55 @@ fn note_truck_miss(t: [f32; 3], why: &str) {
     }
 }
 
+/// The shop's room (`character::room`) as this frame's draws have it: how far the camera it tells is from the walking
+/// one's last places, and that camera (its turn, lens and place). Its own models stand unturned at a place known to the
+/// millimetre, so it's the very camera of the picture. Guessed from whatever is turned nearest to the walking one, with
+/// a place of some frame before, the till's screen shook on its glass and lost parts (owner, 2026-12-30).
+pub(super) static ROOM_SEEN: Mutex<Option<(f64, M3, M4, [f64; 3])>> = Mutex::new(None);
+/// Farther than this from the walking camera's places it isn't the room's own model but another, with its pivot elsewhere.
+const ROOM_WITHIN: f64 = 0.30;
+
+/// Where the camera is that sees what stands unturned at `origin` turned as `rot`, at `t` from the eye.
+pub(super) fn seen_from(origin: [f64; 3], rot: &M3, t: [f32; 3]) -> [f64; 3] {
+    std::array::from_fn(|i| origin[i] - (0..3).map(|r| f64::from(rot[r][i]) * f64::from(t[r])).sum::<f64>())
+}
+
+/// Whether the draw is one of the room's own models; the camera it tells is kept.
+fn match_room(rot: &M3, proj: &M4, t: [f32; 3]) -> bool {
+    let Some(room) = crate::till_screen::room() else { return false };
+    let at = seen_from(room, rot, t);
+    let Some(off) = crate::name_tags::off_walked(at).filter(|off| *off < ROOM_WITHIN) else { return false };
+    let mut seen = ROOM_SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    if seen.is_none_or(|(best, ..)| off < best) {
+        *seen = Some((off, *rot, *proj, at));
+    }
+    true
+}
+
 pub(super) struct CameraPick {
+    /// Its place, if the picture told that too.
+    pub(super) at: Option<[f64; 3]>,
     pub(super) rot: M3,
     pub(super) proj: M4,
     pub(super) source: &'static str,
 }
 
 pub(super) fn take_camera(presents: u64) -> Option<CameraPick> {
+    let walking = if crate::character::walking() { crate::name_tags::walking_turn() } else { None };
+    let room = ROOM_SEEN.lock().unwrap_or_else(|e| e.into_inner()).take();
+    let pick = take_camera_near(presents, walking);
+    let Some((_, rot, proj, at)) = room else { return pick };
+    *LAST_CAMERA.lock().unwrap_or_else(|e| e.into_inner()) = Some((rot, proj, presents));
+    Some(CameraPick { at: Some(at), rot, proj, source: "room" })
+}
+
+/// How far from the walking camera's turn the picture's may be: a few frames of a quick mouse.
+const WALKING_WITHIN: f32 = 0.30;
+
+/// `walking`: the walking camera's turn, on foot. Known, only a turn near it is the picture's: a building stood askew,
+/// its hundred meshes all turned alike, was taken for the camera with the truck out of the picture, and what's held in
+/// the hand was drawn off somewhere else (owner's video, 2026-12-30).
+pub(super) fn take_camera_near(presents: u64, walking: Option<M3>) -> Option<CameraPick> {
     let mut w_votes = WORLD_VOTES.lock().unwrap_or_else(|e| e.into_inner());
     let mut v_votes = VEHICLE_VOTES.lock().unwrap_or_else(|e| e.into_inner());
     READS.store(0, Ordering::Relaxed);
@@ -1989,21 +2033,29 @@ pub(super) fn take_camera(presents: u64) -> Option<CameraPick> {
         .max_by_key(|(c, _, _)| *c)
         .map(|&(_, rot, proj)| (rot, proj, "vehicle"));
 
-    let chosen = by_unit_lock
-        .or(agreed)
-        .or(by_vehicle_cont)
-        .or(by_world_cont)
-        .or(by_vehicle_any)
-        .or(by_world_any);
+    let chosen = if let Some(walking) = walking {
+        let off = |rot: &M3| (0..9).map(|i| (rot[i / 3][i % 3] - walking[i / 3][i % 3]).abs()).fold(0.0f32, f32::max);
+        let near = w_votes.values().chain(v_votes.values()).filter(|(c, rot, _)| *c >= 2 && off(rot) < WALKING_WITHIN);
+        by_unit_lock.or_else(|| near.min_by(|a, b| off(&a.1).total_cmp(&off(&b.1))).map(|&(_, rot, proj)| (rot, proj, "walking")))
+    } else {
+        by_unit_lock
+            .or(agreed)
+            .or(by_vehicle_cont)
+            .or(by_world_cont)
+            .or(by_vehicle_any)
+            .or(by_world_any)
+    };
 
     w_votes.clear();
     v_votes.clear();
 
     if let Some((rot, proj, source)) = chosen {
         *LAST_CAMERA.lock().unwrap_or_else(|e| e.into_inner()) = Some((rot, proj, presents));
-        return Some(CameraPick { rot, proj, source });
+        return Some(CameraPick { at: None, rot, proj, source });
     }
-    last.filter(|(_, _, at)| presents.saturating_sub(*at) <= 3).map(|(rot, proj, _)| CameraPick {
+    let held = |rot: &M3| walking.is_none_or(|walking| rot_close(rot, &walking, 0.02));
+    last.filter(|(rot, _, at)| presents.saturating_sub(*at) <= 3 && held(rot)).map(|(rot, proj, _)| CameraPick {
+        at: None,
         rot,
         proj,
         source: "held",
@@ -2056,6 +2108,7 @@ pub(super) fn deactivate() {
     WORLD_VOTES.lock().unwrap_or_else(|e| e.into_inner()).clear();
     VEHICLE_VOTES.lock().unwrap_or_else(|e| e.into_inner()).clear();
     clear_unit_mvs();
+    *ROOM_SEEN.lock().unwrap_or_else(|e| e.into_inner()) = None;
     *CAM_AT_GBUFFER.lock().unwrap_or_else(|e| e.into_inner()) = None;
     *CAM_LAG.lock().unwrap_or_else(|e| e.into_inner()) = None;
     *SAVED_DEPTH.lock().unwrap_or_else(|e| e.into_inner()) = None;

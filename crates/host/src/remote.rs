@@ -128,6 +128,13 @@ const PAGE_MESSAGES: &[&str] = &[
     "headlightsFlash",
     // Gearbox HUD (Câmbio): show/hide, corner, fine X/Y position, size, scale, opacity, RPM bar.
     "gearHud",
+    // The driver's needs (Vida do Motorista), and what's had from the backpack.
+    "needsConfig",
+    "needsHad",
+    "needsFill",
+    "shopKey",
+    "pumpKey",
+    "hotelKey",
     // Central de rastreamento: live state & commands synced between the in-game phone and remote QR phones.
     "centralSync",
     "centralCmd",

@@ -21,6 +21,9 @@ export type AppId =
   | 'radioPx'
   | 'brakes'
   | 'gears'
+  | 'needs'
+  | 'fuel'
+  | 'hotel'
   | 'lights'
   | 'jobMarket'
   | 'garage'
@@ -137,6 +140,30 @@ const GLYPHS: Record<AppId, ReactNode> = {
       <circle cx="17.5" cy="5.5" r="2.1" fill="#30d158" />
       <circle cx="6.5" cy="18.5" r="1.4" fill="#ffffff" />
       <circle cx="12" cy="18.5" r="1.4" fill="#ffffff" />
+    </>
+  ),
+  // Vida do Motorista (owner 2026-12-28): a ring, half full, round a fork and a knife.
+  needs: (
+    <>
+      <circle cx="12" cy="12" r="9" fill="none" stroke="#ffffff" strokeOpacity={0.25} strokeWidth={2.4} />
+      <path d="M12 3a9 9 0 1 1-8.5 6" {...STROKE} stroke="#ffb320" strokeWidth={2.4} />
+      <path d="M8.5 7.5v2.300a1.5 1.5 0 0 0 3 0V7.5M10 11.5v5M15 16.5v-9c-1.300.8-1.700 2.700-1.700 5H15" {...STROKE} stroke="#ffffff" strokeWidth={1.5} />
+    </>
+  ),
+  // Abastecimento (owner 2026-12-30): a pump and its hose.
+  fuel: (
+    <>
+      <path d="M5 20V6a2 2 0 0 1 2-2h5a2 2 0 0 1 2 2v14M3.500 20h12" {...STROKE} stroke="#ffffff" strokeWidth={2} />
+      <path d="M7.500 7.500h4v3.500h-4Z" fill="#ffffff" />
+      <path d="M14 12.500h1.500a1.500 1.500 0 0 1 1.500 1.500v2.500a1.500 1.500 0 0 0 3 0V9l-3-3" {...STROKE} stroke="#ffd9b8" strokeWidth={1.8} />
+    </>
+  ),
+  // Hotel: a bed under the moon.
+  hotel: (
+    <>
+      <path d="M4 8v11M4 16.500h16V19M20 16.500V14a2.500 2.500 0 0 0-2.500-2.500H11v5" {...STROKE} stroke="#ffffff" strokeWidth={2} />
+      <circle cx="7.500" cy="13" r="1.700" fill="#ffffff" />
+      <path d="M17.500 3.500a3 3 0 1 0 2.700 4.300 3.400 3.400 0 0 1-2.700-4.300Z" fill="#ffd98a" />
     </>
   ),
   // Faróis (Headlights): glowing automotive headlight dome + 3 high/low beam light rays.

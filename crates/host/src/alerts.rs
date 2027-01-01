@@ -112,6 +112,7 @@ pub fn from_entries(entries: &[Entry], currency: &'static str) -> Vec<Alert> {
             "ferry" => (Group::MoneyOut, "ferry"),
             "train" => (Group::MoneyOut, "train"),
             "fuel" => (Group::MoneyOut, "fuel"),
+            "shop" => (Group::MoneyOut, "shop"),
             _ if entry.amount > 0 => (Group::MoneyIn, "otherIn"),
             _ => (Group::MoneyOut, "otherOut"),
         };

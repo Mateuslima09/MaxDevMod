@@ -15,6 +15,7 @@ mod cursor;
 pub mod customize;
 pub mod fitted;
 mod fleet;
+mod g29_leds;
 mod gallery;
 mod game_settings;
 mod gpu;
@@ -53,6 +54,7 @@ mod clock;
 mod convoy;
 mod mic;
 mod mp;
+mod mp_marks;
 mod mp_notice;
 mod voice;
 mod web_find;
@@ -60,6 +62,7 @@ pub mod cab_layout;
 mod cab_placing;
 mod typing;
 mod wallet;
+mod needs;
 mod weather;
 mod webview;
 mod wheel;
@@ -86,7 +89,7 @@ pub(crate) use process::pump_messages;
 use process::GAME_TIMEOUT;
 use process::{
     Liveness, NEARBY_POST_EVERY, TRUCKERSMP_CHECK_EVERY, TRUCKERSMP_MODULES, game_adapter, has_module, is_elevated,
-    is_running, is_shown, same_luid,
+    is_running, is_shown, same_luid, still_shown,
 };
 use protocol::*;
 use services::*;
@@ -106,6 +109,30 @@ pub use westplay_shared::{SCREEN_HEIGHT, SCREEN_WIDTH};
 const TELEMETRY_MS: u64 = 50;
 /// How long after its page is told a paper is shown (the page draws it first: no phone seen before it).
 const PAPER_REVEAL: Duration = Duration::from_millis(150);
+
+/// The phone's page made visible, the game not told yet: until its picture as it is now has gone out. Told at once, the
+/// game drew the last one it had, the phone's home (owner 2026-12-30: the phone flashed up before the card machine).
+#[derive(Clone, Copy)]
+struct Unveiling {
+    since: Instant,
+    /// The page's pictures gone out before (`capture::phone_pages`).
+    pages: u64,
+}
+
+impl Unveiling {
+    /// The least it takes (the page's first picture may be on its way from before), and the most.
+    const LEAST: Duration = Duration::from_millis(60);
+    const MOST: Duration = Duration::from_millis(500);
+
+    fn begin() -> Self {
+        Self { since: Instant::now(), pages: capture::phone_pages() }
+    }
+
+    fn done(self, now: Instant, pages: u64) -> bool {
+        let passed = now.saturating_duration_since(self.since);
+        passed >= Self::MOST || passed >= Self::LEAST && pages != self.pages
+    }
+}
 const TELEMETRY_REVERSING_MS: u64 = 33;
 
 /// Built-in page used when no UI URL is given: shows that frames and telemetry arrive.
@@ -405,15 +432,15 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
     let mut tiktok_typing = false;
     // Whether the in-game phone/iPad's own page (TextField) currently holds the physical keyboard selection.
     let mut handset_typing = false;
-    // Where the in-game iPad/phone YouTube app currently has its video hole (`None`: closed/no video).
-    let mut handset_youtube_rect: Option<(f32, f32, u32, u32, bool)> = None;
-    // Whether the cab page was last told YouTube's picture is in the phone (`youtubeHandset`).
+    // Whether the cab page was last told YouTube is active on the phone (`youtubeHandset`, for ignition independence).
     let mut youtube_on_handset_told: Option<bool> = None;
     // The cargo's paper the player asked for at the clerk (the plugin's `note_wanted`), shown in the phone's frame
     // to sign until it's collected or put down.
     let mut handset_paper: Option<u32> = None;
     // When a paper asked for with the phone away is shown (`PAPER_REVEAL` after the page was told).
     let mut paper_reveal: Option<Instant> = None;
+    let mut paper_unveiling: Option<Unveiling> = None;
+    let mut backpack_unveiling: Option<Unveiling> = None;
     // Same brief reveal delay for the standalone Backpack overlay so the phone home screen never flashes for a frame.
     let mut backpack_reveal: Option<Instant> = None;
     // The fuel filled by hand, to pay at the pump's attendant (the plugin's `fuel_bill`), shown on the phone's
@@ -439,6 +466,14 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
     let mut rain_drops_test: bool = false;
     let mut last_dirt_packed: u32 = u32::MAX;
     let mut last_gearbox_raw: u32 = 0;
+    let mut last_rpm_limit: f32 = 2500.0;
+    let mut g29_leds = g29_leds::G29Leds::new();
+    // The driver's hunger, thirst and sleep (needs.rs), and the sleeps on the bed the plugin has counted.
+    let mut needs = needs::Needs::open(&config.data_dir);
+    let mut slept_seen = bridge.bridge().plugin.slept.load(Ordering::Acquire);
+    let mut hotel_sleeping = bridge.bridge().plugin.computer.load(Ordering::Acquire) == 2;
+    let mut relieved_seen = bridge.bridge().plugin.relieved.load(Ordering::Acquire);
+    let mut washed_seen = bridge.bridge().plugin.washed.load(Ordering::Acquire);
     bridge.bridge().host.gear_hud.store(initial_settings.gear_hud.pack(), Ordering::Release);
     // The player's account, for the phone's Nupay (wallet.rs).
     let mut wallet_game = westplay_setup::game::current();
@@ -499,6 +534,7 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
     let mut notice = None;
     let mut last_wanted = Instant::now();
     let mut last_telemetry: Option<Telemetry> = None;
+    let mut computer_told = false;
     let mut last_truck: Option<TruckInfo> = None;
     let mut last_job: Option<JobInfo> = None;
     let mut last_layout: Option<u32> = None;
@@ -552,6 +588,7 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
     let mut weather_message: Option<String> = None;
     // Whether the game's window shows (as last told the page; sent again to a reloaded page).
     let mut game_shown = true;
+    let mut game_hidden_since = None;
     // Whether the game runs (its process, the plugin's pid), as last told the page. As it closes (or crashes)
     // the web players close with it, so none plays on, unseen, with the game gone (2026-10-21).
     let mut game_running = false;
@@ -678,6 +715,8 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                 plugin.cab_frame.load(Ordering::Relaxed),
             );
             let drawn = camera::drawn(cab, plugin.heartbeat.load(Ordering::Relaxed));
+            // (Or in the hotel room, whose computer shows it.)
+            let drawn = drawn || plugin.computer.load(Ordering::Acquire) == 1;
             unseen.update(status.game_connected, drawn, Instant::now())
         };
         if unseen_told != Some(out_of_view) && webview.post_json(&screen_seen_message(!out_of_view)).is_ok() {
@@ -785,13 +824,15 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
         {
             handset_paper = paper;
             handset_peek = None;
-            let _ = handset.post_json(&paper_message(paper));
+            let _ = handset.post_json(&paper_message(paper, shop_basket(bridge.bridge()), shop_stock(bridge.bridge())));
             // A paper coming with the phone away: shown a moment later, once the page has drawn it (owner
             // 2026-11-19: the phone flashed up for an instant before the trailer's legs). Going: at once.
             if paper.is_some() && !handset_shown {
                 paper_reveal = Some(Instant::now() + PAPER_REVEAL);
+                host.phone_shown.store(0, Ordering::Release);
             } else {
                 paper_reveal = None;
+                paper_unveiling = None;
                 let _ = handset.show(paper.is_some() || handset_shown);
                 let shown = if paper.is_some() { westplay_shared::PHONE_PAPER } else { u32::from(handset_shown) };
                 host.phone_shown.store(shown, Ordering::Release);
@@ -807,6 +848,12 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
             paper_reveal = None;
             if handset_paper.is_some() || handset_bill.is_some() {
                 let _ = handset.show(true);
+                paper_unveiling = Some(Unveiling::begin());
+            }
+        }
+        if paper_unveiling.is_some_and(|unveiling| unveiling.done(Instant::now(), capture::phone_pages())) {
+            paper_unveiling = None;
+            if handset_paper.is_some() || handset_bill.is_some() {
                 host.phone_shown.store(westplay_shared::PHONE_PAPER, Ordering::Release);
             }
         }
@@ -816,6 +863,12 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
             backpack_reveal = None;
             if handset_backpack && handset_shown {
                 let _ = handset.show(true);
+                backpack_unveiling = Some(Unveiling::begin());
+            }
+        }
+        if backpack_unveiling.is_some_and(|unveiling| unveiling.done(Instant::now(), capture::phone_pages())) {
+            backpack_unveiling = None;
+            if handset_backpack && handset_shown {
                 let shown = if last_on_foot {
                     westplay_shared::PHONE_BACKPACK_RIGHT
                 } else {
@@ -837,8 +890,10 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
             let large = bill.is_some() || handset_paper.is_some();
             if bill.is_some() && !handset_shown && handset_paper.is_none() {
                 paper_reveal = Some(Instant::now() + PAPER_REVEAL);
+                host.phone_shown.store(0, Ordering::Release);
             } else {
                 paper_reveal = None;
+                paper_unveiling = None;
                 let _ = handset.show(large || handset_shown);
                 let shown = if large { westplay_shared::PHONE_PAPER } else { u32::from(handset_shown) };
                 host.phone_shown.store(shown, Ordering::Release);
@@ -907,7 +962,11 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
             last_check = Instant::now();
             // The game's window showing or not (minimised, on another desktop): the page pauses its music
             // meanwhile. Without a game, nothing is away.
-            let shown = is_shown(bridge.bridge().plugin.pid.load(Ordering::Relaxed));
+            let shown = still_shown(
+                is_shown(bridge.bridge().plugin.pid.load(Ordering::Relaxed)),
+                &mut game_hidden_since,
+                Instant::now(),
+            );
             if shown != game_shown {
                 game_shown = shown;
                 let _ = webview.post_json(&game_shown_message(shown));
@@ -1302,6 +1361,9 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
         }
         // Money in and out as notifications on the phone (a job paid, a fine, a toll, fuel, a repair at the save).
         let fresh = wallet.take_fresh();
+        for _ in fresh.iter().filter(|entry| entry.kind == "fined") {
+            needs.fined(&config.settings.get().needs);
+        }
         if !fresh.is_empty() {
             for alert in alerts::from_entries(&fresh, wallet.currency()) {
                 if alert_filter.allows(&alert) {
@@ -1320,6 +1382,15 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
             }
             for _ in 0..new {
                 match (keybind, keybind_message(keybind)) {
+                    // The backpack's are its own page's; not while a paper is in its frame.
+                    (keybind, Some(message)) if keybind.quick().is_some() => {
+                        if let Some(handset) = &handset
+                            && handset_paper.is_none()
+                            && handset_bill.is_none()
+                        {
+                            let _ = handset.post_json(&message);
+                        }
+                    }
                     (_, Some(message)) => {
                         let _ = webview.post_json(&message);
                     }
@@ -1342,19 +1413,13 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                             if let Some(app) = &tiktok {
                                 let _ = app.out(handset_shown);
                             }
-                            if handset_shown
-                                && let (Some(player), Some((x, y, w, h, crop)), Some(layers)) =
-                                    (&youtube, handset_youtube_rect, &phone_layers)
-                            {
-                                let _ = player.attach_to_layers(&stage, layers);
-                                let _ = player.show_in(phone_dims, x, y, w, h, crop);
-                            } else if !handset_shown
-                                && let (Some(player), Some(layers)) = (&youtube, &phone_layers)
-                                && player.is_on_phone()
-                            {
-                                // Put away: the video goes back to the cab (its widget places it again), the map too.
-                                let _ = player.command(&youtube::Command::Hide);
-                                let _ = player.attach_to_stage(&stage, layers);
+                            if let Some(player) = &youtube {
+                                let _ = player.set_phone_state(
+                                    &stage,
+                                    phone_layers.as_ref(),
+                                    phone_dims,
+                                    handset_shown && !handset_backpack,
+                                );
                             }
                             log!("[handset] {}", if handset_shown { "out" } else { "put away" });
                         }
@@ -1441,6 +1506,14 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                     // automatically lowers back down once on smooth pavement for the configured return delay.
                     (Keybind::RoughRoad, None) => {
                         auto_suspension.force_rough_road(last_telemetry.as_ref(), Instant::now());
+                    }
+                    // The driver's needs' rings, hidden or shown again.
+                    (Keybind::Needs, None) => {
+                        let mut settings = config.settings.get();
+                        settings.needs.shown = !settings.needs.shown;
+                        config.settings.set(settings.clone());
+                        (config.on_settings)(&settings);
+                        log!("[needs] rings {}", if settings.needs.shown { "shown" } else { "hidden" });
                     }
                     // The key hints bar's: the plugin's own (it hides the bar itself).
                     _ => {}
@@ -1569,36 +1642,34 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                 }
                 Ok(HandsetMessage::HandsetYoutube { command }) => {
                     if command == youtube::Command::Close {
-                        handset_youtube_rect = None;
                         if let Some(closing) = youtube.take() {
                             closing.close(&stage, phone_layers.as_ref());
                         }
                         youtube_message = None;
                         let _ = webview.post_json(&youtube::state_message(None));
                     } else if youtube.is_none() && matches!(command, youtube::Command::Hide) {
-                        handset_youtube_rect = None;
+                        // Nothing to hide yet.
                     } else if let Some(player) = start_youtube(&mut youtube, &stage, &config) {
                         match &command {
                             youtube::Command::Show { x, y, width, height, crop } => {
-                                handset_youtube_rect = Some((*x, *y, *width, *height, *crop));
-                                if let Some(layers) = &phone_layers
-                                    && let Err(e) = player.attach_to_layers(&stage, layers) {
-                                        log!("[youtube] attach_to_layers failed: {e}");
-                                    }
-                                if let Err(e) = player.show_in(phone_dims, *x, *y, *width, *height, *crop) {
-                                    log!("[youtube] show_in failed: {e}");
+                                if let Err(e) = player.phone_show(
+                                    &stage,
+                                    phone_layers.as_ref(),
+                                    phone_dims,
+                                    handset_shown && !handset_backpack,
+                                    *x,
+                                    *y,
+                                    *width,
+                                    *height,
+                                    *crop,
+                                ) {
+                                    log!("[youtube] phone_show failed: {e}");
                                 } else {
                                     log!("[youtube] shown on handset ({width}x{height} at {x},{y})");
                                 }
                             }
                             youtube::Command::Hide => {
-                                handset_youtube_rect = None;
-                                if player.is_on_phone() {
-                                    let _ = player.command(&youtube::Command::Hide);
-                                    if let Some(layers) = &phone_layers {
-                                        let _ = player.attach_to_stage(&stage, layers);
-                                    }
-                                }
+                                let _ = player.phone_hide(&stage, phone_layers.as_ref());
                             }
                             _ => {
                                 let _ = player.command(&command);
@@ -1627,8 +1698,12 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                     }
                 }
                 // The paper collected, signed, or put down: the plugin takes it from there.
-                Ok(HandsetMessage::PaperDone { collected }) => {
+                Ok(HandsetMessage::BackpackRoom { grams }) => host.bag_room.store(grams.saturating_add(1), Ordering::Release),
+                Ok(HandsetMessage::PaperDone { collected, bought }) => {
                     if let Some(kind) = handset_paper {
+                        for (slot, item) in host.shop_bought.iter().zip(westplay_shared::needs::HAD_ITEMS) {
+                            slot.store(bought.get(item).copied().unwrap_or(0), Ordering::Release);
+                        }
                         let done = if collected { kind } else { westplay_shared::NOTE_LEFT };
                         host.note_done.store(done, Ordering::Release);
                     }
@@ -1652,6 +1727,18 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                         // one taken out by its key before: it goes as the plugin takes the bill back.
                         handset_shown = false;
                         log!("[handset] the fuel's bill paid ({amount})");
+                    }
+                }
+                // The shop's basket: only with the shop on the screen; the plugin takes the money, and answers.
+                Ok(HandsetMessage::ShopPay { id, amount, detail }) => {
+                    if matches!(handset_paper, Some(westplay_shared::NOTE_SHOP | westplay_shared::NOTE_HOTEL))
+                        && (1..=westplay_shared::PAY_MOST).contains(&amount)
+                    {
+                        let detail = detail.chars().take(120).collect();
+                        let block = &bridge.bridge().bank;
+                        if let Some(overtaken) = bank_rpc.ask_pay(block, id, amount, detail, Instant::now()) {
+                            let _ = webview.post_json(&overtaken);
+                        }
                     }
                 }
                 Ok(HandsetMessage::FuelPutDown { id }) => {
@@ -1711,6 +1798,13 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                         let _ = handset.post_json(&message.to_string());
                     }
                 }
+                // As its key pressed, the next time round.
+                Ok(HandsetMessage::OpenBackpack) => {
+                    if !handset_backpack {
+                        let told = &mut keybind_presses[Keybind::Backpack as usize];
+                        *told = told.wrapping_sub(1);
+                    }
+                }
                 Ok(HandsetMessage::CloseBackpack) => {
                     if handset_backpack {
                         handset_backpack = false;
@@ -1747,7 +1841,7 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                 }
                 Ok(HandsetMessage::Ready) => {
                     if let (Some(handset), Some(_)) = (&handset, handset_paper) {
-                        let _ = handset.post_json(&paper_message(handset_paper));
+                        let _ = handset.post_json(&paper_message(handset_paper, shop_basket(bridge.bridge()), shop_stock(bridge.bridge())));
                     }
                     if let (Some(handset), Some(_)) = (&handset, handset_bill) {
                         let _ = handset.post_json(&bill_message(handset_bill.as_ref()));
@@ -1801,7 +1895,7 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                     suspension_option = SuspensionOption::default();
                     // No camera on a page loaded anew: the videos' pictures no longer put away for it.
                     if let Some(player) = &youtube {
-                        let _ = player.cover(false);
+                        let _ = player.set_cab_covered(&stage, phone_layers.as_ref(), false);
                     }
                     if let Some(music) = &youtube_music {
                         let _ = music.cover(false);
@@ -2531,10 +2625,8 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                     // The videos' pictures lie under the page, where the camera is seen through it: put away while
                     // it shows (owner 2026-11-18: with YouTube playing, only the guide lines), their sound plays on.
                     let covered = rect[2] > 0;
-                    if let Some(player) = &youtube
-                        && !player.is_on_phone()
-                    {
-                        let _ = player.cover(covered);
+                    if let Some(player) = &youtube {
+                        let _ = player.set_cab_covered(&stage, phone_layers.as_ref(), covered);
                     }
                     if let Some(music) = &youtube_music {
                         let _ = music.cover(covered);
@@ -2565,6 +2657,7 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                     offset_y,
                     scale_pct,
                     opacity_pct,
+                    g29_rpm_leds,
                 }) => {
                     let mut settings = config.settings.get();
                     if let Some(on) = enabled {
@@ -2594,12 +2687,47 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                     if let Some(v) = opacity_pct {
                         settings.gear_hud.opacity_pct = v;
                     }
+                    if let Some(on) = g29_rpm_leds {
+                        settings.gear_hud.g29_rpm_leds = on;
+                    }
                     settings.gear_hud = settings.gear_hud.sanitized();
                     bridge.bridge().host.gear_hud.store(settings.gear_hud.pack(), Ordering::Release);
                     if settings != config.settings.get() {
                         config.settings.set(settings.clone());
                         (config.on_settings)(&settings);
                         log!("[handset] gear hud: {:?}", settings.gear_hud);
+                    }
+                }
+                Some(PageMessage::NeedsConfig { patch }) => {
+                    let mut settings = config.settings.get();
+                    match settings.needs.patched(&patch) {
+                        Some(next) if next != settings.needs => {
+                            settings.needs = next;
+                            config.settings.set(settings.clone());
+                            (config.on_settings)(&settings);
+                        }
+                        Some(_) => {}
+                        None => log!("[needs] not a change known: {patch}"),
+                    }
+                }
+                Some(PageMessage::NeedsHad { item }) => {
+                    if needs.had(&item) {
+                        log!("[needs] had {item}");
+                    }
+                }
+                Some(PageMessage::NeedsFill) => needs.fill(),
+                Some(message @ (PageMessage::ShopKey { key } | PageMessage::PumpKey { key } | PageMessage::HotelKey { key })) => {
+                    let marks = match message {
+                        PageMessage::PumpKey { .. } => Keybind::Pump,
+                        PageMessage::HotelKey { .. } => Keybind::Hotel,
+                        _ => Keybind::Shop,
+                    };
+                    let mut settings = config.settings.get();
+                    if let Some(keybinds) = settings.keybinds.with_letter(marks, key) {
+                        settings.keybinds = keybinds;
+                        config.settings.set(settings.clone());
+                        (config.on_settings)(&settings);
+                        log!("[needs] the key for {marks:?}: {key:#x}");
                     }
                 }
                 Some(PageMessage::Headlights {
@@ -2714,28 +2842,29 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                     } else if youtube.is_none() && matches!(command, youtube::Command::Hide) {
                         // Nothing to hide: YouTube isn't running (a page reloading says it anyway).
                     } else if let Some(player) = start_youtube(&mut youtube, &stage, &config) {
-                        if player.is_on_phone() && matches!(command, youtube::Command::Hide) {
-                            // The in-game iPad/phone currently owns YouTube's visual: never let the cab's initial
-                            // or background Hide turn the iPad video invisible!
-                        } else if player.is_on_phone()
-                            && handset_shown
-                            && matches!(command, youtube::Command::Show { .. })
-                        {
-                            // While the iPad/phone is actively out with YouTube open, keep the video there instead
-                            // of letting the cab Dashboard's VideoHole steal it away.
-                        } else {
-                            if matches!(command, youtube::Command::Show { .. })
-                                && player.is_on_phone()
-                                && let Some(layers) = &phone_layers
-                            {
-                                let _ = player.attach_to_stage(&stage, layers);
+                        match &command {
+                            youtube::Command::Show { x, y, width, height, crop } => {
+                                let _ = player.cab_show(
+                                    &stage,
+                                    phone_layers.as_ref(),
+                                    *x,
+                                    *y,
+                                    *width,
+                                    *height,
+                                    *crop,
+                                );
                             }
-                            let _ = player.command(&command);
-                            // YouTube Music shares the sign-in: its page again, signed out.
-                            if command == youtube::Command::SignOut
-                                && let Some(music) = &youtube_music
-                            {
-                                let _ = music.reload();
+                            youtube::Command::Hide => {
+                                let _ = player.cab_hide(&stage, phone_layers.as_ref());
+                            }
+                            _ => {
+                                let _ = player.command(&command);
+                                // YouTube Music shares the sign-in: its page again, signed out.
+                                if command == youtube::Command::SignOut
+                                    && let Some(music) = &youtube_music
+                                {
+                                    let _ = music.reload();
+                                }
                             }
                         }
                     }
@@ -3381,9 +3510,12 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
         // What the player typed on their own keyboard, and whether it types (the plugin decides: the truck
         // standing still, a field selected then).
         let typing_block = &bridge.bridge().typing;
-        // The cab told whether YouTube's picture is in the phone: its Dashboard then cuts no hole for it (the game's
-        // map and the cab's own map stay whole).
-        let on_handset = youtube.as_ref().is_some_and(youtube::YouTube::is_on_phone);
+        // Keep YouTube's phone/cab visual mirroring synced with every phone show/hide/resize transition.
+        if let Some(player) = &youtube {
+            let _ = player.set_phone_state(&stage, phone_layers.as_ref(), phone_dims, handset_shown && !handset_backpack);
+        }
+        // The cab told whether YouTube is active on the phone (so truck ignition off doesn't pause phone playback).
+        let on_handset = youtube.as_ref().is_some_and(youtube::YouTube::showing_on_phone);
         if youtube_on_handset_told != Some(on_handset) {
             youtube_on_handset_told = Some(on_handset);
             let _ = webview.post_json(&serde_json::json!({ "type": "youtubeHandset", "on": on_handset }).to_string());
@@ -3593,9 +3725,19 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
             }
             // When audio output is routed to the phone/iPad (`Device`), play clean stereo directly without truck
             // speaker spatialization or outside-cab muffling (so YouTube & music work cleanly in Modo Personagem).
+            // In the hotel room it comes from beside the computer's monitor.
+            let computer = (plugin.computer.load(Ordering::Acquire) == 1).then(|| {
+                let [x, y, z, heading] = plugin.computer_ears.each_ref().map(|v| f32::from_bits(v.load(Ordering::Relaxed)));
+                speakers::Head { x, y, z, heading, pitch: 0.0, outside: false }
+            });
+            let computer = computer.filter(speakers::Head::is_sound);
+            let head = computer.unwrap_or(head);
+            let by_monitor = computer.map(|_| cab_layout::to_speakers(&cab_layout::beside_monitor()));
             let (eff_speakers, eff_outside, eff_distance, eff_window_open) =
                 if audio_output == settings::AudioOutput::Device {
                     (None, false, 0.0, 0.0)
+                } else if by_monitor.is_some() {
+                    (by_monitor.as_deref(), false, 0.0, 0.0)
                 } else {
                     (truck_speakers, outside, distance, window_open)
                 };
@@ -3695,6 +3837,12 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
         if host.avatars.read() != Some(avatars) {
             host.avatars.write(&avatars);
         }
+        // The stores and hotels marked: the player's to the others, theirs to the plugin.
+        net.marked(bridge.bridge().plugin.marked.read().unwrap_or_default());
+        let friends = if multiplayer { net.friends_marked() } else { westplay_shared::Marked::default() };
+        if host.friends_marked.read() != Some(friends) {
+            host.friends_marked.write(&friends);
+        }
         if multiplayer
             && let Some(roster) = convoy.as_mut().and_then(convoy::Follower::poll)
         {
@@ -3787,11 +3935,88 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
             );
             // Sync live Gear HUD settings to plugin (`HostBlock::gear_hud`) and forward live gearbox snapshot to phone.
             bridge.bridge().host.gear_hud.store(config.settings.get().gear_hud.pack(), Ordering::Release);
+            {
+                let settings = config.settings.get();
+                let (block, now) = (bridge.bridge(), Instant::now());
+                let slept = block.plugin.slept.load(Ordering::Acquire);
+                let sleeping_now = block.plugin.computer.load(Ordering::Acquire) == 2;
+                let sleep_began = sleeping_now && !hotel_sleeping;
+                hotel_sleeping = sleeping_now;
+                if sleep_began || slept > slept_seen {
+                    if let Some(player) = &youtube {
+                        let _ = player.command(&youtube::Command::Pause);
+                    }
+                    if let Some(player) = &spotify {
+                        let _ = player.command(&spotify::Command::Pause);
+                    }
+                    if let Some(player) = &apple_music {
+                        let _ = player.command(&apple_music::Command::Pause);
+                    }
+                    if let Some(player) = &youtube_music {
+                        let _ = player.command(&youtube_music::Command::Pause);
+                    }
+                    if let Some(app) = &tiktok {
+                        let _ = app.out(false);
+                    }
+                    log!("[needs] paused active media for sleep");
+                }
+                // (A count started again: another run of the game.)
+                if slept > slept_seen {
+                    needs.slept();
+                    log!("[needs] slept on the bed");
+                }
+                slept_seen = slept;
+                let relieved = block.plugin.relieved.load(Ordering::Acquire);
+                if relieved > relieved_seen {
+                    needs.relieved(relieved - relieved_seen);
+                }
+                relieved_seen = relieved;
+                let washed = block.plugin.washed.load(Ordering::Acquire);
+                if washed > washed_seen {
+                    needs.washed();
+                    log!("[needs] a shower at the shop");
+                }
+                washed_seen = washed;
+                if let Some(t) = &last_telemetry {
+                    let doing = block.plugin.walker.read().map_or(0, |w| if w.on_foot == 1 { w.doing } else { 0 });
+                    let moment = needs::Moment {
+                        game_time: t.game_time,
+                        paused: t.paused,
+                        speed: t.speed,
+                        sitting: westplay_shared::gesture_in(doing) == Some(8),
+                        wear: t.wear.iter().sum(),
+                    };
+                    needs.tick(now, moment, &settings.needs);
+                }
+                needs.keep(now);
+                block.host.needs_look.store(settings.needs.look().pack(), Ordering::Release);
+                block.host.needs_now.store(needs.word(&settings.needs), Ordering::Release);
+                block.host.needs_had.store(needs.had_word(), Ordering::Release);
+                let keys = [settings.keybinds.needs, settings.keybinds.shop, settings.keybinds.pump, settings.keybinds.hotel].map(|key| {
+                    (key.key.virtual_key(), key.with_interaction_key.then(|| settings.interaction.key.virtual_key()))
+                });
+                let quick = westplay_shared::Keybind::QUICK.map(|keybind| {
+                    let (key, held) = westplay_shared::keybind_of(settings.keybinds.bridge_values()[keybind as usize]).unwrap_or_default();
+                    // (Shift.)
+                    (key, held.then_some(0x10))
+                });
+                // (The hotel, while it's being tried: how long the room is theirs still, the game's minutes.)
+                let until = block.plugin.hotel_until.load(Ordering::Acquire);
+                let left = last_telemetry.as_ref().map_or(0, |t| until.saturating_sub(t.game_time));
+                let tried = westplay_shared::probes::effective(block.host.probes.load(Ordering::Acquire)) & westplay_shared::probes::Probe::Hotel.bit() != 0;
+                let hotel = tried.then_some(left);
+                if let Some(message) = needs.message(now, keys, quick, hotel) {
+                    let _ = webview.post_json(&message);
+                }
+            }
             let gb_raw = bridge.bridge().plugin.gearbox_state.load(Ordering::Acquire);
             if gb_raw != last_gearbox_raw
                 && let Some(gb) = westplay_shared::unpack_gearbox_state(gb_raw)
             {
                 last_gearbox_raw = gb_raw;
+                if gb.rpm_limit_100 > 0 {
+                    last_rpm_limit = f32::from(gb.rpm_limit_100) * 100.0;
+                }
                 let shifter_word = match gb.shifter {
                     westplay_shared::ShifterKind::Arcade => "arcade",
                     westplay_shared::ShifterKind::Automatic => "automatic",
@@ -3870,10 +4095,14 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
             // game that closed leaves its last telemetry behind: not sent (a page reloading would power on).
             if game_running
                 && let Some(telemetry) = plugin.telemetry.read()
-                && last_telemetry != Some(telemetry)
+                && (last_telemetry != Some(telemetry) || computer_told != (plugin.computer.load(Ordering::Acquire) == 1))
             {
                 last_telemetry = Some(telemetry);
-                let message = serde_json::json!({ "type": "telemetry", "data": telemetry });
+                computer_told = plugin.computer.load(Ordering::Acquire) == 1;
+                // The hotel room's computer is on whatever the truck's key.
+                let mut shown = telemetry;
+                shown.electric_enabled |= computer_told;
+                let message = serde_json::json!({ "type": "telemetry", "data": shown });
                 let _ = webview.post_json(&message.to_string());
             }
             if let Some(truck) = plugin.truck.read()
@@ -3920,6 +4149,16 @@ pub fn run(mut config: Config, stop: Arc<AtomicBool>) -> Result<(), Error> {
                 }
                 let _ = webview.post_json(&screen_message(layout));
             }
+        }
+
+        // Logitech G29 RPM shift-indicator LEDs (updates only when the 5-bit LED mask changes).
+        {
+            let g29_on = config.settings.get().gear_hud.g29_rpm_leds;
+            let (active, rpm) = match last_telemetry {
+                Some(t) if game_running && !t.paused && t.engine_enabled => (true, t.engine_rpm),
+                _ => (false, 0.0),
+            };
+            g29_leds.update(g29_on, active, rpm, last_rpm_limit, Instant::now());
         }
 
         std::thread::sleep(Duration::from_millis(1));
@@ -4111,6 +4350,16 @@ fn apply_air_hose_action(action: &str, value: Option<f64>) {
     }
 }
 
+/// What's been taken off the shop's shelves, not paid yet.
+fn shop_basket(bridge: &westplay_shared::Bridge) -> [u32; westplay_shared::needs::HAD_ITEMS.len()] {
+    bridge.plugin.shop_basket.each_ref().map(|count| count.load(Ordering::Acquire))
+}
+
+/// What this shop still has of each; `None`: not said.
+fn shop_stock(bridge: &westplay_shared::Bridge) -> [Option<u32>; westplay_shared::needs::HAD_ITEMS.len()] {
+    bridge.plugin.shop_stock.each_ref().map(|count| count.load(Ordering::Acquire).checked_sub(1))
+}
+
 #[cfg(test)]
 mod tests {
     use super::{PageMessage, PageRouteAction, parse_page_message, screen_message, settings_message};
@@ -4149,6 +4398,24 @@ mod tests {
                 more = Process32NextW(snapshot, &mut entry).is_ok();
             }
         }
+    }
+
+    #[test]
+    fn the_game_is_told_once_the_page_as_it_is_has_gone_out() {
+        let since = std::time::Instant::now();
+        let (unveiling, after) = (super::Unveiling { since, pages: 7 }, |ms| since + std::time::Duration::from_millis(ms));
+        assert!(!unveiling.done(after(20), 8) && unveiling.done(after(60), 8));
+        assert!(!unveiling.done(after(300), 7) && unveiling.done(after(500), 7));
+    }
+
+    #[test]
+    fn a_window_gone_for_a_moment_is_still_there() {
+        let (start, mut since) = (std::time::Instant::now(), None);
+        let mut at = |shown, ms| super::still_shown(shown, &mut since, start + std::time::Duration::from_millis(ms));
+        assert!(at(true, 0) && at(false, 200) && at(false, 800) && at(true, 1000));
+        assert!(at(false, 1200) && at(false, 2000));
+        assert!(!at(false, 2200) && !at(false, 2400));
+        assert!(at(true, 2600));
     }
 
     #[test]
@@ -4407,6 +4674,7 @@ mod tests {
         // The gear HUD and the headlights, checked apart below (one json! for all would pass the macro's depth).
         let fields = message.as_object_mut().unwrap();
         let gear_hud = fields.remove("gearHud").unwrap();
+        assert_eq!(fields.remove("needs").unwrap()["level"], 0);
         let brake_hud_layout = fields.remove("brakeHudLayout").unwrap();
         assert_eq!(
             brake_hud_layout,
@@ -4460,7 +4728,7 @@ mod tests {
             gear_hud,
             serde_json::json!({
                 "enabled": true, "corner": "bottomRight", "size": "medium", "scalePct": 100, "opacityPct": 88,
-                "offsetX": 0, "offsetY": 0, "showRpm": true, "onFoot": false,
+                "offsetX": 0, "offsetY": 0, "showRpm": true, "onFoot": false, "g29RpmLeds": false,
             })
         );
         assert_eq!(

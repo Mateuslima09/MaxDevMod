@@ -146,6 +146,11 @@ pub fn set_game(game_id: &str) {
     let _ = GAME_ID.set(game_id.to_owned());
 }
 
+/// Whether that's American Truck Simulator.
+pub fn game_is_ats() -> bool {
+    GAME_ID.get().is_some_and(|id| id == "ats")
+}
+
 /// WestPlay's root folder in Documents (`Documents\WestPlay`).
 pub fn westplay_dir() -> PathBuf {
     log_dir().parent().map_or_else(|| documents_dir().join(westplay_shared::names::DOCUMENTS_FOLDER), Path::to_path_buf)

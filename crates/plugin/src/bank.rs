@@ -38,6 +38,13 @@ type CanRepayFn = unsafe extern "system" fn(*mut u8, usize) -> bool;
 type ArrayGrowFn = unsafe extern "system" fn(*mut u8, usize) -> bool;
 /// `array_t<owner_ptr_t<bank_loan_u>>::remove(array_ptr, index: usize) -> *mut u8`.
 type LoansRemoveFn = unsafe extern "system" fn(*mut u8, usize) -> *mut u8;
+/// `economy_u::advance_time(economy_u*, delta_minutes: u32, reason: u32, remove_traffic: u8, force_mp: u8)`.
+type AdvanceTimeFn = unsafe extern "system" fn(*mut u8, u32, u32, u8, u8);
+
+/// Standard ETS2/ATS rest-stop sleep duration: 9 in-game hours (540 minutes).
+pub(crate) const SLEEP_ADVANCE_MINUTES: u32 = 9 * 60;
+/// Prism3D `advance_time` reason code for sleeping/resting (matches rest-stop handler).
+const ADVANCE_REASON_SLEEP: u32 = 1;
 
 /// Poll live bank memory every N frames (~3 times/sec at 60 fps) when idle, or immediately on RPC.
 const POLL_EVERY_FRAMES: u32 = 20;
@@ -81,6 +88,7 @@ struct Engine {
     can_repay_fn: CanRepayFn,
     array_grow_fn: ArrayGrowFn,
     loans_remove_fn: LoansRemoveFn,
+    advance_time_fn: Option<AdvanceTimeFn>,
     off: Offsets,
 }
 
@@ -92,6 +100,16 @@ unsafe impl Sync for Engine {}
 static ENGINE: OnceLock<Option<Engine>> = OnceLock::new();
 static POLL_TICK: AtomicU32 = AtomicU32::new(0);
 static LAST_LIVE: Mutex<Option<LiveBank>> = Mutex::new(None);
+/// Queued in-game minutes to advance on the game's main thread (e.g. after sleeping in a bed).
+static PENDING_TIME_ADVANCE: AtomicU32 = AtomicU32::new(0);
+
+/// Queues advancing ETS2/ATS in-game time by `minutes` on the next main-thread frame (ignored in TruckersMP).
+pub(crate) fn request_time_advance(minutes: u32) {
+    if minutes == 0 || crate::truckersmp::loaded() {
+        return;
+    }
+    PENDING_TIME_ADVANCE.fetch_add(minutes, Ordering::AcqRel);
+}
 
 /// Serves periodic live bank synchronization and pending Nupay RPCs on `SCS_TELEMETRY_EVENT_FRAME_END`.
 ///
@@ -102,9 +120,10 @@ pub unsafe fn serve() {
     let block = &bridge.bank;
     let request = block.request.load(Ordering::Acquire);
     let has_rpc = request != block.answered.load(Ordering::Relaxed);
+    let pending_minutes = PENDING_TIME_ADVANCE.load(Ordering::Acquire);
 
     let tick = POLL_TICK.fetch_add(1, Ordering::Relaxed);
-    if !has_rpc && !tick.is_multiple_of(POLL_EVERY_FRAMES) {
+    if !has_rpc && pending_minutes == 0 && !tick.is_multiple_of(POLL_EVERY_FRAMES) {
         return;
     }
 
@@ -112,6 +131,11 @@ pub unsafe fn serve() {
         // SAFETY: we are inside the game process on the main thread.
         let engine = ENGINE.get_or_init(|| unsafe { locate() }).as_ref();
         if let Some(engine) = engine {
+            let minutes = PENDING_TIME_ADVANCE.swap(0, Ordering::AcqRel);
+            if minutes > 0 && !crate::truckersmp::loaded() {
+                // SAFETY: main thread, validated `economy_u*` and dynamically discovered `advance_time`.
+                unsafe { advance_time(engine, minutes) };
+            }
             if !has_rpc {
                 // Periodic read-only mirror of live balance, active loans, and game loan offers.
                 publish_live(engine, block, false);
@@ -146,6 +170,12 @@ pub unsafe fn serve() {
                         publish_live(engine, block, true);
                         ans
                     }
+                }
+                Some(BankAction::Pay) => {
+                    // SAFETY: main thread, validated engine handles.
+                    let ans = unsafe { pay(engine, index as i64) };
+                    publish_live(engine, block, true);
+                    ans
                 }
                 None => BankAnswer::Failed,
             };
@@ -434,6 +464,35 @@ unsafe fn take_loan(engine: &Engine, offer_index: usize) -> BankAnswer {
 ///
 /// # Safety
 /// Must be called on the game's main thread.
+/// Whether `amount` can be paid from `balance`.
+fn can_pay(balance: i64, amount: i64) -> Result<(), BankAnswer> {
+    if !(1..=i64::from(westplay_shared::PAY_MOST)).contains(&amount) {
+        return Err(BankAnswer::Failed);
+    }
+    if balance < amount { Err(BankAnswer::InsufficientFunds) } else { Ok(()) }
+}
+
+/// Takes `amount` out of the player's account, as the game's own bank does for a loan paid off (`repay_loan`).
+unsafe fn pay(engine: &Engine, amount: i64) -> BankAnswer {
+    let field = |at: usize| safe_read::<usize>(at).filter(|&p| valid_ptr(p));
+    let Some(economy_u) = field(engine.econ_mgr_global as usize) else { return BankAnswer::NotReady };
+    let (Some(bank_u), Some(mail_ctrl)) =
+        (field(economy_u + engine.off.econ_bank), field(economy_u + engine.off.econ_mail_ctrl))
+    else {
+        return BankAnswer::NotReady;
+    };
+    let Some(balance) = safe_read::<i64>(bank_u + engine.off.bank_money_account) else {
+        return BankAnswer::NotReady;
+    };
+    if let Err(answer) = can_pay(balance, amount) {
+        return answer;
+    }
+    // SAFETY: main thread, the bank and mail controller just validated.
+    unsafe { (engine.pay_money_fn)(bank_u as *mut u8, mail_ctrl as *mut u8, amount, 1) };
+    log!("bank: paid {amount} at the shop");
+    BankAnswer::Ok
+}
+
 unsafe fn repay_loan(engine: &Engine, loan_index: usize) -> BankAnswer {
     let Some(economy_u) = safe_read::<usize>(engine.econ_mgr_global as usize).filter(|&p| valid_ptr(p)) else {
         return BankAnswer::NotReady;
@@ -472,6 +531,71 @@ unsafe fn repay_loan(engine: &Engine, loan_index: usize) -> BankAnswer {
 
     log!("bank: repaid live loan #{loan_index} ({remaining_amount})");
     BankAnswer::Ok
+}
+
+/// Calls Prism3D's native `economy_u::advance_time` to advance the game clock, sky/lighting, weather, and economy.
+unsafe fn advance_time(engine: &Engine, minutes: u32) {
+    let Some(advance_fn) = engine.advance_time_fn else {
+        log!("bank: advance_time unavailable on this game build");
+        return;
+    };
+    let Some(economy_u) = safe_read::<usize>(engine.econ_mgr_global as usize).filter(|&p| valid_ptr(p)) else {
+        log!("bank: advance_time skipped (economy_u not ready)");
+        return;
+    };
+    let before = safe_read::<u32>(economy_u + engine.off.econ_game_time).unwrap_or(0);
+    // SAFETY: main thread, validated `economy_u*`; reason=1 (sleep/rest), remove_traffic=1, force_mp=0.
+    unsafe { advance_fn(economy_u as *mut u8, minutes, ADVANCE_REASON_SLEEP, 1, 0) };
+    let after = safe_read::<u32>(economy_u + engine.off.econ_game_time).unwrap_or(before);
+    log!("bank: advanced game time by +{minutes} min ({before} -> {after})");
+}
+
+/// Dynamically locates `economy_u::advance_time` from the `g_set_time` console command handler in `.data`/`.text`
+/// by cross-checking its `mov rcx, [rip + g_economy_mgr]` load against `econ_mgr_global`.
+fn locate_advance_time(img: &PeImage, econ_mgr_global: usize) -> Option<usize> {
+    let s_va = img.find_rdata(b"\0g_set_time\0").map(|va| va + 1)?;
+    let needle = s_va.to_le_bytes();
+    let data = img.bytes(img.data);
+    let mut handler_va = None;
+    let mut off = 0usize;
+    while off + 16 <= data.len() {
+        if data[off..off + 8] == needle {
+            let candidate = usize::from_le_bytes(data[off + 8..off + 16].try_into().ok()?);
+            if candidate >= img.text.0 && candidate < img.text.0 + img.text.1 {
+                handler_va = Some(candidate);
+                break;
+            }
+        }
+        off += 8;
+    }
+    let handler_va = handler_va?;
+    let text_off = handler_va.checked_sub(img.text.0)?;
+    let code = img.bytes(img.text).get(text_off..text_off.saturating_add(0x2C0).min(img.text.1))?;
+    // Find `mov rcx, [rip + disp32]` (`48 8B 0D <i32>`) targeting `econ_mgr_global`.
+    let mut load_at = None;
+    for i in 0..code.len().saturating_sub(7) {
+        if code[i] == 0x48 && code[i + 1] == 0x8B && code[i + 2] == 0x0D {
+            let disp = i32::from_le_bytes(code[i + 3..i + 7].try_into().ok()?) as isize;
+            let target = (handler_va + i + 7).wrapping_add_signed(disp);
+            if target == econ_mgr_global {
+                load_at = Some(i + 7);
+                break;
+            }
+        }
+    }
+    let after_load = load_at?;
+    // The very next relative `call` (`E8 <i32>`) within 36 bytes is `economy_u::advance_time`.
+    let end = (after_load + 36).min(code.len().saturating_sub(5));
+    for i in after_load..end {
+        if code[i] == 0xE8 {
+            let disp = i32::from_le_bytes(code[i + 1..i + 5].try_into().ok()?) as isize;
+            let target = (handler_va + i + 5).wrapping_add_signed(disp);
+            if target >= img.text.0 && target < img.text.0 + img.text.1 {
+                return Some(target);
+            }
+        }
+    }
+    None
 }
 
 // ---------------------------------------------------------------------------
@@ -593,14 +717,17 @@ unsafe fn locate() -> Option<Engine> {
         offer_duration: *offer_tbl.get("duration")?,
     };
 
+    let advance_time_va = locate_advance_time(&img, econ_mgr_global);
+
     log!(
-        "bank: ready! econ=+{:#x}, create=+{:#x}, add_money=+{:#x}, pay_money=+{:#x}, can_repay=+{:#x}, remove=+{:#x}, bank_data=+{:#x}",
+        "bank: ready! econ=+{:#x}, create=+{:#x}, add_money=+{:#x}, pay_money=+{:#x}, can_repay=+{:#x}, remove=+{:#x}, advance_time={:?}, bank_data=+{:#x}",
         econ_mgr_global - base,
         create_loan_va - base,
         take_calls[1] - base,
         repay_calls[1] - base,
         repay_calls[0] - base,
         repay_calls[2] - base,
+        advance_time_va.map(|va| format!("+{:#x}", va - base)),
         off.bank_data,
     );
 
@@ -616,6 +743,7 @@ unsafe fn locate() -> Option<Engine> {
         can_repay_fn: unsafe { std::mem::transmute::<usize, CanRepayFn>(repay_calls[0]) },
         pay_money_fn: unsafe { std::mem::transmute::<usize, PayMoneyFn>(repay_calls[1]) },
         loans_remove_fn: unsafe { std::mem::transmute::<usize, LoansRemoveFn>(repay_calls[2]) },
+        advance_time_fn: advance_time_va.map(|va| unsafe { std::mem::transmute::<usize, AdvanceTimeFn>(va) }),
         off,
     })
 }
@@ -623,6 +751,15 @@ unsafe fn locate() -> Option<Engine> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pays_only_what_there_is_and_no_more_than_a_shops() {
+        assert_eq!(can_pay(100, 100), Ok(()));
+        assert_eq!(can_pay(99, 100), Err(BankAnswer::InsufficientFunds));
+        assert_eq!(can_pay(-50, 1), Err(BankAnswer::InsufficientFunds));
+        assert_eq!(can_pay(1_000_000, 0), Err(BankAnswer::Failed));
+        assert_eq!(can_pay(1_000_000, i64::from(westplay_shared::PAY_MOST) + 1), Err(BankAnswer::Failed));
+    }
 
     #[test]
     fn matches_ets2_ats_loan_daily_installments() {

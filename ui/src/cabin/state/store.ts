@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import type { ItemId } from '../../handset/backpack/items'
 import { REALISTIC as REALISTIC_DIRT, type DirtRates } from '../../shared/dirtRates'
 import { receiveGallery, receiveGalleryUsed, receivePhotoTaken } from './gallery'
 import { isAbertura, useAbertura } from '../boot/abertura/escolha'
@@ -35,6 +36,7 @@ import {
   type AudioOutput,
   type Damping,
   type GearHudSettings,
+  type NeedsSettings,
   type HeadlightSettings,
   type ShifterKind,
   type PendingLoan,
@@ -516,6 +518,7 @@ export const useCharacterSwitches = create<{
   keepScreenOn: boolean
   headlights: HeadlightSettings
   gearHud: GearHudSettings
+  needs: NeedsSettings
 }>()(() => ({
   freightPapers: true,
   manualCoupling: true,
@@ -562,6 +565,31 @@ export const useCharacterSwitches = create<{
       highPitch: 0,
     },
   },
+  needs: {
+    level: 0,
+    custom: { hunger: 12, thirst: 8, sleep: 16, bathroom: 9, stress: 10 },
+    food: true,
+    sleep: true,
+    bathroom: true,
+    stress: true,
+    nods: true,
+    shakes: true,
+    weak: true,
+    drunk: true,
+    shop: true,
+    shopFound: false,
+    pumpFound: false,
+    fuelPriceCents: 620,
+    fuelSpeed: 20,
+    shown: true,
+    coloured: true,
+    onlyLow: false,
+    place: 'bottomLeft',
+    offsetX: 0,
+    offsetY: -14,
+    sizePct: 100,
+    opacityPct: 90,
+  },
   gearHud: {
     enabled: true,
     corner: 'bottomRight',
@@ -572,10 +600,53 @@ export const useCharacterSwitches = create<{
     offsetY: 0,
     scalePct: 100,
     opacityPct: 88,
+    g29RpmLeds: false,
   },
 }))
 
 /** Live gearbox & H-shifter range/splitter state from the game plugin. */
+/** How full the driver's needs are (crates/host/src/needs.rs), and the key that hides their rings. */
+export const useNeeds = create<{
+  hunger: number
+  thirst: number
+  sleep: number
+  bathroom: number
+  calm: number
+  key: number
+  interactionKey: number | null
+  shopKey: number
+  shopInteractionKey: number | null
+  pumpKey: number
+  pumpInteractionKey: number | null
+  hotelKey: number
+  hotelInteractionKey: number | null
+  /** The game's minutes the hotel's room is theirs still (0: none rented); null with the hotel off. */
+  hotelLeft: number | null
+  /** The backpack's quick places' keys, each with the one held for it. */
+  quickKeys: [number, number | null][]
+}>()(() => ({
+  hunger: 100,
+  thirst: 100,
+  sleep: 100,
+  bathroom: 100,
+  calm: 100,
+  key: 0x38,
+  interactionKey: 0xa4,
+  shopKey: 0x45,
+  shopInteractionKey: 0xa4,
+  pumpKey: 0x42,
+  pumpInteractionKey: 0xa4,
+  hotelKey: 0x48,
+  hotelInteractionKey: 0xa4,
+  hotelLeft: null,
+  quickKeys: [
+    [0x62, null],
+    [0x63, null],
+    [0x64, null],
+    [0x65, null],
+  ],
+}))
+
 export const useGearbox = create<{
   shifter: ShifterKind
   forwardGears: number
@@ -618,8 +689,11 @@ export const usePhoneNotification = create<{ latest: PhoneNotification | null; c
 /** The cargo's paper the phone in the game's page shows in place of the phone (handset/Paper.tsx), as the host
  * last said: `null`, none. Not kept. */
 export const usePaper = create<{
-  stage: 'pickup' | 'delivery' | 'lockPull' | 'lockPush' | 'legsUp' | 'legsDown' | 'inspection' | null
-}>()(() => ({ stage: null }))
+  stage: 'pickup' | 'delivery' | 'lockPull' | 'lockPush' | 'legsUp' | 'legsDown' | 'inspection' | 'shop' | 'hotel' | null
+  /** What was taken off the shop's shelves, to pay. */
+  basket: Record<string, number> | null
+  stock: Record<string, number> | null
+}>()(() => ({ stage: null, basket: null, stock: null }))
 
 /** The fuel's bill the phone in the game's page shows to pay (handset/FuelBill.tsx), as the host last said: `null`,
  * none. Not kept. */
@@ -637,10 +711,12 @@ export function setCentralRelayListeners(
 }
 
 /** Standalone Backpack / Cabin Glovebox overlay (opened via I keybind, rendered without the phone frame). */
-export const useBackpackOverlay = create<{ open: boolean; viewingKeypad: boolean }>()(() => ({
-  open: false,
-  viewingKeypad: false,
-}))
+export const useBackpackOverlay = create<{
+  open: boolean
+  viewingKeypad: boolean
+  /** A document's quick key pressed: the backpack shows it as it opens. */
+  wanted: ItemId | null
+}>()(() => ({ open: false, viewingKeypad: false, wanted: null }))
 
 export const useLive = create<LiveState>()(() => ({
   telemetry: null,
@@ -1007,9 +1083,29 @@ function receiveHostMessage(now: () => number): (message: HostMessage) => void {
           brakeAlarm: message.brakeAlarm ?? was.brakeAlarm,
           keepScreenOn: message.keepScreenOn ?? was.keepScreenOn,
           gearHud: message.gearHud ? { ...was.gearHud, ...message.gearHud } : was.gearHud,
+          needs: message.needs ?? was.needs,
         }))
         break
       }
+      case 'needs':
+        useNeeds.setState({
+          hunger: message.hunger,
+          thirst: message.thirst,
+          sleep: message.sleep,
+          bathroom: message.bathroom,
+          calm: message.calm,
+          key: message.key,
+          interactionKey: message.interactionKey,
+          shopKey: message.shopKey ?? 0x45,
+          shopInteractionKey: message.shopInteractionKey ?? null,
+          pumpKey: message.pumpKey ?? 0x42,
+          pumpInteractionKey: message.pumpInteractionKey ?? null,
+          hotelKey: message.hotelKey ?? 0x48,
+          hotelInteractionKey: message.hotelInteractionKey ?? null,
+          hotelLeft: message.hotelLeft ?? null,
+          quickKeys: message.quickKeys ?? [],
+        })
+        break
       case 'gearbox':
         useGearbox.setState({
           shifter: message.shifter,
@@ -1048,9 +1144,13 @@ function receiveHostMessage(now: () => number): (message: HostMessage) => void {
             message.stage === 'lockPush' ||
             message.stage === 'legsUp' ||
             message.stage === 'legsDown' ||
-            message.stage === 'inspection'
+            message.stage === 'inspection' ||
+            message.stage === 'shop' ||
+            message.stage === 'hotel'
               ? message.stage
               : null,
+          basket: message.basket ?? null,
+          stock: message.stock ?? null,
         })
         break
       case 'phoneNotification':
@@ -1135,8 +1235,11 @@ function receiveHostMessage(now: () => number): (message: HostMessage) => void {
       case 'onFoot':
         useLive.setState({ onFoot: message.on })
         break
+      case 'quickSlot':
+        window.dispatchEvent(new CustomEvent('maxdev-quick-slot', { detail: message.slot }))
+        break
       case 'backpackOverlay':
-        useBackpackOverlay.setState({ open: message.open, ...(message.open ? {} : { viewingKeypad: false }) })
+        useBackpackOverlay.setState({ open: message.open, ...(message.open ? {} : { viewingKeypad: false, wanted: null }) })
         break
       case 'map':
         receiveMapFolder(message.folder, message.built)

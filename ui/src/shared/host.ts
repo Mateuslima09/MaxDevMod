@@ -15,6 +15,7 @@ import type {
   FloatScreenAction,
   GameWeather,
   GearHudSettings,
+  NeedsSettings,
   HeadlightColorPreset,
   HeadlightSettings,
   HighBeamColorPreset,
@@ -227,7 +228,11 @@ export type HostMessage =
       headlights?: HeadlightSettings
       /** Câmbio (Gear HUD) settings. */
       gearHud?: GearHudSettings
+      /** Vida do Motorista's settings. */
+      needs?: NeedsSettings
     }
+  /** How full the driver's hunger, thirst and sleep are (0 to 100), and the key that hides their rings. */
+  | { type: 'needs'; hunger: number; thirst: number; sleep: number; bathroom: number; calm: number; key: number; interactionKey: number | null; shopKey?: number; shopInteractionKey?: number | null; pumpKey?: number; pumpInteractionKey?: number | null; hotelKey?: number; hotelInteractionKey?: number | null; hotelLeft?: number | null; quickKeys?: [number, number | null][] }
   /** Live gearbox & H-shifter range/splitter state published by the plugin. */
   | {
       type: 'gearbox'
@@ -332,7 +337,11 @@ export type HostMessage =
    * `freight`): the nota fiscal to sign at the pick-up, the recipient's signature at the delivery; `null`: none. */
   | {
       type: 'paper'
-      stage: 'pickup' | 'delivery' | 'lockPull' | 'lockPush' | 'legsUp' | 'legsDown' | 'inspection' | null
+      stage: 'pickup' | 'delivery' | 'lockPull' | 'lockPush' | 'legsUp' | 'legsDown' | 'inspection' | 'shop' | 'hotel' | null
+      /** The shop's: what was taken off its shelves (each thing's name and how many), if it was walked into. */
+      basket?: Record<string, number> | null
+      /** And how many of each it still has, if said. */
+      stock?: Record<string, number> | null
     }
   /** Whether the suspension's auto reset is in the games' options as chosen (else: once the games close). */
   | { type: 'suspensionOption'; applied: boolean }
@@ -362,6 +371,8 @@ export type HostMessage =
   | { type: 'onFoot'; on: boolean }
   /** Opens or closes the standalone Backpack / Cabin Glovebox HUD overlay (no phone bezel). */
   | { type: 'backpackOverlay'; open: boolean }
+  /** The key of one of the backpack's quick places (0 to 3) pressed in the game. */
+  | { type: 'quickSlot'; slot: number }
   /** The map the cab shows: its folder in WestPlay's maps (served at `https://westplay.maps/`), and when it
    * was built; `null` for none (none built yet). */
   | { type: 'map'; folder: string | null; built: number | null }
@@ -514,11 +525,16 @@ export type PageMessage =
   /** One of each of the game's notifications, to see and hear them. */
   | { type: 'testAlerts' }
   /** The cargo's paper collected, signed and stamped, or put down (`collected` false): the phone in the game's. */
-  | { type: 'paperDone'; collected: boolean }
+  | { type: 'paperDone'; collected: boolean; bought?: Record<string, number> }
+  /** How much more the backpack takes (grams). */
+  | { type: 'backpackRoom'; grams: number }
   /** The trailer's crank turned so far (0 to 1): the person in the game turns theirs, slower. */
   | { type: 'crankTurned'; share: number }
   /** The fuel's bill paid on Nupay: `amount` in the game's money (negative), about `detail`. */
   | { type: 'fuelPaid'; id: number; amount: number; detail: string }
+  /** The basket of the station's shop, to pay from the game's account (`amount` in the game's money); answered by a
+   * `bankAnswer` with its `id`. */
+  | { type: 'shopPay'; id: number; amount: number; detail: string }
   /** The fuel's bill put down without paying. */
   | { type: 'fuelPutDown'; id: number }
   /** The phone's Câmera: put away for the player to frame the game's view and click. */
@@ -614,6 +630,14 @@ export type PageMessage =
   /** Switch media audio output live between truck cab speakers (`cabin`) and phone/iPad (`device`). */
   | { type: 'audioOutput'; which: AudioOutput }
   /** Câmbio (Gear HUD) live settings update (position, size, scale, opacity, RPM bar, visibility). */
+  /** Vida do Motorista: a change of its settings; something had from the backpack; all full again. */
+  | { type: 'needsConfig'; patch: Partial<NeedsSettings> }
+  | { type: 'needsHad'; item: string }
+  | { type: 'needsFill' }
+  | { type: 'shopKey'; key: number }
+  | { type: 'pumpKey'; key: number }
+  | { type: 'hotelKey'; key: number }
+  | { type: 'openBackpack' }
   | {
       type: 'gearHud'
       enabled?: boolean
@@ -625,6 +649,7 @@ export type PageMessage =
       offsetY?: number
       scalePct?: number
       opacityPct?: number
+      g29RpmLeds?: boolean
     }
 
 interface WebViewBridge {

@@ -300,11 +300,6 @@
   color: var(--bp-muted);
 }
 
-.bp-overlay .bp-slot-ico svg {
-  width: 20px;
-  height: 20px;
-}
-
 .bp-overlay .bp-slot-name {
   font-size: 9.5px;
   font-weight: 600;
@@ -376,15 +371,10 @@
   color: #d1d5db;
 }
 
-.bp-overlay .bp-tile-ico svg {
-  width: 22px;
-  height: 22px;
-}
-
 .bp-overlay .bp-tile-name {
   font-size: 9.5px;
   font-weight: 600;
-  line-height: 1.15;
+  line-height: 1.4;
   text-align: center;
   max-width: 100%;
   overflow: hidden;
@@ -420,11 +410,6 @@
   border-radius: 11px;
   background: var(--bp-tile);
   border: 1px solid var(--bp-border);
-}
-
-.bp-overlay .bp-detail-ico svg {
-  width: 26px;
-  height: 26px;
 }
 
 .bp-overlay .bp-detail-copy {
@@ -486,6 +471,25 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 6px;
+}
+
+/* Eat, store, throw away: the last as wide as its words. */
+.bp-overlay .bp-detail-actions:has(.is-ghost) {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) auto;
+}
+
+.bp-overlay .bp-detail-actions.is-hidden {
+  display: none;
+}
+
+.bp-overlay .bp-discard {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 11.5px;
+  font-weight: 700;
 }
 
 .bp-overlay .bp-foot-actions {
@@ -576,7 +580,6 @@
   width: 100%;
 }
 
-
 /* ==================== FULL-SCREEN DOCUMENT VIEWER MODAL (CNH / DANFE) ==================== */
 
 .bp-doc-modal {
@@ -636,7 +639,6 @@
   box-shadow: none;
 }
 
-
 /* ==================== MOUSE DRAG-AND-DROP ==================== */
 
 .bp-overlay.is-dragging {
@@ -649,7 +651,9 @@
 
 .bp-panel.is-drop-panel {
   border-color: rgb(229 57 53 / 0.7);
-  box-shadow: 0 0 0 2px rgb(229 57 53 / 0.25), 0 14px 38px rgb(0 0 0 / 0.55);
+  box-shadow:
+    0 0 0 2px rgb(229 57 53 / 0.25),
+    0 14px 38px rgb(0 0 0 / 0.55);
 }
 
 .bp-quick-slot.is-drop-ready {
@@ -676,16 +680,10 @@
   color: #ffffff;
 }
 
-.bp-drag-ghost .bp-tile-ico {
-  width: 28px;
-  height: 28px;
-}
-
 .bp-drag-ghost .bp-tile-name {
   font-size: 10px;
   font-weight: 800;
 }
-
 
 /* Compact DANFE layout when viewed inside the narrow on-foot Backpack (390px canvas) */
 .is-backpack-foot .bp-doc-modal {
@@ -735,4 +733,23 @@
   bottom: 4px;
   transform: rotate(-8deg) scale(0.82);
   transform-origin: bottom right;
+}
+
+/* A thing's picture (icons.tsx). */
+.item-photo {
+  display: block;
+  width: 46px;
+  height: 46px;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.bp-overlay .bp-slot-ico .item-photo {
+  width: 26px;
+  height: 26px;
+}
+
+.bp-overlay .bp-detail-ico .item-photo {
+  width: 42px;
+  height: 42px;
 }

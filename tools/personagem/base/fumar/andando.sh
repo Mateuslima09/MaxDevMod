@@ -1,0 +1,5 @@
+# Fumar andando. PASTA: a pasta de trabalho; PERSONAGENS: o clone de personagem_scs. andando.sh nome:prefixo...  (roda depois de todos.sh)
+S="${PASTA:?}"; P="$(cygpath -m "$TEMP/anim/pacote")/model/westplay"; R="$(cygpath -m "$PWD")"; Q="${PERSONAGENS:-$R/../personagem_scs}"; T="$S/fumar/tabelas"; mkdir -p "$T" "$S/fumar/fotos"
+for x in ${@:-chapeu:wh cowboy:wc gordinho:wg maxdevmod:wx obra:wo tatuado:wt woman:wm base:wb}; do d=${x%:*}; D="$S/fumar/antes/$d"; [ -f "$D/gwalk3.pma" ] || cp "$P/$d/anim/"{gwalk1,gwalk2,gwalk3}.pma "$D/"
+b="$Q/${x#*:}_player.blend"; i="$Q/base/model/westplay/$d/${x#*:}_player.pis"; f="$S/fumar/fotos/anda_$d"; [ $d = base ] && { b="$S/base/jogo3/bico.blend"; i="$S/base/jogo3/e_wb_player/base/model/westplay/base/wb_player.pis"; }
+[ -n "$SEMFOTO" ] && f=-; ANIM="$P/$d/anim" GW="$D" TAB="$T/${x#*:}.bin" "$LOCALAPPDATA/Programs/Blender 3.6/blender.exe" -t 2 -b "$b" --python "$R/tools/personagem/base/fumar/fuma_andando.py" -- "$i" "$D" "$S/fumar/novas/$d" "$f" $d 2>&1 | grep -E "^Q|Error|line [0-9]" > "$S/fumar/anda_$d.log"; cat "$S/fumar/anda_$d.log"; done

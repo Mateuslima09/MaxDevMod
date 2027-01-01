@@ -165,6 +165,19 @@ pub(crate) fn radio_beep(index: usize, volume: f32) {
     send(WALKS + RUNS + 9 + index, 0, volume.clamp(0.0, 1.0));
 }
 
+/// The driver's own sounds (`body_sounds`): one now, or its loop at `volume` (0: let go).
+pub(crate) fn body(which: super::body_sounds::Sound, volume: f32) {
+    send(body_index(which), 0, volume.clamp(0.0, 1.0));
+}
+
+pub(crate) fn body_loop(which: super::body_sounds::Sound, volume: f32) {
+    if volume > 0.0 { send(body_index(which), LOOP, volume.min(1.0)) } else { send(body_index(which), STOP, 0.0) }
+}
+
+fn body_index(which: super::body_sounds::Sound) -> usize {
+    WALKS + RUNS + 9 + crate::radio_px::BEEPS.len() + which as usize
+}
+
 /// One of the brake fade's sounds now, at `volume` (0..1); how long it lasts.
 pub(crate) fn brake(which: BrakeSound, volume: f32) -> Duration {
     let (sound, bytes) = match which {
@@ -396,6 +409,7 @@ fn recorded() -> Vec<Vec<f32>> {
     // The PX radio's: its noise, then each beep (`radio_px::beeps`).
     sounds.push(crate::radio_px::static_noise(RATE));
     sounds.extend((0..crate::radio_px::BEEPS.len()).map(|index| crate::radio_px::beep_samples(index, RATE)));
+    sounds.extend(super::body_sounds::all());
     sounds
 }
 
@@ -611,7 +625,7 @@ mod tests {
         let sounds = recorded();
         // The steps, the doors' two, the brake fade's two, then those made here (the washer's jet and impact, the
         // flashlight's click, the hose's jet, the PX radio's noise and beeps): never silent, never past full scale.
-        assert_eq!(sounds.len(), WALKS + RUNS + 4 + 4 + 1 + crate::radio_px::BEEPS.len());
+        assert_eq!(sounds.len(), WALKS + RUNS + 4 + 4 + 1 + crate::radio_px::BEEPS.len() + super::super::body_sounds::all().len());
         for s in &sounds[WALKS + RUNS + 4..] {
             let loudest = s.iter().fold(0.0f32, |m, v| m.max(v.abs()));
             assert!(!s.is_empty() && loudest > 0.05 && loudest <= 1.0, "{loudest}");

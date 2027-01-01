@@ -1,21 +1,30 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLive } from '../cabin/state/store'
 import { type FuelBill as Bill, postToHost } from '../shared/host'
 import { CardGraphic } from './NupayCardTab'
 import { receiptCodes, verifyNupayPin } from './nupayCard'
-import {
-  playPosApproved,
-  playPosCardInsert,
-  playPosClear,
-  playPosError,
-  playPosKey,
-  playPosPrint,
-} from './posSounds'
+import { playPosApproved, playPosCardInsert, playPosClear, playPosError, playPosKey, playPosPrint } from './posSounds'
 import { convert, type Currency, usePrefs } from './prefs'
 import './pos.css'
 
 type PayMode = 'debit' | 'credit'
-type PosStep = 'method' | 'insert' | 'inserting' | 'pin' | 'processing' | 'approved' | 'receipt'
+type PosStep = 'method' | 'insert' | 'inserting' | 'pin' | 'processing' | 'refused' | 'approved' | 'receipt'
+
+/** Something else than fuel paid on the machine (the shop's basket): charged as the machine says it's authorizing. */
+export type Sale = {
+  /** On the machine's screen, over the total. */
+  title: string
+  /** The seller and what's sold, on the receipt. */
+  seller: string
+  lines: { name: string; price: string }[]
+  total: string
+  /** Who says a card is needed. */
+  attendant: string
+  /** Charges it: `null` once paid, or why not. */
+  charge: (mode: PayMode) => Promise<string | null>
+  /** The machine put down, paid or not. */
+  done: (paid: boolean) => void
+}
 
 /** The money a pump's sign stands for. */
 function currencyOf(sign: string): Currency {
@@ -50,7 +59,7 @@ function receiptStamp(now: Date, language: 'en' | 'pt'): { date: string; time: s
  *   bright screen, side magstripe reader, authentic 4x4 keypad with red/yellow/tall-green right column, bottom
  *   chip-card slot, sounds, and realistic thermal customer receipt).
  */
-export function FuelBill({ bill, language }: { bill: Bill; language: 'en' | 'pt' }) {
+export function FuelBill({ bill, language, sale }: { bill: Bill; language: 'en' | 'pt'; sale?: Sale }) {
   const words = WORDS[language]
   const card = usePrefs().nupayCard
   const gameCurrency = useLive((state) => state.wallet?.currency ?? 'USD')
@@ -61,6 +70,11 @@ export function FuelBill({ bill, language }: { bill: Bill; language: 'en' | 'pt'
   const [pinWrong, setPinWrong] = useState(false)
   const [paidAt, setPaidAt] = useState<Date | null>(null)
   const [finished, setFinished] = useState(false)
+  const [refusal, setRefusal] = useState('')
+  const charging = useRef(false)
+  const saleNow = useRef(sale)
+  saleNow.current = sale
+  const total = sale?.total ?? money(bill.total, bill.sign, language)
 
   const unit = bill.gallons ? words.gallons : words.litres
   const amount = bill.amount.toLocaleString(language === 'pt' ? 'pt-BR' : 'en-US', {
@@ -73,6 +87,10 @@ export function FuelBill({ bill, language }: { bill: Bill; language: 'en' | 'pt'
   const completePayment = useCallback(() => {
     if (finished) return
     setFinished(true)
+    if (saleNow.current) {
+      saleNow.current.done(true)
+      return
+    }
     const game = Math.round(-convert(bill.total, currencyOf(bill.sign), gameCurrency))
     const modeTag = mode === 'debit' ? words.debitShort : words.creditShort
     postToHost({
@@ -84,9 +102,15 @@ export function FuelBill({ bill, language }: { bill: Bill; language: 'en' | 'pt'
   }, [finished, bill, gameCurrency, mode, words.debitShort, words.creditShort, words.diesel, amount, unit])
 
   const cancelBill = useCallback(() => {
+    // Being charged: not to be put down till it's known.
+    if (saleNow.current && step === 'processing') return
     playPosClear()
     if (step === 'approved' || step === 'receipt') {
       completePayment()
+      return
+    }
+    if (saleNow.current) {
+      saleNow.current.done(false)
       return
     }
     postToHost({ type: 'fuelPutDown', id: bill.id })
@@ -114,13 +138,33 @@ export function FuelBill({ bill, language }: { bill: Bill; language: 'en' | 'pt'
 
   useEffect(() => {
     if (step !== 'processing') return
-    const timer = window.setTimeout(() => {
+    const approve = () => {
       playPosApproved()
       setPaidAt(new Date())
       setStep('approved')
+    }
+    const timer = window.setTimeout(() => {
+      const charge = saleNow.current?.charge
+      if (!charge) {
+        approve()
+        return
+      }
+      if (charging.current) return
+      charging.current = true
+      void charge(mode).then((why) => {
+        charging.current = false
+        if (why === null) {
+          approve()
+          return
+        }
+        playPosError()
+        setRefusal(why)
+        setPin('')
+        setStep('refused')
+      })
     }, 680)
     return () => window.clearTimeout(timer)
-  }, [step])
+  }, [step, mode])
 
   const confirmPin = useCallback(
     (digits: string) => {
@@ -174,7 +218,7 @@ export function FuelBill({ bill, language }: { bill: Bill; language: 'en' | 'pt'
       }
       return
     }
-    if (step === 'insert') {
+    if (step === 'insert' || step === 'refused') {
       playPosClear()
       setStep('method')
     }
@@ -187,6 +231,11 @@ export function FuelBill({ bill, language }: { bill: Bill; language: 'en' | 'pt'
     }
     if (step === 'pin') {
       confirmPin(pin)
+      return
+    }
+    if (step === 'refused') {
+      playPosKey()
+      setStep('method')
       return
     }
     if (step === 'approved') {
@@ -231,12 +280,7 @@ export function FuelBill({ bill, language }: { bill: Bill; language: 'en' | 'pt'
             <img src="./maxdevmod-logo.png" alt="" className="pos-logo-img" />
             <span>MAXDEVMOD PAY</span>
           </div>
-          <button
-            type="button"
-            className="pos-close-btn"
-            aria-label={words.close}
-            onClick={() => postToHost({ type: 'fuelPutDown', id: bill.id })}
-          >
+          <button type="button" className="pos-close-btn" aria-label={words.close} onClick={cancelBill}>
             ×
           </button>
         </header>
@@ -249,7 +293,7 @@ export function FuelBill({ bill, language }: { bill: Bill; language: 'en' | 'pt'
               </svg>
             </div>
             <div>
-              <span className="pos-attendant-role">{words.attendantSays}</span>
+              <span className="pos-attendant-role">{sale?.attendant ?? words.attendantSays}</span>
               <p className="pos-attendant-speech">“{words.noCardSpeech}”</p>
             </div>
           </div>
@@ -270,19 +314,19 @@ export function FuelBill({ bill, language }: { bill: Bill; language: 'en' | 'pt'
           </div>
 
           <dl className="pos-nocard-bill">
-            <dt>{words.diesel}</dt>
-            <dd>
-              {amount} {unit}
-            </dd>
+            {!sale && (
+              <>
+                <dt>{words.diesel}</dt>
+                <dd>
+                  {amount} {unit}
+                </dd>
+              </>
+            )}
             <dt>{words.total}</dt>
-            <dd className="strong">{money(bill.total, bill.sign, language)}</dd>
+            <dd className="strong">{total}</dd>
           </dl>
 
-          <button
-            type="button"
-            className="pos-nocard-btn"
-            onClick={() => postToHost({ type: 'fuelPutDown', id: bill.id })}
-          >
+          <button type="button" className="pos-nocard-btn" onClick={cancelBill}>
             {words.understood}
           </button>
         </section>
@@ -318,7 +362,7 @@ export function FuelBill({ bill, language }: { bill: Bill; language: 'en' | 'pt'
 
               <div className="pos-rcpt-sep" />
 
-              <div className="pos-rcpt-bold">{words.stationName}</div>
+              <div className="pos-rcpt-bold">{sale?.seller ?? words.stationName}</div>
               <div className="pos-rcpt-small">{words.stationDoc}</div>
               <div className="pos-rcpt-row">
                 <span>
@@ -329,21 +373,32 @@ export function FuelBill({ bill, language }: { bill: Bill; language: 'en' | 'pt'
 
               <div className="pos-rcpt-sep" />
 
-              <div className="pos-rcpt-row pos-rcpt-bold">
-                <span>{words.dieselItem}</span>
-                <span>{money(bill.total, bill.sign, language)}</span>
-              </div>
-              <div className="pos-rcpt-row pos-rcpt-small">
-                <span>
-                  {amount} {unit} × {money(bill.price, bill.sign, language)}
-                </span>
-              </div>
+              {sale ? (
+                sale.lines.map((line) => (
+                  <div key={line.name} className="pos-rcpt-row">
+                    <span>{line.name}</span>
+                    <span>{line.price}</span>
+                  </div>
+                ))
+              ) : (
+                <>
+                  <div className="pos-rcpt-row pos-rcpt-bold">
+                    <span>{words.dieselItem}</span>
+                    <span>{total}</span>
+                  </div>
+                  <div className="pos-rcpt-row pos-rcpt-small">
+                    <span>
+                      {amount} {unit} × {money(bill.price, bill.sign, language)}
+                    </span>
+                  </div>
+                </>
+              )}
 
               <div className="pos-rcpt-sep" />
 
               <div className="pos-rcpt-row pos-rcpt-total">
                 <span>{words.totalUpper}</span>
-                <span>{money(bill.total, bill.sign, language)}</span>
+                <span>{total}</span>
               </div>
 
               <div className="pos-rcpt-sep" />
@@ -432,10 +487,8 @@ export function FuelBill({ bill, language }: { bill: Bill; language: 'en' | 'pt'
 
             <div className="pos-display-body">
               <div className="pos-display-head">
-                <span className="pos-display-station">
-                  {words.diesel} · {amount} {unit}
-                </span>
-                <strong className="pos-display-amount">{money(bill.total, bill.sign, language)}</strong>
+                <span className="pos-display-station">{sale?.title ?? `${words.diesel} · ${amount} ${unit}`}</span>
+                <strong className="pos-display-amount">{total}</strong>
               </div>
 
               {step === 'method' && (
@@ -488,6 +541,13 @@ export function FuelBill({ bill, language }: { bill: Bill; language: 'en' | 'pt'
                   <span className="pos-mode-pill">{modeLabel}</span>
                   <p className="pos-display-prompt">{words.processing}</p>
                   <p className="pos-display-sub">{words.connectingNupay}</p>
+                </div>
+              )}
+
+              {step === 'refused' && (
+                <div className="pos-display-step">
+                  <p className="pos-display-prompt err">{words.refused}</p>
+                  <p className="pos-display-sub">{refusal}</p>
                 </div>
               )}
 
@@ -689,7 +749,8 @@ const WORDS = {
     gallons: 'gal',
     total: 'Total',
     attendantSays: 'Fuel attendant',
-    noCardSpeech: "You don't have a card yet! Open your phone and create your Nupay card in the Card tab so you can pay here.",
+    noCardSpeech:
+      "You don't have a card yet! Open your phone and create your Nupay card in the Card tab so you can pay here.",
     step1: 'Press Alt+4 to open your phone',
     step2: 'Open Nupay and tap the Card tab',
     step3: 'Create your card with a 4-digit PIN and come back',
@@ -709,6 +770,7 @@ const WORDS = {
     pinAria: '4-digit card PIN',
     processing: 'Authorizing...',
     connectingNupay: 'Connecting to Nupay',
+    refused: 'NOT APPROVED',
     approvedTitle: 'APPROVED!',
     askReceipt: 'Print customer receipt?',
     yesReceipt: 'YES · PRINT',
@@ -739,7 +801,8 @@ const WORDS = {
     gallons: 'gal',
     total: 'Total',
     attendantSays: 'Frentista',
-    noCardSpeech: 'Opa! Você ainda não tem cartão. Abra o celular e crie o seu na aba Cartão do Nupay para pagar aqui na maquininha.',
+    noCardSpeech:
+      'Opa! Você ainda não tem cartão. Abra o celular e crie o seu na aba Cartão do Nupay para pagar aqui na maquininha.',
     step1: 'Aperte Alt+4 para abrir o celular',
     step2: 'Entre no Nupay e toque na aba Cartão',
     step3: 'Crie seu cartão com senha de 4 dígitos e volte aqui',
@@ -759,6 +822,7 @@ const WORDS = {
     pinAria: 'Senha de 4 dígitos',
     processing: 'Processando...',
     connectingNupay: 'Autorizando no Nupay',
+    refused: 'NÃO AUTORIZADO',
     approvedTitle: 'APROVADO!',
     askReceipt: 'Deseja imprimir a via do cliente?',
     yesReceipt: 'SIM · IMPRIMIR',

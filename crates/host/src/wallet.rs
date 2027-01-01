@@ -567,6 +567,18 @@ impl BankRpc {
         self.send(block, id, BankAction::RepayLoan, loan_index as usize, amount, detail, now)
     }
 
+    /// Something bought on foot (the station's shop), `amount` in the game's money.
+    pub fn ask_pay(
+        &mut self,
+        block: &BankBlock,
+        id: u32,
+        amount: u32,
+        detail: String,
+        now: Instant,
+    ) -> Option<String> {
+        self.send(block, id, BankAction::Pay, amount as usize, i64::from(amount), detail, now)
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn send(
         &mut self,
@@ -611,6 +623,9 @@ impl BankRpc {
                 BankAction::RepayLoan if p.amount > 0 => {
                     wallet.record_bank_entry("loanRepay", -p.amount, &p.detail);
                 }
+                BankAction::Pay if p.amount > 0 => {
+                    wallet.record_bank_entry("shop", -p.amount, &p.detail);
+                }
                 _ => {}
             }
             let _ = p.index;
@@ -624,6 +639,7 @@ fn action_name(a: BankAction) -> &'static str {
         BankAction::Refresh => "refresh",
         BankAction::TakeLoan => "takeLoan",
         BankAction::RepayLoan => "repayLoan",
+        BankAction::Pay => "pay",
     }
 }
 

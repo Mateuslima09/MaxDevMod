@@ -22,6 +22,14 @@ const ATALHOS = [
   ["hints", "Lista de teclas", "Abre ou fecha a lista de teclas no jogo"],
   ["roughRoad", "Suspensão de emergência", "Levanta a suspensão na estrada ruim"],
   ["backpack", "Mochila", "Abre a mochila (e o porta-luvas dentro do caminhão)"],
+  ["needs", "Fome, sede e sono", "Esconde ou mostra os anéis no jogo"],
+  ["shop", "Marcar conveniência", "A pé, na porta da loja: marca ou apaga a conveniência ali"],
+  ["pump", "Marcar bomba", "A pé, olhando para a bomba: marca ou apaga a bomba ali"],
+  ["hotel", "Marcar hotel (em teste)", "A pé, na porta do hotel: marca ou apaga o hotel ali. Só com o teste ligado no administrador"],
+  ["quick1", "Mochila, acesso rápido 1", "Usa na hora o item desse quadradinho, sem abrir a mochila"],
+  ["quick2", "Mochila, acesso rápido 2"],
+  ["quick3", "Mochila, acesso rápido 3"],
+  ["quick4", "Mochila, acesso rápido 4"],
 ];
 const RECURSOS = [
   ["/brakeFade", "Fadiga de freio", "Os freios esquentam e perdem força"],
@@ -30,6 +38,7 @@ const RECURSOS = [
   ["/gearHud/enabled", "HUD de câmbio", "Marcha, RPM e modo do câmbio"],
   ["/suspensionAuto", "Suspensão automática", "Baixa na estrada, sobe na cidade e no ruim"],
   ["/policeInspection", "Fiscalização da PRF", "Na balança, o policial confere CNH, documentos e peso"],
+  ["/needs/drunk", "Ficar bêbado", "Beber muita cerveja deixa a visão mole, dobrada e embaçada por um tempo"],
 ];
 // Quanto tempo as gotas da lataria levam para secar depois da chuva, com o caminhão parado (dono, 2026-12-10); andando,
 // o vento seca em um terço. Em segundos, os mesmos do celular (ui/src/shared/dirtRates.ts); 0 no arquivo é o padrão, 45.
@@ -184,15 +193,17 @@ function telaControles() {
   const bloq = estado.cfgAppAberto ? "disabled" : "";
   const teclaTela = c.interaction.key;
   // A mesma combinação em dois atalhos: avisa (o jogo faria as duas coisas).
-  const combinacao = (b) => `${b.key}:${b.withInteractionKey}`;
-  const repetidos = new Set(ATALHOS.map(([k]) => combinacao(c.keybinds[k])).filter((x, i, a) => a.indexOf(x) !== i));
+  // Os do acesso rápido da mochila são com Shift, não com a tecla da tela.
+  const comShift = (k) => k.startsWith("quick");
+  const combinacao = (k) => `${c.keybinds[k].key}:${c.keybinds[k].withInteractionKey && (comShift(k) ? "shift" : "tela")}`;
+  const repetidos = new Set(ATALHOS.map(([k]) => combinacao(k)).filter((x, i, a) => a.indexOf(x) !== i));
   const pads = ATALHOS.map(([k]) => c.keybinds[k].pad).filter(Boolean).map(chaveBotao);
   const padRepetido = (p) => p && pads.filter((x) => x === chaveBotao(p)).length > 1;
   const atalhos = ATALHOS.map(([k, nome, dica]) => {
     const b = c.keybinds[k];
-    return `<div class="ajuste"><div><b>${nome}</b>${dica ? `<small>${dica}</small>` : ""}${repetidos.has(combinacao(b)) ? `<small class="aviso-tecla">Mesma tecla de outro atalho</small>` : ""}${padRepetido(b.pad) ? `<small class="aviso-tecla">Mesmo botão de outro atalho</small>` : ""}</div>
+    return `<div class="ajuste"><div><b>${nome}</b>${dica ? `<small>${dica}</small>` : ""}${repetidos.has(combinacao(k)) ? `<small class="aviso-tecla">Mesma tecla de outro atalho</small>` : ""}${padRepetido(b.pad) ? `<small class="aviso-tecla">Mesmo botão de outro atalho</small>` : ""}</div>
       <div class="lado">
-        <label class="mais"><input type="checkbox" data-cfg="/keybinds/${k}/withInteractionKey" ${b.withInteractionKey ? "checked" : ""} ${bloq} /> ${esc(nomeTecla(teclaTela))} +</label>
+        <label class="mais"><input type="checkbox" data-cfg="/keybinds/${k}/withInteractionKey" ${b.withInteractionKey ? "checked" : ""} ${bloq} /> ${comShift(k) ? "Shift" : esc(nomeTecla(teclaTela))} +</label>
         ${botaoTecla(`/keybinds/${k}/key`, b.key)}
         <span class="ou">ou</span>
         ${botaoControle(k, b.pad, bloq)}

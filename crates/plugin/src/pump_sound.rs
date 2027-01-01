@@ -4,14 +4,17 @@
 //! silent while the player pumps, and another of the same sound (the game's sound engine, FMOD Studio, makes it from the
 //! same event) goes on from the first turn to the last, at the same place and as loud.
 //!
-//! Only two of the engine's functions are hooked, the first time the player fills by hand: a sound's start, to know the
-//! pump's, and its volume, for the game's to stay silent. Nothing is done to any other sound.
+//! Works with both vanilla ETS2/ATS (`3ba26ffe-54e4-4ff8-9fb1-a5bc50dee46d`) and sound mods such as
+//! Sound Fixes Pack that replace `gas_station.bank` with a different FMOD event GUID: besides matching
+//! the vanilla GUID and FMOD event path, we correlate `EventInstance::start` / `stop` with the pump
+//! trigger edges (`gate(true)` / `gate(false)`) to automatically learn any mod's pump event GUID.
 
 use std::cell::Cell;
 use std::ffi::c_void;
 use std::sync::Mutex;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::HMODULE;
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
@@ -20,6 +23,7 @@ use windows::core::{PCSTR, w};
 use crate::log;
 
 type Start = unsafe extern "system" fn(usize) -> i32;
+type Stop = unsafe extern "system" fn(usize, i32) -> i32;
 type SetVolume = unsafe extern "system" fn(usize, f32) -> i32;
 
 /// `event:/gas_station/gas_station` (`sound/world/gas_station.bank.guids`): 3ba26ffe-54e4-4ff8-9fb1-a5bc50dee46d.
@@ -29,11 +33,16 @@ const PUMP: [u8; 16] =
 type Place = [f32; 12];
 /// `FMOD_STUDIO_PARAMETER_DESCRIPTION`, with room to spare; its id is after its name's address.
 type Described = [u64; 16];
+/// FMOD_STUDIO_PLAYBACK_STOPPED.
+const PLAYBACK_STOPPED: i32 = 2;
+/// Correlation window between `station::hold(true/false)` edges and FMOD `start`/`stop` calls.
+const CORRELATE_WINDOW: Duration = Duration::from_millis(350);
 
 /// The engine's functions called here (its C ones).
 struct Engine {
     description: unsafe extern "system" fn(usize, *mut usize) -> i32,
     id: unsafe extern "system" fn(usize, *mut [u8; 16]) -> i32,
+    path: Option<unsafe extern "system" fn(usize, *mut u8, i32, *mut i32) -> i32>,
     create: unsafe extern "system" fn(usize, *mut usize) -> i32,
     parameters: unsafe extern "system" fn(usize, *mut i32) -> i32,
     parameter: unsafe extern "system" fn(usize, i32, *mut Described) -> i32,
@@ -42,23 +51,47 @@ struct Engine {
     place: unsafe extern "system" fn(usize, *mut Place) -> i32,
     set_place: unsafe extern "system" fn(usize, *const Place) -> i32,
     volume: unsafe extern "system" fn(usize, *mut f32, *mut f32) -> i32,
+    playback_state: Option<unsafe extern "system" fn(usize, *mut i32) -> i32>,
     stop: unsafe extern "system" fn(usize, i32) -> i32,
     release: unsafe extern "system" fn(usize) -> i32,
 }
 
 static ENGINE: OnceLock<Option<Engine>> = OnceLock::new();
 static START: AtomicUsize = AtomicUsize::new(0);
+static STOP: AtomicUsize = AtomicUsize::new(0);
 static SET_VOLUME: AtomicUsize = AtomicUsize::new(0);
 /// Whether the player is pumping now.
 static WANTED: AtomicBool = AtomicBool::new(false);
 
+/// Candidate event instance started right after `station::hold(true)` while pumping (for mod GUID learning).
+#[derive(Clone, Copy)]
+struct Candidate {
+    sound: usize,
+    id: [u8; 16],
+    volume: f32,
+}
+
 /// The game's own sounds silenced (the last few: each turn may be a new one), with the volume the game last gave them;
-/// and the plugin's.
+/// the plugin's own continuous instance; and dynamic mod-GUID correlation state.
 struct Sounds {
     game: Vec<(usize, f32)>,
     ours: usize,
+    learned_guid: Option<[u8; 16]>,
+    candidates: Vec<Candidate>,
+    logged_candidates: Vec<[u8; 16]>,
+    last_hold_on: Option<Instant>,
+    last_hold_off: Option<Instant>,
 }
-static SOUNDS: Mutex<Sounds> = Mutex::new(Sounds { game: Vec::new(), ours: 0 });
+
+static SOUNDS: Mutex<Sounds> = Mutex::new(Sounds {
+    game: Vec::new(),
+    ours: 0,
+    learned_guid: None,
+    candidates: Vec::new(),
+    logged_candidates: Vec::new(),
+    last_hold_on: None,
+    last_hold_off: None,
+});
 const KEPT: usize = 8;
 
 thread_local! {
@@ -79,6 +112,23 @@ fn own(f: impl FnOnce()) {
     OWN.set(false);
 }
 
+/// Formats an FMOD 16-byte GUID into canonical `{xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}` string for logs.
+fn format_guid(id: &[u8; 16]) -> String {
+    let d1 = u32::from_le_bytes([id[0], id[1], id[2], id[3]]);
+    let d2 = u16::from_le_bytes([id[4], id[5]]);
+    let d3 = u16::from_le_bytes([id[6], id[7]]);
+    format!(
+        "{d1:08x}-{d2:04x}-{d3:04x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+        id[8], id[9], id[10], id[11], id[12], id[13], id[14], id[15]
+    )
+}
+
+/// Whether an FMOD event path string refers to a gas-station refuelling pump sound.
+fn path_is_pump(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    lower.contains("gas_station") || lower.contains("refuel") || lower.contains("fuel_station") || lower.contains("fuel_pump")
+}
+
 /// # Safety
 /// `module` is FMOD Studio's (2.x, as the game's), loaded for good.
 unsafe fn find(module: HMODULE) -> Option<Engine> {
@@ -90,9 +140,18 @@ unsafe fn find(module: HMODULE) -> Option<Engine> {
             unsafe { std::mem::transmute::<unsafe extern "system" fn() -> isize, _>(at(concat!($name, "\0"))?) }
         };
     }
+    let path = at("FMOD_Studio_EventDescription_GetPath\0").map(|f| {
+        // SAFETY: FMOD Studio C header signature.
+        unsafe { std::mem::transmute::<unsafe extern "system" fn() -> isize, _>(f) }
+    });
+    let playback_state = at("FMOD_Studio_EventInstance_GetPlaybackState\0").map(|f| {
+        // SAFETY: FMOD Studio C header signature.
+        unsafe { std::mem::transmute::<unsafe extern "system" fn() -> isize, _>(f) }
+    });
     let engine = Engine {
         description: function!("FMOD_Studio_EventInstance_GetDescription"),
         id: function!("FMOD_Studio_EventDescription_GetID"),
+        path,
         create: function!("FMOD_Studio_EventDescription_CreateInstance"),
         parameters: function!("FMOD_Studio_EventDescription_GetParameterDescriptionCount"),
         parameter: function!("FMOD_Studio_EventDescription_GetParameterDescriptionByIndex"),
@@ -101,13 +160,15 @@ unsafe fn find(module: HMODULE) -> Option<Engine> {
         place: function!("FMOD_Studio_EventInstance_Get3DAttributes"),
         set_place: function!("FMOD_Studio_EventInstance_Set3DAttributes"),
         volume: function!("FMOD_Studio_EventInstance_GetVolume"),
+        playback_state,
         stop: function!("FMOD_Studio_EventInstance_Stop"),
         release: function!("FMOD_Studio_EventInstance_Release"),
     };
     // What the game itself calls (its C++ ones: the sound first, then as in C).
     let start = at("?start@EventInstance@Studio@FMOD@@QEAA?AW4FMOD_RESULT@@XZ\0")? as usize;
     let volume = at("?setVolume@EventInstance@Studio@FMOD@@QEAA?AW4FMOD_RESULT@@M@Z\0")? as usize;
-    // SAFETY: those functions' starts, detours of their signatures, both ready to run.
+    let stop = at("?stop@EventInstance@Studio@FMOD@@QEAA?AW4FMOD_RESULT@@W4FMOD_STUDIO_STOP_MODE@@@Z\0").map(|f| f as usize);
+    // SAFETY: those functions' starts, detours of their signatures, all ready to run.
     let hooked = unsafe {
         crate::hooks::hook_now(volume, volume_detour as *mut c_void, &SET_VOLUME, "a sound's volume")
             .and_then(|()| crate::hooks::hook_now(start, start_detour as *mut c_void, &START, "a sound's start"))
@@ -115,6 +176,11 @@ unsafe fn find(module: HMODULE) -> Option<Engine> {
     if let Err(e) = hooked {
         log!("pump sound: as the game's ({e})");
         return None;
+    }
+    if let Some(stop_addr) = stop {
+        // Best-effort hook for mod-GUID correlation; if unavailable, vanilla + path matching still work.
+        // SAFETY: exact C++ method signature for `FMOD::Studio::EventInstance::stop`.
+        let _ = unsafe { crate::hooks::hook_now(stop_addr, stop_detour as *mut c_void, &STOP, "a sound's stop") };
     }
     Some(engine)
 }
@@ -130,6 +196,22 @@ fn engine() -> Option<&'static Engine> {
         .as_ref()
 }
 
+/// Ensures the FMOD hooks are installed ahead of the first pump squeeze (called when the nozzle enters the tank).
+pub fn prepare() {
+    let _ = engine();
+}
+
+/// Called by `character::station` whenever the underlying game pump hold flag transitions `true <-> false`.
+pub fn gate(held: bool) {
+    let now = Instant::now();
+    let mut sounds = sounds();
+    if held {
+        sounds.last_hold_on = Some(now);
+    } else {
+        sounds.last_hold_off = Some(now);
+    }
+}
+
 /// Each frame: whether the player is pumping. The sound goes on while so, and ends, as the game's does, once not.
 pub fn pumping(on: bool) {
     let was = WANTED.swap(on, Ordering::AcqRel);
@@ -140,6 +222,7 @@ pub fn pumping(on: bool) {
     own(|| {
         let mut sounds = sounds();
         if !on {
+            sounds.candidates.clear();
             let ours = std::mem::take(&mut sounds.ours);
             if ours != 0 {
                 // SAFETY: the plugin's own sound; one the engine let go of is only an error to it.
@@ -148,11 +231,40 @@ pub fn pumping(on: bool) {
                     (engine.release)(ours);
                 }
             }
+            // Restore volumes on any game instances we muted while pumping.
+            let set_volume_addr = SET_VOLUME.load(Ordering::Acquire);
+            if set_volume_addr != 0 {
+                // SAFETY: stored trampoline from `hook_now`.
+                let set_volume = unsafe { std::mem::transmute::<usize, SetVolume>(set_volume_addr) };
+                for (game, vol) in sounds.game.drain(..) {
+                    // SAFETY: best-effort restore; invalid handles are ignored by FMOD.
+                    unsafe {
+                        set_volume(game, vol);
+                    }
+                }
+            }
             return;
         }
         if let (Some(&(game, _)), true) = (sounds.game.last(), sounds.ours != 0) {
             // SAFETY: as above, for both sounds.
             unsafe { follow(engine, game, sounds.ours) };
+        }
+        // If a sound mod uses a finite-length clip that finished while the user is still holding the trigger, restart it.
+        if sounds.ours != 0
+            && let Some(get_state) = engine.playback_state
+        {
+            let mut state = -1i32;
+            // SAFETY: `sounds.ours` is our own live FMOD EventInstance.
+            if unsafe { get_state(sounds.ours, &mut state) } == 0 && state == PLAYBACK_STOPPED {
+                let start_addr = START.load(Ordering::Acquire);
+                if start_addr != 0 {
+                    // SAFETY: stored trampoline from `hook_now`.
+                    let start = unsafe { std::mem::transmute::<usize, Start>(start_addr) };
+                    unsafe {
+                        start(sounds.ours);
+                    }
+                }
+            }
         }
     });
 }
@@ -181,6 +293,65 @@ unsafe fn follow(engine: &Engine, game: usize, ours: usize) {
                 (engine.set_value)(ours, described[1], value, 0);
             }
         }
+    }
+}
+
+/// Checks whether `description` matches the pump event by vanilla GUID, learned mod GUID, or FMOD path.
+///
+/// # Safety
+/// `description` is a live `FMOD_STUDIO_EVENTDESCRIPTION*`.
+unsafe fn matches_pump_event(engine: &Engine, description: usize, id: &[u8; 16], learned: Option<[u8; 16]>) -> bool {
+    if *id == PUMP || learned.is_some_and(|g| g == *id) {
+        return true;
+    }
+    if let Some(get_path) = engine.path {
+        let mut buf = [0u8; 256];
+        let mut retrieved = 0i32;
+        // SAFETY: stack buffer of 256 bytes, valid FMOD EventDescription.
+        if unsafe { get_path(description, buf.as_mut_ptr(), buf.len() as i32, &mut retrieved) } == 0
+            && retrieved > 1
+        {
+            let len = (retrieved as usize - 1).min(buf.len());
+            if let Ok(path) = std::str::from_utf8(&buf[..len])
+                && path_is_pump(path)
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Spawns and starts `sounds.ours` cloned from `sound`'s description if not already running.
+///
+/// # Safety
+/// `sound` and `description` are live FMOD handles; `start` and `set_volume` are valid trampolines.
+unsafe fn ensure_ours_playing(
+    engine: &Engine,
+    sounds: &mut Sounds,
+    sound: usize,
+    description: usize,
+    volume: f32,
+    start: Start,
+    set_volume: SetVolume,
+) {
+    if sounds.ours != 0 {
+        return;
+    }
+    // SAFETY: caller's contract.
+    unsafe {
+        let mut ours = 0;
+        if (engine.create)(description, &mut ours) != 0 || ours == 0 {
+            return;
+        }
+        follow(engine, sound, ours);
+        set_volume(ours, volume);
+        if start(ours) != 0 {
+            (engine.release)(ours);
+            return;
+        }
+        sounds.ours = ours;
+        log!("pump sound: going on by itself");
     }
 }
 
@@ -221,10 +392,32 @@ unsafe fn starting(sound: usize, start: Start) {
             return;
         }
         let (mut description, mut id) = (0, [0u8; 16]);
-        if (engine.description)(sound, &mut description) != 0
-            || (engine.id)(description, &mut id) != 0
-            || id != PUMP
-        {
+        if (engine.description)(sound, &mut description) != 0 || (engine.id)(description, &mut id) != 0 {
+            return;
+        }
+        let matched = matches_pump_event(engine, description, &id, sounds.learned_guid);
+        if !matched {
+            // Dynamic learning for sound mods (e.g. Sound Fixes Pack) whose gas_station GUID differs from vanilla:
+            // record any event started right after `station::hold(true)` so `stop_detour` can confirm it.
+            if sounds.learned_guid.is_none()
+                && sounds.last_hold_on.is_some_and(|t| t.elapsed() <= CORRELATE_WINDOW)
+            {
+                let mut vol = 1.0;
+                (engine.volume)(sound, &mut vol, std::ptr::null_mut());
+                if let Some(existing) = sounds.candidates.iter_mut().find(|c| c.sound == sound) {
+                    existing.id = id;
+                    existing.volume = vol;
+                } else {
+                    if sounds.candidates.len() >= KEPT {
+                        sounds.candidates.remove(0);
+                    }
+                    sounds.candidates.push(Candidate { sound, id, volume: vol });
+                }
+                if sounds.logged_candidates.len() < KEPT && !sounds.logged_candidates.contains(&id) {
+                    sounds.logged_candidates.push(id);
+                    log!("pump sound: candidate event {} started after trigger", format_guid(&id));
+                }
+            }
             return;
         }
         let volume = match known {
@@ -235,20 +428,7 @@ unsafe fn starting(sound: usize, start: Start) {
                 volume
             }
         };
-        if sounds.ours == 0 {
-            let mut ours = 0;
-            if (engine.create)(description, &mut ours) != 0 || ours == 0 {
-                return;
-            }
-            follow(engine, sound, ours);
-            set_volume(ours, volume);
-            if start(ours) != 0 {
-                (engine.release)(ours);
-                return;
-            }
-            sounds.ours = ours;
-            log!("pump sound: going on by itself");
-        }
+        ensure_ours_playing(engine, &mut sounds, sound, description, volume, start, set_volume);
         if sounds.game.len() >= KEPT {
             sounds.game.remove(0);
         }
@@ -257,11 +437,76 @@ unsafe fn starting(sound: usize, start: Start) {
     }
 }
 
+unsafe extern "system" fn stop_detour(sound: usize, mode: i32) -> i32 {
+    // SAFETY: stored trampoline from `hook_now`.
+    let stop = unsafe { std::mem::transmute::<usize, Stop>(STOP.load(Ordering::Acquire)) };
+    if !OWN.get() && WANTED.load(Ordering::Acquire) {
+        own(|| {
+            // SAFETY: the sound the game is stopping now.
+            unsafe { stopping(sound) }
+        });
+    }
+    // SAFETY: as the game called it.
+    unsafe { stop(sound, mode) }
+}
+
+/// If a candidate event that started right after `station::hold(true)` is now stopped right after
+/// `station::hold(false)` while the player is still actively pumping, lock its GUID as the mod's pump
+/// event and immediately launch our continuous clone so the audio never cuts out.
+///
+/// # Safety
+/// `sound` is a live FMOD EventInstance being stopped by the game.
+unsafe fn stopping(sound: usize) {
+    let Some(Some(engine)) = ENGINE.get() else { return };
+    let mut sounds = sounds();
+    if sounds.learned_guid.is_some() {
+        return;
+    }
+    if !sounds.last_hold_off.is_some_and(|t| t.elapsed() <= CORRELATE_WINDOW) {
+        return;
+    }
+    let Some(idx) = sounds.candidates.iter().position(|c| c.sound == sound) else {
+        return;
+    };
+    let cand = sounds.candidates.remove(idx);
+    sounds.learned_guid = Some(cand.id);
+    log!(
+        "pump sound: learned mod event GUID {} (correlated with pump trigger)",
+        format_guid(&cand.id)
+    );
+    // Start our continuous clone immediately so there is no audio gap on this first pause turn.
+    let start_addr = START.load(Ordering::Acquire);
+    let set_volume_addr = SET_VOLUME.load(Ordering::Acquire);
+    if start_addr == 0 || set_volume_addr == 0 {
+        return;
+    }
+    // SAFETY: valid trampolines and live `sound` before the game's `stop` runs.
+    unsafe {
+        let mut description = 0usize;
+        if (engine.description)(sound, &mut description) != 0 || description == 0 {
+            return;
+        }
+        let start = std::mem::transmute::<usize, Start>(start_addr);
+        let set_volume = std::mem::transmute::<usize, SetVolume>(set_volume_addr);
+        let mut vol = cand.volume;
+        (engine.volume)(sound, &mut vol, std::ptr::null_mut());
+        if vol <= 0.01 {
+            vol = cand.volume.max(0.5);
+        }
+        ensure_ours_playing(engine, &mut sounds, sound, description, vol, start, set_volume);
+        if sounds.game.len() >= KEPT {
+            sounds.game.remove(0);
+        }
+        sounds.game.push((sound, vol));
+        set_volume(sound, 0.0);
+    }
+}
+
 unsafe extern "system" fn volume_detour(sound: usize, volume: f32) -> i32 {
     // SAFETY: the engine's own function (`hook_now` stored it before the hook was on).
     let set_volume = unsafe { std::mem::transmute::<usize, SetVolume>(SET_VOLUME.load(Ordering::Acquire)) };
     let (mut volume, mut ours) = (volume, 0);
-    if !OWN.get() {
+    if !OWN.get() && WANTED.load(Ordering::Acquire) {
         own(|| {
             let mut sounds = sounds();
             let plugins = sounds.ours;
@@ -284,6 +529,16 @@ mod tests {
     use super::*;
     use std::ffi::CString;
     use windows::Win32::System::LibraryLoader::{LOAD_WITH_ALTERED_SEARCH_PATH, LoadLibraryExA};
+
+    #[test]
+    fn formats_vanilla_pump_guid_and_matches_pump_paths() {
+        assert_eq!(format_guid(&PUMP), "3ba26ffe-54e4-4ff8-9fb1-a5bc50dee46d");
+        assert!(path_is_pump("event:/gas_station/gas_station"));
+        assert!(path_is_pump("event:/world/Gas_Station_Loop"));
+        assert!(path_is_pump("event:/sfx/refuel_nozzle"));
+        assert!(!path_is_pump("event:/truck/engine"));
+        assert!(!path_is_pump("event:/ui/click"));
+    }
 
     /// With the game's own engine and sound: `WESTPLAY_FMOD` its `bin/win_x64`, `WESTPLAY_BANKS` a folder with its
     /// `m_master.bank` and `gas.bank` (sound/master/master.bank, sound/world/gas_station.bank). Silent.

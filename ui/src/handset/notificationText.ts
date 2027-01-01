@@ -86,6 +86,8 @@ function gameText(notification: GameNotification, language: 'en' | 'pt', currenc
         return `Trem pago: ${money}${about}`
       case 'fuel':
         return `Combustível pago: ${money}${about}`
+      case 'shop':
+        return `Conveniência: ${money}${about}`
       case 'otherIn':
         return `Entrada na conta: ${money}`
       case 'otherOut':
@@ -131,6 +133,8 @@ function gameText(notification: GameNotification, language: 'en' | 'pt', currenc
       return `Train paid: ${money}${about}`
     case 'fuel':
       return `Fuel paid: ${money}${about}`
+    case 'shop':
+      return `Convenience store: ${money}${about}`
     case 'otherIn':
       return `Money in: ${money}`
     case 'otherOut':

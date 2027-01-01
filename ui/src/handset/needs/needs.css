@@ -1,0 +1,158 @@
+/* Vida do Motorista: hunger, thirst and sleep (owner 2026-12-28). */
+.ios-icon-needs {
+  background: linear-gradient(160deg, #3a3d42 0%, #17191c 100%);
+}
+
+.needs-app {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.need-rings {
+  display: flex;
+  justify-content: space-around;
+  gap: 6px;
+  margin: 4px 14px 12px;
+  padding: 14px 6px 12px;
+  border-radius: 16px;
+  background: #101113;
+}
+
+.need-ring {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: 0 1 68px;
+  min-width: 0;
+  color: #f4f3ef;
+}
+
+.need-ring svg {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+}
+
+.need-ring b {
+  margin-top: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.need-ring span {
+  font-size: 12px;
+  opacity: 0.7;
+  font-variant-numeric: tabular-nums;
+}
+
+.need-track,
+.need-arc {
+  fill: none;
+  stroke-width: 5.5;
+}
+
+.need-track {
+  stroke: rgb(255 255 255 / 0.18);
+}
+
+.need-arc {
+  stroke: currentColor;
+  transition: stroke-dasharray 0.4s ease;
+}
+
+.need-ring.tone-low svg {
+  color: #ffb320;
+}
+
+/* Each its own, as in the game (crates/plugin/src/needs.rs, OWN). */
+.need-ring.own-hunger svg {
+  color: #ff8a30;
+}
+
+.need-ring.own-thirst svg {
+  color: #4ab0ff;
+}
+
+.need-ring.own-sleep svg {
+  color: #aa80ff;
+}
+
+.need-ring.own-bathroom svg {
+  color: #ffd63d;
+}
+
+.need-ring.own-stress svg {
+  color: #4ad480;
+}
+
+.need-ring.tone-critical svg {
+  color: #ff4238;
+}
+
+.need-ring.tone-off {
+  opacity: 0.4;
+}
+
+.need-ring.tone-off .need-arc {
+  stroke: none;
+}
+
+.need-key {
+  color: var(--ios-secondary);
+}
+
+.need-places {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  width: 100%;
+  aspect-ratio: 16 / 8;
+  padding: 2px 0;
+}
+
+.need-places button {
+  border: 0;
+  border-radius: 8px;
+  background: var(--ios-fill);
+  cursor: pointer;
+}
+
+.need-places button.on {
+  background: var(--ios-tint);
+}
+
+.need-key-change {
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+}
+
+.need-letters {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+}
+
+.need-letters button {
+  height: 34px;
+  border: 0;
+  border-radius: 8px;
+  background: rgb(127 127 127 / 0.18);
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+}
+
+.need-letters button.on {
+  background: #0a84ff;
+  color: #fff;
+}
+
+/* Abastecimento. */
+.ios-icon-hotel {
+  background: linear-gradient(160deg, #2c7a62 0%, #123f33 100%);
+}
+.ios-icon-fuel {
+  background: linear-gradient(160deg, #e0672a 0%, #a83a10 100%);
+}

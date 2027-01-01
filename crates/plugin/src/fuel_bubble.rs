@@ -43,6 +43,31 @@ pub enum BubbleKind {
     /// The fuel pump, on foot: Enter takes its hose, or puts it back.
     PumpTake,
     PumpPut,
+    /// The fuel station's convenience store, on foot: E goes in.
+    Shop,
+    /// In it: something on a shelf (the detail's first line its name), the clerk talking, what's taken to pay, the
+    /// bathroom, the way out.
+    ShopShelf,
+    ShopClerk,
+    ShopPay,
+    /// Asked whether to go without paying; a shelf with nothing to take: empty, or the backpack full (its first line the
+    /// thing's name).
+    ShopLeave,
+    ShopEmpty,
+    ShopBath,
+    ShopDoor,
+    /// The hotel (`character::hotel`): its door outside; in it, the desk to pay at, the receptionist talking, a door (its
+    /// number first) to open, to shut or locked, the bed.
+    Hotel,
+    HotelDesk,
+    HotelClerk,
+    HotelOpen,
+    HotelShut,
+    HotelLocked,
+    HotelBed,
+    HotelComputer,
+    HotelTv,
+    HotelTvOn,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -66,7 +91,7 @@ pub struct BubbleState {
     pub distance_m: f32,
 }
 
-static STATE: Mutex<Option<BubbleState>> = Mutex::new(None);
+static STATE: Mutex<Vec<BubbleState>> = Mutex::new(Vec::new());
 /// The cameras of the last frames (place, yaw, pitch), newest last: the picture shown may be a frame or two behind the
 /// game's, and the bubble slid about as the camera turned (owner 2026-12-26: "the little balloon moves with the camera").
 static CAMERAS: Mutex<Vec<([f64; 3], f32, f32)>> = Mutex::new(Vec::new());
@@ -89,10 +114,10 @@ fn as_pictured(mut state: BubbleState, turn: Option<[[f32; 3]; 3]>) -> BubbleSta
 }
 static START_TIME: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
 
-/// Updates or clears the floating payment speech bubble (called from game thread).
-pub fn set(next: Option<BubbleState>) {
+/// Updates or clears the floating speech bubbles (called from game thread).
+pub fn set_many(next: Vec<BubbleState>) {
     let mut cameras = CAMERAS.lock().unwrap_or_else(|e| e.into_inner());
-    match &next {
+    match next.first() {
         Some(state) => {
             if cameras.len() >= CAMERAS_KEPT {
                 cameras.remove(0);
@@ -104,6 +129,11 @@ pub fn set(next: Option<BubbleState>) {
     drop(cameras);
     let mut guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
     *guard = next;
+}
+
+/// Updates or clears the floating payment speech bubble (called from game thread).
+pub fn set(next: Option<BubbleState>) {
+    set_many(next.into_iter().collect());
 }
 
 /// Colors in 0xBBGGRR (Win32 COLORREF).
@@ -144,6 +174,16 @@ fn paint_bubble(key: &PaintKey) -> Option<(u32, u32, Vec<u8>)> {
     let tail_h = if key.arrow_dir == 0 { (em * 0.72).round() as i32 } else { 0 };
     let border = 2i32;
 
+    // (A shelf's balloon has its own name for a title.)
+    let (named, detail_text) = match key.kind {
+        BubbleKind::ShopShelf | BubbleKind::ShopEmpty | BubbleKind::HotelOpen | BubbleKind::HotelShut | BubbleKind::HotelLocked => key.detail_text.split_once('\n').unwrap_or(("", &key.detail_text)),
+        _ => ("", key.detail_text.as_str()),
+    };
+    let (room, open, shut, locked) = match key.language.as_str() {
+        "pt" => (format!("QUARTO {named}"), "E · ABRIR", "E · FECHAR", "TRANCADO"),
+        "es" => (format!("HABITACIÓN {named}"), "E · ABRIR", "E · CERRAR", "CERRADA"),
+        _ => (format!("ROOM {named}"), "E · OPEN", "E · CLOSE", "LOCKED"),
+    };
     let (title, action_badge) = match (key.kind, key.language.as_str(), key.in_range) {
         (BubbleKind::FuelPayment, "pt", true) => ("PAGAR FRENTISTA", "E · PAGAR"),
         (BubbleKind::FuelPayment, "pt", false) => ("PAGAR FRENTISTA", ""),
@@ -169,6 +209,57 @@ fn paint_bubble(key: &PaintKey) -> Option<(u32, u32, Vec<u8>)> {
         (BubbleKind::PoliceInspection, "es", false) => ("CONTROL VIAL · PRF", ""),
         (BubbleKind::PoliceInspection, _, true) => ("POLICE INSPECTION", "E · DOCUMENTS"),
         (BubbleKind::PoliceInspection, _, false) => ("POLICE INSPECTION", ""),
+        (BubbleKind::Hotel, _, false) => ("HOTEL", ""),
+        (BubbleKind::Hotel, "pt" | "es", true) => ("HOTEL", "E · ENTRAR"),
+        (BubbleKind::Hotel, _, true) => ("HOTEL", "E · ENTER"),
+        (BubbleKind::HotelDesk, "pt", _) => ("ALUGAR QUARTO", "E · PAGAR"),
+        (BubbleKind::HotelDesk, "es", _) => ("ALQUILAR HABITACIÓN", "E · PAGAR"),
+        (BubbleKind::HotelDesk, _, _) => ("RENT A ROOM", "E · PAY"),
+        (BubbleKind::HotelClerk, "pt", near) => ("RECEPÇÃO", if near { "QUARTO 101" } else { "" }),
+        (BubbleKind::HotelClerk, "es", near) => ("RECEPCIÓN", if near { "HAB. 101" } else { "" }),
+        (BubbleKind::HotelClerk, _, near) => ("RECEPTION", if near { "ROOM 101" } else { "" }),
+        (BubbleKind::HotelOpen, _, near) => (room.as_str(), if near { open } else { "" }),
+        (BubbleKind::HotelShut, _, near) => (room.as_str(), if near { shut } else { "" }),
+        (BubbleKind::HotelLocked, _, near) => (room.as_str(), if near { locked } else { "" }),
+        (BubbleKind::HotelBed, "pt", near) => ("CAMA", if near { "E · DORMIR   Q · DEITAR" } else { "" }),
+        (BubbleKind::HotelBed, "es", near) => ("CAMA", if near { "E · DORMIR   Q · ACOSTARSE" } else { "" }),
+        (BubbleKind::HotelBed, _, near) => ("BED", if near { "E · SLEEP   Q · LIE DOWN" } else { "" }),
+        (BubbleKind::HotelComputer, "pt", near) => ("COMPUTADOR", if near { "E · USAR" } else { "" }),
+        (BubbleKind::HotelComputer, "es", near) => ("ORDENADOR", if near { "E · USAR" } else { "" }),
+        (BubbleKind::HotelComputer, _, near) => ("COMPUTER", if near { "E · USE" } else { "" }),
+        (BubbleKind::HotelTv, "pt", near) => ("TELEVISÃO", if near { "E · TRANSFERIR" } else { "" }),
+        (BubbleKind::HotelTv, "es", near) => ("TELEVISIÓN", if near { "E · PASAR" } else { "" }),
+        (BubbleKind::HotelTv, _, near) => ("TELEVISION", if near { "E · CAST" } else { "" }),
+        (BubbleKind::HotelTvOn, "pt", near) => ("TELEVISÃO", if near { "E · VOLTAR AO PC" } else { "" }),
+        (BubbleKind::HotelTvOn, "es", near) => ("TELEVISIÓN", if near { "E · VOLVER AL PC" } else { "" }),
+        (BubbleKind::HotelTvOn, _, near) => ("TELEVISION", if near { "E · BACK TO PC" } else { "" }),
+        (BubbleKind::ShopShelf, "pt", _) => (named, "E · PEGAR"),
+        (BubbleKind::ShopShelf, "es", _) => (named, "E · TOMAR"),
+        (BubbleKind::ShopShelf, _, _) => (named, "E · TAKE"),
+        (BubbleKind::ShopLeave, "pt", _) => ("SAIR SEM PAGAR?", "E · CONFIRMAR"),
+        (BubbleKind::ShopLeave, "es", _) => ("¿SALIR SIN PAGAR?", "E · CONFIRMAR"),
+        (BubbleKind::ShopLeave, _, _) => ("LEAVE WITHOUT PAYING?", "E · CONFIRM"),
+        (BubbleKind::ShopEmpty, "pt", _) => (named, "NÃO DÁ"),
+        (BubbleKind::ShopEmpty, "es", _) => (named, "NO HAY"),
+        (BubbleKind::ShopEmpty, _, _) => (named, "NONE"),
+        (BubbleKind::ShopClerk, "pt", near) => ("ATENDENTE", if near { "E · COMPRAR" } else { "" }),
+        (BubbleKind::ShopClerk, "es", near) => ("DEPENDIENTA", if near { "E · COMPRAR" } else { "" }),
+        (BubbleKind::ShopClerk, _, near) => ("CLERK", if near { "E · BUY" } else { "" }),
+        (BubbleKind::ShopPay, "pt", _) => ("PAGAR NO CAIXA", "E · PAGAR"),
+        (BubbleKind::ShopPay, "es", _) => ("PAGAR EN CAJA", "E · PAGAR"),
+        (BubbleKind::ShopPay, _, _) => ("PAY AT THE TILL", "E · PAY"),
+        (BubbleKind::ShopBath, "pt", near) => ("BANHEIRO", if near { "E · BANHO   Q · BANHEIRO" } else { "" }),
+        (BubbleKind::ShopBath, "es", near) => ("BAÑO", if near { "E · DUCHA   Q · BAÑO" } else { "" }),
+        (BubbleKind::ShopBath, _, near) => ("BATHROOM", if near { "E · SHOWER   Q · TOILET" } else { "" }),
+        (BubbleKind::ShopDoor, "pt", near) => ("SAÍDA", if near { "E · SAIR" } else { "" }),
+        (BubbleKind::ShopDoor, "es", near) => ("SALIDA", if near { "E · SALIR" } else { "" }),
+        (BubbleKind::ShopDoor, _, near) => ("WAY OUT", if near { "E · LEAVE" } else { "" }),
+        (BubbleKind::Shop, "pt", true) => ("CONVENIÊNCIA", "E · ENTRAR"),
+        (BubbleKind::Shop, "pt", false) => ("CONVENIÊNCIA", ""),
+        (BubbleKind::Shop, "es", true) => ("TIENDA", "E · ENTRAR"),
+        (BubbleKind::Shop, "es", false) => ("TIENDA", ""),
+        (BubbleKind::Shop, _, true) => ("CONVENIENCE STORE", "E · ENTER"),
+        (BubbleKind::Shop, _, false) => ("CONVENIENCE STORE", ""),
         (BubbleKind::PumpTake, "pt", true) => ("BOMBA DE COMBUSTÍVEL", "ENTER · PEGAR"),
         (BubbleKind::PumpTake, "es", true) => ("SURTIDOR", "ENTER · TOMAR"),
         (BubbleKind::PumpTake, _, true) => ("FUEL PUMP", "ENTER · TAKE"),
@@ -225,7 +316,7 @@ fn paint_bubble(key: &PaintKey) -> Option<(u32, u32, Vec<u8>)> {
         };
 
         let title_w = wide(title);
-        let detail_w = wide(&key.detail_text);
+        let detail_w = wide(detail_text);
         let badge_w = wide(&badge_text);
         let (tw, th) = measure(title_font, &title_w);
         let (pw, ph) = measure(price_font, &detail_w);
@@ -269,10 +360,11 @@ fn paint_bubble(key: &PaintKey) -> Option<(u32, u32, Vec<u8>)> {
         let base_accent = match key.kind {
             BubbleKind::FuelPayment => BORDER_GOLD,
             BubbleKind::FreightPickup => BORDER_BLUE,
-            BubbleKind::FreightDelivery => BORDER_ORANGE,
-            BubbleKind::PoliceInspection | BubbleKind::PumpTake | BubbleKind::PumpPut => BORDER_GOLD,
+            BubbleKind::FreightDelivery | BubbleKind::Shop | BubbleKind::ShopShelf | BubbleKind::ShopEmpty | BubbleKind::ShopClerk | BubbleKind::ShopDoor => BORDER_ORANGE,
+            BubbleKind::ShopBath | BubbleKind::HotelBed | BubbleKind::HotelComputer | BubbleKind::HotelTv | BubbleKind::HotelTvOn | BubbleKind::HotelClerk | BubbleKind::HotelOpen | BubbleKind::HotelShut | BubbleKind::Hotel => BORDER_BLUE,
+            BubbleKind::HotelDesk | BubbleKind::HotelLocked | BubbleKind::ShopPay | BubbleKind::ShopLeave | BubbleKind::PoliceInspection | BubbleKind::PumpTake | BubbleKind::PumpPut => BORDER_GOLD,
         };
-        let accent = if key.in_range { BORDER_GREEN } else { base_accent };
+        let accent = if key.in_range && !matches!(key.kind, BubbleKind::ShopEmpty | BubbleKind::ShopLeave | BubbleKind::HotelLocked) { BORDER_GREEN } else { base_accent };
         let radius = (em * 1.1).round() as i32;
 
         let draw_round = |l: i32, t: i32, r: i32, b: i32, rad: i32, color: u32| {
@@ -326,7 +418,7 @@ fn paint_bubble(key: &PaintKey) -> Option<(u32, u32, Vec<u8>)> {
         SelectObject(dc, prev_b);
         let _ = DeleteObject(HGDIOBJ(circle_brush.0));
 
-        if key.kind == BubbleKind::FuelPayment {
+        if matches!(key.kind, BubbleKind::FuelPayment | BubbleKind::ShopPay | BubbleKind::HotelDesk) {
             // Mini payment card inside the circle.
             let cw = (icon_sz as f32 * 0.62).round() as i32;
             let ch = (icon_sz as f32 * 0.44).round() as i32;
@@ -342,6 +434,48 @@ fn paint_bubble(key: &PaintKey) -> Option<(u32, u32, Vec<u8>)> {
             let stripe_brush = CreateSolidBrush(COLORREF(CARD_STRIPE));
             FillRect(dc, &stripe_rect, stripe_brush);
             let _ = DeleteObject(HGDIOBJ(stripe_brush.0));
+        } else if matches!(key.kind, BubbleKind::Hotel | BubbleKind::HotelBed) {
+            // A bed: its head, the pillow, the blanket, the legs.
+            let at = |f: f32| (icon_sz as f32 * f).round() as i32;
+            draw_round(ix + at(0.20), iy + at(0.28), ix + at(0.26), iy + at(0.74), 1, DOC_PAPER);
+            draw_round(ix + at(0.29), iy + at(0.40), ix + at(0.43), iy + at(0.51), 3, DOC_PAPER);
+            draw_round(ix + at(0.45), iy + at(0.40), ix + at(0.80), iy + at(0.54), 3, base_accent);
+            draw_round(ix + at(0.20), iy + at(0.54), ix + at(0.80), iy + at(0.62), 1, DOC_PAPER);
+            draw_round(ix + at(0.74), iy + at(0.62), ix + at(0.80), iy + at(0.74), 1, DOC_PAPER);
+        } else if matches!(key.kind, BubbleKind::HotelComputer | BubbleKind::HotelTv | BubbleKind::HotelTvOn) {
+            // A monitor on its foot.
+            let at = |f: f32| (icon_sz as f32 * f).round() as i32;
+            draw_round(ix + at(0.18), iy + at(0.24), ix + at(0.82), iy + at(0.64), 3, DOC_PAPER);
+            draw_round(ix + at(0.23), iy + at(0.29), ix + at(0.77), iy + at(0.59), 1, base_accent);
+            draw_round(ix + at(0.45), iy + at(0.64), ix + at(0.55), iy + at(0.74), 1, DOC_PAPER);
+            draw_round(ix + at(0.34), iy + at(0.73), ix + at(0.66), iy + at(0.78), 1, DOC_PAPER);
+        } else if matches!(key.kind, BubbleKind::HotelOpen | BubbleKind::HotelShut | BubbleKind::HotelLocked) {
+            // A door and its handle.
+            let at = |f: f32| (icon_sz as f32 * f).round() as i32;
+            draw_round(ix + at(0.32), iy + at(0.20), ix + at(0.68), iy + at(0.80), 2, DOC_PAPER);
+            draw_round(ix + at(0.37), iy + at(0.26), ix + at(0.63), iy + at(0.80), 1, CARD_STRIPE);
+            draw_round(ix + at(0.56), iy + at(0.50), ix + at(0.61), iy + at(0.56), 2, DOC_PAPER);
+        } else if matches!(key.kind, BubbleKind::ShopClerk | BubbleKind::HotelClerk) {
+            // Someone: their head and shoulders.
+            let at = |f: f32| (icon_sz as f32 * f).round() as i32;
+            draw_round(ix + at(0.27), iy + at(0.54), ix + at(0.73), iy + at(0.80), at(0.30), base_accent);
+            draw_round(ix + at(0.37), iy + at(0.22), ix + at(0.63), iy + at(0.50), at(0.28), DOC_PAPER);
+        } else if key.kind == BubbleKind::ShopBath {
+            // A shower: its pipe, its head, the water.
+            let at = |f: f32| (icon_sz as f32 * f).round() as i32;
+            draw_round(ix + at(0.24), iy + at(0.22), ix + at(0.29), iy + at(0.78), 1, DOC_PAPER);
+            draw_round(ix + at(0.24), iy + at(0.22), ix + at(0.60), iy + at(0.27), 1, DOC_PAPER);
+            draw_round(ix + at(0.44), iy + at(0.27), ix + at(0.76), iy + at(0.37), 3, DOC_PAPER);
+            for (column, from) in [(0.48, 0.44), (0.58, 0.50), (0.68, 0.44)] {
+                draw_round(ix + at(column), iy + at(from), ix + at(column + 0.04), iy + at(from + 0.12), 1, base_accent);
+                draw_round(ix + at(column), iy + at(from + 0.20), ix + at(column + 0.04), iy + at(from + 0.30), 1, base_accent);
+            }
+        } else if matches!(key.kind, BubbleKind::Shop | BubbleKind::ShopShelf | BubbleKind::ShopEmpty | BubbleKind::ShopDoor | BubbleKind::ShopLeave) {
+            // A little shop: its awning, its front, its door.
+            let at = |f: f32| (icon_sz as f32 * f).round() as i32;
+            draw_round(ix + at(0.26), iy + at(0.40), ix + at(0.74), iy + at(0.76), 2, DOC_PAPER);
+            draw_round(ix + at(0.20), iy + at(0.26), ix + at(0.80), iy + at(0.44), 3, base_accent);
+            draw_round(ix + at(0.43), iy + at(0.52), ix + at(0.58), iy + at(0.76), 1, CARD_STRIPE);
         } else if matches!(key.kind, BubbleKind::PumpTake | BubbleKind::PumpPut) {
             // A little pump inside the circle: its body, its display, its hose down the side.
             let at = |f: f32| (icon_sz as f32 * f).round() as i32;
@@ -444,7 +578,7 @@ struct CachedTex {
 struct Renderer {
     device: ID3D11Device,
     quad: Quad,
-    cached: Option<CachedTex>,
+    cached: Vec<CachedTex>,
 }
 
 // SAFETY: accessed only on the game's render thread (`Present`), guarded by Mutex.
@@ -515,10 +649,14 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
     {
         return;
     }
-    let Some(state) = STATE.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
+    let states = STATE.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if states.is_empty() {
         return;
-    };
-    let state = as_pictured(state, crate::brake_smoke::picture_turn());
+    }
+    let turn = crate::brake_smoke::picture_turn();
+    let mut states: Vec<BubbleState> = states.into_iter().map(|state| as_pictured(state, turn)).collect();
+    // Draw farthest first so the nearer bubble stays on top if two ever overlap in perspective.
+    states.sort_by(|a, b| b.distance_m.total_cmp(&a.distance_m));
 
     // SAFETY: live swap chain on the game's render thread (caller's contract).
     unsafe {
@@ -531,7 +669,7 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
         if guard.is_none() {
             *guard = Some(
                 Quad::new(&device)
-                    .map(|quad| Renderer { device: device.clone(), quad, cached: None })
+                    .map(|quad| Renderer { device: device.clone(), quad, cached: Vec::new() })
                     .map_err(|e| log!("fuel_bubble: couldn't initialize quad: {e}")),
             );
         }
@@ -542,61 +680,76 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
         drop(back);
         let (sw, sh) = (desc.Width as f32, desc.Height as f32);
         let format = view_format(desc.Format);
+        let Ok(context) = device.GetImmediateContext() else { return };
+        let t = START_TIME.get_or_init(Instant::now).elapsed().as_secs_f32();
+        let mut used_keys: Vec<PaintKey> = Vec::with_capacity(states.len());
+        let mut left_next_top: Option<f32> = None;
+        let mut right_next_top: Option<f32> = None;
 
-        let (sx, sy, arrow_dir, scale) = project_to_screen(&state, sw, sh);
-        let key = PaintKey {
-            kind: state.kind,
-            detail_text: state.detail_text,
-            language: state.language,
-            in_range: state.in_range,
-            dist_rounded: state.distance_m.round() as i32,
-            arrow_dir,
-            height_px: desc.Height,
-        };
+        for state in states {
+            let (sx, sy, arrow_dir, scale) = project_to_screen(&state, sw, sh);
+            let key = PaintKey {
+                kind: state.kind,
+                detail_text: state.detail_text,
+                language: state.language,
+                in_range: state.in_range,
+                dist_rounded: state.distance_m.round() as i32,
+                arrow_dir,
+                height_px: desc.Height,
+            };
 
-        let stale = renderer.cached.as_ref().is_none_or(|c| c.key != key || c.format != format);
-        if stale {
-            let Some((w, h, pixels)) = paint_bubble(&key) else { return };
-            match crate::hints::upload(&device, w, h, &pixels, format) {
-                Ok(view) => renderer.cached = Some(CachedTex { key, format, size: (w, h), view }),
-                Err(e) => {
-                    log!("fuel_bubble: texture upload failed: {e}");
-                    return;
+            let idx = if let Some(idx) = renderer.cached.iter().position(|c| c.key == key && c.format == format) {
+                idx
+            } else {
+                let Some((w, h, pixels)) = paint_bubble(&key) else { continue };
+                match crate::hints::upload(&device, w, h, &pixels, format) {
+                    Ok(view) => {
+                        renderer.cached.push(CachedTex { key: key.clone(), format, size: (w, h), view });
+                        renderer.cached.len() - 1
+                    }
+                    Err(e) => {
+                        log!("fuel_bubble: texture upload failed: {e}");
+                        continue;
+                    }
                 }
+            };
+            used_keys.push(key);
+            let tex = &renderer.cached[idx];
+
+            // Gentle floating bobbing animation.
+            let still = matches!(tex.key.kind, BubbleKind::PumpTake | BubbleKind::PumpPut);
+            let bob_px = if still { 0.0 } else { (t * 3.4).sin() * (sh * 0.0055) };
+            let pulse = if state.in_range { 1.0 + (t * 5.0).sin() * 0.025 } else { 1.0 };
+
+            let bw = tex.size.0 as f32 * scale * pulse;
+            let bh = tex.size.1 as f32 * scale * pulse;
+
+            // Anchor bottom-center of speech bubble right above the target (or stacked cleanly on screen edge).
+            let left = (sx - bw * 0.5).clamp(sw * 0.02, sw - bw - sw * 0.02);
+            let top = if arrow_dir == 0 {
+                (sy - bh + bob_px).clamp(sh * 0.04, sh - bh - sh * 0.08)
+            } else {
+                let base = (sy - bh * 0.5 + bob_px * 0.5).clamp(sh * 0.08, sh - bh - sh * 0.12);
+                let slot = if arrow_dir < 0 { &mut left_next_top } else { &mut right_next_top };
+                let top = slot.map_or(base, |next| next.clamp(sh * 0.08, sh - bh - sh * 0.12));
+                *slot = Some(top + bh + sh * 0.012);
+                top
+            };
+            let right = left + bw;
+            let bottom = top + bh;
+
+            let rect = [
+                left / sw * 2.0 - 1.0,
+                1.0 - top / sh * 2.0,
+                right / sw * 2.0 - 1.0,
+                1.0 - bottom / sh * 2.0,
+            ];
+
+            if let Err(e) = renderer.quad.draw(&renderer.device, &context, swapchain, &tex.view, rect) {
+                log!("fuel_bubble: draw failed: {e}");
             }
         }
-        let Some(tex) = &renderer.cached else { return };
-
-        // Gentle floating bobbing animation.
-        let t = START_TIME.get_or_init(Instant::now).elapsed().as_secs_f32();
-        let still = matches!(renderer.cached.as_ref().map(|c| c.key.kind), Some(BubbleKind::PumpTake | BubbleKind::PumpPut));
-        let bob_px = if still { 0.0 } else { (t * 3.4).sin() * (sh * 0.0055) };
-        let pulse = if state.in_range { 1.0 + (t * 5.0).sin() * 0.025 } else { 1.0 };
-
-        let bw = tex.size.0 as f32 * scale * pulse;
-        let bh = tex.size.1 as f32 * scale * pulse;
-
-        // Anchor bottom-center of speech bubble right above the attendant's head (or centered on edge pill).
-        let left = (sx - bw * 0.5).clamp(sw * 0.02, sw - bw - sw * 0.02);
-        let top = if arrow_dir == 0 {
-            (sy - bh + bob_px).clamp(sh * 0.04, sh - bh - sh * 0.08)
-        } else {
-            (sy - bh * 0.5 + bob_px * 0.5).clamp(sh * 0.08, sh - bh - sh * 0.12)
-        };
-        let right = left + bw;
-        let bottom = top + bh;
-
-        let rect = [
-            left / sw * 2.0 - 1.0,
-            1.0 - top / sh * 2.0,
-            right / sw * 2.0 - 1.0,
-            1.0 - bottom / sh * 2.0,
-        ];
-
-        let Ok(context) = device.GetImmediateContext() else { return };
-        if let Err(e) = renderer.quad.draw(&renderer.device, &context, swapchain, &tex.view, rect) {
-            log!("fuel_bubble: draw failed: {e}");
-        }
+        renderer.cached.retain(|c| c.format == format && used_keys.contains(&c.key));
     }
 }
 
@@ -653,6 +806,27 @@ mod tests {
         let (sx, _, dir, _) = project_to_screen(&behind, 1920.0, 1080.0);
         assert_eq!(dir, 1);
         assert!(sx > 1500.0);
+    }
+
+    #[test]
+    fn set_many_keeps_shop_and_hotel_together() {
+        let mk = |kind: BubbleKind, x: f64, distance_m: f32| BubbleState {
+            kind,
+            world: [x, 0.0, -5.0],
+            cam_pos: [0.0, 1.6, 0.0],
+            cam_yaw: 0.0,
+            cam_pitch: 0.0,
+            detail_text: String::new(),
+            language: "pt".into(),
+            in_range: distance_m < 3.0,
+            distance_m,
+        };
+        set_many(vec![mk(BubbleKind::Shop, -4.0, 12.0), mk(BubbleKind::Hotel, 4.0, 2.0)]);
+        let kept = STATE.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        assert_eq!(kept.len(), 2);
+        assert!(kept.iter().any(|b| b.kind == BubbleKind::Shop));
+        assert!(kept.iter().any(|b| b.kind == BubbleKind::Hotel));
+        set(None);
     }
 
     #[test]

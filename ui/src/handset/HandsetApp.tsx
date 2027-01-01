@@ -45,6 +45,7 @@ import { beeper } from '../cabin/reversing/beeper'
 import { NupayApp } from './NupayApp'
 import { FuelBill } from './FuelBill'
 import { Inspection } from './Inspection'
+import { Shop } from './shop/Shop'
 import { Paper } from './Paper'
 import { ServicesApp } from './ServicesApp'
 import { SERVICES_WORDS } from './servicesWords'
@@ -57,6 +58,10 @@ import { RadioPxApp } from './RadioPxApp'
 import { FloatScreenApp, FLOAT_SCREEN_WORDS } from './FloatScreenApp'
 import { BrakesApp, BRAKES_WORDS } from './BrakesApp'
 import { GearsApp, GEARS_WORDS } from './GearsApp'
+import { NeedsApp } from './needs/NeedsApp'
+import { FuelApp } from './fuel/FuelApp'
+import { Desk } from './hotel/Desk'
+import { HotelApp } from './hotel/HotelApp'
 import { LightsApp, LIGHTS_WORDS } from './LightsApp'
 import { JobMarketApp, JOB_MARKET_WORDS } from './JobMarketApp'
 import { GarageApp } from './GarageApp'
@@ -73,6 +78,8 @@ import { Scaled } from './Scaled'
 import { ScreenFitList } from './ScreenFitList'
 import { installDragScroll } from '../cabin/shell/dragScroll'
 import { BackpackApp, CnhApp, Keyboard, MapView, SpotifyApp, YouTubeApp, YouTubeMusicApp } from './lazy'
+import { followQuickKeys } from './backpack/quick'
+import { followBackpackRoom } from './backpack/room'
 import { useBackpack } from './backpack/store'
 import '../cabin/dashboard/dashboard.css'
 import '../cabin/apps/apps.css'
@@ -91,6 +98,9 @@ const MUSIC_SCALE = 0.5
 export function HandsetApp({ remote }: { remote: boolean }) {
   useEffect(() => connectHost(), [])
   useEffect(() => followTimeZone(), [])
+  // The backpack's quick keys: the game's own phone page alone acts on them.
+  useEffect(() => (remote ? undefined : followQuickKeys()), [remote])
+  useEffect(() => (remote ? undefined : followBackpackRoom()), [remote])
   // Enable mouse click-and-drag scrolling (horizontal shelves like YT Music / Spotify & vertical lists) on the in-game phone/iPad.
   useEffect(() => (remote ? undefined : installDragScroll()), [remote])
   // The game's language, else (the game not running) the device's: a phone in Portuguese said in English had its
@@ -110,7 +120,7 @@ export function HandsetApp({ remote }: { remote: boolean }) {
   // Wide canvas (`ipad`: 768x1024) for DANFE clipboard, PRF inspection, in-cab Backpack, and centered Keypad even on foot.
   const wideDanfe =
     !remote &&
-    (paper === 'pickup' || paper === 'delivery' || paper === 'inspection' || (backpackOpen && (!onFoot || viewingKeypad)))
+    (paper === 'pickup' || paper === 'delivery' || paper === 'inspection' || paper === 'shop' || paper === 'hotel' || (backpackOpen && (!onFoot || viewingKeypad)))
   const isIpad = !remote && (prefs.device === 'ipad' || wideDanfe)
   useEffect(() => {
     if (!remote) postToHost({ type: 'phoneDevice', device: wideDanfe ? 'ipad' : prefs.device })
@@ -170,6 +180,14 @@ export function HandsetApp({ remote }: { remote: boolean }) {
         <Inspection language={language === 'pt' ? 'pt' : 'en'} />
       </main>
     )
+  }
+  // The fuel station's convenience store (owner 2026-12-28).
+  if (paper === 'shop' && !remote) {
+    return <Shop language={language === 'pt' ? 'pt' : 'en'} />
+  }
+  // The hotel's desk (owner 2026-12-31).
+  if (paper === 'hotel' && !remote) {
+    return <Desk language={language === 'pt' ? 'pt' : 'en'} />
   }
   if ((paper === 'pickup' || paper === 'delivery') && !remote) {
     return (
@@ -285,6 +303,9 @@ export function HandsetApp({ remote }: { remote: boolean }) {
               {app === 'camera' && <CameraApp words={words} />}
               {app === 'brakes' && <BrakesApp words={BRAKES_WORDS[language === 'pt' ? 'pt' : 'en']} />}
               {app === 'gears' && <GearsApp words={GEARS_WORDS[language === 'pt' ? 'pt' : 'en']} />}
+              {app === 'needs' && <NeedsApp pt={language === 'pt'} />}
+              {app === 'hotel' && <HotelApp pt={language === 'pt'} />}
+              {app === 'fuel' && <FuelApp pt={language === 'pt'} gallons={prefs.units === 'mi'} distance={(metres) => distance(metres, prefs.units)} />}
               {app === 'lights' && (
                 <LightsApp
                   words={LIGHTS_WORDS[language === 'pt' ? 'pt' : 'en']}
@@ -1618,6 +1639,9 @@ const WORDS = {
       radioPx: 'CB Radio',
       brakes: 'Brakes',
       gears: 'Gears',
+      needs: 'Driver',
+      fuel: 'Refuelling',
+      hotel: 'Hotel',
       lights: 'Headlights',
       jobMarket: 'Jobs',
       garage: 'Company',
@@ -1832,6 +1856,9 @@ const WORDS = {
       radioPx: 'Rádio PX',
       brakes: 'Freios',
       gears: 'Câmbio',
+      needs: 'Motorista',
+      fuel: 'Abastecimento',
+      hotel: 'Hotel',
       lights: 'Faróis',
       jobMarket: 'Cargas',
       garage: 'Empresa',

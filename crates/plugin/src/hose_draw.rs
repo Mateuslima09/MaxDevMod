@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use windows::Win32::Graphics::Direct3D::D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
 use windows::Win32::Graphics::Direct3D11::*;
-use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_R32G32_FLOAT, DXGI_FORMAT_R32G32B32_FLOAT};
+use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_R32G32B32_FLOAT, DXGI_FORMAT_R32G32B32A32_FLOAT};
 use windows::Win32::Graphics::Dxgi::IDXGISwapChain;
 use windows::core::{Interface, s};
 
@@ -40,6 +40,31 @@ static OTHERS: Mutex<Option<(Instant, Vec<Shape>)>> = Mutex::new(None);
 const KEPT: usize = 4;
 const FRESH: Duration = Duration::from_millis(400);
 
+/// What else is drawn in the world the same way (`character::habits`: cigarettes, smoke, water), its places from another
+/// given with it.
+#[derive(Clone, Copy, Debug)]
+pub enum Thing {
+    /// Round, solid at its middle, soft or not at its rim by how see-through it is.
+    Puff { at: V3, half: f32, colour: V3, solid: f32 },
+    /// A round flat stain on the ground.
+    Flat { at: V3, half: f32, colour: V3, solid: f32 },
+    /// A thin stick.
+    Rod { from: V3, to: V3, half: f32, colour: V3, solid: f32 },
+}
+
+type Things = Vec<([f64; 3], Thing)>;
+static THINGS: Mutex<[Option<(Instant, Things)>; 2]> = Mutex::new([None, None]);
+
+/// This frame's things: the player's own (0) or the other players' (1).
+pub fn set_things(whose: usize, things: Things) {
+    THINGS.lock().unwrap_or_else(|e| e.into_inner())[whose] = (!things.is_empty()).then(|| (Instant::now(), things));
+}
+
+fn things() -> Things {
+    let kept = THINGS.lock().unwrap_or_else(|e| e.into_inner());
+    kept.iter().flatten().filter(|(when, _)| when.elapsed() < FRESH).flat_map(|(_, things)| things.iter().copied()).collect()
+}
+
 /// This frame's hose, or none.
 pub fn set(shape: Option<Shape>) {
     let mut shapes = SHAPES.lock().unwrap_or_else(|e| e.into_inner());
@@ -67,6 +92,12 @@ fn others() -> Vec<Shape> {
 
 /// Whether there's a hose to draw.
 pub fn is_on() -> bool {
+    if crate::held_draw::is_on() {
+        return true;
+    }
+    if THINGS.lock().unwrap_or_else(|e| e.into_inner()).iter().flatten().any(|(when, _)| when.elapsed() < FRESH) {
+        return true;
+    }
     if OTHERS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|(when, _)| when.elapsed() < FRESH) {
         return true;
     }
@@ -94,6 +125,11 @@ pub fn aim(at: Aim) {
     AIM.store(at as u32, Ordering::Release);
 }
 
+/// Whether the fuel nozzle crosshair is currently active on screen.
+pub fn is_aiming() -> bool {
+    AIM.load(Ordering::Relaxed) != Aim::Off as u32
+}
+
 /// World -> view, looking along `yaw` and `pitch` (radians, the game's way: yaw 0 looks along -z).
 pub fn view_of(yaw: f32, pitch: f32) -> M3 {
     let ((sy, cy), (sp, cp)) = (yaw.sin_cos(), pitch.sin_cos());
@@ -110,8 +146,8 @@ cbuffer HoseCB : register(b0) {
 };
 Texture2D<float> gDepth : register(t0);
 
-struct HoseIn { float3 pos : POSITION; float3 normal : NORMAL; float2 look : TEXCOORD0; };
-struct HoseOut { float4 clip : SV_Position; float3 view : TEXCOORD0; float3 normal : TEXCOORD1; float2 look : TEXCOORD2; };
+struct HoseIn { float3 pos : POSITION; float3 normal : NORMAL; float4 look : TEXCOORD0; };
+struct HoseOut { float4 clip : SV_Position; float3 view : TEXCOORD0; float3 normal : TEXCOORD1; float4 look : TEXCOORD2; };
 
 HoseOut HoseVS(HoseIn v) {
     HoseOut o;
@@ -133,9 +169,9 @@ float4 HosePS(HoseOut v) : SV_Target {
         if (abs(h.w) > 1e-7 && v.view.z < h.z / h.w - 0.05) discard;
     }
     float facing = dot(normalize(v.normal), normalize(-v.view));
-    float a = v.look.y * smoothstep(0.02, 0.30, facing);
+    float a = v.look.a * smoothstep(0.02, 0.30, facing);
     if (a < 0.01) discard;
-    return float4(v.look.xxx, a);
+    return float4(v.look.rgb, a);
 }
 
 float4 AimVS(uint id : SV_VertexID) : SV_Position {
@@ -175,8 +211,8 @@ struct Constants {
 struct Vertex {
     at: V3,
     normal: V3,
-    /// How light, and how solid.
-    look: [f32; 2],
+    /// Its colour, and how solid.
+    look: [f32; 4],
 }
 
 /// Between two of the hose's points, this many rings; each of this many sides.
@@ -185,7 +221,7 @@ const SIDES: usize = 10;
 /// The most vertices drawn (the longest hose, its shadow besides).
 const MOST: usize = 48_000;
 
-struct Renderer {
+pub(crate) struct Renderer {
     device: ID3D11Device,
     vs: ID3D11VertexShader,
     ps: ID3D11PixelShader,
@@ -220,7 +256,7 @@ fn dot(a: V3, b: V3) -> f32 {
 fn cross(a: V3, b: V3) -> V3 {
     [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
-fn unit(a: V3) -> V3 {
+pub(crate) fn unit(a: V3) -> V3 {
     let long = dot(a, a).sqrt().max(1e-6);
     a.map(|v| v / long)
 }
@@ -272,14 +308,14 @@ fn mesh(shape: &Shape, rot: &M3, cam: [f64; 3], daylight: f32) -> Vec<Vertex> {
         let dark = 0.62 * (1.0 - over / 0.35).clamp(0.0, 1.0) * (0.35 + 0.65 * daylight);
         [-1.0f32, 0.0, 1.0].map(|k| {
             let place = seen([at[0] + aside[0] * wide * k, at[1] - over + 0.004, at[2] + aside[2] * wide * k]);
-            Vertex { at: place, normal: place.map(|v| -v), look: [0.0, if k == 0.0 { dark } else { 0.0 }] }
+            Vertex { at: place, normal: place.map(|v| -v), look: [0.0, 0.0, 0.0, if k == 0.0 { dark } else { 0.0 }] }
         })
     };
     let bands: Vec<_> = (0..line.len()).map(&mut band).collect();
     for pair in bands.windows(2) {
         for k in 0..2 {
             let [a, b, c, d] = [pair[0][k], pair[0][k + 1], pair[1][k + 1], pair[1][k]];
-            if a.look[1] + b.look[1] + c.look[1] + d.look[1] > 0.0 {
+            if a.look[3] + b.look[3] + c.look[3] + d.look[3] > 0.0 {
                 out.extend([a, b, c, a, c, d]);
             }
         }
@@ -301,7 +337,8 @@ fn mesh(shape: &Shape, rot: &M3, cam: [f64; 3], daylight: f32) -> Vec<Vertex> {
                 let eye = unit(std::array::from_fn(|j| -(place[j] + from[j])));
                 let half = unit(std::array::from_fn(|j| eye[j] + sun[j]));
                 let light = 0.075 + 0.075 * normal[1].max(0.0) + 0.26 * dot(normal, half).max(0.0).powi(22);
-                Vertex { at: seen(place), normal: turn(normal), look: [light * (0.25 + 0.75 * daylight), 1.0] }
+                let light = light * (0.25 + 0.75 * daylight);
+                Vertex { at: seen(place), normal: turn(normal), look: [light, light, light, 1.0] }
             })
         })
         .collect();
@@ -315,6 +352,90 @@ fn mesh(shape: &Shape, rot: &M3, cam: [f64; 3], daylight: f32) -> Vec<Vertex> {
             // Only its near side (it's see-through at its edges).
             if dot(a.normal, a.at) < 0.0 || dot(b.normal, b.at) < 0.0 {
                 out.extend([a, b, c, a, c, d]);
+            }
+        }
+    }
+    out.truncate(MOST / 3 * 3);
+    out
+}
+
+/// The things as triangles seen by the camera (as [`mesh`]), from the farthest to the nearest.
+fn mesh_things(things: &Things, rot: &M3, cam: [f64; 3], daylight: f32) -> Vec<Vertex> {
+    let turn = |v: V3| -> V3 { std::array::from_fn(|i| dot(rot[i], v)) };
+    let light = 0.2 + 0.8 * daylight;
+    let mut out = Vec::new();
+    let place = |origin: &[f64; 3], v: V3| turn(std::array::from_fn(|i| (origin[i] - cam[i] + f64::from(v[i])) as f32));
+    let mut sorted: Vec<(f32, &([f64; 3], Thing))> = things
+        .iter()
+        .map(|thing| {
+            let (Thing::Puff { at, .. } | Thing::Flat { at, .. } | Thing::Rod { from: at, .. }) = thing.1;
+            let flat = matches!(thing.1, Thing::Flat { .. });
+            let at = place(&thing.0, at);
+            (if flat { f32::MAX } else { dot(at, at) }, thing)
+        })
+        .collect();
+    sorted.sort_by(|a, b| b.0.total_cmp(&a.0));
+    for (_, (origin, thing)) in sorted {
+        let shade = |c: V3, by: f32| c.map(|v| v * by);
+        match *thing {
+            Thing::Puff { at, half, colour, solid } | Thing::Flat { at, half, colour, solid } => {
+                let flat = matches!(thing, Thing::Flat { .. });
+                let middle = place(origin, at);
+                // Too near the eye it would fill the view.
+                let solid = solid * ((-middle[2] - 0.12) / 0.3).clamp(0.0, 1.0);
+                if solid <= 0.004 {
+                    continue;
+                }
+                let sight = unit(middle);
+                let aside = if flat { turn([1.0, 0.0, 0.0]) } else { unit(cross(sight, [0.0, 1.0, 0.0])) };
+                let up = if flat { turn([0.0, 0.0, 1.0]) } else { cross(aside, sight) };
+                let [r, g, b] = shade(colour, light);
+                let point = |far: f32, angle: f32, solid: f32| {
+                    let (s, c) = angle.sin_cos();
+                    let at: V3 = std::array::from_fn(|j| middle[j] + (aside[j] * c + up[j] * s) * half * far);
+                    Vertex { at, normal: at.map(|v| -v), look: [r, g, b, solid] }
+                };
+                const ROUND: usize = 12;
+                let angle = |k: usize| k as f32 / ROUND as f32 * std::f32::consts::TAU;
+                for k in 0..ROUND {
+                    let (a, b) = (angle(k), angle(k + 1));
+                    let inner = solid * 0.55;
+                    out.extend([point(0.0, 0.0, solid), point(0.55, a, inner), point(0.55, b, inner)]);
+                    out.extend([point(0.55, a, inner), point(1.0, a, 0.0), point(1.0, b, 0.0)]);
+                    out.extend([point(0.55, a, inner), point(1.0, b, 0.0), point(0.55, b, inner)]);
+                }
+            }
+            Thing::Rod { from, to, half, colour, solid } => {
+                let (a, b) = (place(origin, from), place(origin, to));
+                let way = unit(std::array::from_fn(|j| b[j] - a[j]));
+                let u = unit(cross(way, if way[1].abs() < 0.9 { [0.0, 1.0, 0.0] } else { [1.0, 0.0, 0.0] }));
+                let v = cross(way, u);
+                const ROUND: usize = 8;
+                let sun = turn(unit([0.35, 0.85, 0.4]));
+                let point = |end: V3, k: usize| {
+                    let (s, c) = (k as f32 / ROUND as f32 * std::f32::consts::TAU).sin_cos();
+                    let normal: V3 = std::array::from_fn(|j| u[j] * c + v[j] * s);
+                    let [r, g, b] = shade(colour, light * (0.72 + 0.28 * dot(normal, sun).max(0.0)));
+                    Vertex { at: std::array::from_fn(|j| end[j] + normal[j] * half), normal, look: [r, g, b, solid] }
+                };
+                for k in 0..ROUND {
+                    let [p, q, r, s] = [point(a, k), point(a, k + 1), point(b, k + 1), point(b, k)];
+                    if dot(p.normal, p.at) < 0.0 || dot(q.normal, q.at) < 0.0 {
+                        out.extend([p, q, r, p, r, s]);
+                    }
+                }
+                // Its end toward the eye, closed.
+                for (end, out_way) in [(a, way.map(|w| -w)), (b, way)] {
+                    if dot(out_way, end) < 0.0 {
+                        let mut middle = point(end, 0);
+                        (middle.at, middle.normal) = (end, out_way);
+                        for k in 0..ROUND {
+                            let [mut p, mut q] = [point(end, k), point(end, k + 1)];
+                            (p.normal, q.normal) = (out_way, out_way);
+                            out.extend([middle, p, q]);
+                        }
+                    }
+                }
             }
         }
     }
@@ -351,7 +472,7 @@ impl Renderer {
             let parts = [
                 part(s!("POSITION"), DXGI_FORMAT_R32G32B32_FLOAT, 0),
                 part(s!("NORMAL"), DXGI_FORMAT_R32G32B32_FLOAT, 12),
-                part(s!("TEXCOORD"), DXGI_FORMAT_R32G32_FLOAT, 24),
+                part(s!("TEXCOORD"), DXGI_FORMAT_R32G32B32A32_FLOAT, 24),
             ];
             device.CreateInputLayout(&parts, bytes(&vs), Some(&mut layout)).map_err(said)?;
             let buffer = |size: usize, bind: D3D11_BIND_FLAG| {
@@ -431,11 +552,9 @@ impl Renderer {
         target: &ID3D11RenderTargetView,
         (width, height): (u32, u32),
         scene: &Scene<'_>,
-        shape: &Shape,
+        vertices: &[Vertex],
     ) {
         let Some(inv_proj) = invert_m4(&scene.proj) else { return };
-        let (rot, cam) = scene.camera.unwrap_or_else(|| (view_of(shape.yaw, shape.pitch), shape.cam));
-        let vertices = mesh(shape, &rot, cam, scene.daylight);
         if vertices.is_empty() {
             return;
         }
@@ -453,7 +572,7 @@ impl Renderer {
         };
         // SAFETY: the caller's contract; the game's state is put back by the guard.
         unsafe {
-            if !Self::fill(context, &self.constants, &[constants]) || !Self::fill(context, &self.vertices, &vertices) {
+            if !Self::fill(context, &self.constants, &[constants]) || !Self::fill(context, &self.vertices, vertices) {
                 return;
             }
             let _state = crate::d3d::D3dStateGuard::save(context);
@@ -584,6 +703,8 @@ unsafe fn with(
 pub unsafe fn render(swapchain: &IDXGISwapChain, scene: &Scene<'_>) {
     let own = shape_for(scene.camera.map(|(_, cam)| cam));
     let mut others = others();
+    let things = things();
+    let mut camera = scene.camera;
     // The camera not found in the picture: the walking one's, as last said.
     if scene.camera.is_none() {
         let looking = own.as_ref().map(|own| (own.cam, own.yaw, own.pitch)).or_else(|| {
@@ -592,19 +713,33 @@ pub unsafe fn render(swapchain: &IDXGISwapChain, scene: &Scene<'_>) {
         });
         match looking {
             Some((cam, yaw, pitch)) => {
+                camera = Some((view_of(yaw, pitch), cam));
                 others.iter_mut().for_each(|shape| (shape.cam, shape.yaw, shape.pitch) = (cam, yaw, pitch));
             }
             None => others.clear(),
         }
     }
-    if own.is_none() && others.is_empty() {
+    let things = camera.map(|(rot, cam)| mesh_things(&things, &rot, cam, scene.daylight)).unwrap_or_default();
+    let held = crate::held_draw::is_on().then_some(camera).flatten();
+    if own.is_none() && others.is_empty() && things.is_empty() && held.is_none() {
         return;
     }
     // SAFETY: the caller's contract.
     unsafe {
         with(swapchain, |made, context, target, size| {
             for shape in others.iter().chain(&own) {
-                made.draw(context, target, size, scene, shape);
+                let (rot, cam) = scene.camera.unwrap_or_else(|| (view_of(shape.yaw, shape.pitch), shape.cam));
+                made.draw(context, target, size, scene, &mesh(shape, &rot, cam, scene.daylight));
+            }
+            if let Some((rot, cam)) = &held {
+                let mut picture = D3D11_TEXTURE2D_DESC::default();
+                if let Ok(texture) = swapchain.GetBuffer::<ID3D11Texture2D>(0) {
+                    texture.GetDesc(&mut picture);
+                    crate::held_draw::render(&made.device, context, target, &picture, scene, (rot, *cam));
+                }
+            }
+            if !things.is_empty() {
+                made.draw(context, target, size, scene, &things);
             }
         });
     }
@@ -629,7 +764,7 @@ pub unsafe fn on_present(swapchain: *mut std::ffi::c_void) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_WARP;
     use windows::Win32::Graphics::Dxgi::Common::*;
@@ -644,12 +779,13 @@ mod tests {
         assert!(dot(rot[0], [0.0, 0.0, -1.0]) > 0.99);
     }
 
-    /// Drawn on the processor: a dark hose across a light picture, gone where the game drew something nearer, and the
-    /// crosshair in the middle.
-    #[test]
-    fn it_is_drawn_and_hidden_by_what_is_nearer() {
-        const W: u32 = 320;
-        const H: u32 = 180;
+    /// What `draw` draws on the processor over a picture `W` x `H` all `back`, its left half of nothing (sky), its right
+    /// one of a wall `wall` metres away, through a 60-degree lens: RGBA.
+    pub(crate) fn pictured<const W: u32, const H: u32>(
+        back: V3,
+        wall: f32,
+        draw: impl FnOnce(&Renderer, &ID3D11DeviceContext, &ID3D11RenderTargetView, &Scene<'_>),
+    ) -> Vec<[u8; 4]> {
         // SAFETY: a device of the test's own, everything made on it here.
         unsafe {
             let (mut device, mut context) = (None, None);
@@ -694,24 +830,13 @@ mod tests {
             let mut target = None;
             device.CreateRenderTargetView(&picture, None, Some(&mut target)).unwrap();
             let target = target.unwrap();
-            // The left half: nothing drawn (sky). The right half: a wall a metre away.
             let near = 0.1f32;
-            let wall: Vec<f32> = (0..W * H).map(|i| if i % W < W / 2 { 0.0 } else { near / 1.0 }).collect();
+            let wall: Vec<f32> = (0..W * H).map(|i| if i % W < W / 2 { 0.0 } else { near / wall }).collect();
             let depth =
                 texture(DXGI_FORMAT_R32_FLOAT, D3D11_BIND_SHADER_RESOURCE.0, D3D11_USAGE_DEFAULT, 0, Some(&wall));
             let mut view = None;
             device.CreateShaderResourceView(&depth, None, Some(&mut view)).unwrap();
             let view = view.unwrap();
-            // The hose a level line across, 2 m ahead of the camera, well over the ground.
-            let points: Vec<V3> = (0..50).map(|i| [i as f32 * 0.08 - 2.0, 0.3, -2.0]).collect();
-            let shape = Shape {
-                origin: [1000.0, 50.0, -2000.0],
-                over: vec![1.0; points.len()],
-                points,
-                cam: [1000.0, 50.0, -2000.0],
-                yaw: 0.0,
-                pitch: 0.0,
-            };
             let fy = 1.0 / (30.0f32.to_radians()).tan();
             let scene = Scene {
                 proj: [
@@ -726,24 +851,71 @@ mod tests {
                 z: (0.0, 1.0),
                 daylight: 1.0,
             };
-            context.ClearRenderTargetView(&target, &[0.8, 0.8, 0.8, 1.0]);
-            made.draw(&context, &target, (W, H), &scene, &shape);
-            made.draw_aim(&context, &target, (W, H), true);
+            context.ClearRenderTargetView(&target, &[back[0], back[1], back[2], 1.0]);
+            draw(&made, &context, &target, &scene);
             let copy = texture(DXGI_FORMAT_R8G8B8A8_UNORM, 0, D3D11_USAGE_STAGING, D3D11_CPU_ACCESS_READ.0, None);
             context.CopyResource(&copy, &picture);
             let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
             context.Map(&copy, 0, D3D11_MAP_READ, 0, Some(&mut mapped)).unwrap();
-            let pixel = |x: u32, y: u32| {
-                *mapped.pData.cast::<u8>().add((y * mapped.RowPitch + x * 4) as usize).cast::<[u8; 4]>()
-            };
-            // 0.3 m up at 2 m: this row.
-            let row = (H as f32 / 2.0 * (1.0 - fy * 0.3 / 2.0)) as u32;
-            assert!(pixel(40, row)[0] < 120, "the hose is there: {:?}", pixel(40, row));
-            assert_eq!(pixel(40, row + 20)[0], 204, "nothing under it");
-            assert_eq!(pixel(280, row)[0], 204, "behind the wall");
-            let middle = pixel(W / 2, H / 2);
-            assert!(middle[1] > middle[0] && middle[1] > middle[2], "the crosshair, green: {middle:?}");
+            let all = (0..W * H)
+                .map(|i| *mapped.pData.cast::<u8>().add((i / W * mapped.RowPitch + i % W * 4) as usize).cast::<[u8; 4]>())
+                .collect();
             context.Unmap(&copy, 0);
+            all
         }
+    }
+
+    /// Things seen from `cam`, over mid grey.
+    pub(crate) fn pictured_things<const W: u32, const H: u32>(things: &[([f64; 3], Thing)], cam: [f64; 3], yaw: f32) -> Vec<[u8; 4]> {
+        let vertices = mesh_things(&things.to_vec(), &view_of(yaw, 0.0), cam, 1.0);
+        pictured::<W, H>([0.35, 0.38, 0.4], 50.0, |made, context, target, scene| {
+            // SAFETY: the test's own device and picture.
+            unsafe { made.draw(context, target, (W, H), scene, &vertices) };
+        })
+    }
+
+    #[test]
+    fn smoke_is_soft_and_a_stick_is_solid() {
+        let puff = |at| ([5.0, 1.0, 5.0], Thing::Puff { at, half: 0.3, colour: [1.0; 3], solid: 0.5 });
+        let rod = ([5.0, 1.0, 5.0], Thing::Rod { from: [0.5, 0.0, -2.0], to: [1.0, 0.0, -2.0], half: 0.05, colour: [1.0, 0.0, 0.0], solid: 1.0 });
+        let seen = pictured_things::<320, 180>(&[puff([-0.7, 0.0, -2.0]), rod], [5.0, 1.0, 5.0], 0.0);
+        let pixel = |x: usize, y: usize| seen[y * 320 + x];
+        // 1.7321 is the lens: x pixels = 160 + x / 2 * 1.7321 * 90.
+        let [middle, rim, off] = [105, 124, 135].map(|x| pixel(x, 90)[0]);
+        assert!(middle > 150 && rim < middle && rim >= off && off.abs_diff(89) <= 1, "{middle} {rim} {off}");
+        let red = pixel(218, 90);
+        assert!(red[0] > 120 && red[1] < 40, "{red:?}");
+        // Right before the eye it isn't there.
+        let near = pictured_things::<320, 180>(&[puff([0.0, 0.0, -0.1])], [5.0, 1.0, 5.0], 0.0);
+        assert!(near.iter().all(|p| p[0].abs_diff(89) <= 1));
+    }
+
+    /// Drawn on the processor: a dark hose across a light picture, gone where the game drew something nearer, and the
+    /// crosshair in the middle.
+    #[test]
+    fn it_is_drawn_and_hidden_by_what_is_nearer() {
+        const W: u32 = 320;
+        const H: u32 = 180;
+        // The hose a level line across, 2 m ahead of the camera, well over the ground.
+        let points: Vec<V3> = (0..50).map(|i| [i as f32 * 0.08 - 2.0, 0.3, -2.0]).collect();
+        let cam = [1000.0, 50.0, -2000.0];
+        let shape = Shape { origin: cam, over: vec![1.0; points.len()], points, cam, yaw: 0.0, pitch: 0.0 };
+        let vertices = mesh(&shape, &view_of(0.0, 0.0), cam, 1.0);
+        let seen = pictured::<W, H>([0.8; 3], 1.0, |made, context, target, scene| {
+            // SAFETY: the test's own device and picture.
+            unsafe {
+                made.draw(context, target, (W, H), scene, &vertices);
+                made.draw_aim(context, target, (W, H), true);
+            }
+        });
+        let pixel = |x: u32, y: u32| seen[(y * W + x) as usize];
+        let fy = 1.0 / (30.0f32.to_radians()).tan();
+        // 0.3 m up at 2 m: this row.
+        let row = (H as f32 / 2.0 * (1.0 - fy * 0.3 / 2.0)) as u32;
+        assert!(pixel(40, row)[0] < 120, "the hose is there: {:?}", pixel(40, row));
+        assert_eq!(pixel(40, row + 20)[0], 204, "nothing under it");
+        assert_eq!(pixel(280, row)[0], 204, "behind the wall");
+        let middle = pixel(W / 2, H / 2);
+        assert!(middle[1] > middle[0] && middle[1] > middle[2], "the crosshair, green: {middle:?}");
     }
 }

@@ -1,5 +1,6 @@
 import { type PointerEvent as ReactPointerEvent, useEffect, useMemo, useState } from 'react'
-import { useBackpackOverlay, useLive } from '../../cabin/state/store'
+import { useBackpackOverlay, useLive, useNeeds } from '../../cabin/state/store'
+import { postToHost } from '../../shared/host'
 import { CnhCard } from '../cnh/CnhCard'
 import { CrvCard } from '../cnh/CrvCard'
 import { useCnh } from '../cnh/store'
@@ -13,8 +14,11 @@ import {
   type ContainerKind,
   type InventoryEntry,
   type ItemId,
+  isSnack,
   totalWeight,
 } from './items'
+import { keyName } from '../needs/levels'
+import { playBite, playSip } from '../shop/sounds'
 import { useBackpack } from './store'
 import './backpack.css'
 
@@ -42,22 +46,35 @@ const WORDS = {
     backpackTitle: 'MOCHILA DO MOTORISTA',
     cabinTitle: 'PORTA-LUVAS / CABINE',
     quickTitle: 'ACESSO RÁPIDO',
-    itemsTitle: 'DOCUMENTOS NA MOCHILA',
+    itemsTitle: 'ITENS NA MOCHILA',
     weight: 'Peso',
     docs: 'Documentos',
+    snacks: 'Comida e bebida',
+    eat: 'Comer',
+    drink: 'Beber',
+    smoke: 'Fumar',
+    smoked: 'Você acendeu um cigarro.',
+    ate: 'Você comeu:',
+    drank: 'Você bebeu:',
     viewDoc: 'Ver',
     useKeypad: 'Usar teclado',
     moveToCabin: 'Guardar na Cabine',
     moveToBackpack: 'Pegar p/ Mochila',
+    discard: 'Jogar fora',
+    discardAsk: 'Jogar fora?',
+    discardOne: 'Jogar 1',
+    discardAll: 'Todos',
+    keep: 'Cancelar',
+    msgDiscarded: 'Jogado fora:',
     close: 'Fechar',
     footerHint: '[I] Fechar  •  Arraste com o mouse para mover ou clique em Ver',
     msgFullCabin: 'Porta-luvas cheio (limite 50 kg).',
-    msgFullBackpack: 'Mochila cheia (limite 20 kg).',
+    msgFullBackpack: `Mochila cheia (limite ${BACKPACK_MAX_KG} kg). Guarde algo no porta-luvas.`,
     msgMovedCabin: 'Guardado no porta-luvas da cabine.',
     msgMovedBackpack: 'Colocado na mochila.',
     msgReordered: 'Posição atualizada.',
     msgQuickPinned: 'Fixado no acesso rápido.',
-    selectHint: 'Selecione um documento para ver ou arraste para mover.',
+    selectHint: 'Selecione um item para usar ou arraste para mover.',
     emptyBackpack: 'Mochila vazia. Tire sua CNH, gere o CRV no app ou colete a Nota Fiscal de uma carga.',
     noCnhData: 'CNH não encontrada. Faça a prova no app CNH Digital.',
     noCrvData: 'CRV não gerado ainda. Gere o CRV do caminhão no app CNH Digital.',
@@ -69,22 +86,35 @@ const WORDS = {
     backpackTitle: "DRIVER'S BACKPACK",
     cabinTitle: 'GLOVEBOX / CABIN',
     quickTitle: 'QUICK ACCESS',
-    itemsTitle: 'DOCUMENTS IN BACKPACK',
+    itemsTitle: 'ITEMS IN BACKPACK',
     weight: 'Weight',
     docs: 'Documents',
+    snacks: 'Food and drink',
+    eat: 'Eat',
+    drink: 'Drink',
+    smoke: 'Smoke',
+    smoked: 'You lit a cigarette.',
+    ate: 'You ate:',
+    drank: 'You drank:',
     viewDoc: 'View',
     useKeypad: 'Use keypad',
     moveToCabin: 'Store in Cabin',
     moveToBackpack: 'Take to Backpack',
+    discard: 'Throw away',
+    discardAsk: 'Throw away?',
+    discardOne: 'Throw 1',
+    discardAll: 'All',
+    keep: 'Cancel',
+    msgDiscarded: 'Thrown away:',
     close: 'Close',
     footerHint: '[I] Close  •  Drag with mouse to move or click View',
     msgFullCabin: 'Glovebox is full (50 kg limit).',
-    msgFullBackpack: 'Backpack is full (20 kg limit).',
+    msgFullBackpack: `Backpack is full (${BACKPACK_MAX_KG} kg limit). Put something in the glovebox.`,
     msgMovedCabin: 'Stored in truck cabin.',
     msgMovedBackpack: 'Moved to backpack.',
     msgReordered: 'Slot updated.',
     msgQuickPinned: 'Pinned to quick access.',
-    selectHint: 'Select a document to view or drag to move.',
+    selectHint: 'Select an item to use or drag to move.',
     emptyBackpack: 'Backpack is empty. Earn your CNH, issue your CRV, or collect a cargo invoice.',
     noCnhData: 'No CNH issued yet. Take the exam in the CNH Digital app.',
     noCrvData: 'No CRV issued yet. Generate your truck CRV in the CNH Digital app.',
@@ -99,19 +129,16 @@ const WORDS = {
  * - Supports mouse drag-and-drop to reorder items, transfer between Mochila <-> Cabine, or drop onto Quick Slots 1–4.
  * - Pressing "Ver" on CNH, CRV, or Nota Fiscal opens the full document directly on screen.
  */
-export function BackpackApp({
-  language = 'pt',
-  onClose,
-}: {
-  language?: 'en' | 'pt'
-  onClose?: () => void
-}) {
+export function BackpackApp({ language = 'pt', onClose }: { language?: 'en' | 'pt'; onClose?: () => void }) {
   const t = WORDS[language]
   const onFoot = useLive((s) => s.onFoot)
   const backpack = useBackpack((s) => s.backpack)
   const cabin = useBackpack((s) => s.cabin)
   const quickSlots = useBackpack((s) => s.quickSlots)
+  const quickKeys = useNeeds((s) => s.quickKeys)
   const activeInvoice = useBackpack((s) => s.activeInvoice)
+  const consume = useBackpack((s) => s.consume)
+  const discard = useBackpack((s) => s.discard)
   const transfer = useBackpack((s) => s.transfer)
   const moveItem = useBackpack((s) => s.moveItem)
   const assignQuickSlot = useBackpack((s) => s.assignQuickSlot)
@@ -129,6 +156,8 @@ export function BackpackApp({
   const [viewing, setViewing] = useState<ItemId | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [drag, setDrag] = useState<DragState | null>(null)
+  // Asked whether what's selected is really to be thrown away.
+  const [throwing, setThrowing] = useState(false)
 
   const bpWeight = useMemo(() => totalWeight(backpack), [backpack])
   const cabWeight = useMemo(() => totalWeight(cabin), [cabin])
@@ -142,6 +171,10 @@ export function BackpackApp({
 
   const selectedDef = activeSelected ? ITEM_CATALOG[activeSelected.id] : null
   const isPinned = activeSelected?.container === 'backpack' && quickSlots.includes(activeSelected.id)
+
+  // Another one selected: nothing asked about it yet.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once for each selected
+  useEffect(() => setThrowing(false), [activeSelected?.id, activeSelected?.container])
 
   // Global mouse drag tracking so dragging works seamlessly across panels & quick slots.
   useEffect(() => {
@@ -250,6 +283,29 @@ export function BackpackApp({
     setViewing(itemId)
   }
 
+  /** The main button: a document seen, food or drink had. */
+  const handleUse = (itemId: ItemId, from: ContainerKind) => {
+    if (!isSnack(itemId)) {
+      handleView(itemId)
+      return
+    }
+    if (!consume(itemId, from)) return
+    postToHost({ type: 'needsHad', item: itemId })
+    const { category } = ITEM_CATALOG[itemId]
+    if (category === 'drink') playSip()
+    else if (category === 'food') playBite()
+    // Out of the way, for it to be seen had (owner 2026-12-29).
+    if (onClose) onClose()
+    else if (category === 'smoke') setNotice(t.smoked)
+    else setNotice(`${category === 'drink' ? t.drank : t.ate} ${ITEM_CATALOG[itemId].name[language]}`)
+  }
+
+  const labelOf = (itemId: ItemId) => {
+    if (itemId === 'tecladoCentral') return t.useKeypad
+    const { category } = ITEM_CATALOG[itemId]
+    return category === 'drink' ? t.drink : category === 'food' ? t.eat : category === 'smoke' ? t.smoke : t.viewDoc
+  }
+
   const handleTransfer = (itemId: ItemId, from: ContainerKind) => {
     const res = transfer(itemId, from)
     if (!res.ok) {
@@ -261,7 +317,41 @@ export function BackpackApp({
     setNotice(from === 'backpack' ? t.msgMovedCabin : t.msgMovedBackpack)
   }
 
+  const handleDiscard = (qty: number) => {
+    setThrowing(false)
+    if (!activeSelected || !discard(activeSelected.id, activeSelected.container, qty)) return
+    setNotice(`${t.msgDiscarded} ${qty}x ${ITEM_CATALOG[activeSelected.id].name[language]}`)
+  }
+  const held = activeSelected
+    ? ((activeSelected.container === 'backpack' ? backpack : cabin).find((e) => e.id === activeSelected.id)?.qty ?? 0)
+    : 0
+  const asking = (
+    <div className="bp-discard">
+      <span>{t.discardAsk}</span>
+      <button type="button" className="bp-btn is-primary" onClick={() => handleDiscard(1)}>
+        {t.discardOne}
+      </button>
+      {held > 1 && (
+        <button type="button" className="bp-btn is-primary" onClick={() => handleDiscard(held)}>
+          {t.discardAll} ({held})
+        </button>
+      )}
+      <button type="button" className="bp-btn is-ghost" onClick={() => setThrowing(false)}>
+        {t.keep}
+      </button>
+    </div>
+  )
+
   const fmtKg = (v: number) => (language === 'pt' ? v.toFixed(1).replace('.', ',') : v.toFixed(1))
+
+  // A document's quick key pressed in the game.
+  const wanted = useBackpackOverlay((s) => s.wanted)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once for each asked for
+  useEffect(() => {
+    if (!wanted) return
+    useBackpackOverlay.setState({ wanted: null })
+    handleView(wanted)
+  }, [wanted])
 
   // Tell HandsetApp when the Central keypad is open so it expands & centers even when on foot.
   useEffect(() => {
@@ -292,9 +382,7 @@ export function BackpackApp({
           <div className="bp-doc-body">
             {viewing === 'cnh' && license && <CnhCard doc={license} language={language} />}
             {viewing === 'crv' && crv && <CrvCard doc={crv} language={language} />}
-            {viewing === 'notaFiscal' && activeInvoice && (
-              <DanfePreview invoice={activeInvoice} language={language} />
-            )}
+            {viewing === 'notaFiscal' && activeInvoice && <DanfePreview invoice={activeInvoice} language={language} />}
           </div>
         </div>
       </div>
@@ -351,10 +439,12 @@ export function BackpackApp({
                     onClick={() => {
                       if (!id) return
                       setSelected({ id, container: 'backpack' })
-                      handleView(id)
+                      handleUse(id, 'backpack')
                     }}
                   >
-                    <span className="bp-slot-num">[{idx + 1}]</span>
+                    <span className="bp-slot-num">
+                      {(quickKeys[idx] && keyName(quickKeys[idx][0], quickKeys[idx][1], language === 'pt')) ?? idx + 1}
+                    </span>
                     {def ? (
                       <>
                         <span className="bp-slot-ico">
@@ -403,22 +493,25 @@ export function BackpackApp({
           {notice && <div className="bp-notice">{notice}</div>}
 
           <div className="bp-foot-actions">
-            {activeSelected && selectedDef ? (
+            {activeSelected && selectedDef && throwing ? (
+              asking
+            ) : activeSelected && selectedDef ? (
               <>
                 <button
                   type="button"
                   className="bp-btn is-primary"
-                  onClick={() => handleView(activeSelected.id)}
+                  onClick={() => handleUse(activeSelected.id, activeSelected.container)}
                 >
-                  {activeSelected.id === 'tecladoCentral' ? t.useKeypad : t.viewDoc}
+                  {labelOf(activeSelected.id)}
                 </button>
-                <button
-                  type="button"
-                  className="bp-btn is-ghost"
-                  onClick={() => toggleQuick(activeSelected.id)}
-                >
-                  {isPinned ? '★ 1–4' : '☆ 1–4'}
+                <button type="button" className="bp-btn is-ghost" onClick={() => toggleQuick(activeSelected.id)}>
+                  {isPinned ? '★ 2–5' : '☆ 2–5'}
                 </button>
+                {isSnack(activeSelected.id) && (
+                  <button type="button" className="bp-btn is-ghost" onClick={() => setThrowing(true)}>
+                    {t.discard}
+                  </button>
+                )}
               </>
             ) : (
               <span className="bp-hint">{backpack.length === 0 ? t.emptyBackpack : t.selectHint}</span>
@@ -496,10 +589,7 @@ export function BackpackApp({
                 {fmtKg(cabWeight)} / {fmtKg(CABIN_MAX_KG)} kg
               </span>
               <div className="bp-bar">
-                <div
-                  className="bp-bar-fill"
-                  style={{ width: `${Math.min(100, (cabWeight / CABIN_MAX_KG) * 100)}%` }}
-                />
+                <div className="bp-bar-fill" style={{ width: `${Math.min(100, (cabWeight / CABIN_MAX_KG) * 100)}%` }} />
               </div>
             </div>
           </div>
@@ -539,28 +629,25 @@ export function BackpackApp({
                     <div className="bp-detail-name">
                       <strong>{selectedDef.name[language]}</strong>
                       {activeSelected.container === 'backpack' && (
-                        <button
-                          type="button"
-                          className="bp-pin-tag"
-                          onClick={() => toggleQuick(activeSelected.id)}
-                        >
-                          {isPinned ? '★ 1–4' : '☆ 1–4'}
+                        <button type="button" className="bp-pin-tag" onClick={() => toggleQuick(activeSelected.id)}>
+                          {isPinned ? '★ 2–5' : '☆ 2–5'}
                         </button>
                       )}
                     </div>
                     <span className="bp-detail-meta">
-                      {fmtKg(selectedDef.weightKg)} kg • {t.docs}
+                      {fmtKg(selectedDef.weightKg)} kg • {isSnack(selectedDef.id) ? t.snacks : t.docs}
                     </span>
                     <p>{selectedDef.description[language]}</p>
                   </div>
                 </div>
-                <div className="bp-detail-actions">
+                {throwing && asking}
+                <div className={`bp-detail-actions${throwing ? ' is-hidden' : ''}`}>
                   <button
                     type="button"
                     className="bp-btn is-primary"
-                    onClick={() => handleView(activeSelected.id)}
+                    onClick={() => handleUse(activeSelected.id, activeSelected.container)}
                   >
-                    {activeSelected.id === 'tecladoCentral' ? t.useKeypad : t.viewDoc}
+                    {labelOf(activeSelected.id)}
                   </button>
                   <button
                     type="button"
@@ -569,6 +656,11 @@ export function BackpackApp({
                   >
                     {activeSelected.container === 'backpack' ? t.moveToCabin : t.moveToBackpack}
                   </button>
+                  {isSnack(activeSelected.id) && (
+                    <button type="button" className="bp-btn is-ghost" onClick={() => setThrowing(true)}>
+                      {t.discard}
+                    </button>
+                  )}
                 </div>
               </>
             ) : (

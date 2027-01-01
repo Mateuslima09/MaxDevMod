@@ -37,6 +37,10 @@ pub struct Cloud {
 
 static AREA: Mutex<Option<(Instant, Area)>> = Mutex::new(None);
 static SEEN: Mutex<Option<Cloud>> = Mutex::new(None);
+/// Exact 3D world point under the screen center while aiming the fuel nozzle (from 1x1 depth sample).
+static AIM_HIT: Mutex<Option<(Instant, [f64; 3])>> = Mutex::new(None);
+const AIM_HIT_FRESH: Duration = Duration::from_millis(350);
+const AIM_SAMPLE_EVERY: Duration = Duration::from_millis(35);
 /// Asked for each frame; a look taken no sooner than this after the last.
 const FRESH: Duration = Duration::from_millis(400);
 const EVERY: Duration = Duration::from_millis(350);
@@ -59,7 +63,13 @@ fn area() -> Option<Area> {
 
 /// Whether the frame's depth and camera are wanted.
 pub fn wanted() -> bool {
-    area().is_some()
+    area().is_some() || crate::hose_draw::is_aiming()
+}
+
+/// Latest 3D world point under the crosshair center while aiming the fuel nozzle, if fresh.
+pub fn aim_hit() -> Option<[f64; 3]> {
+    let hit = *AIM_HIT.lock().unwrap_or_else(|e| e.into_inner());
+    hit.filter(|(when, _)| when.elapsed() < AIM_HIT_FRESH).map(|(_, at)| at)
 }
 
 /// What the last look saw, taken.
@@ -89,6 +99,111 @@ struct Reader {
 unsafe impl Send for Reader {}
 static READER: Mutex<Option<Reader>> = Mutex::new(None);
 
+/// Lightweight 1x1 staging texture reader for the crosshair center pixel while aiming the fuel nozzle.
+struct AimReader {
+    device: ID3D11Device,
+    pixel: ID3D11Texture2D,
+    format: DXGI_FORMAT,
+    waiting: Option<(Sight, u32)>,
+    last: Instant,
+}
+// SAFETY: used only on the game's render thread, under `AIM_READER`.
+unsafe impl Send for AimReader {}
+static AIM_READER: Mutex<Option<AimReader>> = Mutex::new(None);
+
+/// Unprojects a raw depth value at the exact screen center (`uv = 0.5, 0.5`) into 3D world coordinates.
+fn unproject_center(raw: f32, sight: &Sight) -> Option<[f64; 3]> {
+    let (z_min, z_max) = sight.z;
+    if !(raw > z_min + 1e-6 && raw <= z_max) {
+        return None;
+    }
+    let inv = invert_m4(&sight.proj)?;
+    let ndc_z = (raw - z_min) / (z_max - z_min).max(1e-4);
+    let vx = inv[0][2] * ndc_z + inv[0][3];
+    let vy = inv[1][2] * ndc_z + inv[1][3];
+    let vz = inv[2][2] * ndc_z + inv[2][3];
+    let vw = inv[3][2] * ndc_z + inv[3][3];
+    if vw.abs() < 1e-7 {
+        return None;
+    }
+    let v = [vx / vw, vy / vw, vz / vw];
+    let world: [f64; 3] = std::array::from_fn(|j| {
+        sight.cam[j] + (0..3).map(|i| f64::from(sight.rot[i][j] * v[i])).sum::<f64>()
+    });
+    world.iter().all(|c| c.is_finite()).then_some(world)
+}
+
+/// Samples the single depth pixel under the screen center without stalling the GPU.
+///
+/// # Safety
+/// `depth` is a live texture of `device`/`context`, on the game's render thread.
+unsafe fn sample_aim_center(
+    device: &ID3D11Device,
+    context: &ID3D11DeviceContext,
+    depth: &ID3D11Texture2D,
+    desc: &D3D11_TEXTURE2D_DESC,
+    sight: Sight,
+) {
+    let Some(each) = stride(desc.Format) else { return };
+    if desc.SampleDesc.Count != 1 || desc.Width < 2 || desc.Height < 2 {
+        return;
+    }
+    let mut reader = AIM_READER.lock().unwrap_or_else(|e| e.into_inner());
+    // SAFETY: caller's contract; `pixel` is our own 1x1 staging texture.
+    unsafe {
+        if !matches!(&*reader, Some(r) if r.device == *device && r.format == desc.Format) {
+            let wanted = D3D11_TEXTURE2D_DESC {
+                Width: 1,
+                Height: 1,
+                MipLevels: 1,
+                ArraySize: 1,
+                Format: desc.Format,
+                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                Usage: D3D11_USAGE_STAGING,
+                BindFlags: 0,
+                CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
+                MiscFlags: 0,
+            };
+            let mut pixel = None;
+            if device.CreateTexture2D(&wanted, None, Some(&mut pixel)).is_err() {
+                return;
+            }
+            let Some(pixel) = pixel else { return };
+            *reader = Some(AimReader {
+                device: device.clone(),
+                pixel,
+                format: desc.Format,
+                waiting: None,
+                last: Instant::now() - AIM_SAMPLE_EVERY,
+            });
+        }
+        let Some(made) = reader.as_mut() else { return };
+        if let Some((saved_sight, frames)) = made.waiting.as_mut() {
+            *frames += 1;
+            let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+            if context.Map(&made.pixel, 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT.0 as u32, Some(&mut mapped)).is_err()
+            {
+                if *frames > 30 {
+                    made.waiting = None;
+                }
+                return;
+            }
+            let bytes = std::slice::from_raw_parts(mapped.pData.cast::<u8>().cast_const(), each);
+            let raw = depth_of(made.format, bytes);
+            context.Unmap(&made.pixel, 0);
+            let hit = unproject_center(raw, saved_sight);
+            made.waiting = None;
+            *AIM_HIT.lock().unwrap_or_else(|e| e.into_inner()) = hit.map(|at| (Instant::now(), at));
+        } else if made.last.elapsed() >= AIM_SAMPLE_EVERY {
+            made.last = Instant::now();
+            let (cx, cy) = (desc.Width / 2, desc.Height / 2);
+            let area = D3D11_BOX { left: cx, top: cy, front: 0, right: cx + 1, bottom: cy + 1, back: 1 };
+            context.CopySubresourceRegion(&made.pixel, 0, 0, 0, 0, depth, 0, Some(&area));
+            made.waiting = Some((sight, 0));
+        }
+    }
+}
+
 /// A depth as it lies in the copy, by its format; and how many bytes each takes.
 fn stride(format: DXGI_FORMAT) -> Option<usize> {
     match format {
@@ -114,13 +229,21 @@ fn depth_of(format: DXGI_FORMAT, raw: &[u8]) -> f32 {
 /// # Safety
 /// `depth` is a live texture of `context`'s device, on the game's render thread.
 pub unsafe fn on_depth(context: &ID3D11DeviceContext, depth: &ID3D11Texture2D, sight: Sight) {
-    let Some(area) = area() else { return };
-    let mut reader = READER.lock().unwrap_or_else(|e| e.into_inner());
+    let aiming = crate::hose_draw::is_aiming();
+    let area = area();
+    if !aiming && area.is_none() {
+        return;
+    }
     // SAFETY: the caller's contract; the copy is the plugin's own.
     unsafe {
         let Ok(device) = context.GetDevice() else { return };
         let mut desc = D3D11_TEXTURE2D_DESC::default();
         depth.GetDesc(&mut desc);
+        if aiming {
+            sample_aim_center(&device, context, depth, &desc, sight);
+        }
+        let Some(area) = area else { return };
+        let mut reader = READER.lock().unwrap_or_else(|e| e.into_inner());
         let size = (desc.Width, desc.Height);
         if stride(desc.Format).is_none() || desc.SampleDesc.Count != 1 {
             return;

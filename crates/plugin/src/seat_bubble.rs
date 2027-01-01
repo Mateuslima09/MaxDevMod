@@ -41,6 +41,8 @@ const FADE_STEPS: f32 = 6.0;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Shown {
     pub seat: Seat,
+    /// Lying on the bed: to sleep there, not to change seats (owner 2026-12-28).
+    pub sleep: bool,
     /// The balloon's point from the eyes, and where they look (the truck's space, metres; a unit vector).
     pub at: [f64; 3],
     pub dir: [f64; 3],
@@ -69,7 +71,14 @@ pub fn set(next: Option<Shown>) {
 }
 
 /// Where it goes, in the game's language: (the line over, the place).
-fn words(seat: Seat, language: &str) -> (&'static str, &'static str) {
+fn words(seat: Seat, sleep: bool, language: &str) -> (&'static str, &'static str) {
+    if sleep {
+        return match language {
+            "pt" => ("Deitar e", "dormir"),
+            "es" => ("Acostarse y", "dormir"),
+            _ => ("Lie down and", "sleep"),
+        };
+    }
     match (language, seat) {
         ("pt", Seat::Driver) => ("Ir para o", "banco do motorista"),
         ("pt", Seat::Passenger) => ("Ir para o", "banco do passageiro"),
@@ -93,6 +102,7 @@ const MUTED: u32 = 0xC8D0D8;
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct PaintKey {
     seat: Seat,
+    sleep: bool,
     key: String,
     language: String,
     height_px: u32,
@@ -111,7 +121,7 @@ fn paint(key: &PaintKey) -> Option<(u32, u32, Vec<u8>)> {
     let gap = (em * 0.55).round() as i32;
     let tail = (em * 0.7).round() as i32;
     let rim = 4i32;
-    let (over, place) = words(key.seat, &key.language);
+    let (over, place) = words(key.seat, key.sleep, &key.language);
     // SAFETY: GDI objects made, drawn into a DIB of our own, flushed, copied out and let go here.
     unsafe {
         let dc = CreateCompatibleDC(None);
@@ -391,6 +401,7 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
         let Some((sx, sy)) = project(shown.at, shown.dir, sw, sh) else { return };
         let key = PaintKey {
             seat: shown.seat,
+            sleep: shown.sleep,
             key: shown.key,
             language: shown.language,
             height_px: desc.Height,
@@ -455,7 +466,7 @@ mod tests {
     #[test]
     fn the_balloon_paints_in_each_language_and_fades() {
         for (seat, language) in [(Seat::Passenger, "pt"), (Seat::Bed, "es"), (Seat::Driver, "en")] {
-            let full = PaintKey { seat, key: "E".into(), language: language.into(), height_px: 1080, step: 6 };
+            let full = PaintKey { seat, sleep: seat == Seat::Bed, key: "E".into(), language: language.into(), height_px: 1080, step: 6 };
             let (w, h, pixels) = paint(&full).expect("it paints");
             assert!(w > 80 && h > 30 && pixels.len() == (w * h * 4) as usize);
             let most = pixels.chunks_exact(4).map(|p| p[3]).max().unwrap();

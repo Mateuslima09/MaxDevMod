@@ -29,7 +29,7 @@ use std::sync::{LazyLock, Mutex};
 
 use westplay_shared::{SCREEN_HEIGHT, SCREEN_WIDTH};
 use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
-use windows::Win32::Graphics::Direct3D::{D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP, D3D_SRV_DIMENSION_TEXTURE2D, ID3DBlob};
+use windows::Win32::Graphics::Direct3D::{D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST, D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP, D3D_SRV_DIMENSION_TEXTURE2D, ID3DBlob};
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_BIND_CONSTANT_BUFFER, D3D11_BLEND_DESC, D3D11_BLEND_INV_SRC_ALPHA, D3D11_BLEND_ONE, D3D11_BLEND_OP_ADD,
     D3D11_BUFFER_DESC, D3D11_COLOR_WRITE_ENABLE_ALL, D3D11_CULL_NONE,
@@ -55,6 +55,11 @@ const COMPOSED_VERSION: u64 = 1 << 63;
 /// The bezel round it (metres), the chin under it with the logo, and the corners' roundness, outside and of the
 /// picture (owner 2026-11-20: "round the frame's corners a little, and my logo under the screen, as its brand").
 const BEZEL: f32 = 0.010;
+/// How thick it is (metres): from the side it's a thing with an edge and a back, not a sheet (owner 2026-12-30, "it's
+/// very thin, as if it had no frame at the side").
+const THICK: f32 = 0.018;
+/// The edge's vertices: round the frame, 9 points a corner, two triangles between each and the next.
+const SIDE_VERTICES: u32 = 36 * 6;
 const CHIN: f32 = 0.026;
 const CORNER: f32 = 0.014;
 const PICTURE_CORNER: f32 = 0.005;
@@ -684,7 +689,7 @@ fn is_camera_outside(
 
 /// Whether the game's camera is physically outside the cab (farther than [`CAB_CAMERA_MAX_DIST`] from the driver's
 /// default head in world space, OR leaned out past the driver's side window). Returns `false` if unavailable.
-fn camera_outside_cab() -> bool {
+pub fn camera_outside_cab() -> bool {
     if crate::character::seats::on_other_seat() {
         return false;
     }
@@ -1067,7 +1072,8 @@ fn probe_present(presents: u64, head: [f32; 3]) {
 
 // The quad covers the frame (`outer`: left, bottom, right, top, metres in the screen's own space); the picture is
 // `picture.xy` wide and tall round the middle; corners rounded `picture.z` outside and `picture.w` of the picture;
-// the logo in `logo` (left, top, width, height).
+// the logo in `logo` (left, top, width, height). `light`: how light the frame is, then the eye in the screen's own space.
+// First the edge (`vs_side`: only its parts turned to the eye), then the front over it, or the back seen from behind.
 const SHADERS: &str = r"
 cbuffer Place : register(b0) { row_major float4x4 mvp; float4 outer; float4 picture; float4 logo; float4 cab_size; float4 cab_lens; float4 light; };
 struct Vertex { float4 position : SV_Position; float2 local : TEXCOORD0; float away : TEXCOORD1; };
@@ -1075,9 +1081,35 @@ Vertex vs(uint id : SV_VertexID) {
     float2 corner = float2(id & 1, id >> 1);
     float2 local = lerp(outer.xy, outer.zw, corner);
     Vertex v;
-    v.position = mul(mvp, float4(local, 0, 1));
+    v.position = mul(mvp, float4(local, light.w > 0 ? 0 : -THICK, 1));
     v.local = local;
     v.away = v.position.w;
+    return v;
+}
+struct Side { float4 position : SV_Position; float2 along : TEXCOORD0; float away : TEXCOORD1; };
+void round_it(uint i, out float2 at, out float2 normal) {
+    uint corner = i / 9;
+    float angle = (corner + (i % 9) / 8.0) * 1.5707963;
+    normal = float2(cos(angle), sin(angle));
+    float2 way = float2(corner == 0 || corner == 3 ? 1 : -1, corner < 2 ? 1 : -1);
+    at = (outer.xy + outer.zw) * 0.5 + way * ((outer.zw - outer.xy) * 0.5 - picture.z) + normal * picture.z;
+}
+Side vs_side(uint id : SV_VertexID) {
+    static const uint2 corners[6] = { uint2(0, 0), uint2(1, 0), uint2(0, 1), uint2(0, 1), uint2(1, 0), uint2(1, 1) };
+    uint piece = id / 6;
+    uint2 corner = corners[id % 6];
+    float2 a, b, na, nb;
+    round_it(piece, a, na);
+    round_it((piece + 1) % 36, b, nb);
+    float2 at = corner.x ? b : a;
+    // (0 by the face seen, 1 at the far one.)
+    float across = corner.y;
+    float back = light.w > 0 ? across : 1 - across;
+    Side v;
+    v.position = mul(mvp, float4(at, -THICK * back, 1));
+    v.away = v.position.w;
+    v.along = float2(across, (corner.x ? nb : na).y);
+    if (dot(float2(b.y - a.y, a.x - b.x), light.yz - a) <= 0) v.position = float4(0, 0, 0, 1);
     return v;
 }
 Texture2D screen : register(t0);
@@ -1089,12 +1121,25 @@ float rounded(float2 p, float2 half_size, float r) {
     float2 q = abs(p) - half_size + r;
     return length(max(q, 0)) + min(max(q.x, q.y), 0) - r;
 }
+float4 ps_side(Side v) : SV_Target {
+    float t = v.along.x;
+    // Dark metal, lighter where it faces up, a fine bright line where it meets the face.
+    float3 color = float3(0.115, 0.115, 0.125) * (0.85 + 0.45 * v.along.y);
+    color = lerp(float3(0.27, 0.27, 0.285), color, smoothstep(0.05, 0.14, t));
+    color = lerp(color, color * 0.45, smoothstep(0.8, 1, t));
+    float alpha = saturate((1 - t) / max(fwidth(t), 1e-5));
+    alpha *= cab_open(cab_depth, cab_size, cab_lens, v.position.xy, v.away, 0.08);
+    return float4(color * light.x * alpha, alpha);
+}
 float4 ps(Vertex v) : SV_Target {
     float2 p = v.local;
     float2 middle = (outer.xy + outer.zw) * 0.5;
     float d = rounded(p - middle, (outer.zw - outer.xy) * 0.5, picture.z);
     float edge = max(fwidth(d), 1e-5);
     float alpha = saturate(0.5 - d / edge);
+    // Where the edge is seen beyond it, nothing of what's behind between the two.
+    float2 out_of = max(abs(p - middle) - (outer.zw - outer.xy) * 0.5 + picture.z, 0) * sign(p - middle);
+    if (dot(out_of, light.yz - p) > 0) alpha = saturate(1 - d / edge);
     // The bezel: dark, a thin lighter rim at its edge.
     float3 color = lerp(float3(0.035, 0.035, 0.04), float3(0.16, 0.16, 0.17), saturate(1 + d / 0.0015));
     float2 logo_uv = float2((p.x - logo.x) / logo.z, (logo.y - p.y) / logo.w);
@@ -1110,6 +1155,7 @@ float4 ps(Vertex v) : SV_Target {
     float inside = rounded(p, picture.xy * 0.5, picture.w);
     float cover = saturate(0.5 - inside / max(fwidth(inside), 1e-5));
     color = lerp(color, shown, cover);
+    if (light.w <= 0) color = float3(0.05, 0.05, 0.055) * light.x;
     // Behind the steering wheel and the hands (`cab_depth`); 8 cm let into the dashboard still shows.
     alpha *= cab_open(cab_depth, cab_size, cab_lens, v.position.xy, v.away, 0.08);
     return float4(color * alpha, alpha);
@@ -1117,13 +1163,15 @@ float4 ps(Vertex v) : SV_Target {
 ";
 
 /// The shaders with the cab depth's part, compiled as one.
-static SOURCE: LazyLock<String> = LazyLock::new(|| format!("{}{SHADERS}", crate::cab_depth::HLSL));
+static SOURCE: LazyLock<String> = LazyLock::new(|| format!("static const float THICK = {THICK:.4};\n{}{SHADERS}", crate::cab_depth::HLSL));
 
 struct Drawing {
     device: ID3D11Device,
     frames: FrameSource,
     vertex: ID3D11VertexShader,
     pixel: ID3D11PixelShader,
+    side_vertex: ID3D11VertexShader,
+    side_pixel: ID3D11PixelShader,
     place: ID3D11Buffer,
     blend: ID3D11BlendState,
     rasterizer: ID3D11RasterizerState,
@@ -1416,6 +1464,10 @@ impl Drawing {
             device.CreateVertexShader(blob_bytes(&vertex_code), None, Some(&mut vertex))?;
             let mut pixel = None;
             device.CreatePixelShader(blob_bytes(&pixel_code), None, Some(&mut pixel))?;
+            let mut side_vertex = None;
+            device.CreateVertexShader(blob_bytes(&compile(s!("vs_side"), s!("vs_4_0"))?), None, Some(&mut side_vertex))?;
+            let mut side_pixel = None;
+            device.CreatePixelShader(blob_bytes(&compile(s!("ps_side"), s!("ps_4_0"))?), None, Some(&mut side_pixel))?;
             let mut place = None;
             device.CreateBuffer(
                 &D3D11_BUFFER_DESC {
@@ -1476,6 +1528,8 @@ impl Drawing {
                 frames: FrameSource::of(FrameKind::Screen),
                 vertex: vertex.ok_or_else(none)?,
                 pixel: pixel.ok_or_else(none)?,
+                side_vertex: side_vertex.ok_or_else(none)?,
+                side_pixel: side_pixel.ok_or_else(none)?,
                 place: place.ok_or_else(none)?,
                 blend: blend.ok_or_else(none)?,
                 rasterizer: rasterizer.ok_or_else(none)?,
@@ -1658,6 +1712,8 @@ impl Drawing {
             let height = WIDTH * SCREEN_HEIGHT as f32 / SCREEN_WIDTH as f32;
             let mut place = [0f32; 40];
             place[36] = light;
+            // (Straight before it, not known.)
+            place[37..40].copy_from_slice(&eye_of(mvp).unwrap_or([0.0, 0.0, 1.0]));
             for r in 0..4 {
                 place[r * 4..r * 4 + 4].copy_from_slice(&mvp[r]);
             }
@@ -1680,10 +1736,10 @@ impl Drawing {
                 MaxDepth: 1.0,
             }]));
             context.IASetInputLayout(None);
-            context.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
-            context.VSSetShader(&self.vertex, None);
+            context.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            context.VSSetShader(&self.side_vertex, None);
             context.VSSetConstantBuffers(0, Some(&[Some(self.place.clone())]));
-            context.PSSetShader(&self.pixel, None);
+            context.PSSetShader(&self.side_pixel, None);
             // The frame's layout is the pixel shader's too (owner 2026-11-20: without it the frame came out empty).
             context.PSSetConstantBuffers(0, Some(&[Some(self.place.clone())]));
             context.PSSetShaderResources(
@@ -1691,6 +1747,10 @@ impl Drawing {
                 Some(&[Some(view.clone()), Some(logo_view.clone()), under_view.cloned(), cab.map(|(_, depth)| depth)]),
             );
             context.PSSetSamplers(0, Some(&[Some(self.sampler.clone())]));
+            context.Draw(SIDE_VERTICES, 0);
+            context.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+            context.VSSetShader(&self.vertex, None);
+            context.PSSetShader(&self.pixel, None);
             context.Draw(4, 0);
             // Let go of the game's back buffer: it's resized only once nothing holds it.
             context.OMSetRenderTargets(Some(&[None]), None);
@@ -1698,6 +1758,19 @@ impl Drawing {
             Ok(())
         }
     }
+}
+
+/// Where the eye is in the space `mvp` takes to the picture: the one place with no x, y or depth there.
+fn eye_of(mvp: &M4) -> Option<[f32; 3]> {
+    let m = [mvp[0], mvp[1], mvp[3]].map(|row| row.map(f64::from));
+    let det = |c: [usize; 3]| -> f64 {
+        m[0][c[0]] * (m[1][c[1]] * m[2][c[2]] - m[1][c[2]] * m[2][c[1]])
+            - m[0][c[1]] * (m[1][c[0]] * m[2][c[2]] - m[1][c[2]] * m[2][c[0]])
+            + m[0][c[2]] * (m[1][c[0]] * m[2][c[1]] - m[1][c[1]] * m[2][c[0]])
+    };
+    let whole = det([0, 1, 2]);
+    let eye = [det([3, 1, 2]), det([0, 3, 2]), det([0, 1, 3])].map(|part| (-part / whole) as f32);
+    (whole.abs() > 1e-12 && eye.iter().all(|v| v.is_finite())).then_some(eye)
 }
 
 /// How light the frame round the picture is, 0..1: the day's light, or the ceiling light's at night (owner 2026-12-25:
@@ -1868,6 +1941,8 @@ mod tests {
     fn its_shaders_compile() {
         compile(s!("vs"), s!("vs_4_0")).unwrap();
         compile(s!("ps"), s!("ps_4_0")).unwrap();
+        compile(s!("vs_side"), s!("vs_4_0")).unwrap();
+        compile(s!("ps_side"), s!("ps_4_0")).unwrap();
     }
 
     /// A block of the cab's interior as the probe had it (its origin at the head, 1.4 cm off), and the steering
@@ -2068,6 +2143,47 @@ mod tests {
             assert_eq!(corner, [0, 0, 0, 0], "outside the frame left alone");
             assert_eq!(pixel(size * 5 / 16, size / 2), [0, 0, 0, 0], "behind the steering wheel");
             assert!(middle[1] > 200 && middle[0] < 30 && middle[3] > 200, "the picture in the middle: {middle:?}");
+            context.Unmap(&staging, 0);
+            // Turned aside (either way), and from behind: its edge is seen, whole, next to the face or the back.
+            for (name, degrees) in [("esquerda", -72.0f32), ("direita", 72.0), ("tras", 140.0)] {
+                let (sin, cos) = degrees.to_radians().sin_cos();
+                let place: M4 = [[cos, 0.0, sin, 0.0], [0.0, 1.0, 0.0, 0.05], [-sin, 0.0, cos, -0.36], [0.0, 0.0, 0.0, 1.0]];
+                let mvp = product(&projection, &place);
+                let eye = eye_of(&mvp).unwrap();
+                let seen: [f32; 3] = std::array::from_fn(|i| (0..3).map(|j| place[i][j] * eye[j]).sum::<f32>() + place[i][3]);
+                assert!(seen.iter().all(|v| v.abs() < 1e-3), "{seen:?}");
+                context.ClearRenderTargetView(rtv.as_ref().unwrap(), &[1.0, 0.0, 1.0, 1.0]);
+                let (view, logo) = (view.as_ref().unwrap(), logo_view.as_ref().unwrap());
+                drawing.render(&context, rtv.as_ref().unwrap(), size as f32, size as f32, &mvp, view, logo, None, None, 1.0).unwrap();
+                context.CopyResource(&staging, &target);
+                context.Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped)).unwrap();
+                let pixel = |x: u32, y: u32| {
+                    let at = (mapped.pData as *const u8).add((y * mapped.RowPitch + x * 4) as usize);
+                    [*at, *at.add(1), *at.add(2), *at.add(3)]
+                };
+                if let Ok(path) = std::env::var("FLOAT_SCREEN_DUMP") {
+                    let bytes: Vec<u8> = (0..size * size).flat_map(|i| pixel(i % size, i / size)).collect();
+                    std::fs::write(format!("{path}.{name}"), bytes).unwrap();
+                }
+                // Across the middle: what's behind, then the screen with no gap in it, then what's behind.
+                let row: Vec<[u8; 4]> = (0..size).map(|x| pixel(x, size / 2)).collect();
+                let empty = |p: &[u8; 4]| p[0] > 100 && p[1] < 60 && p[2] > 100;
+                let first = row.iter().position(|p| !empty(p)).unwrap();
+                let last = row.iter().rposition(|p| !empty(p)).unwrap();
+                assert!(row[first..=last].iter().all(|p| !empty(p)), "{name}: no gap");
+                let green = row.iter().filter(|p| p[1] > 150).count();
+                // Its edge projected: wider than the bezels alone.
+                let project = |x: f32, z: f32| {
+                    let at = |r: usize| mvp[r][0] * x + mvp[r][2] * z + mvp[r][3];
+                    (at(0) / at(3) * 0.5 + 0.5) * size as f32
+                };
+                let half = WIDTH / 2.0 + BEZEL;
+                let ends = [(half, 0.0), (-half, 0.0), (half, -THICK), (-half, -THICK)].map(|(x, z)| project(x, z));
+                let (low, high) = (ends.iter().copied().fold(f32::MAX, f32::min), ends.iter().copied().fold(f32::MIN, f32::max));
+                assert!((first as f32 - low).abs() < 2.0 && (last as f32 + 1.0 - high).abs() < 2.0, "{name}: {first}..{last}, {low}..{high}");
+                assert_eq!(green > 5, name != "tras", "{name}: the picture only from the front ({green})");
+                context.Unmap(&staging, 0);
+            }
         }
     }
 

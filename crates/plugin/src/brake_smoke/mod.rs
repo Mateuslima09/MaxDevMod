@@ -88,6 +88,8 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
     let tracks_on = !paused && crate::dirt_cost::timed(crate::dirt_cost::Part::Tracks, crate::tire_tracks::frame);
     let wap_active = !paused && crate::wash_mode::is_active();
     let flashlight_active = !paused && crate::flashlight_mode::is_active();
+    // Warm indoor fill light for underground rooms (hotel & convenience store) when it is dark outside.
+    let indoor_light = !paused && crate::rain::is_indoors() && daylight_now(bridge) < 0.92;
     // The cab's ceiling light: the depth and the G-buffer kept while it's on (it's drawn in the cab view below).
     let cab_light_on = !paused && crate::cab_light::is_on();
     // What's drawn in the cab goes behind the steering wheel (`cab_depth`): the depth kept, nothing else.
@@ -100,6 +102,7 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
         && !tracks_on
         && !wap_active
         && !flashlight_active
+        && !indoor_light
         && !cab_light_on
         && !cab_depth_on
         && !hose_on
@@ -139,6 +142,7 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
             || tracks_on
             || wap_active
             || flashlight_active
+            || indoor_light
             || cab_light_on
             || cab_depth_on
             || hose_on
@@ -184,6 +188,7 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
             && !tracks_on
             && !wap_active
             && !flashlight_active
+            && !indoor_light
             && !cab_light_on
             && !hose_on)
     {
@@ -236,7 +241,7 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
     }
     // Only the depth wanted: no blocks read for it.
     let only_depth = cab_depth_on
-        && !(dirt_active || tracks_on || wap_active || flashlight_active || cab_light_on || hose_on)
+        && !(dirt_active || tracks_on || wap_active || flashlight_active || indoor_light || cab_light_on || hose_on)
         && truck_intensity <= 0.0
         && trailer_intensity <= 0.0
         && sim.particles.is_empty();
@@ -248,6 +253,10 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
         if hose_on {
             // SAFETY: the game's live swap chain, on its render thread inside Present (this function's contract).
             unsafe { draw_hose(swapchain, presents, None, daylight_now(bridge)) };
+        }
+        if indoor_light {
+            // SAFETY: live swapchain on the game's render thread inside Present (this function's contract).
+            unsafe { draw_indoor_light(swapchain, presents, bridge, None) };
         }
         if flashlight_active {
             // Keep the 1st-person flashlight beam & 3D torch alive even if camera voting missed this frame
@@ -402,6 +411,11 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
         0.20
     };
 
+    if indoor_light {
+        // SAFETY: live swapchain on the game's render thread inside Present (this function's contract).
+        unsafe { draw_indoor_light(swapchain, presents, bridge, Some(proj)) };
+    }
+
     // 1st-person tactical LED flashlight — Pass 1 (Deferred PBR Spotlight): runs BEFORE `dirt_render` so the
     // flashlight illuminates the clean paint with full RT0 normals + RT1 clearcoat/metallic specular + RT2 albedo,
     // and then `dirt_render` composites mud/dust/grime right on top, naturally lit by the flashlight beam!
@@ -548,7 +562,10 @@ pub unsafe fn on_present(swapchain: *mut c_void) {
     crate::dirt_render::end_frame();
     if hose_on {
         // SAFETY: the game's live swap chain, on its render thread inside Present (this function's contract).
-        unsafe { draw_hose(swapchain, presents, Some((rot, cam, proj)), daylight) };
+        // (On foot without the truck in the picture: the walking camera's place, the game's own trails it as it turns.)
+        let walked = || crate::name_tags::walked_at(&rot).filter(|_| crate::character::walking());
+        let from = pick.at.or(cam_gpu).or_else(walked).unwrap_or(cam);
+        unsafe { draw_hose(swapchain, presents, Some((rot, from, proj)), daylight) };
     }
 
     // 1st-person tactical LED flashlight — Pass 2 (Sculpted 3D handheld torch on top of the lit & dirtied world).
@@ -782,10 +799,22 @@ unsafe fn draw_hose(
             [[fy / aspect, 0.0, 0.0, 0.0], [0.0, fy, 0.0, 0.0], [0.0, 0.0, 0.0, 0.1], [0.0, 0.0, -1.0, 0.0]]
         })
     });
-    // Where the pump is, from the same depth; the camera not found in the frame, the walking one's once it's still (a
-    // frame or two ahead of the picture otherwise).
+    // Where the pump (or aimed tank cap) is, from the same depth; when aiming the nozzle, fall back to the live
+    // walking camera so the 1x1 center depth sample updates continuously while moving the mouse.
+    let eye_cam = seen
+        .map(|(rot, cam, _)| (rot, cam))
+        .or_else(crate::name_tags::still_camera)
+        .or_else(|| {
+            if !crate::hose_draw::is_aiming() {
+                return None;
+            }
+            let (at, dir) = crate::name_tags::looking()?;
+            let yaw = (-dir[0]).atan2(-dir[2]) as f32;
+            let pitch = dir[1].clamp(-1.0, 1.0).asin() as f32;
+            Some((crate::hose_draw::view_of(yaw, pitch), at))
+        });
     if crate::pump_eye::wanted()
-        && let Some((rot, cam)) = seen.map(|(rot, cam, _)| (rot, cam)).or_else(crate::name_tags::still_camera)
+        && let Some((rot, cam)) = eye_cam
     {
         let sight = crate::pump_eye::Sight { rot, cam, proj, z: (z_min, z_max) };
         // SAFETY: this function's contract; the plugin's own copy of the frame's depth.
@@ -810,6 +839,66 @@ unsafe fn draw_hose(
     unsafe {
         if let Some(sc) = IDXGISwapChain::from_raw_borrowed(&swapchain) {
             crate::hose_draw::render(sc, &scene);
+        }
+    }
+}
+
+/// Warm overhead indoor fill light for underground rooms (hotel & convenience store) at night so dynamic characters
+/// (player, receptionist, shop clerk) are never black silhouettes when it is nighttime outside.
+///
+/// # Safety
+/// The game's live swap chain, on its render thread inside `Present`.
+unsafe fn draw_indoor_light(
+    swapchain: *mut c_void,
+    presents: u64,
+    bridge: &westplay_shared::Bridge,
+    proj: Option<[[f32; 4]; 4]>,
+) {
+    let saved_depth = {
+        let saved = SAVED_DEPTH.lock().unwrap_or_else(|e| e.into_inner());
+        saved
+            .as_ref()
+            .filter(|s| s.captured_present == presents)
+            .map(|s| (s.srv.clone(), s.width, s.height, s.min_depth, s.max_depth))
+    };
+    let Some((ref depth_srv, depth_w, depth_h, z_min, z_max)) = saved_depth else { return };
+    let grab = |slot: &Mutex<Option<SavedAlbedo>>| {
+        slot.lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .filter(|s| s.captured_present == presents)
+            .map(|s| (s.srv.clone(), s.width, s.height, s.is_linear))
+    };
+    let saved_albedo = grab(&SAVED_ALBEDO);
+    let saved_normal = grab(&SAVED_GBUF_NORMAL);
+    let saved_spec = grab(&SAVED_GBUF_SPEC);
+    let proj = proj
+        .or_else(|| LAST_CAMERA.lock().unwrap_or_else(|e| e.into_inner()).map(|(_, p, _)| p))
+        .unwrap_or_else(|| {
+            let aspect = (depth_w as f32 / depth_h.max(1) as f32).max(0.5);
+            let fy = 1.0 / (50.0f32.to_radians() * 0.5).tan();
+            [[fy / aspect, 0.0, 0.0, 0.0], [0.0, fy, 0.0, 0.0], [0.0, 0.0, 0.0, 0.1], [0.0, 0.0, -1.0, 0.0]]
+        });
+    let frame = crate::flashlight_mode::FlashlightRenderFrame {
+        proj,
+        depth_srv,
+        depth_w,
+        depth_h,
+        albedo_srv: saved_albedo.as_ref().map(|(s, _, _, _)| s),
+        albedo_w: saved_albedo.as_ref().map_or(0, |(_, w, _, _)| *w),
+        albedo_h: saved_albedo.as_ref().map_or(0, |(_, _, h, _)| *h),
+        albedo_linear: saved_albedo.as_ref().is_some_and(|(_, _, _, lin)| *lin),
+        normal_srv: saved_normal.as_ref().map(|(s, _, _, _)| s),
+        spec_srv: saved_spec.as_ref().map(|(s, _, _, _)| s),
+        z_min,
+        z_max,
+        daylight: daylight_now(bridge),
+        rain_mist: 0.0,
+    };
+    // SAFETY: live swapchain on the game's render thread inside Present.
+    unsafe {
+        if let Some(sc) = IDXGISwapChain::from_raw_borrowed(&swapchain) {
+            crate::flashlight_mode::render_indoor_on_present(sc, &frame);
         }
     }
 }
@@ -1395,5 +1484,47 @@ mod tests {
         assert!(rot_close(&pick.rot, &true_rot, 1e-3), "must pick true truck camera, not rotated prefab");
         let (mvs, _, _) = take_unit_mvs(&pick.rot, 0.0);
         assert!(mvs[0].is_some(), "truck unit must lock cleanly inside rotated gas station prefab");
+    }
+
+    /// In the shop's room the camera is the very one its models are drawn with.
+    #[test]
+    fn the_room_tells_the_pictures_own_camera() {
+        let (room, cam) = ([-273_388.9, 80.0, -21_067.3], [-273_386.4, 81.62, -21_068.1]);
+        let rot = crate::hose_draw::view_of(2.1, -0.3);
+        let t: [f32; 3] = std::array::from_fn(|r| (0..3).map(|i| f64::from(rot[r][i]) * (room[i] - cam[i])).sum::<f64>() as f32);
+        let at = scene_capture::seen_from(room, &rot, t);
+        assert!((0..3).all(|i| (at[i] - cam[i]).abs() < 1e-4), "{at:?}");
+        let proj = [[1.5, 0.0, 0.0, 0.0], [0.0, 2.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.1], [0.0, 0.0, -1.0, 0.0]];
+        let _turn = CAMERA_VOTES_TEST.lock().unwrap_or_else(|e| e.into_inner());
+        *scene_capture::ROOM_SEEN.lock().unwrap() = Some((0.0, rot, proj, at));
+        let pick = take_camera(100).expect("camera picked");
+        assert!(pick.source == "room" && pick.at == Some(at) && rot_close(&pick.rot, &rot, 1e-6));
+        assert!(take_camera(200).is_none_or(|pick| pick.at.is_none()));
+        *LAST_CAMERA.lock().unwrap() = None;
+    }
+
+    /// On foot with the truck out of the picture, a building askew isn't the camera, however many its meshes, even
+    /// after it was once; and none near the walking one leaves the walking one's.
+    #[test]
+    fn on_foot_a_building_askew_is_not_the_camera() {
+        let proj = [[1.5, 0.0, 0.0, 0.0], [0.0, 2.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.1], [0.0, 0.0, -1.0, 0.0]];
+        let [walking, seen, askew] = [0.50, 0.53, 1.4].map(|yaw| crate::hose_draw::view_of(yaw, -0.1));
+        let _turn = CAMERA_VOTES_TEST.lock().unwrap_or_else(|e| e.into_inner());
+        let vote = |count, rot: M3| WORLD_VOTES.lock().unwrap().insert(rot_key(&rot, 200.0), (count, rot, proj));
+        WORLD_VOTES.lock().unwrap().clear();
+        VEHICLE_VOTES.lock().unwrap().clear();
+        clear_unit_mvs();
+        *LAST_CAMERA.lock().unwrap() = Some((askew, proj, 99));
+        vote(300, askew);
+        vote(4, seen);
+        let pick = take_camera_near(100, Some(walking)).expect("camera picked");
+        assert!(pick.source == "walking" && rot_close(&pick.rot, &seen, 1e-4));
+        *LAST_CAMERA.lock().unwrap() = Some((askew, proj, 100));
+        vote(300, askew);
+        assert!(take_camera_near(101, Some(walking)).is_none());
+        // (As it went before.)
+        vote(300, askew);
+        assert!(rot_close(&take_camera_near(102, None).unwrap().rot, &askew, 1e-4));
+        *LAST_CAMERA.lock().unwrap() = None;
     }
 }

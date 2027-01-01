@@ -63,6 +63,17 @@ pub fn character_gesture_key(packed: u32) -> u32 {
 /// the PC: without them, [`CHARACTER_GAME_PERSON`] walks instead.
 pub const CHARACTER_PEOPLE: [&str; 8] = ["wt_walk", "wm_walk", "wc_walk", "wh_walk", "wg_walk", "wo_walk", "wx_walk", "wb_walk"];
 pub const CHARACTER_PERSON: usize = 0;
+/// Each one's files: their prefix, and their folder in `model/westplay`.
+pub const CHARACTER_FOLDERS: [(&str, &str); 8] = [
+    ("wt", "tatuado"),
+    ("wm", "woman"),
+    ("wc", "cowboy"),
+    ("wh", "chapeu"),
+    ("wg", "gordinho"),
+    ("wo", "obra"),
+    ("wx", "maxdevmod"),
+    ("wb", "base"),
+];
 /// A person of the game's own (the man `m_vanilla_ice_01`, in ETS2 and ATS), walking when the chosen one's files
 /// aren't on the PC.
 pub const CHARACTER_GAME_PERSON: &str = "m_walk_06";
@@ -456,9 +467,30 @@ pub enum Keybind {
     RoughRoad = 6,
     /// Opens or closes the driver's backpack (and cabin glovebox while inside the truck; owner 2026-12-08).
     Backpack = 7,
+    /// Hides the driver's needs' rings, or shows them again (owner 2026-12-28).
+    Needs = 8,
+    /// Marks the convenience store where the player stands (owner 2026-12-29: "I see the door: Alt+E there and the shop
+    /// is there"); the plugin's own (`character/shop.rs`).
+    Shop = 9,
+    /// Has what's in the backpack's four quick places, with no need to open it (owner 2026-12-29).
+    Quick1 = 10,
+    Quick2 = 11,
+    Quick3 = 12,
+    Quick4 = 13,
+    /// Marks the fuel pump by the player (owner 2026-12-30); the plugin's own (`character/pump_marks.rs`).
+    Pump = 14,
+    /// Marks the hotel where the player stands (owner 2026-12-31: "Alt H, Hotel"); the plugin's own (`character/hotel.rs`).
+    Hotel = 15,
 }
 
 impl Keybind {
+    pub const QUICK: [Keybind; 4] = [Keybind::Quick1, Keybind::Quick2, Keybind::Quick3, Keybind::Quick4];
+
+    /// Which of the backpack's quick places it's for. The key held for these is Shift, not the interaction key.
+    pub fn quick(self) -> Option<usize> {
+        Self::QUICK.iter().position(|q| *q == self)
+    }
+
     pub const ALL: [Keybind; KEYBIND_COUNT] = [
         Keybind::VolumeUp,
         Keybind::VolumeDown,
@@ -468,13 +500,21 @@ impl Keybind {
         Keybind::Hints,
         Keybind::RoughRoad,
         Keybind::Backpack,
+        Keybind::Needs,
+        Keybind::Shop,
+        Keybind::Quick1,
+        Keybind::Quick2,
+        Keybind::Quick3,
+        Keybind::Quick4,
+        Keybind::Pump,
+        Keybind::Hotel,
     ];
 }
 
-pub const KEYBIND_COUNT: usize = 8;
+pub const KEYBIND_COUNT: usize = 16;
 
 /// A keybind as the bridge carries it: its key's virtual-key code, and whether it's pressed while holding the
-/// interaction key (using the screen) rather than alone.
+/// interaction key (using the screen; Shift for [`Keybind::QUICK`]) rather than alone.
 pub fn keybind_value(key: u32, with_interaction_key: bool) -> u32 {
     (key & 0xffff) | (u32::from(with_interaction_key) << 16)
 }

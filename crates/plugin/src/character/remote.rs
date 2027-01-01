@@ -70,7 +70,7 @@ impl Acting {
     /// Which of its people plays it, and where in its animation (seconds).
     fn plays(&self) -> (usize, f32) {
         match self {
-            Self::Still(now) => (if matches!(now.now, Gesturing::Going { .. }) { WAYS } else { MOVES }, now.clock()),
+            Self::Still(now) => (if now.in_ways() { WAYS } else { MOVES }, now.clock()),
             Self::Walking(now) => (if matches!(now.now, Strolling::With { .. }) { WITH } else { TIES }, now.clock()),
         }
     }
@@ -85,7 +85,7 @@ impl Acting {
     /// Where each of its people waits for what may come next (seconds).
     fn waits(&self) -> [f32; 4] {
         let which = self.which();
-        let walked = which.min(Strolled::WHICH - 1);
+        let walked = if Strolled::can(which) { which } else { 0 };
         let leaves = match self {
             Self::Still(now) => match now.now {
                 Gesturing::Doing { at } => now.leaves(at).0,
@@ -94,8 +94,8 @@ impl Acting {
             Self::Walking(_) => 0,
         };
         let moves = match self {
-            Self::Still(_) => Gesture::starts(which),
-            Self::Walking(_) => Strolled::held(which).clock(),
+            Self::Still(now) => now.with().map_or(Gesture::starts(which), Gesture::without_starts),
+            Self::Walking(now) => now.stood().clock(),
         };
         [Gesture::goes(which, leaves) - person::STEP, moves, Strolled::ties(walked, true), Strolled::starts(walked)]
     }
@@ -103,7 +103,7 @@ impl Acting {
     /// The gesture `which` begun: from standing, or walking at `phase` of its cycle (`cycle` seconds).
     fn begun(which: usize, walking: bool, phase: f32, cycle: f32) -> Option<Self> {
         match walking {
-            true if which < Strolled::WHICH => Some(Self::Walking(Strolled::raising(which, phase, cycle))),
+            true if Strolled::can(which) => Some(Self::Walking(Strolled::raising(which, phase, cycle))),
             true => None,
             false => Some(Self::Still(Gesture { which, now: Gesturing::Doing { at: 0.0 } })),
         }
@@ -117,15 +117,19 @@ impl Acting {
         match self {
             Self::Still(now) if !walking => now.after(seconds, !on, ready).map(Self::Still),
             // Off with it as it is, or without.
-            Self::Still(_) => (on && which < Strolled::WHICH)
-                .then_some(Self::Walking(Strolled { which, now: Strolling::With { phase }, with: 0.0, cycle: gait.0 })),
+            Self::Still(now) => (on && Strolled::can(which)).then(|| Self::Walking(Strolled::onto(now, phase, gait.0))),
             Self::Walking(now) if walking => match now.after(seconds, true, !on, gait.1) {
                 Strolls::On(next) => Some(Self::Walking(next)),
                 _ => None,
             },
-            Self::Walking(_) => on.then(|| Self::Still(Strolled::held(which))),
+            Self::Walking(now) => on.then(|| Self::Still(now.stood())),
         }
     }
+}
+
+/// What they'd begin to have, sitting: `with` as their plugin says, unless it's the one `had` already.
+fn to_have(now: Gesture, with: Option<usize>, had: Option<usize>) -> Option<usize> {
+    with.filter(|_| now.which == Gesture::SITTING && now.rests() && had != with)
 }
 
 /// Another player crouched (owner 2026-12-27: "make the crouch show in the multiplayer"), as the player's own body does it
@@ -239,6 +243,8 @@ struct Acts {
     now: Option<Acting>,
     /// Over by itself while still said: not begun again until something else is.
     over: Option<usize>,
+    /// What they've begun to have sitting, while it's still said.
+    had: Option<usize>,
     /// The one drawn last frame: left where it is this one.
     drawn: Option<usize>,
 }
@@ -256,6 +262,10 @@ struct Remote {
     carry: Carrying,
     /// The beach chair, while they sit on it.
     chair: Option<person::Person>,
+    /// Their smoking and peeing (`habits`).
+    habits: super::habits::Habits,
+    /// What they eat or drink (`meals`).
+    meal: super::meals::Meal,
     /// The mover's name of their walking person.
     name: &'static str,
     walking: bool,
@@ -382,11 +392,12 @@ impl Remote {
         let plays = self.low.now.map(|now| now.plays());
         self.low.drawn = plays.map(|(role, _)| role);
         for (role, one) in people.iter_mut().enumerate() {
+            let kept = last == Some(role) || person::still_drawn(game, one);
             let left = |to: f32| person::ahead(person::clock_of(one), to, lengths[role]);
             let by = match plays {
                 Some((played, to)) if played == role => left(to),
-                // The one drawn last frame is left as it was this one.
-                _ if last == Some(role) => 0.0,
+                // The one drawn last frame, or still over the next, is left as it was.
+                _ if kept => 0.0,
                 _ => left(waits[role]).min(SENT_ON),
             };
             // SAFETY: the caller's contract.
@@ -452,13 +463,24 @@ impl Remote {
     ///
     /// # Safety
     /// On the game's main thread, both as `show_remote` made them.
-    unsafe fn act(&mut self, game: &person::Game, placement: &Placement, said: Option<usize>, dt: f32, pace: f32) {
+    unsafe fn act(&mut self, game: &person::Game, placement: &Placement, doing: u32, dt: f32, pace: f32) {
+        let (said, with) = (westplay_shared::gesture_in(doing), westplay_shared::seated_in(doing));
+        if self.acts.had != with {
+            self.acts.had = None;
+        }
         let last = self.acts.drawn.take();
         if self.acts.over != said {
             self.acts.over = None;
         }
         let said = said.filter(|&which| self.acts.over != Some(which));
         if said.is_none() && self.acts.now.is_none() {
+            // (The last one still over the next: along with them.)
+            for one in self.acts.people.iter_mut().flatten() {
+                if person::still_drawn(game, one) {
+                    // SAFETY: the caller's contract.
+                    unsafe { person::place_remote(game, one, placement, 0.0) };
+                }
+            }
             return;
         }
         let Some((prefix, cycle, go)) = person::gestures_of(self.name) else { return };
@@ -501,9 +523,24 @@ impl Remote {
                 }
                 ready
             }),
+            // Something to have sitting, its animation in its place.
+            Some(Acting::Still(now))
+                if to_have(now, with, self.acts.had).is_some_and(|what| {
+                    !self.walking && last != Some(WAYS) && left(people, WAYS, Gesture::with_starts(what)) <= 2.0 * person::STEP
+                }) =>
+            {
+                self.acts.had = with;
+                with.map(|what| Acting::Still(Gesture { now: Gesturing::With { what, at: 0.0 }, ..now }))
+            }
             Some(now) => {
-                let ready = left(people, WAYS, now.waits()[WAYS] + person::STEP) <= 4.0 * person::STEP;
-                let next = now.after(seconds, said, self.walking, phase, (cycle, go), ready);
+                let had = if let Acting::Still(now) = now { now.with() } else { None };
+                let ready = match had {
+                    Some(what) => left(people, MOVES, Gesture::without_starts(what)) <= 4.0 * person::STEP,
+                    None => left(people, WAYS, now.waits()[WAYS] + person::STEP) <= 4.0 * person::STEP,
+                };
+                // Lowered as they lower it; sitting on, or up.
+                let on = said.filter(|_| had.is_none() || with == had);
+                let next = now.after(seconds, on, self.walking, phase, (cycle, go), ready);
                 if next.is_none() {
                     self.acts.over = said;
                 }
@@ -513,13 +550,18 @@ impl Remote {
         let mut by = [0.0; 4];
         if let Some(now) = self.acts.now {
             waits = now.waits().map(Some);
+            if let Acting::Still(now) = now
+                && let Some(what) = to_have(now, with, self.acts.had)
+            {
+                waits[WAYS] = Some(Gesture::with_starts(what));
+            }
             let (role, to) = now.plays();
             waits[role] = None;
             by[role] = left(people, role, to);
             self.acts.drawn = Some(role);
         }
         for role in 0..ACTS.len() {
-            if let Some(to) = waits[role].filter(|_| last != Some(role)) {
+            if let Some(to) = waits[role].filter(|_| last != Some(role) && !person::still_drawn(game, &mut people[role])) {
                 by[role] = left(people, role, to).min(SENT_ON);
             }
             // SAFETY: the caller's contract.
@@ -614,6 +656,8 @@ pub(super) unsafe fn frame(state: &mut State) {
     }
     let mut tags = Vec::new();
     let mut hoses = Vec::new();
+    let mut things = Vec::new();
+    let mut held = Vec::new();
     remotes.refused.retain(|id| wanted.iter().any(|a| a.id == *id));
     for avatar in &wanted {
         let mut target = avatar.feet;
@@ -656,12 +700,22 @@ pub(super) unsafe fn frame(state: &mut State) {
                 if let Some(stander) = remote.stander.as_mut() {
                     person::place_remote(people, stander, &placement, dt as f32);
                 }
-                remote.act(people, &placement, westplay_shared::gesture_in(avatar.doing), dt as f32, pace);
+                remote.act(people, &placement, avatar.doing, dt as f32, pace);
                 remote.crouch(people, &placement, avatar.doing & westplay_shared::DOING_CROUCHED != 0, dt as f32);
                 hoses.extend(remote.hands(people, &placement, avatar, dt as f32, pace));
                 let at = remote.sat().map(|_| super::chair_under(&placement, remote.yaw, remote.name));
                 person::chair_at(people, remote.slot, &mut remote.chair, at.as_ref());
             }
+            let gesture = match remote.acts.now {
+                Some(Acting::Still(now)) => Some(now),
+                _ => None,
+            };
+            let smoked = match remote.acts.now {
+                Some(Acting::Walking(now)) => now.smoked(),
+                _ => None,
+            };
+            things.extend(remote.habits.frame(gesture, smoked, remote.name, (remote.at, remote.yaw), 0.9, dt as f32));
+            held.extend(remote.meal.frame(gesture, smoked, avatar.held.meal(), remote.name, (remote.at, remote.yaw)));
             // Their name over their head, sitting or crouched too.
             let lower = f64::from(remote.sat().unwrap_or(0.0) * person::chair(remote.name).drop + remote.low.down);
             tags.push(crate::name_tags::Tag {
@@ -697,7 +751,7 @@ pub(super) unsafe fn frame(state: &mut State) {
                         target.map(|v| (v * 10.0).round() / 10.0)
                     );
                     let mut remote =
-                        Remote { walker, stander, runner, acts: Acts::default(), low: Crouching::default(), jump: Jump::default(), crank: AtTheCrank::default(), phone: PhoneInHand::default(), carry: Carrying::default(), chair: None, name: chosen, walking: false, running: false, slot, at: target, yaw: avatar.yaw, speed: 0.0, ground: None, eyes: person::eye_height(chosen), person: avatar.person };
+                        Remote { walker, stander, runner, acts: Acts::default(), low: Crouching::default(), jump: Jump::default(), crank: AtTheCrank::default(), phone: PhoneInHand::default(), carry: Carrying::default(), chair: None, habits: Default::default(), meal: Default::default(), name: chosen, walking: false, running: false, slot, at: target, yaw: avatar.yaw, speed: 0.0, ground: None, eyes: person::eye_height(chosen), person: avatar.person };
                     person::draw_remote(people, slot, Some(remote.shown()));
                     remotes.by_id.insert(avatar.id, remote);
                 }
@@ -712,7 +766,11 @@ pub(super) unsafe fn frame(state: &mut State) {
     // On foot alone: in the cab the picture's depth has no cab in it, and they would be drawn over the dashboard.
     if state.walking.is_none() {
         hoses.clear();
+        things.clear();
+        held.clear();
     }
+    crate::hose_draw::set_things(1, things);
+    crate::held_draw::set(1, held);
     crate::hose_draw::set_others(hoses);
 }
 

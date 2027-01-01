@@ -63,7 +63,18 @@ mod seat_probe;
 mod hose_end;
 pub(crate) mod refuel;
 pub(crate) mod seats;
+mod hotel;
+mod marked;
+mod indoors;
+mod room;
+mod shop_stock;
+mod shop;
+mod pump_marks;
 mod station;
+pub(crate) mod body_sounds;
+mod habits;
+mod meals;
+mod smoke_table;
 pub(crate) mod steps;
 
 pub(crate) use refuel::at_wash_notice;
@@ -210,6 +221,10 @@ struct Walking {
     /// The beach chair they sit on (the wheel's ninth gesture), and where the body sits on it: it stays there, whatever the view does.
     chair: Option<person::Person>,
     seat: Option<Placement>,
+    /// The convenience store they're in, going into or coming out of (`room`).
+    room: Option<room::Room>,
+    /// In the hotel (`hotel`), if they are.
+    stay: Option<hotel::Stay>,
     hose: Option<crate::pump_hose::Hose>,
     nozzle_shake: f32,
     /// Saved camera mode (third person or not) when entering 1st-person WAP pressure-wash mode (`wash_mode`).
@@ -219,6 +234,14 @@ struct Walking {
     /// In first person when a gesture was asked for: shown in third, back in first once it's over. And when it was asked
     /// for, and which walking keys were down then.
     gesture_from_first: bool,
+    /// Smoking and peeing, as they're seen (`habits`), and how much of the bladder has gone since the app was told.
+    habits: habits::Habits,
+    relieved: f32,
+    /// What's in the hand eating or drinking (`meals`), and which it is (`needs::HAD_ITEMS`).
+    meal: meals::Meal,
+    eats: Option<usize>,
+    /// A cigarette, or something to eat or drink, taken from the backpack, not yet begun: its gesture, and which it is.
+    taken: Option<(Instant, usize, Option<usize>)>,
     gesture_asked: Option<Instant>,
     gesture_keys: u32,
     /// Walked on by the plugin as the arms were on their way (`GESTURE_CARRIES`).
@@ -244,6 +267,10 @@ struct State {
     refuel: Option<refuel::Refuel>,
     /// Weigh-station / Police Officer (Guardinha PRF) inspection system.
     inspection: Option<inspection::Inspection>,
+    /// The fuel station's convenience store (`shop`), once the truck has stood at a pump.
+    shop: Option<shop::Shop>,
+    /// The hotel the player marked, by them.
+    hotel: Option<hotel::Hotel>,
     /// Post-climb head-movement & shudder animation running in Camera 1 (after the cab interior has loaded).
     cab_settle: Option<climb::CabSettle>,
     /// Back in the cab: its camera's key pressed, watched till that camera is drawn (`CabReturn`).
@@ -278,6 +305,8 @@ static STATE: Mutex<State> = Mutex::new(State {
     freight: None,
     refuel: None,
     inspection: None,
+    shop: None,
+    hotel: None,
     cab_settle: None,
     cab_return: None,
 });
@@ -301,6 +330,9 @@ static CRANK_HELD: AtomicBool = AtomicBool::new(false);
 /// person (`person::place`), whether they have them and are at one.
 static GESTURE_ASKED: AtomicI32 = AtomicI32::new(-1);
 static GESTURE_STOP: AtomicBool = AtomicBool::new(false);
+/// Sitting still on the beach chair, and what's to be had there (`Gesturing::With`; -1 nothing).
+static SEATED: AtomicBool = AtomicBool::new(false);
+static SEAT_ASKED: AtomicI32 = AtomicI32::new(-1);
 static GESTURES: AtomicBool = AtomicBool::new(false);
 static GESTURE_BUSY: AtomicBool = AtomicBool::new(false);
 /// Walking with one (`animation::Strolled`): the player's walking, or a walking key's down; and of the person, whether they
@@ -461,7 +493,7 @@ fn gesturing() -> bool {
 
 /// Whether the one asked for can be raised walking.
 fn asked_walking() -> bool {
-    (0..animation::Strolled::WHICH as i32).contains(&GESTURE_ASKED.load(Ordering::Acquire))
+    usize::try_from(GESTURE_ASKED.load(Ordering::Acquire)).is_ok_and(animation::Strolled::can)
         && GESTURE_STROLLER.load(Ordering::Acquire)
 }
 
@@ -551,25 +583,72 @@ pub fn changed_game_key(control: &str, seen: &mut Option<(std::path::PathBuf, st
     freight::changed_key(control, seen)
 }
 
-/// A key of the game's camera controls (the player's controls.sii: `camdbg` on 0, `cam1` on 1), as a virtual key
-/// and a scan code: given to the game's window as the player's key presses are, so it changes cameras itself.
+/// A key of the game's camera controls (`cam1` on 1 and `camdbg` on 0, or where the player's controls.sii has them:
+/// `camera_key`), as a virtual key and a scan code (0x80 for an extended key): given to the game's window as the player's key presses are, so it changes cameras itself.
 #[derive(Clone, Copy)]
 struct CameraKey(u16, u32);
 const CAMERA_0: CameraKey = CameraKey(b'0' as u16, 0x0b);
 const CAMERA_1: CameraKey = CameraKey(b'1' as u16, 0x02);
 
+/// How long a press lasts: a slow PC's frames too (30 fps, and the cab's loading holding some up) see it down.
+const PRESS_FOR: Duration = Duration::from_millis(250);
+
+/// The keys the player has the cab's camera and camera 0 on (owner 2026-12-29: "it should read which key is chosen, not
+/// only press 1"), as last read: the virtual key, and the scan code from bit 16; 0, not read yet.
+static CAMERAS_ON: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
+static CAMERAS_SEEN: Mutex<Option<(std::path::PathBuf, std::time::SystemTime)>> = Mutex::new(None);
+
+fn cab_camera() -> CameraKey {
+    camera_key(0)
+}
+
+fn camera_0() -> CameraKey {
+    camera_key(1)
+}
+
+/// The key of the cab's camera (0) or of camera 0 (1), the controls' file read again if it changed.
+fn camera_key(which: usize) -> CameraKey {
+    let usual = [CAMERA_1, CAMERA_0];
+    let mut seen = CAMERAS_SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(keys) = freight::changed_cameras(&mut seen) {
+        for (i, key) in keys.into_iter().enumerate() {
+            let CameraKey(vk, scancode) = key.map_or(usual[i], |key| CameraKey(key.vk as u16, key.scancode));
+            CAMERAS_ON[i].store(u32::from(vk) | scancode << 16, Ordering::Release);
+            if key.is_none() || vk != usual[i].0 {
+                let name = ["the cab's camera", "camera 0"][i];
+                let key_name = crate::hints::key_name(u32::from(vk));
+                log!("character: {name} is on {}", if key.is_some() { key_name } else { format!("no key of its own: {key_name} pressed") });
+            }
+        }
+    }
+    match CAMERAS_ON[which].load(Ordering::Acquire) {
+        0 => usual[which],
+        on => CameraKey(on as u16, on >> 16),
+    }
+}
+
+/// Whether one of those is on this key (virtual), or on this scan code.
+fn is_camera_key(key: u32) -> bool {
+    CAMERAS_ON.iter().any(|on| on.load(Ordering::Acquire) & 0xffff == key) && key != 0
+}
+
+fn is_camera_scancode(scancode: u32) -> bool {
+    CAMERAS_ON.iter().any(|on| on.load(Ordering::Acquire) >> 16 == scancode) && scancode != 0
+}
+
 impl CameraKey {
     fn send(self, down: bool) {
         // Down for the game's own polls of the keyboard too, a moment (released by itself): a message alone isn't a press.
         if down {
-            crate::input::hold_key(u32::from(self.0), self.1, Duration::from_millis(150));
+            crate::input::hold_key(u32::from(self.0), self.1, PRESS_FOR);
         }
         let Some(window) = crate::d3d::game_window() else {
-            log!("character: the game's window isn't known yet: press {} yourself", self.0 as u8 as char);
+            log!("character: the game's window isn't known yet: press {} yourself", crate::hints::key_name(u32::from(self.0)));
             return;
         };
         let (message, flags) = if down { (WM_KEYDOWN, 1) } else { (WM_KEYUP, 1 | 0xc000_0000) };
-        let lparam = flags | (self.1 as isize) << 16;
+        let extended = isize::from(self.1 & 0x80 != 0);
+        let lparam = flags | ((self.1 & 0x7f) as isize) << 16 | extended << 24;
         // SAFETY: a key message posted to the game's own window, as Windows posts the player's.
         let _ = unsafe { PostMessageW(Some(window), message, WPARAM(usize::from(self.0)), LPARAM(lparam)) };
     }
@@ -658,6 +737,28 @@ fn chosen_outfit() -> u32 {
     crate::bridge::get().map_or(0, |b| westplay_shared::outfit_in(b.host.character_person.load(Ordering::Acquire)))
 }
 
+/// The key that marks the convenience store pressed (`keybinds`).
+pub fn mark_shop() {
+    shop::mark();
+}
+
+/// The key that marks the hotel pressed (`keybinds`).
+pub fn mark_hotel() {
+    hotel::mark();
+}
+
+/// The key that marks the pump pressed (`keybinds`).
+pub fn mark_pump() {
+    pump_marks::mark();
+}
+
+impl Walking {
+    /// In a room of the plugin's own (the store's, the hotel's), the game's body still at its door.
+    fn indoors(&self) -> bool {
+        self.room.is_some() || self.stay.is_some()
+    }
+}
+
 /// Whether the Modo Personagem is on (the app running, and its setting on).
 fn enabled() -> bool {
     crate::bridge::host_alive()
@@ -683,6 +784,7 @@ pub fn takes(key: u32) -> bool {
     let wash_active = crate::wash_mode::is_active() || crate::dirt::can_use_wap();
     generic
         || CAMERA_KEYS.contains(&key)
+        || is_camera_key(key)
         || (wash_active && u32::from(virtual_key(WASH_KEY)) == key)
         || u32::from(view_key().0) == key
         || (FLASHLIGHT_ON && u32::from(virtual_key(FLASHLIGHT_KEY)) == key)
@@ -716,6 +818,7 @@ pub fn takes_scancode(scancode: u32) -> bool {
         || seats::takes_scancode(scancode)
         || WALKING.load(Ordering::Acquire)
             && (CAMERA_SCANCODES.contains(&scancode)
+                || is_camera_scancode(scancode)
                 || (wash_active && scancode == WASH_KEY.1)
                 || scancode == view_scancode()
                 || (FLASHLIGHT_ON && scancode == FLASHLIGHT_KEY.1)
@@ -749,7 +852,7 @@ pub fn on_frame_end() {
     let pressed = crate::input::newly_down(&WAS_DOWN, f8_down);
     let slower = crate::input::newly_down(&WAS_SLOWER, really_down(VK_OEM_MINUS)) && shown;
     let faster = crate::input::newly_down(&WAS_FASTER, really_down(VK_OEM_PLUS)) && shown;
-    let view_pressed = crate::input::newly_down(&WAS_VIEW, really_down(view_key())) && shown;
+    let view_pressed = crate::input::newly_down(&WAS_VIEW, really_down(view_key())) && shown && !hotel::held_at_chair();
     let flashlight_pressed =
         crate::input::newly_down(&WAS_FLASHLIGHT, really_down(VIRTUAL_KEY(virtual_key(FLASHLIGHT_KEY))))
             && shown
@@ -783,6 +886,12 @@ pub fn on_frame_end() {
     // Weigh-station / Police Officer (Guardinha PRF) inspection system.
     // SAFETY: on the game's main thread, at the end of a frame.
     unsafe { inspection::frame(state) };
+    // The fuel station's convenience store.
+    // SAFETY: on the game's main thread, at the end of a frame.
+    unsafe { shop::frame(state) };
+    // The hotel.
+    // SAFETY: on the game's main thread, at the end of a frame.
+    unsafe { hotel::frame(state) };
     // The other players on foot in the Convoy's multiplayer, as the game's own people.
     // SAFETY: on the game's main thread, at the end of a frame.
     unsafe { remote::frame(state) };
@@ -790,6 +899,11 @@ pub fn on_frame_end() {
     unsafe { seat_probe_frame(state, paused) };
     // Changing seats in the cab (the cab camera's place, the seat looked at, its key and balloon).
     seats::frame(state, shown, paused);
+    // What's had at the wheel, in the driver's hand. (Here, not with the gestures: those are only gone through on foot,
+    // and the hand was never seen; owner 2026-12-29.)
+    if state.walking.is_none() {
+        cab_hands(crate::needs::just_had());
+    }
     publish_hints(state);
     if let Some(bridge) = crate::bridge::get() {
         // Where the player looks, for the cab's music to come from the truck's side (`PluginBlock::look_heading`).
@@ -799,8 +913,9 @@ pub fn on_frame_end() {
         bridge.plugin.on_foot.store(u32::from(state.walking.is_some()), Ordering::Release);
         // Where the player's feet are, for the others in the Convoy's multiplayer (`PluginBlock::walker`).
         let eyes = *PLAYER_WORLD_POS.lock().unwrap_or_else(|e| e.into_inner());
+        // (Inside a store or a hotel, no one: the others saw them standing still at its door, owner 2026-12-31.)
         let walker = match (&state.walking, eyes) {
-            (Some(walking), Some([x, y, z])) => {
+            (Some(walking), Some([x, y, z])) if !walking.indoors() => {
                 let person = chosen_person();
                 // The walking camera's height over the feet, as their own body is put (`on_feet`): with the person's
                 // own eye height, lower, the others saw them 16 to 24 cm over the ground (owner 2026-12-27).
@@ -816,13 +931,18 @@ pub fn on_frame_end() {
                 if crate::bridge::phone_out() {
                     held.flags |= westplay_shared::Held::PHONE;
                 }
+                let doing = walking.person.as_ref().and_then(person::gesture_of);
+                let seated = walking.person.as_ref().and_then(person::seated_with);
+                let eats = matches!(seated.or(doing), Some(animation::Gesture::EATING | animation::Gesture::DRINKING));
+                let held = held.with_meal(walking.eats.filter(|_| eats));
                 let also = |on: bool, bit: u32| if on { bit } else { 0 };
                 westplay_shared::Walker {
                     on_foot: 1,
                     person: westplay_shared::person_word(person as u32, chosen_outfit()),
                     feet: walking.apart.unwrap_or([x, y - under, z]),
                     yaw: walking.body_yaw,
-                    doing: westplay_shared::doing_word(walking.person.as_ref().and_then(person::gesture_of))
+                    doing: westplay_shared::doing_word(doing)
+                        | westplay_shared::seated_word(seated)
                         | also(walking.crouches, westplay_shared::DOING_CROUCHED)
                         | also(walking.airborne, westplay_shared::DOING_JUMPING)
                         | also(crank.is_some(), westplay_shared::DOING_CRANKING),
@@ -853,13 +973,25 @@ pub fn on_frame_end() {
             Back::Waiting => {}
             Back::Press => {
                 log!("character: still outside the cab: its camera's key again (press {})", back.presses);
-                CAMERA_1.send(true);
-                state.release = Some(CAMERA_1);
+                let key = cab_camera();
+                key.send(true);
+                state.release = Some(key);
             }
             Back::Over => state.cab_return = None,
         }
     }
-    if state.cab_settle.is_some() {
+    // Camera 0 kept on the seat while it's still the one drawn, the screen dark; parked outside once it isn't.
+    if let Some(back) = state.cab_return.as_mut() {
+        // SAFETY: on the game's main thread, at the end of a frame.
+        let there = matches!(state.game.as_ref(), Some(Some(game)) if unsafe { back.put(game) });
+        if !there {
+            state.cab_return = None;
+        } else if shown && !paused && back.dark(Instant::now()) {
+            crate::fade::stay_dark();
+        }
+    }
+    // (The head's settling is the cab's own camera's: once it's drawn.)
+    if state.cab_settle.is_some() && !state.cab_return.as_ref().is_some_and(CabReturn::waiting) {
         if paused || state.walking.is_some() || CAB_SETTLE_CANCEL.swap(false, Ordering::AcqRel) {
             if let Some(settle) = state.cab_settle.take()
                 && !settle.door_shut_played()
@@ -1062,6 +1194,7 @@ pub fn on_frame_end() {
         let want_wash_enter = crate::wash_mode::take_enter_request();
         if let (Some(Some(game)), Some(walking)) = (&state.game, &mut state.walking) {
             let can_wap = crate::dirt::can_use_wap()
+                && !walking.indoors()
                 && walking.climb.is_none()
                 && walking.descend.is_none()
                 && !refuel::hands_full();
@@ -1098,6 +1231,8 @@ pub fn on_frame_end() {
             (!w.third_person, spd)
         });
         crate::flashlight_mode::update_input(can_tool_input, fl_first_person, fl_speed);
+        // From the shop's room one goes out by its door (or by holding the key: above).
+        let pressed = pressed && state.walking.as_ref().is_none_or(|walking| !walking.indoors());
         if pressed && inspection::is_impounded() {
             log!("character: truck impounded by police — blocking cab entry");
             inspection::show_impound_blocked_notice(state);
@@ -1134,8 +1269,9 @@ pub fn on_frame_end() {
                 }
                 // The mirrors off (or timed out), camera 0 next, its wait afresh.
                 Err(NOT_ON_SCREEN) if WAITING_MIRRORS.swap(false, Ordering::Relaxed) => {
-                    CAMERA_0.send(true);
-                    state.release = Some(CAMERA_0);
+                    let key = camera_0();
+                    key.send(true);
+                    state.release = Some(key);
                     state.switching = Some(0);
                 }
                 Err(NOT_ON_SCREEN) if frames < SWITCH_FRAMES => state.switching = Some(frames + 1),
@@ -1154,8 +1290,9 @@ pub fn on_frame_end() {
             Ok(()) => {}
             // Camera 0 first, as the player would press it.
             Err(NOT_ON_SCREEN) => {
-                CAMERA_0.send(true);
-                state.release = Some(CAMERA_0);
+                let key = camera_0();
+                key.send(true);
+                state.release = Some(key);
                 state.switching = Some(0);
             }
             Err(MIRRORS_ON) => {
@@ -1181,6 +1318,8 @@ pub fn shutdown() {
     freight::shutdown(&mut state);
     refuel::shutdown(&mut state);
     inspection::shutdown(&mut state);
+    shop::shutdown(&mut state);
+    hotel::shutdown(&mut state);
     remote::shutdown(&mut state);
     if state.walking.is_some() {
         stop(&mut state, "the plugin is unloaded", false);
@@ -1320,9 +1459,18 @@ fn doors() -> &'static [climb::Door] {
 /// The cab's camera asked for with one press of its key, as the player sat down: now and then the game missed it (the
 /// press lasts a moment, and the cab's loading can take a frame longer than that) and drew camera 0 where it was
 /// parked, outside the truck, till the player pressed 1 (owner 2026-12-26). So the drawn camera is watched, and the key
-/// pressed again only while it's that one.
+/// pressed again only while it's that one. On a slower PC the cab came after two seconds and five presses, all of it
+/// seen from outside (a friend's log, 2026-12-28): till then camera 0 stays on the seat (`put`), and is parked outside
+/// only once the cab's own is drawn.
 struct CabReturn {
-    parked: [f64; 3],
+    /// Camera 0, and the door come in by.
+    camera: usize,
+    door: climb::Door,
+    /// Where camera 0 was last put: drawn from there, it's still the one drawn.
+    at: [f64; 3],
+    since: Instant,
+    /// Frames in a row another camera was drawn.
+    others: u32,
     /// The last press, and since when the parked camera hasn't been the drawn one.
     pressed: Instant,
     away: Option<Instant>,
@@ -1336,15 +1484,54 @@ enum Back {
     Over,
 }
 
-/// Between presses (each held 0.15 s: let go well before the next), and at most this many.
-const PRESS_AGAIN: Duration = Duration::from_millis(450);
-const PRESSES: u32 = 10;
+/// Between presses (each held `PRESS_FOR`: let go well before the next), and at most this many.
+const PRESS_AGAIN: Duration = Duration::from_millis(600);
+const PRESSES: u32 = 20;
+/// Another camera drawn this many frames in a row: the cab's (camera 0 can go).
+const OTHERS: u32 = 3;
+/// How near camera 0's place the drawn one is, to be it (metres; a far world's places are 1.6 cm apart), and how far
+/// behind the seat's eyes and over them it's kept, so the cab's own isn't taken for it.
+const SAME_PLACE: f64 = 0.04;
+const KEPT_BACK: f64 = 0.12;
+const KEPT_UP: f64 = 0.05;
+/// The longest the screen is dark for it; then the seat is seen, still waiting.
+const DARK_FOR: Duration = Duration::from_secs(6);
 /// Drawn from elsewhere this long: back in the cab (or in a view the player chose).
 const BACK_AFTER: Duration = Duration::from_secs(2);
 
 impl CabReturn {
-    fn new(parked: [f64; 3], now: Instant) -> Self {
-        Self { parked, pressed: now, away: None, presses: 1 }
+    fn new(camera: usize, door: climb::Door, at: [f64; 3], now: Instant) -> Self {
+        Self { camera, door, at, since: now, others: 0, pressed: now, away: None, presses: 1 }
+    }
+
+    /// Whether camera 0 is still the one drawn.
+    fn waiting(&self) -> bool {
+        self.others < OTHERS
+    }
+
+    fn dark(&self, now: Instant) -> bool {
+        self.waiting() && now.duration_since(self.since) < DARK_FOR
+    }
+
+    /// Puts camera 0 where it should be now: on the seat while it's drawn, parked once it isn't. False if it's gone
+    /// (another world: left alone).
+    ///
+    /// # Safety
+    /// On the game's main thread.
+    unsafe fn put(&mut self, game: &Game) -> bool {
+        // SAFETY: camera 0 asked from the game's own manager again, read guarded before it's written, as `step` writes it.
+        unsafe {
+            let camera = read::<usize>(game.core).filter(|&c| c != 0).and_then(|core| debug_camera(&game.image, core).ok());
+            if camera != Some(self.camera) {
+                return false;
+            }
+            let Some(was) = read::<Placement>(self.camera + PLACEMENT) else { return false };
+            let truck = crate::telemetry::truck();
+            self.at = if self.waiting() { kept_camera(&truck, self.door) } else { parked_camera(&truck) };
+            let placement = Placement { rotation: was.rotation, ..Placement::at(self.at, 0.0) };
+            ((self.camera + PLACEMENT) as *mut Placement).write_unaligned(placement);
+        }
+        true
     }
 
     /// A frame: where the drawn camera is, and whether the game takes keys now.
@@ -1356,21 +1543,34 @@ impl CabReturn {
             self.away = None;
             return Back::Waiting;
         }
-        if (0..3).any(|i| (drawn[i] - self.parked[i]).abs() > 0.5) {
+        if (0..3).any(|i| (drawn[i] - self.at[i]).abs() > SAME_PLACE) {
+            self.others += 1;
+            if self.others == OTHERS && self.presses > 1 {
+                let ms = now.duration_since(self.since).as_millis();
+                log!("character: the cab's camera drawn after {ms} ms and {} presses", self.presses);
+            }
             let since = *self.away.get_or_insert(now);
             return if now.duration_since(since) > BACK_AFTER { Back::Over } else { Back::Waiting };
         }
         self.away = None;
+        self.others = 0;
         if now.duration_since(self.pressed) < PRESS_AGAIN {
             return Back::Waiting;
         }
         if self.presses >= PRESSES {
-            return Back::Over;
+            // Watched on, for the player's own press.
+            return Back::Waiting;
         }
         self.presses += 1;
         self.pressed = now;
         Back::Press
     }
+}
+
+/// Where camera 0 waits for the cab's own: at the eyes of the seat come to by `door`, a little behind and over them.
+fn kept_camera(truck: &crate::telemetry::Truck, door: climb::Door) -> [f64; 3] {
+    let [x, y, z] = door.head(truck);
+    in_truck(truck, [x, y + KEPT_UP, z + KEPT_BACK])
 }
 
 /// Where camera 0 is left once back in the cab: out of the driver's side, `PARKED_OUT` from the head, at a
@@ -1587,12 +1787,19 @@ unsafe fn start(game: &Game, truck: &crate::telemetry::Truck) -> Result<Walking,
             flashlight: None,
             nozzle: None,
             chair: None,
+            room: None,
+            stay: None,
             seat: None,
             hose: None,
             nozzle_shake: 0.0,
             wash_was_third: None,
             flashlight_was_third: None,
             gesture_from_first: false,
+            habits: habits::Habits::default(),
+            relieved: 0.0,
+            meal: meals::Meal::default(),
+            eats: None,
+            taken: None,
             gesture_asked: None,
             gesture_keys: 0,
             gesture_carried: false,
@@ -1801,14 +2008,14 @@ unsafe fn step(state: &mut State) -> Result<(), &'static str> {
             };
             if read::<u32>(control + CONTROL_STATE).is_some() {
                 // Held still (signing, coupling: `freight`): every walking key as let go.
-                let held = !held_still() && really_down(VIRTUAL_KEY(virtual_key(key)));
+                let held = !walking.indoors() && !held_still() && really_down(VIRTUAL_KEY(virtual_key(key)));
                 let value = if held { DOWN } else { 0 };
                 ((control + CONTROL_STATE) as *mut u32).write(value);
             }
         }
         update(walking.camera, dt);
         // At a person's pace (the walking camera's are 4 m/s, 8 running: the walking person's feet would slide).
-        let running = !only_walks() && !refuel::hands_full() && really_down(VIRTUAL_KEY(virtual_key(CONTROL_KEYS[RUN])));
+        let running = !only_walks() && !refuel::hands_full() && !room::basket_in_hand() && !crate::needs::cannot_run() && really_down(VIRTUAL_KEY(virtual_key(CONTROL_KEYS[RUN])));
         if only_walks() {
             walking.run_hold = 0.0;
         }
@@ -1910,7 +2117,10 @@ unsafe fn step(state: &mut State) -> Result<(), &'static str> {
                 if carries && let Some(mut velocity) = velocity_of(body) {
                     let speed = walking.pace_limit;
                     (velocity[0], velocity[2]) = (-walking.body_yaw.sin() * speed, -walking.body_yaw.cos() * speed);
-                    set_velocity(body, &velocity);
+                    // (In the shop's room the body stays at its door.)
+                    if !walking.indoors() {
+                        set_velocity(body, &velocity);
+                    }
                     walking.by_keys = false;
                 } else if std::mem::take(&mut walking.gesture_carried) && !key {
                     walking.by_keys = true;
@@ -1926,7 +2136,7 @@ unsafe fn step(state: &mut State) -> Result<(), &'static str> {
             None => person::gaits(CHARACTER_PEOPLE.get(chosen_person()).copied().unwrap_or_default()).1.is_some(),
         };
         let pace = if running && walking.paces && !own_run { RUN_SPEED / WALK_SPEED } else { 1.0 };
-        let jump_down = !at_gesture() && really_down(VIRTUAL_KEY(virtual_key(CONTROL_KEYS[JUMP])));
+        let jump_down = !at_gesture() && !walking.indoors() && really_down(VIRTUAL_KEY(virtual_key(CONTROL_KEYS[JUMP])));
         if walking.paces
             && let Some((body, _)) = walking.body
             && let Some(mut velocity) = velocity_of(body)
@@ -2011,11 +2221,39 @@ unsafe fn step(state: &mut State) -> Result<(), &'static str> {
         }
         // In third person, camera 0 behind the player's head and the game's person on their feet.
         let under = feet_under(walking, state.game.as_ref().and_then(|g| g.as_ref()).and_then(|g| g.physics.as_ref()));
+        // For the others in the multiplayer: in the shop's room, the player's at its door.
+        *PLAYER_WORLD_POS.lock().unwrap_or_else(|e| e.into_inner()) = Some(placement.world());
+        // In that room, moved by the plugin (`room`), and shown there.
+        if walking.indoors() {
+            let keys = if held_still() {
+                0
+            } else {
+                (0..4).fold(0u8, |keys, i| keys | u8::from(really_down(VIRTUAL_KEY(virtual_key(CONTROL_KEYS[i])))) << i)
+            };
+            let carries = GESTURE_CARRIES.load(Ordering::Acquire) && walking.third_person;
+            let way = indoors::way(keys, walking.look_yaw).or_else(|| carries.then(|| ahead_of(walking.body_yaw, 1.0)));
+            let speed = match (walking.paces, running) {
+                (true, _) => walking.pace_limit + GAME_ADDS,
+                (false, true) => RUN_SPEED,
+                (false, false) => WALK_SPEED,
+            };
+            let feet = if let Some(room) = walking.room.as_mut() {
+                room.walk(way, walking.look_yaw, speed, dt);
+                room.there().then(|| room.feet())
+            } else if let Some(stay) = walking.stay.as_mut() {
+                stay.walk(way, walking.look_yaw, speed, dt);
+                stay.there().then(|| stay.feet())
+            } else {
+                None
+            };
+            if let Some([x, y, z]) = feet {
+                placement = Placement { rotation: look, ..Placement::at([x, y + under, z], 0.0) };
+            }
+        }
         // In first person, the eyes moving with the steps (`bob`: owner 2026-11-05, "movement walking, more real").
         // In a jump, the third-person camera at the height it left from (`jump_ground`), lower if the player falls
         // lower (off a step); back with them as they land.
         let [ex, ey, ez] = placement.world();
-        *PLAYER_WORLD_POS.lock().unwrap_or_else(|e| e.into_inner()) = Some([ex, ey, ez]);
         PLAYER_BODY_VISIBLE.store(walking.third_person && !walking.hide_body, Ordering::Release);
         let camera_y = if walking.airborne {
             ey.min(*walking.jump_ground.get_or_insert(ey))
@@ -2042,7 +2280,14 @@ unsafe fn step(state: &mut State) -> Result<(), &'static str> {
             walking.zoom = if walking.zoom == 0.0 { chosen } else { eased(walking.zoom, chosen, dt) };
             let held = Placement { rotation: placement.rotation, ..Placement::at([ex, camera_y, ez], 0.0) };
             let behind = behind(&held, under, walking.zoom);
-            let [x, y, z] = pulled_in(walking, [ex, camera_y - under + PIVOT_OVER_FEET, ez], behind.world(), dt);
+            let pivot = [ex, camera_y - under + PIVOT_OVER_FEET, ez];
+            let [x, y, z] = match walking.room.as_mut().filter(|room| room.there()) {
+                Some(room) => room.camera(pivot, behind.world(), dt),
+                None => match walking.stay.as_mut().filter(|stay| stay.there()) {
+                    Some(stay) => stay.camera(pivot, behind.world(), dt),
+                    None => pulled_in(walking, pivot, behind.world(), dt),
+                },
+            };
             Placement {
                 rotation: behind.rotation,
                 ..Placement::at([x, y - f64::from(walking.crouch_depth) * 0.5 - sat * SITTING_LOWER, z], 0.0)
@@ -2065,7 +2310,17 @@ unsafe fn step(state: &mut State) -> Result<(), &'static str> {
                 None => eyes,
             }
         };
-        let (cam_yaw, cam_pitch) = (walking.look_yaw, walking.look_pitch);
+        let (mut cam_yaw, mut cam_pitch) = (walking.look_yaw, walking.look_pitch);
+        let mut drawn_from = drawn_from;
+        if !walking.third_person
+            && let Some(eyes) = walking.stay.as_ref().and_then(hotel::Stay::lying_eyes)
+        {
+            drawn_from = Placement { rotation: look_rotation(cam_yaw, cam_pitch), ..Placement::at(eyes, 0.0) };
+        }
+        if let Some((at, yaw, pitch)) = walking.stay.as_ref().and_then(|stay| stay.at_screen(drawn_from.world(), cam_yaw, cam_pitch)) {
+            (cam_yaw, cam_pitch) = (yaw, pitch);
+            drawn_from = Placement { rotation: look_rotation(yaw, pitch), ..Placement::at(at, 0.0) };
+        }
         (walking.debug.add(PLACEMENT) as *mut Placement).write_unaligned(drawn_from);
         // And camera 0's own angles (it works its turn out of them each frame: heading, then pitch, both
         // radians 0..2π), so it keeps the plugin's.
@@ -2073,7 +2328,32 @@ unsafe fn step(state: &mut State) -> Result<(), &'static str> {
             .write_unaligned([cam_yaw, cam_pitch.rem_euclid(std::f32::consts::TAU)]);
         crate::name_tags::camera_on_foot(drawn_from.world(), cam_yaw, cam_pitch);
         // Update floating 3D speech bubble above the police officer (PRF), fuel attendant, or freight clerk.
-        if let Some((world, detail_text, in_range, distance_m)) =
+        let in_room = walking.indoors();
+        let lang = notice::language();
+        let by_room = walking.room.as_ref().and_then(|room| {
+            let near = room.near()?;
+            Some((room.words(&near, lang), near.world, near.reach, near.far))
+        });
+        let by_stay = || {
+            let stay = walking.stay.as_ref()?;
+            let near = stay.near()?;
+            Some((stay.words(&near, lang), near.world, near.reach, near.far))
+        };
+        if let Some(((kind, detail_text), world, in_range, distance_m)) = by_room.or_else(by_stay) {
+            crate::fuel_bubble::set(Some(crate::fuel_bubble::BubbleState {
+                kind,
+                world,
+                cam_pos: drawn_from.world(),
+                cam_yaw: walking.look_yaw,
+                cam_pitch: walking.look_pitch,
+                detail_text,
+                language: lang.to_owned(),
+                in_range,
+                distance_m,
+            }));
+        } else if in_room {
+            crate::fuel_bubble::set(None);
+        } else if let Some((world, detail_text, in_range, distance_m)) =
             inspection::bubble_target(state.inspection.as_ref(), placement.world())
         {
             let lang = notice::language();
@@ -2106,56 +2386,116 @@ unsafe fn step(state: &mut State) -> Result<(), &'static str> {
                 in_range,
                 distance_m,
             }));
-        } else if let Some((world, back, in_range, distance_m)) =
-            refuel::pump_bubble(state.refuel.as_ref(), placement.world())
-        {
-            let lang = notice::language();
-            let detail_text = match lang {
-                "pt" => "Mangueira",
-                "es" => "Manguera",
-                _ => "Hose",
-            };
-            crate::fuel_bubble::set(Some(crate::fuel_bubble::BubbleState {
-                kind: if back { crate::fuel_bubble::BubbleKind::PumpPut } else { crate::fuel_bubble::BubbleKind::PumpTake },
-                world,
-                cam_pos: drawn_from.world(),
-                cam_yaw: walking.look_yaw,
-                cam_pitch: walking.look_pitch,
-                detail_text: detail_text.to_owned(),
-                language: lang.to_owned(),
-                in_range,
-                distance_m,
-            }));
-        } else if let Some((world, is_delivery, cargo_label, in_range, distance_m)) =
-            freight::bubble_target(state.freight.as_ref(), placement.world())
-        {
-            let lang = notice::language();
-            let fallback = match (is_delivery, lang) {
-                (false, "pt") => "Retirar nota fiscal",
-                (false, "es") => "Recoger factura",
-                (false, _) => "Collect papers",
-                (true, "pt") => "Entregar nota fiscal",
-                (true, "es") => "Entregar factura",
-                (true, _) => "Hand in papers",
-            };
-            let detail_text = if cargo_label.is_empty() { fallback.to_owned() } else { cargo_label };
-            crate::fuel_bubble::set(Some(crate::fuel_bubble::BubbleState {
-                kind: if is_delivery {
-                    crate::fuel_bubble::BubbleKind::FreightDelivery
-                } else {
-                    crate::fuel_bubble::BubbleKind::FreightPickup
-                },
-                world,
-                cam_pos: drawn_from.world(),
-                cam_yaw: walking.look_yaw,
-                cam_pitch: walking.look_pitch,
-                detail_text,
-                language: lang.to_owned(),
-                in_range,
-                distance_m,
-            }));
         } else {
-            crate::fuel_bubble::set(None);
+            let pump = refuel::pump_bubble(state.refuel.as_ref(), placement.world());
+            let freight = freight::bubble_target(state.freight.as_ref(), placement.world());
+            let shop = shop::bubble(state.shop.as_ref(), placement.world());
+            let hotel = hotel::bubble(state.hotel.as_ref(), placement.world());
+            if let Some((world, back, in_range, distance_m)) = pump.filter(|p| p.2) {
+                let detail_text = match lang {
+                    "pt" => "Mangueira",
+                    "es" => "Manguera",
+                    _ => "Hose",
+                };
+                crate::fuel_bubble::set(Some(crate::fuel_bubble::BubbleState {
+                    kind: if back { crate::fuel_bubble::BubbleKind::PumpPut } else { crate::fuel_bubble::BubbleKind::PumpTake },
+                    world,
+                    cam_pos: drawn_from.world(),
+                    cam_yaw: walking.look_yaw,
+                    cam_pitch: walking.look_pitch,
+                    detail_text: detail_text.to_owned(),
+                    language: lang.to_owned(),
+                    in_range,
+                    distance_m,
+                }));
+            } else if let Some((world, is_delivery, cargo_label, in_range, distance_m)) =
+                freight.filter(|_| pump.is_none())
+            {
+                let fallback = match (is_delivery, lang) {
+                    (false, "pt") => "Retirar nota fiscal",
+                    (false, "es") => "Recoger factura",
+                    (false, _) => "Collect papers",
+                    (true, "pt") => "Entregar nota fiscal",
+                    (true, "es") => "Entregar factura",
+                    (true, _) => "Hand in papers",
+                };
+                let detail_text = if cargo_label.is_empty() { fallback.to_owned() } else { cargo_label };
+                crate::fuel_bubble::set(Some(crate::fuel_bubble::BubbleState {
+                    kind: if is_delivery {
+                        crate::fuel_bubble::BubbleKind::FreightDelivery
+                    } else {
+                        crate::fuel_bubble::BubbleKind::FreightPickup
+                    },
+                    world,
+                    cam_pos: drawn_from.world(),
+                    cam_yaw: walking.look_yaw,
+                    cam_pitch: walking.look_pitch,
+                    detail_text,
+                    language: lang.to_owned(),
+                    in_range,
+                    distance_m,
+                }));
+            } else {
+                // Show shop and hotel balloons together so marking both nearby never hides the hotel's.
+                let mut bubbles = Vec::new();
+                if let Some((world, in_range, distance_m)) = shop {
+                    let detail_text = match lang {
+                        "pt" => "Entrar na loja",
+                        "es" => "Entrar en la tienda",
+                        _ => "Enter the shop",
+                    };
+                    bubbles.push(crate::fuel_bubble::BubbleState {
+                        kind: crate::fuel_bubble::BubbleKind::Shop,
+                        world,
+                        cam_pos: drawn_from.world(),
+                        cam_yaw: walking.look_yaw,
+                        cam_pitch: walking.look_pitch,
+                        detail_text: detail_text.to_owned(),
+                        language: lang.to_owned(),
+                        in_range,
+                        distance_m,
+                    });
+                }
+                if let Some((world, in_range, distance_m)) = hotel {
+                    let detail_text = match lang {
+                        "pt" => "Entrar no hotel",
+                        "es" => "Entrar en el hotel",
+                        _ => "Enter the hotel",
+                    };
+                    bubbles.push(crate::fuel_bubble::BubbleState {
+                        kind: crate::fuel_bubble::BubbleKind::Hotel,
+                        world,
+                        cam_pos: drawn_from.world(),
+                        cam_yaw: walking.look_yaw,
+                        cam_pitch: walking.look_pitch,
+                        detail_text: detail_text.to_owned(),
+                        language: lang.to_owned(),
+                        in_range,
+                        distance_m,
+                    });
+                }
+                if let Some((world, back, in_range, distance_m)) = pump
+                    && bubbles.iter().all(|b| distance_m < b.distance_m)
+                {
+                    let detail_text = match lang {
+                        "pt" => "Mangueira",
+                        "es" => "Manguera",
+                        _ => "Hose",
+                    };
+                    bubbles.push(crate::fuel_bubble::BubbleState {
+                        kind: if back { crate::fuel_bubble::BubbleKind::PumpPut } else { crate::fuel_bubble::BubbleKind::PumpTake },
+                        world,
+                        cam_pos: drawn_from.world(),
+                        cam_yaw: walking.look_yaw,
+                        cam_pitch: walking.look_pitch,
+                        detail_text: detail_text.to_owned(),
+                        language: lang.to_owned(),
+                        in_range,
+                        distance_m,
+                    });
+                }
+                crate::fuel_bubble::set_many(bubbles);
+            }
         }
         // Where the player went this frame (along the ground): the body turns that way, walks, and steps.
         let at = placement.world();
@@ -2205,7 +2545,8 @@ unsafe fn step(state: &mut State) -> Result<(), &'static str> {
         // Also a slow car (owner 2026-11-19: "it goes on carrying me"): moving with no movement key held.
         let speed = if dt > 0.0 { moved / f64::from(dt) } else { 0.0 };
         let fast = speed > CARRIED_OVER;
-        let drifting = keys == 0 && speed > DRIFTED_OVER && !walking.gesture_carried;
+        let led = walking.stay.as_ref().is_some_and(|stay| stay.at_chair() || stay.lying());
+        let drifting = keys == 0 && speed > DRIFTED_OVER && !walking.gesture_carried && !led;
         let carried = (fast || drifting) && !walking.airborne;
         walking.pushed_for = if carried { walking.pushed_for + dt } else { (walking.pushed_for - dt).max(0.0) };
         let long = if fast { CARRIED_FOR } else { DRIFTED_FOR };
@@ -2245,6 +2586,8 @@ unsafe fn step(state: &mut State) -> Result<(), &'static str> {
                 walking.body_yaw = turn_toward(walking.body_yaw, to, CRANK_TURN * dt);
             } else if let Some(stand) = walking.at_tank.stand.filter(|_| walking.at_tank.there) {
                 walking.body_yaw = turn_toward(walking.body_yaw, stand.yaw, 2.0 * CRANK_TURN * dt);
+            } else if let Some(yaw) = walking.stay.as_ref().and_then(hotel::Stay::faces) {
+                walking.body_yaw = turn_toward(walking.body_yaw, yaw, 2.0 * CRANK_TURN * dt);
             }
         }
         // Into the turn, leaning (its top toward the inside), more running; as much as the body turns.
@@ -2324,7 +2667,9 @@ unsafe fn step(state: &mut State) -> Result<(), &'static str> {
         } else {
             feet
         };
-        let is_apart = sits || walking.at_crank.into > 0.0 || walking.at_tank.into > 0.0;
+        let lying = walking.stay.as_ref().and_then(hotel::Stay::lying_body);
+        let feet = lying.unwrap_or(feet);
+        let is_apart = sits || lying.is_some() || walking.at_crank.into > 0.0 || walking.at_tank.into > 0.0;
         walking.apart = is_apart.then(|| feet.world());
         if let (Some(Some(game)), Some(shown)) = (&state.game, walking.person.as_mut())
             && let Some(people) = game.people.as_ref()
@@ -2336,10 +2681,10 @@ unsafe fn step(state: &mut State) -> Result<(), &'static str> {
                 shown,
                 &feet,
                 dt * pace,
-                moving,
-                running,
-                walking.airborne,
-                crouch_held,
+                moving && lying.is_none(),
+                running && lying.is_none(),
+                walking.airborne && lying.is_none(),
+                crouch_held && lying.is_none(),
                 crate::bridge::phone_out(),
             );
             walking.meter.placed(started.elapsed(), shown.people());
@@ -2351,9 +2696,14 @@ unsafe fn step(state: &mut State) -> Result<(), &'static str> {
         }
         if let Some(people) = state.game.as_ref().and_then(Option::as_ref).and_then(|game| game.people.as_ref()) {
             let name = CHARACTER_PEOPLE.get(chosen_person()).copied().unwrap_or_default();
-            let at = walking.seat.map(|seat| chair_under(&seat, walking.body_yaw, name));
+            // (At the hotel's desk the chair is the room's own.)
+            let own = walking.seat.filter(|_| !walking.stay.as_ref().is_some_and(hotel::Stay::at_chair));
+            let at = own.map(|seat| chair_under(&seat, walking.body_yaw, name));
             person::chair_at(people, person::OWN_CHAIR, &mut walking.chair, at.as_ref());
         }
+        habits_frame(walking, &feet, dt);
+        let people = state.game.as_ref().and_then(Option::as_ref).and_then(|game| game.people.as_ref());
+        room::carry(walking, people, feet.world());
         nozzle_frame(
             state.game.as_ref().and_then(Option::as_ref),
             walking,
@@ -2463,7 +2813,10 @@ fn nozzle_place(
             (joint, way_of(yaw, [dx, dy, dz]), loose)
         }
         (inserted, None) => {
-            let (at, turned) = inserted.unwrap_or_else(|| (place_of(stands, yaw, NOZZLE_BESIDE), yaw));
+            // `mover.wp_nozzle`'s origin sits 5 cm behind its spout tip (`[0, -0.012, -0.050]`), so shift back to align the tip with `at`.
+            let (at, turned) = inserted
+                .map(|(tip, turned)| (place_of(tip, turned, [0.0, 0.012, 0.050]), turned))
+                .unwrap_or_else(|| (place_of(stands, yaw, NOZZLE_BESIDE), yaw));
             (place_of(at, turned, NOZZLE_JOINT), way_of(turned, NOZZLE_JOINT_OUT), Some((at, turned)))
         }
     }
@@ -2594,6 +2947,10 @@ fn paces(image: &Image, camera: *mut u8) -> bool {
     }
     known
 }
+
+/// What the game's physics adds to the limit it's given (m/s, `TRANSICOES.md` §7.8): where the plugin moves the player
+/// itself (`room`) it adds as much, or the body goes slower than its feet (owner 2026-12-29: "it looks like it's sliding").
+const GAME_ADDS: f32 = 0.55;
 
 /// The capsule's limit a frame on, toward `most` (m/s): with the first step setting off, else as the pace changes.
 fn toward_pace(limit: f32, most: f32, setting_off: bool, dt: f32) -> f32 {
@@ -2863,6 +3220,113 @@ fn ahead_of(yaw: f32, dist: f64) -> [f64; 2] {
 /// How much lower the third-person camera is with the player sitting (metres).
 const SITTING_LOWER: f64 = 0.3;
 
+/// A cigarette's lighter and breaths are soft (owner 2026-12-29: too loud); the rest as loud as `other`.
+fn how_loud(sound: body_sounds::Sound, other: f32) -> f32 {
+    use body_sounds::Sound::{Exhale, Inhale, Lighter};
+    if matches!(sound, Lighter | Inhale | Exhale) { 0.28 } else { other }
+}
+
+/// The player's own smoking and peeing (`habits`) a frame on: seen, heard, and the app told how much of the bladder has gone.
+fn habits_frame(walking: &mut Walking, feet: &Placement, dt: f32) {
+    /// With the need not counted, this much to pee.
+    const FULL: f32 = 0.6;
+    let gesture = walking.person.as_ref().and_then(person::Body::gesture);
+    let smoked = walking.person.as_ref().and_then(person::smoked);
+    let name = CHARACTER_PEOPLE.get(chosen_person()).copied().unwrap_or_default();
+    let full = crate::needs::bladder().map_or(FULL, |full| f32::from(full) / 100.0);
+    let loud = walking.habits.stream;
+    let things = walking.habits.frame(gesture, smoked, name, (feet.world(), walking.body_yaw), full, dt);
+    crate::hose_draw::set_things(0, things);
+    let held = walking.meal.frame(gesture, smoked, walking.eats, name, (feet.world(), walking.body_yaw));
+    crate::held_draw::set(0, held.into_iter().collect());
+    for &sound in &walking.meal.heard {
+        steps::body(sound, 0.45);
+    }
+    for &sound in &walking.habits.heard {
+        steps::body(sound, how_loud(sound, 0.8));
+    }
+    if walking.habits.stream > 0.0 || loud > 0.0 {
+        steps::body_loop(body_sounds::Sound::Stream, walking.habits.stream);
+    }
+    walking.relieved += walking.habits.gone * 100.0;
+    let whole = walking.relieved.floor();
+    if whole >= 1.0
+        && let Some(bridge) = crate::bridge::get()
+    {
+        walking.relieved -= whole;
+        bridge.plugin.relieved.fetch_add(whole as u32, Ordering::AcqRel);
+    }
+    if walking.habits.relieved() {
+        GESTURE_STOP.store(true, Ordering::Release);
+    }
+}
+
+/// What was had at the wheel (`just_had` now) seen in the driver's hand, a frame on: the hand (`cab_hands`), the cigarette's
+/// smoke (`habits::InTheCab`) and what's heard.
+fn cab_hands(just_had: Option<u32>) {
+    use crate::cab_hands::{self, Driver, Heard};
+    static CAB: Mutex<Option<(habits::InTheCab, Instant)>> = Mutex::new(None);
+    let mut cab = CAB.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(word) = just_had {
+        cab_hands::take(word);
+        cab.get_or_insert_with(|| (habits::InTheCab::default(), Instant::now()));
+    }
+    let Some((smoke, last)) = cab.as_mut().filter(|_| !crate::telemetry::paused()) else { return };
+    let dt = last.elapsed().as_secs_f32();
+    *last = Instant::now();
+    // Away from it for long (on foot, a menu): it's over.
+    if dt > 3.0 && just_had.is_none() {
+        cab_hands::drop_all();
+        smoke.put_out();
+    }
+    let prefix = CHARACTER_PEOPLE.get(chosen_person()).and_then(|name| name.as_bytes().first_chunk()).copied().unwrap_or(*b"wt");
+    let outfit = westplay_shared::Outfit::unpack(chosen_outfit()).unwrap_or_default();
+    let who = match chosen_outfit() {
+        0 => Driver { prefix, skin: 0, sleeve: if prefix == *b"wh" { cab_hands::JACKET } else { 0 }, colour: 0 },
+        _ => Driver {
+            prefix,
+            skin: outfit.skin,
+            sleeve: match outfit.shirt {
+                1 => 1,
+                4 | 5 => 2,
+                _ => 0,
+            },
+            colour: outfit.shirt_color,
+        },
+    };
+    let phone = crate::bridge::get().is_some_and(|b| b.host.phone_shown.load(Ordering::Acquire) != 0);
+    let (lit, sounds) = cab_hands::frame(who, phone && crate::bridge::host_alive(), dt);
+    if lit.is_some_and(|lit| lit.now) {
+        smoke.light();
+    }
+    for sound in sounds {
+        let sound = match sound {
+            Heard::Open => body_sounds::Sound::CanOpen,
+            Heard::Sip => body_sounds::Sound::Sip,
+            Heard::Crunch => body_sounds::Sound::Crunch,
+            Heard::Bite => body_sounds::Sound::Bite,
+            Heard::Chew => body_sounds::Sound::Chew,
+        };
+        steps::body(sound, 0.7);
+    }
+    let (puffs, heard) = smoke.frame(lit.map(|lit| lit.tip), dt);
+    for sound in heard {
+        steps::body(sound, how_loud(sound, 0.7));
+    }
+    let over = puffs.is_empty() && cab_hands::empty();
+    cab_hands::smoke(puffs);
+    if over {
+        *cab = None;
+    }
+}
+
+/// No more of it: got in the cab, or no longer on foot.
+fn no_habits() {
+    crate::hose_draw::set_things(0, Vec::new());
+    crate::held_draw::set(0, Vec::new());
+    steps::body_loop(body_sounds::Sound::Stream, 0.0);
+}
+
 /// Where the beach chair stands under the person walking as `walking`, their feet at `feet`, facing `yaw`.
 fn chair_under(feet: &Placement, yaw: f32, walking: &str) -> Placement {
     let [right, back] = person::chair(walking).stands;
@@ -2926,6 +3390,8 @@ unsafe fn gesture_frame(state: &mut State, shown: bool, view_pressed: bool) {
         return;
     };
     let typing = crate::typing::typing();
+    // At the hotel's computer sitting and getting up are the room's (`hotel`).
+    let at_chair = walking.stay.as_ref().is_some_and(hotel::Stay::at_chair);
     let can = shown
         && !typing
         && GESTURES.load(Ordering::Acquire)
@@ -2947,6 +3413,35 @@ unsafe fn gesture_frame(state: &mut State, shown: bool, view_pressed: bool) {
         Some(Choice::Do(which) | Choice::Tap(Some(which))) => Some(which),
         _ => None,
     };
+    // A cigarette from the backpack, or something eaten or drunk.
+    // Had with the hands taken or at a gesture, it waits a little for them.
+    if let Some(word) = crate::needs::just_had() {
+        let item = (word as usize >> 4 & 0xF).checked_sub(1);
+        let gesture = match word & 0xF {
+            westplay_shared::needs::HAD_SMOKE => Some(animation::Gesture::SMOKING),
+            _ => item.and_then(meals::gesture_for),
+        };
+        walking.taken = gesture.map(|gesture| (Instant::now(), gesture, item));
+    }
+    if walking.taken.is_some_and(|(when, ..)| when.elapsed() > Duration::from_secs(8)) {
+        walking.taken = None;
+    }
+    // Sitting on the beach chair, it's had there (owner 2026-12-31).
+    if can
+        && which.is_none()
+        && SEATED.load(Ordering::Acquire)
+        && !GESTURE_STOP.load(Ordering::Acquire)
+        && let Some((_, gesture, item)) = walking.taken.take()
+    {
+        log!("character: the gesture {gesture} asked for, sitting");
+        walking.eats = item;
+        SEAT_ASKED.store(gesture as i32, Ordering::Release);
+    }
+    let which = which.or_else(|| {
+        let (_, gesture, item) = walking.taken.take_if(|_| can && !busy)?;
+        walking.eats = item;
+        Some(gesture)
+    });
     let keys = (0..CONTROL_KEYS.len())
         .filter(|&i| really_down(VIRTUAL_KEY(virtual_key(CONTROL_KEYS[i]))))
         .fold(0u32, |all, i| all | 1 << i);
@@ -2968,7 +3463,7 @@ unsafe fn gesture_frame(state: &mut State, shown: bool, view_pressed: bool) {
         GESTURE_STOP.store(false, Ordering::Release);
         GESTURE_ASKED.store(which as i32, Ordering::Release);
         walking.gesture_asked = Some(Instant::now());
-    } else if keys & !walking.gesture_keys & ends != 0 && shown && !typing {
+    } else if keys & !walking.gesture_keys & ends != 0 && shown && !typing && !at_chair {
         // Another key pressed, or a walking one at a gesture only for standing: the arms down first.
         GESTURE_ASKED.store(-1, Ordering::Release);
         if busy {
@@ -2979,9 +3474,12 @@ unsafe fn gesture_frame(state: &mut State, shown: bool, view_pressed: bool) {
     if walking.gesture_asked.is_some_and(|at| at.elapsed() > GESTURE_WITHIN) {
         GESTURE_ASKED.store(-1, Ordering::Release);
     }
-    if !at_gesture() {
+    if at_chair {
+        walking.gesture_asked = None;
+    } else if !at_gesture() {
         walking.gesture_asked = None;
         GESTURE_STOP.store(false, Ordering::Release);
+        SEAT_ASKED.store(-1, Ordering::Release);
         if view_pressed || !walking.third_person {
             walking.gesture_from_first = false;
         }
@@ -3140,7 +3638,12 @@ unsafe fn set_third_person(game: &Game, walking: &mut Walking, third: bool, body
             walking.body_yaw = yaw_of(eyes.rotation);
             walking.last_at = None;
             let under = feet_under(walking, game.physics.as_ref());
-            match person::show(people, &on_feet(&eyes, walking.body_yaw, under), chosen_person(), chosen_outfit(), !third) {
+            let spawn_at = walking
+                .stay
+                .as_ref()
+                .and_then(hotel::Stay::lying_body)
+                .unwrap_or_else(|| on_feet(&eyes, walking.body_yaw, under));
+            match person::show(people, &spawn_at, chosen_person(), chosen_outfit(), !third) {
                 Ok(mut shown) => {
                     let (owner, model, instance) = shown.parts(people);
                     log!(
@@ -3187,6 +3690,7 @@ unsafe fn begin_climb(state: &mut State, truck: &crate::telemetry::Truck) -> boo
         walking.seat = None;
         walking.hose = None;
         crate::hose_draw::set(None);
+        no_habits();
         walking.wash_was_third = None;
         walking.flashlight_was_third = None;
         crate::wash_mode::set_active(false);
@@ -3280,8 +3784,17 @@ fn stop(state: &mut State, why: &str, to_cab: bool) {
         if let Some(people) = game.people.as_ref() {
             let mut chair = walking.chair;
             person::chair_at(people, person::OWN_CHAIR, &mut chair, None);
+            if let Some(mut room) = walking.room {
+                room.show(people, false);
+            }
+            if let Some(mut stay) = walking.stay {
+                stay.show(people, false);
+            }
         }
+        room::ended();
+        hotel::ended();
         crate::hose_draw::set(None);
+        no_habits();
         // No more rays for the camera.
         crate::ray::camera_stop();
         // The bumping shape let go as the camera's destructor lets go of the capsule's own, before the body goes.
@@ -3299,15 +3812,22 @@ fn stop(state: &mut State, why: &str, to_cab: bool) {
         // camera is, and the next getting out took it for on screen (it is "on screen" only within a metre of the
         // drawn camera), walked with it and the cab's camera stayed drawn (owner 2026-11-05: "sometimes he gets
         // out but the camera stays in the cab"). Now that one presses its key first, as it should.
+        // (Parked by `CabReturn` once the cab's own camera is drawn: on the seat till then.)
         if to_cab && read::<Placement>(walking.debug as usize + PLACEMENT).is_some() {
-            let parked = Placement::at(parked_camera(&crate::telemetry::truck()), 0.0);
-            (walking.debug.add(PLACEMENT) as *mut Placement).write_unaligned(parked);
+            let truck = crate::telemetry::truck();
+            let door = walking.climb.as_ref().map_or(climb::Door::Driver, |c| c.door);
+            let at = kept_camera(&truck, door);
+            let yaw = (truck.heading * std::f32::consts::TAU).rem_euclid(std::f32::consts::TAU);
+            let placement = Placement { rotation: look_rotation(yaw, 0.0), ..Placement::at(at, 0.0) };
+            (walking.debug.add(PLACEMENT) as *mut Placement).write_unaligned(placement);
+            (walking.debug.add(CAMERA_ANGLES) as *mut [f32; 2]).write_unaligned([yaw, 0.0]);
+            state.cab_return = Some(CabReturn::new(walking.debug as usize, door, at, Instant::now()));
         }
     }
     if to_cab {
-        CAMERA_1.send(true);
-        state.release = Some(CAMERA_1);
-        state.cab_return = Some(CabReturn::new(parked_camera(&crate::telemetry::truck()), Instant::now()));
+        let key = cab_camera();
+        key.send(true);
+        state.release = Some(key);
     }
     log!("character: stopped walking ({why})");
 }
@@ -3356,7 +3876,7 @@ mod tests {
         let start = Instant::now();
         // Frames of 20 ms: what's drawn and whether the game takes keys, at each; the presses and when it was over.
         let run = |at: &dyn Fn(u64, usize) -> ([f64; 3], bool)| {
-            let mut back = CabReturn::new(parked, start);
+            let mut back = CabReturn::new(0, climb::Door::Driver, parked, start);
             let mut presses = Vec::new();
             for ms in (0..20_000).step_by(20) {
                 let (drawn, takes) = at(ms, presses.len());
@@ -3372,13 +3892,25 @@ mod tests {
         assert!(run(&|_, _| (cab, true)).0.is_empty());
         // Missed (the climb's last place still drawn a moment): once more, and it's back.
         let (presses, over) = run(&|ms, n| (if ms < 100 || n > 0 { cab } else { parked }, true));
-        assert_eq!(presses, [460]);
+        assert_eq!(presses, [600]);
         assert!(over < 3_000);
         // In the menu, or another window in front: not till back in the game.
         let (presses, _) = run(&|ms, n| (if n > 0 { cab } else { parked }, ms >= 5_000));
         assert!(presses.len() == 1 && presses[0] >= 5_400, "{presses:?}");
-        // Never taken: given up, not pressed for ever.
-        assert_eq!(run(&|_, _| (parked, true)).0.len(), PRESSES as usize - 1);
+        // A friend's PC: the cab two seconds in; one frame of another place isn't it.
+        let (presses, over) = run(&|ms, _| (if ms == 1_000 || ms > 2_080 { cab } else { parked }, true));
+        assert!(presses.len() == 3 && over > 4_000, "{presses:?} {over}");
+        // Never taken: not pressed for ever, and still watched for the player's own press.
+        let (presses, over) = run(&|ms, _| (if ms < 17_000 { parked } else { cab }, true));
+        assert!(presses.len() == PRESSES as usize - 1 && over > 19_000, "{} {over}", presses.len());
+        // Dark, on the seat, only while camera 0 is the one drawn.
+        let mut back = CabReturn::new(0, climb::Door::Driver, parked, start);
+        assert!(back.dark(start) && !back.dark(start + DARK_FOR));
+        for _ in 0..OTHERS {
+            assert!(back.waiting());
+            back.step(Some(cab), true, start);
+        }
+        assert!(!back.waiting() && !back.dark(start));
     }
 
     /// The tests turning walking on, one at a time (they share it).
@@ -3519,6 +4051,10 @@ mod tests {
                 let parked = parked_camera(&truck);
                 let off = (0..3).map(|i| (parked[i] - head[i]).abs()).fold(0.0, f64::max);
                 assert!(off > 1.5, "{off} at heading {turn}/16, side {side}");
+                // Till the cab's own camera is drawn: on the seat, told from it.
+                let kept = kept_camera(&truck, climb::Door::Driver);
+                let off = (0..3).map(|i| (kept[i] - head[i]).abs()).fold(0.0, f64::max);
+                assert!(off > SAME_PLACE && off < 0.2, "{off} at heading {turn}/16, side {side}");
             }
         }
     }

@@ -650,18 +650,34 @@ pub(super) enum Gesturing {
     Coming { piece: usize, at: f32 },
     Doing { at: f32 },
     Going { eighth: usize, at: f32 },
+    /// Sitting on the beach chair with a cigarette, food or a drink (`what`: [`Gesture::SMOKING`] and those after it; owner
+    /// 2026-12-31; `sentado/fuma_come_sentado.py`): raised and going on, in the ways' animation.
+    With { what: usize, at: f32 },
+    /// Lowered again, in the gestures' own; then sitting on, there where it ended.
+    Without { what: usize, at: f32 },
 }
 
 impl Gesture {
     /// How many there are, and sitting on the beach chair (owner 2026-12-27; `cadeira/senta_todos.py`): the last of both
     /// animations, its one way back alone (one kept is always let go by the first).
-    pub(super) const ALL: usize = crate::gesture_wheel::GESTURES;
+    /// After it, peeing and (not in the wheel: begun from the backpack) smoking (owner 2026-12-28; `fumar/fuma_todos.py`).
+    /// And eating and drinking, begun the same way and going as smoking does (owner 2026-12-29; `comer/come_bebe.py`).
+    pub(super) const ALL: usize = crate::gesture_wheel::GESTURES + 3;
     pub(super) const SITTING: usize = 8;
+    pub(super) const PEEING: usize = 9;
+    pub(super) const SMOKING: usize = 10;
+    pub(super) const EATING: usize = 11;
+    pub(super) const DRINKING: usize = 12;
     /// Frames each takes to be raised and to be lowered, and whether it's kept until the player does something else.
-    const RAISE: [usize; Self::ALL] = [18, 18, 18, 18, 18, 26, 28, 44, 52];
-    const LOWER: [usize; Self::ALL] = [18, 18, 18, 18, 18, 24, 26, 30, 44];
-    const KEPT: [bool; Self::ALL] = [false, false, false, false, true, true, true, true, true];
+    const RAISE: [usize; Self::ALL] = [18, 18, 18, 18, 18, 26, 28, 44, 52, 30, 34, 34, 34];
+    const LOWER: [usize; Self::ALL] = [18, 18, 18, 18, 18, 24, 26, 30, 44, 24, 26, 26, 26];
+    const KEPT: [bool; Self::ALL] = [false, false, false, false, true, true, true, true, true, true, true, true, true];
     const LOOP: usize = 64;
+    /// Going on, those with a time of their own: peeing, and a cigarette's four breaths ([`Self::BREATH`] frames each).
+    const LOOPS: [usize; Self::ALL] = [64, 64, 64, 64, 64, 64, 64, 64, 64, 360, 720, 360, 360];
+    pub(super) const BREATH: f32 = 180.0;
+    /// In a breath the hand is up between these frames of it: it's let go only out of them.
+    const HAND_UP: [f32; 2] = [70.0, 152.0];
     const EIGHTH: usize = Self::LOOP / 8;
     /// Those not kept end by themselves here, short of the loop's end (their lowerings follow one another in the file).
     const ENDS: usize = 7 * Self::EIGHTH;
@@ -671,8 +687,10 @@ impl Gesture {
     const STANDS: f32 = 13.0 / 30.0;
     const EASE: f32 = 6.0 / 30.0;
     /// The two animations' lengths (seconds): the ways from and to standing, and the gestures.
-    pub(super) const WAYS_LENGTH: f32 = 2433.0 / 30.0;
-    pub(super) const MOVES_LENGTH: f32 = 833.0 / 30.0;
+    pub(super) const WAYS_LENGTH: f32 = 4107.0 / 30.0;
+    pub(super) const MOVES_LENGTH: f32 = 2869.0 / 30.0;
+    /// Where those had sitting begin in each (frames), after all the others.
+    const SEATED: [usize; 2] = [2560, 2774];
 
     /// From standing, its animation (`idle` seconds) at `clock`: at the next of the points, standing until it.
     pub(super) fn coming(which: usize, clock: f32, idle: f32) -> Self {
@@ -681,6 +699,11 @@ impl Gesture {
         let off = (at - next) / Self::FROM as f32 * idle;
         let piece = next as usize % Self::FROM;
         Self { which, now: Gesturing::Coming { piece, at: off.max(-Self::STANDS) } }
+    }
+
+    /// Whether it goes by rounds of [`Self::BREATH`], the hand up in the middle of each: smoking, eating and drinking.
+    pub(super) const fn by_breaths(which: usize) -> bool {
+        matches!(which, Self::SMOKING | Self::EATING | Self::DRINKING)
     }
 
     /// Where the ways' animation would wait, standing at `clock`.
@@ -693,18 +716,73 @@ impl Gesture {
 
     /// Where the gesture itself begins in its animation (seconds).
     pub(super) fn starts(which: usize) -> f32 {
-        Self::RAISE[..which].iter().map(|raise| raise + Self::LOOP + 2).sum::<usize>() as f32 / 30.0
+        Self::RAISE[..which].iter().zip(Self::LOOPS).map(|(raise, goes)| raise + goes + 2).sum::<usize>() as f32 / 30.0
+    }
+
+    /// Frames `which` takes to be raised, and how long it is with going on to its end (seconds).
+    pub(super) fn raise(which: usize) -> usize {
+        Self::RAISE[which]
+    }
+
+    pub(super) fn lasts(which: usize) -> f32 {
+        (Self::RAISE[which] + Self::LOOPS[which]) as f32 / 30.0
     }
 
     /// Where the way back from an eighth of it begins in the ways' animation (seconds).
     pub(super) fn goes(which: usize, eighth: usize) -> f32 {
-        let before: usize = Self::LOWER[..which].iter().map(|lower| 8 * (lower + 6)).sum();
+        let before: usize = Self::LOWER[..which]
+            .iter()
+            .enumerate()
+            .map(|(i, lower)| if i < Self::SITTING { 8 * (lower + 6) } else { lower + 6 })
+            .sum();
         (Self::FROM * Self::FROM_BLOCK + before + eighth * (Self::LOWER[which] + 6) + 1) as f32 / 30.0
+    }
+
+    /// Where `what`, had sitting, begins to be raised in the ways' animation (seconds).
+    pub(super) fn with_starts(what: usize) -> f32 {
+        let before = |which| Self::RAISE[which] + Self::LOOPS[which] + 2;
+        (Self::SEATED[0] + (Self::SMOKING..what).map(before).sum::<usize>()) as f32 / 30.0
+    }
+
+    /// Where it's lowered in the gestures' animation (seconds).
+    pub(super) fn without_starts(what: usize) -> f32 {
+        let before = |which| Self::LOWER[which] + 6;
+        (Self::SEATED[1] + (Self::SMOKING..what).map(before).sum::<usize>() + 1) as f32 / 30.0
+    }
+
+    /// Whether it plays in the ways' animation; else in the gestures'.
+    pub(super) fn in_ways(&self) -> bool {
+        !matches!(self.now, Gesturing::Doing { .. } | Gesturing::Without { .. })
+    }
+
+    /// Sitting still, nothing in the hand: something can be had.
+    pub(super) fn rests(&self) -> bool {
+        match self.now {
+            Gesturing::Doing { at } => self.which == Self::SITTING && at * 30.0 >= Self::RAISE[Self::SITTING] as f32 - 0.01,
+            Gesturing::Without { what, at } => at * 30.0 >= Self::LOWER[what] as f32 - 0.01,
+            _ => false,
+        }
+    }
+
+    /// What's had sitting; none once it's being lowered.
+    pub(super) fn with(&self) -> Option<usize> {
+        if let Gesturing::With { what, .. } = self.now { Some(what) } else { None }
+    }
+
+    /// The gesture as what's in the hand goes by it: had sitting, it's had as standing.
+    pub(super) fn in_hand(self) -> Self {
+        match self.now {
+            Gesturing::With { what, at } => Self { which: what, now: Gesturing::Doing { at } },
+            Gesturing::Without { what, at } if !self.rests() => Self { which: what, now: Gesturing::Going { eighth: 0, at } },
+            _ => self,
+        }
     }
 
     /// Where it is in its animation (seconds).
     pub(super) fn clock(&self) -> f32 {
         match self.now {
+            Gesturing::With { what, at } => Self::with_starts(what) + at,
+            Gesturing::Without { what, at } => Self::without_starts(what) + at,
             Gesturing::Coming { piece, at } => (piece * Self::FROM_BLOCK) as f32 / 30.0 + Self::STANDS + at,
             Gesturing::Doing { at } => Self::starts(self.which) + at,
             Gesturing::Going { eighth, at } => Self::goes(self.which, eighth) + at,
@@ -717,6 +795,7 @@ impl Gesture {
         let down = match self.now {
             Gesturing::Coming { .. } => 0.0,
             Gesturing::Doing { at } => part(at, Self::RAISE[Self::SITTING]),
+            Gesturing::With { .. } | Gesturing::Without { .. } => 1.0,
             Gesturing::Going { at, .. } => {
                 part(Self::LOWER[Self::SITTING] as f32 / 30.0 - at, Self::LOWER[Self::SITTING])
             }
@@ -728,6 +807,11 @@ impl Gesture {
     pub(super) fn leaves(&self, at: f32) -> (usize, f32) {
         let raised = Self::RAISE[self.which] as f32 / 30.0;
         if Self::KEPT[self.which] {
+            let up = (at.max(raised) - raised) * 30.0;
+            let of_breath = up.rem_euclid(Self::BREATH);
+            if Self::by_breaths(self.which) && of_breath > Self::HAND_UP[0] && of_breath < Self::HAND_UP[1] {
+                return (0, raised + (up - of_breath + Self::HAND_UP[1]) / 30.0);
+            }
             return (0, at.max(raised));
         }
         let eighth = ((at - raised) * 30.0 / Self::EIGHTH as f32 - 1e-3).ceil().clamp(0.0, 7.0) as usize;
@@ -736,7 +820,7 @@ impl Gesture {
 
     /// Where it stops going on: the loop's end for one kept (held there), its own end for the others.
     fn last(&self) -> f32 {
-        let of_loop = if Self::KEPT[self.which] { Self::LOOP } else { Self::ENDS };
+        let of_loop = if Self::KEPT[self.which] { Self::LOOPS[self.which] } else { Self::ENDS };
         (Self::RAISE[self.which] + of_loop) as f32 / 30.0
     }
 
@@ -746,7 +830,8 @@ impl Gesture {
             Gesturing::Coming { at, .. } if at + seconds >= Self::EASE => Gesturing::Doing { at: 0.0 },
             Gesturing::Coming { piece, at } => Gesturing::Coming { piece, at: at + seconds },
             Gesturing::Doing { at } => {
-                let ends = stop || !Self::KEPT[self.which] && at >= self.last() - 1e-3;
+                let by_itself = !Self::KEPT[self.which] || Self::by_breaths(self.which);
+                let ends = stop || by_itself && at >= self.last() - 1e-3;
                 let (eighth, when) = self.leaves(at);
                 if ends && at >= when - 1e-3 && ready {
                     Gesturing::Going { eighth, at: 0.0 }
@@ -754,6 +839,17 @@ impl Gesture {
                     let most = if stop { when } else { self.last() };
                     Gesturing::Doing { at: (at + seconds).min(most.max(at)) }
                 }
+            }
+            // Let go as standing: out of the mouth, and down.
+            Gesturing::With { what, at } => {
+                match (Self { which: what, now: Gesturing::Doing { at } }).after(seconds, stop, ready)?.now {
+                    Gesturing::Doing { at } => Gesturing::With { what, at },
+                    _ => Gesturing::Without { what, at: 0.0 },
+                }
+            }
+            Gesturing::Without { .. } if self.rests() && stop && ready => Gesturing::Going { eighth: 0, at: 0.0 },
+            Gesturing::Without { what, at } => {
+                Gesturing::Without { what, at: (at + seconds).min(Self::LOWER[what] as f32 / 30.0) }
             }
             Gesturing::Going { at, .. } if at + seconds >= Self::LOWER[self.which] as f32 / 30.0 => return None,
             Gesturing::Going { eighth, at } => Gesturing::Going { eighth, at: at + seconds },
@@ -772,6 +868,18 @@ pub(super) struct Strolled {
     pub now: Strolling,
     pub with: f32,
     pub cycle: f32,
+    /// Smoking, stopping: frames into the breath as it began to.
+    pub breath: f32,
+}
+
+/// A cigarette in the hand, walked with: which row of its places (`stroll_smoke`), how far into a breath of it (frames;
+/// none while it's raised), and how much is burnt (0 to 1).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Smoked {
+    pub which: usize,
+    pub row: f32,
+    pub breath: Option<f32>,
+    pub burnt: f32,
 }
 
 /// `at`: seconds into the piece; a little under 0, still as it was before it.
@@ -799,11 +907,12 @@ pub(super) enum Strolls {
 }
 
 impl Strolled {
-    /// The gestures it's for: all but leaning on the wall and sitting (the last two).
-    pub(super) const WHICH: usize = 7;
+    /// The wheel's it's for: all but leaning on the wall and sitting; and smoking (owner 2026-12-29: "to smoke and be able
+    /// to walk"; `fumar/fuma_andando.py`), last in each file.
+    const WHICH: usize = 7;
     /// Frames each takes to be raised and lowered walking, and those before and after each piece.
-    const RAISE: [usize; 7] = [18, 18, 18, 18, 18, 24, 24];
-    const LOWER: [usize; 7] = [18, 18, 18, 18, 18, 22, 22];
+    const RAISE: [usize; 10] = [18, 18, 18, 18, 18, 24, 24, 24, 24, 24];
+    const LOWER: [usize; 10] = [18, 18, 18, 18, 18, 22, 22, 22, 22, 22];
     const BEFORE: usize = 4;
     const AFTER: usize = 6;
     const EIGHTHS: usize = 8;
@@ -819,15 +928,59 @@ impl Strolled {
     const STOP: f32 = 25.0 / 30.0;
     /// One not kept can be walked with again only this soon into stopping: its arms go down.
     const AGAIN: f32 = 0.2;
+    /// Smoking: a breath of it over this many of walking's cycles (a cycle's 30 frames of it); set off with from its
+    /// raising, from the arm at rest, and with the hand up every `EVERY` frames from here; stopped with from any
+    /// sixteenth at rest, and from each of these of the six cycles with the hand up. Lowered only between these frames.
+    const BREATH_CYCLES: f32 = 6.0;
+    const OF_BREATH: f32 = Gesture::BREATH / Self::BREATH_CYCLES;
+    const UP_FROM: f32 = 72.0;
+    const UPS: usize = 14;
+    const STOPS_UP: std::ops::RangeInclusive<i32> = 24..=81;
+    const AT_REST: [f32; 2] = [64.0, 152.0];
     /// The three animations' lengths (seconds).
-    pub(super) const TIES_LENGTH: f32 = 3295.0 / 30.0;
-    pub(super) const WITH_LENGTH: f32 = 447.0 / 30.0;
-    pub(super) const ENDS_LENGTH: f32 = 5197.0 / 30.0;
+    pub(super) const TIES_LENGTH: f32 = 4879.0 / 30.0;
+    pub(super) const WITH_LENGTH: f32 = 1023.0 / 30.0;
+    pub(super) const ENDS_LENGTH: f32 = 14_509.0 / 30.0;
+
+    /// Whether a gesture can be walked with.
+    pub(super) const fn can(which: usize) -> bool {
+        which < Self::WHICH || Gesture::by_breaths(which)
+    }
+
+    /// Its place among them in the files.
+    const fn slot(which: usize) -> usize {
+        if Gesture::by_breaths(which) { which - Gesture::SMOKING + Self::WHICH } else { which }
+    }
+
+    /// The one in that place.
+    const fn in_slot(slot: usize) -> usize {
+        if slot < Self::WHICH { slot } else { slot - Self::WHICH + Gesture::SMOKING }
+    }
+
+    fn smokes(&self) -> bool {
+        Gesture::by_breaths(self.which)
+    }
+
+    /// Walking's cycles its pose comes round in.
+    fn round(&self) -> f32 {
+        if self.smokes() { Self::BREATH_CYCLES } else { 2.0 }
+    }
+
+    fn rests(breath: f32) -> bool {
+        let breath = breath.rem_euclid(Gesture::BREATH);
+        breath <= Self::AT_REST[0] || breath >= Self::AT_REST[1]
+    }
+
+    /// Smoking, the frame of a breath it's set off at from `point`; none at rest or still raised.
+    fn breath_at(point: usize) -> Option<f32> {
+        let up = point.checked_sub(Self::raised_points(Gesture::SMOKING) + 1)?;
+        Some(Self::UP_FROM + (up * Self::EVERY) as f32)
+    }
 
     /// Raised walking, its cycle at `phase` (a fraction): from the next eighth, walking until it.
     pub(super) fn raising(which: usize, phase: f32, cycle: f32) -> Self {
         let (eighth, at) = Self::next_eighth(phase, cycle);
-        Self { which, now: Strolling::Raising { eighth, at }, with: 0.0, cycle }
+        Self { which, now: Strolling::Raising { eighth, at }, with: 0.0, cycle, breath: 0.0 }
     }
 
     fn next_eighth(phase: f32, cycle: f32) -> (usize, f32) {
@@ -841,6 +994,9 @@ impl Strolled {
     }
 
     fn points(which: usize) -> usize {
+        if Gesture::by_breaths(which) {
+            return Self::raised_points(which) + 1 + Self::UPS;
+        }
         Self::raised_points(which) + if Gesture::KEPT[which] { 1 } else { Self::EIGHTHS }
     }
 
@@ -851,6 +1007,20 @@ impl Strolled {
         if at < raised && next <= Self::raised_points(which) {
             return (next - 1, (next * Self::EVERY) as f32 / 30.0);
         }
+        if Gesture::by_breaths(which) {
+            let up = (at - raised) * 30.0;
+            let breath = up.rem_euclid(Gesture::BREATH);
+            let rest = Self::raised_points(which);
+            let last = Self::UP_FROM + ((Self::UPS - 1) * Self::EVERY) as f32;
+            return if breath <= Self::AT_REST[0] + 3.0 || breath >= Self::AT_REST[1] - 0.05 {
+                (rest, at)
+            } else if breath > last {
+                (rest, raised + (up - breath + Self::AT_REST[1]) / 30.0)
+            } else {
+                let next = ((breath - Self::UP_FROM) / Self::EVERY as f32 - 1e-2).ceil().max(0.0);
+                (rest + 1 + next as usize, raised + (up - breath + Self::UP_FROM + next * Self::EVERY as f32) / 30.0)
+            };
+        }
         let (eighth, when) = Gesture { which, now: Gesturing::Doing { at } }.leaves(at);
         (Self::raised_points(which) + eighth, when)
     }
@@ -858,24 +1028,75 @@ impl Strolled {
     /// Set off with it, from one of those points, `at` seconds into the gesture stood still.
     pub(super) fn setting(which: usize, point: usize, at: f32, cycle: f32) -> Self {
         let with = (at - Gesture::RAISE[which] as f32 / 30.0).max(0.0);
-        Self { which, now: Strolling::Setting { point, at: 0.0 }, with, cycle }
+        Self { which, now: Strolling::Setting { point, at: 0.0 }, with, cycle, breath: 0.0 }
+    }
+
+    /// Where the third animation waits to be set off with `gesture`, stood still.
+    pub(super) fn off_waits(gesture: Gesture) -> f32 {
+        match gesture.now {
+            Gesturing::Doing { at } if Gesture::by_breaths(gesture.which) => {
+                let (point, _) = Self::sets_off(gesture.which, at);
+                Self::ends(gesture.which, false) + (point * Self::SET_BLOCK) as f32 / 30.0
+            }
+            _ => Self::ends(gesture.which, false),
+        }
+    }
+
+    /// And where it waits to be stopped with this.
+    pub(super) fn stop_waits(&self) -> f32 {
+        let piece = match self.now {
+            Strolling::With { phase } if self.smokes() => {
+                let (from, to) = (*Self::STOPS_UP.start(), *Self::STOPS_UP.end());
+                let now = (phase * Self::PIECES as f32) as i32;
+                if now >= from - 3 && now <= to { Self::PIECES + (now - from).max(0) as usize } else { 0 }
+            }
+            _ => 0,
+        };
+        Self::ends(self.which, true) + (piece * Self::STOP_BLOCK) as f32 / 30.0
+    }
+
+    /// Smoking stood still (`gesture`), as a friend's is, walking's cycle at `phase`: gone on with walking.
+    pub(super) fn onto(gesture: Gesture, phase: f32, cycle: f32) -> Self {
+        let raised = Gesture::RAISE[gesture.which] as f32 / 30.0;
+        let mut on = Self { which: gesture.which, now: Strolling::With { phase }, with: 0.0, cycle, breath: 0.0 };
+        if let Gesturing::Doing { at } = gesture.now
+            && on.smokes()
+        {
+            on.with = (at - raised).max(0.0);
+            let whole = (on.with * 30.0).rem_euclid(Gesture::BREATH) / Self::OF_BREATH - phase.fract();
+            on.now = Strolling::With { phase: (phase.fract() + whole.round().max(0.0)).rem_euclid(Self::BREATH_CYCLES) };
+        }
+        on
     }
 
     /// Where each gesture's part begins (seconds): raising, or lowering, in the first animation; and in the third
     /// setting off, or stopping.
     pub(super) fn ties(which: usize, lowering: bool) -> f32 {
         let blocks = |frames: &[usize]| frames.iter().map(|n| Self::EIGHTHS * (Self::BEFORE + n + Self::AFTER)).sum::<usize>();
-        let before = if lowering { blocks(&Self::RAISE) + blocks(&Self::LOWER[..which]) } else { blocks(&Self::RAISE[..which]) };
+        let n = Self::slot(which);
+        // (Smoking came after all of the others' both ways, then each of the rest with both of its own.)
+        let others = blocks(&Self::RAISE[..Self::WHICH]) + blocks(&Self::LOWER[..Self::WHICH]);
+        let before = match (n < Self::WHICH, lowering) {
+            (true, false) => blocks(&Self::RAISE[..n]),
+            (true, true) => blocks(&Self::RAISE[..Self::WHICH]) + blocks(&Self::LOWER[..n]),
+            (false, _) => {
+                let own = if lowering { n + 1 } else { n };
+                others + blocks(&Self::RAISE[Self::WHICH..own]) + blocks(&Self::LOWER[Self::WHICH..n])
+            }
+        };
         before as f32 / 30.0
     }
     pub(super) fn ends(which: usize, stopping: bool) -> f32 {
         let sets = |which: usize| Self::points(which) * Self::SET_BLOCK;
-        let before: usize = (0..which).map(|n| sets(n) + Self::PIECES * Self::STOP_BLOCK).sum();
+        let stops = |which: usize| Self::PIECES + if Gesture::by_breaths(which) { Self::STOPS_UP.count() } else { 0 };
+        let before: usize = (0..Self::slot(which)).map(Self::in_slot).map(|which| sets(which) + stops(which) * Self::STOP_BLOCK).sum();
         (before + if stopping { sets(which) } else { 0 }) as f32 / 30.0
     }
     /// Where it's walked with begins in the second (seconds).
     pub(super) fn starts(which: usize) -> f32 {
-        (which * Self::WITH_BLOCK) as f32 / 30.0
+        // (Those by breaths have three blocks each.)
+        let n = Self::slot(which);
+        ((n + 2 * n.saturating_sub(Self::WHICH)) * Self::WITH_BLOCK) as f32 / 30.0
     }
 
     /// Where it is in its animation (seconds).
@@ -883,8 +1104,8 @@ impl Strolled {
         let lead = Self::BEFORE as f32 / 30.0;
         let tie = |eighth: usize, frames: usize| (eighth * (Self::BEFORE + frames + Self::AFTER)) as f32 / 30.0 + lead;
         match self.now {
-            Strolling::Raising { eighth, at } => Self::ties(self.which, false) + tie(eighth, Self::RAISE[self.which]) + at,
-            Strolling::Lowering { eighth, at } => Self::ties(self.which, true) + tie(eighth, Self::LOWER[self.which]) + at,
+            Strolling::Raising { eighth, at } => Self::ties(self.which, false) + tie(eighth, Self::RAISE[Self::slot(self.which)]) + at,
+            Strolling::Lowering { eighth, at } => Self::ties(self.which, true) + tie(eighth, Self::LOWER[Self::slot(self.which)]) + at,
             Strolling::With { phase } => Self::starts(self.which) + phase * self.cycle,
             Strolling::Setting { point, at } => {
                 Self::ends(self.which, false) + (point * Self::SET_BLOCK) as f32 / 30.0 + lead + at
@@ -914,9 +1135,53 @@ impl Strolled {
         matches!(self.now, Strolling::Raising { .. } | Strolling::Lowering { .. } | Strolling::Setting { .. })
     }
 
+    /// Smoking: the cigarette's place in the hand, and what's seen of it; none before the arm's raised or as it's lowered.
+    /// Eating and drinking, what's held is in the hand as it's lowered too.
+    pub(super) fn smoked(&self) -> Option<Smoked> {
+        if !self.smokes() {
+            return None;
+        }
+        let raised = (Self::EIGHTHS * (Self::BEFORE + Self::RAISE[Self::WHICH] + Self::AFTER)) as f32;
+        let ends = raised + (3 * Self::WITH_BLOCK) as f32;
+        let from = |base: f32| base + 1.0;
+        let which = self.which;
+        let burnt = |with: f32| (with * 30.0 / Gesture::LOOPS[which] as f32).clamp(0.0, 1.0);
+        let row = |start: f32| (self.clock() - start) * 30.0;
+        Some(match self.now {
+            Strolling::Raising { at, .. } if at < 0.0 => return None,
+            Strolling::Lowering { .. } if which == Gesture::SMOKING => return None,
+            Strolling::Lowering { .. } => Smoked {
+                which,
+                row: from(ends + (Self::points(which) * Self::SET_BLOCK + (Self::PIECES + Self::STOPS_UP.count()) * Self::STOP_BLOCK) as f32 + row(Self::ties(which, true))),
+                breath: None,
+                burnt: burnt(self.with),
+            },
+            Strolling::Raising { .. } => Smoked { which, row: from(row(Self::ties(self.which, false))), breath: None, burnt: 0.0 },
+            Strolling::With { phase } => Smoked {
+                which,
+                row: from(raised + row(Self::starts(self.which))),
+                breath: Some((phase * Self::OF_BREATH).rem_euclid(Gesture::BREATH)),
+                burnt: burnt(self.with),
+            },
+            Strolling::Setting { point, at } => Smoked {
+                which,
+                row: from(ends + row(Self::ends(self.which, false))),
+                breath: Self::breath_at(point).map(|breath| breath + at * 30.0),
+                burnt: burnt(self.with + at),
+            },
+            Strolling::Stopping { at, .. } => Smoked {
+                which,
+                row: from(ends + row(Self::ends(self.which, false))),
+                breath: Some((self.breath + at * 30.0).rem_euclid(Gesture::BREATH)),
+                burnt: burnt(self.with + at),
+            },
+        })
+    }
+
     /// Stopping, whether it can still be walked with again: walking's cycle to go on from.
     pub(super) fn again(&self) -> Option<f32> {
         match self.now {
+            Strolling::Stopping { piece, .. } if self.smokes() && piece >= Self::PIECES => None,
             Strolling::Stopping { piece, at } if Gesture::KEPT[self.which] || at < Self::AGAIN => walk_again(piece, at),
             _ => None,
         }
@@ -926,33 +1191,52 @@ impl Strolled {
     pub(super) fn after(self, seconds: f32, moving: bool, stop: bool, go: Go) -> Strolls {
         let kept = Gesture::KEPT[self.which];
         let with = |phase: f32, with: f32| {
-            Strolls::On(Self { now: Strolling::With { phase: phase.rem_euclid(2.0) }, with, ..self })
+            Strolls::On(Self { now: Strolling::With { phase: phase.rem_euclid(self.round()) }, with, ..self })
         };
         let on = |now| Strolls::On(Self { now, ..self });
         match self.now {
             Strolling::Raising { eighth, at } => {
                 let next = Self { now: Strolling::Raising { eighth, at: at + seconds }, ..self };
-                let ended = at + seconds >= Self::RAISE[self.which] as f32 / 30.0;
+                let ended = at + seconds >= Self::RAISE[Self::slot(self.which)] as f32 / 30.0;
                 if ended { with(next.phase(go).unwrap_or(0.0), 0.0) } else { Strolls::On(next) }
             }
             Strolling::Setting { point, at } => {
                 let next = Self { now: Strolling::Setting { point, at: at + seconds }, ..self };
-                if at + seconds >= Self::SET { with(next.phase(go).unwrap_or(0.0), self.with) } else { Strolls::On(next) }
+                if at + seconds < Self::SET {
+                    return Strolls::On(next);
+                }
+                let phase = next.phase(go).unwrap_or(0.0);
+                if !self.smokes() {
+                    return with(phase, self.with);
+                }
+                // (As the tool worked it out: the whole cycles after which the breath is the same.)
+                let whole = |breath: f32| ((breath + 13.0) / Self::OF_BREATH - phase + at + seconds - Self::SET).round().max(0.0);
+                with(phase + Self::breath_at(point).map_or(0.0, whole), self.with + at + seconds)
             }
             Strolling::Lowering { eighth, at } => {
                 let next = Self { now: Strolling::Lowering { eighth, at: at + seconds }, ..self };
-                let ended = at + seconds >= Self::LOWER[self.which] as f32 / 30.0;
+                let ended = at + seconds >= Self::LOWER[Self::slot(self.which)] as f32 / 30.0;
                 if ended { Strolls::Walking(next.phase(go).unwrap_or(0.0).rem_euclid(1.0)) } else { Strolls::On(next) }
             }
             Strolling::With { phase } if !moving => {
-                let sixteenths = phase.rem_euclid(1.0) * Self::PIECES as f32;
+                let sixteenths = phase.rem_euclid(self.round()) * Self::PIECES as f32;
                 let nearest = sixteenths.round();
                 let at = (sixteenths - nearest) / Self::PIECES as f32 * self.cycle;
-                on(Strolling::Stopping { piece: nearest as usize % Self::PIECES, at })
+                let up = Some(nearest as i32).filter(|n| self.smokes() && Self::STOPS_UP.contains(n));
+                let piece = match up {
+                    Some(n) => Self::PIECES + (n - Self::STOPS_UP.start()) as usize,
+                    None => nearest as usize % Self::PIECES,
+                };
+                let breath = nearest / Self::PIECES as f32 * Self::OF_BREATH;
+                Strolls::On(Self { now: Strolling::Stopping { piece, at }, breath, ..self })
             }
             Strolling::With { phase } => {
                 let phase = phase + seconds / self.cycle;
-                if stop || !kept && self.with + seconds >= Self::FOR * self.cycle {
+                let ends = match self.smokes() {
+                    true => (stop || self.with * 30.0 >= Gesture::LOOPS[self.which] as f32) && Self::rests(phase * Self::OF_BREATH),
+                    false => stop || !kept && self.with + seconds >= Self::FOR * self.cycle,
+                };
+                if ends {
                     let (eighth, at) = Self::next_eighth(phase, self.cycle);
                     return on(Strolling::Lowering { eighth, at });
                 }
@@ -965,6 +1249,26 @@ impl Strolled {
                 None => Strolls::Standing,
             },
         }
+    }
+
+    /// The gesture stood still, once this is stopped with: smoking goes on from where it was.
+    pub(super) fn stood(&self) -> Gesture {
+        let (breath, with) = match self.now {
+            _ if !self.smokes() => return Self::held(self.which),
+            Strolling::Stopping { .. } => (self.breath + Self::STOP * 30.0, self.with + Self::STOP),
+            Strolling::With { phase } => (phase * Self::OF_BREATH, self.with),
+            _ => (0.0, self.with),
+        };
+        let breath = breath.rem_euclid(Gesture::BREATH);
+        let most = Gesture::LOOPS[self.which] as f32 / Gesture::BREATH - 1.0;
+        let breaths = ((with * 30.0 - breath) / Gesture::BREATH).round().max(0.0);
+        // Smoked to its end, the hand down: over.
+        let (breaths, breath) = match breaths > most && breath <= Self::AT_REST[0] {
+            true => (most + 1.0, 0.0),
+            false => (breaths.min(most), breath),
+        };
+        let at = (Gesture::RAISE[self.which] as f32 + breaths * Gesture::BREATH + breath) / 30.0;
+        Gesture { which: self.which, now: Gesturing::Doing { at } }
     }
 
     /// The gesture stood still, as one kept is once it's stopped with: at its loop's start.
@@ -1464,11 +1768,33 @@ mod gesture_tests {
 
     #[test]
     fn the_files_are_as_long_as_the_gestures() {
-        // Sitting has one way back, not eight.
-        let last = Gesture::goes(8, 0) + (Gesture::LOWER[8] + 4) as f32 / 30.0;
+        // Sitting and those after it have one way back, not eight.
+        let end = Gesture::ALL - 1;
+        let last = Gesture::goes(end, 0) + (Gesture::LOWER[end] + 4) as f32 / 30.0;
+        let seated = |which: usize| (Gesture::SEATED[which] - 1) as f32 / 30.0;
+        assert!((last - seated(0)).abs() < 1e-3, "{last}");
+        let last = Gesture::starts(end) + (Gesture::RAISE[end] + Gesture::LOOPS[end] + 1) as f32 / 30.0;
+        assert!((last - seated(1)).abs() < 1e-3, "{last}");
+        // Then those had sitting: raised and going on in the ways', lowered in the gestures'.
+        let last = Gesture::with_starts(end) + (Gesture::RAISE[end] + Gesture::LOOPS[end] + 1) as f32 / 30.0;
         assert!((last - Gesture::WAYS_LENGTH).abs() < 1e-3, "{last}");
-        let last = Gesture::starts(8) + (Gesture::RAISE[8] + Gesture::LOOP + 1) as f32 / 30.0;
+        let last = Gesture::without_starts(end) + (Gesture::LOWER[end] + 4) as f32 / 30.0;
         assert!((last - Gesture::MOVES_LENGTH).abs() < 1e-3, "{last}");
+    }
+
+    #[test]
+    fn a_cigarette_is_let_go_with_the_hand_down_and_ends_by_itself() {
+        let at = |frames: f32| Gesture { which: Gesture::SMOKING, now: Gesturing::Doing { at: (34.0 + frames) / 30.0 } };
+        let leaves = |frames: f32| (at(frames).leaves((34.0 + frames) / 30.0).1 * 30.0 - 34.0).round();
+        assert_eq!([leaves(20.0), leaves(100.0), leaves(160.0), leaves(290.0)], [20.0, 152.0, 160.0, 332.0]);
+        let mut now = Some(at(0.0));
+        let mut frames = 0;
+        while now.is_some() {
+            now = now.and_then(|g| g.after(1.0 / 30.0, false, true));
+            frames += 1;
+            assert!(frames < 800);
+        }
+        assert!(frames > 720);
     }
 
     #[test]
@@ -1511,6 +1837,38 @@ mod gesture_tests {
         assert_eq!(Gesture { which: 7, now: Gesturing::Doing { at: 1.0 } }.sat(), None);
     }
 
+    /// Had sitting: raised, over by itself, sitting on; let go in the middle, lowered first and then up.
+    #[test]
+    fn something_is_had_sitting() {
+        const DT: f32 = 1.0 / 60.0;
+        let sat = Gesture { which: Gesture::SITTING, now: Gesturing::Doing { at: 3.0 } };
+        assert!(sat.rests() && !Gesture { which: Gesture::SITTING, now: Gesturing::Doing { at: 1.0 } }.rests());
+        for what in [Gesture::SMOKING, Gesture::EATING, Gesture::DRINKING] {
+            let begun = Gesture { now: Gesturing::With { what, at: 0.0 }, ..sat };
+            assert_eq!((begun.with(), begun.in_hand().which, begun.sat()), (Some(what), what, Some(1.0)));
+            let (mut now, mut seconds) = (begun, 0.0);
+            while !now.rests() {
+                now = now.after(DT, false, true).unwrap();
+                seconds += DT;
+                assert!(seconds < 40.0 && now.sat() == Some(1.0));
+            }
+            assert!(seconds > Gesture::lasts(what), "{what}: {seconds}");
+            assert_eq!((now.with(), now.in_hand().which), (None, Gesture::SITTING));
+            now = now.after(5.0, false, true).unwrap();
+            assert!(now.rests(), "sitting on");
+            // Got up in the middle of it, the hand at the mouth.
+            let mut now = Some(Gesture { now: Gesturing::With { what, at: (34.0 + 100.0) / 30.0 }, ..sat });
+            let (mut lowered, mut seconds) = (false, 0.0);
+            while let Some(at) = now {
+                lowered |= matches!(at.now, Gesturing::Without { .. });
+                now = at.after(DT, true, true);
+                seconds += DT;
+                assert!(seconds < 8.0);
+            }
+            assert!(lowered);
+        }
+    }
+
     #[test]
     fn let_go_early_it_goes_from_the_next_eighth_once_the_way_is_ready() {
         let mut now = Gesture { which: 0, now: Gesturing::Doing { at: (18.0 + 10.0) / 30.0 } };
@@ -1533,6 +1891,23 @@ mod gesture_tests {
         assert_eq!(frames(Strolled::ties(6, true)) + 8 * 32, 3296);
         assert_eq!(frames(Strolled::ends(6, true)) + 16 * 36, 5198);
         assert_eq!(frames(Strolled::starts(6)) + 64, 448);
+        // And smoking after them all.
+        let smoking = Gesture::SMOKING;
+        assert_eq!((frames(Strolled::ties(smoking, false)), frames(Strolled::ties(smoking, true)) + 8 * 32), (3296, 3824));
+        assert_eq!((frames(Strolled::starts(smoking)), frames(Strolled::starts(smoking)) + 192), (448, 640));
+        assert_eq!((frames(Strolled::ends(smoking, false)), Strolled::points(smoking)), (5198, 20));
+        assert_eq!(frames(Strolled::ends(smoking, true)) + (16 + Strolled::STOPS_UP.count()) * 36, 8302);
+        // Then eating and drinking (`come_bebe.py`), to the files' ends.
+        for (n, which) in [(0, Gesture::EATING), (1, Gesture::DRINKING)] {
+            assert_eq!((frames(Strolled::ties(which, false)), frames(Strolled::ties(which, true))), (3824 + n * 528, 4096 + n * 528));
+            assert_eq!((frames(Strolled::starts(which)), frames(Strolled::ends(which, false))), (640 + n * 192, 8302 + n * 3104));
+            assert_eq!((frames(Gesture::starts(which)), frames(Gesture::goes(which, 0))), (1982 + n * 396, 2496 + n * 32 + 1));
+        }
+        assert_eq!((frames(Strolled::TIES_LENGTH), frames(Strolled::WITH_LENGTH), frames(Strolled::ENDS_LENGTH)), (4879, 1023, 14_509));
+        // And had sitting, after them all.
+        assert_eq!([10, 11, 12].map(|what| frames(Gesture::with_starts(what))), [2560, 3316, 3712]);
+        assert_eq!([10, 11, 12].map(|what| frames(Gesture::without_starts(what))), [2775, 2807, 2839]);
+        assert_eq!((frames(Gesture::WAYS_LENGTH), frames(Gesture::MOVES_LENGTH)), (4107, 2869));
         // The men's walk and the women's.
         for (which, cycle) in (0..Strolled::WHICH).flat_map(|which| [(which, MAN_WALK.cycle), (which, WOMAN_WALK.cycle)]) {
             for fps in [30.0, 60.0, 144.0] {
@@ -1561,7 +1936,7 @@ mod gesture_tests {
                     assert!(lowered, "{which}");
                 }
                 // Stopped with, and set off with again from wherever the gesture stood still is.
-                let mut now = Strolled { which, now: Strolling::With { phase: 0.3 }, with: 0.0, cycle };
+                let mut now = Strolled { which, now: Strolling::With { phase: 0.3 }, with: 0.0, cycle, breath: 0.0 };
                 let end = loop {
                     match now.after(dt, false, false, go) {
                         Strolls::On(next) => now = next,

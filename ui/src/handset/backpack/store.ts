@@ -11,6 +11,8 @@ import {
   type ItemId,
   addEntry,
   canAddWeight,
+  isSnack,
+  mostOf,
   removeEntry,
   sanitizeQuickSlots,
   toggleQuickSlot,
@@ -24,6 +26,12 @@ interface BackpackStore {
   activeInvoice: InvoiceSnapshot | null
   /** Grants a unique document item into the backpack (if not already owned in backpack or cabin). */
   giveItem: (itemId: ItemId) => void
+  /** Puts what was bought at the shop into the backpack. */
+  addBought: (bought: readonly InventoryEntry[]) => void
+  /** Eats or drinks one of `itemId`; whether there was one. */
+  consume: (itemId: ItemId, from: ContainerKind) => boolean
+  /** Throws `qty` of `itemId` away for good (food, drink, cigarettes: a document stays); whether there was any. */
+  discard: (itemId: ItemId, from: ContainerKind, qty: number) => boolean
   /** Removes every copy of `itemId` from both backpack and cabin (e.g. when delivery is signed). */
   removeAllOf: (itemId: ItemId) => void
   /** Stores the collected DANFE snapshot and adds `notaFiscal` to the backpack. */
@@ -55,7 +63,10 @@ function validEntries(raw: unknown, fallback: InventoryEntry[]): InventoryEntry[
       typeof (item as InventoryEntry).qty === 'number' &&
       (item as InventoryEntry).qty > 0
     ) {
-      out.push({ id: (item as InventoryEntry).id, qty: Math.min(1, Math.round((item as InventoryEntry).qty)) })
+      out.push({
+        id: (item as InventoryEntry).id,
+        qty: Math.min(mostOf((item as InventoryEntry).id), Math.max(1, Math.round((item as InventoryEntry).qty))),
+      })
     }
   }
   return out
@@ -72,8 +83,7 @@ export const useBackpack = create<BackpackStore>()(
 
       giveItem: (itemId) => {
         const state = get()
-        const alreadyOwned =
-          state.backpack.some((e) => e.id === itemId) || state.cabin.some((e) => e.id === itemId)
+        const alreadyOwned = state.backpack.some((e) => e.id === itemId) || state.cabin.some((e) => e.id === itemId)
         if (alreadyOwned) return
         const nextBackpack = addEntry(state.backpack, itemId, 1)
         const nextQuick = state.quickSlots.includes(itemId)
@@ -83,6 +93,34 @@ export const useBackpack = create<BackpackStore>()(
           backpack: nextBackpack,
           quickSlots: sanitizeQuickSlots(nextQuick, nextBackpack),
         })
+      },
+
+      addBought: (bought) => {
+        set({ backpack: bought.reduce((bag, { id, qty }) => addEntry(bag, id, qty), get().backpack) })
+      },
+
+      consume: (itemId, from) => {
+        const state = get()
+        if (!isSnack(itemId) || !state[from].some((e) => e.id === itemId)) return false
+        const left = removeEntry(state[from], itemId, 1)
+        set(
+          from === 'cabin'
+            ? { cabin: left }
+            : { backpack: left, quickSlots: sanitizeQuickSlots(state.quickSlots, left) },
+        )
+        return true
+      },
+
+      discard: (itemId, from, qty) => {
+        const state = get()
+        if (!isSnack(itemId) || qty < 1 || !state[from].some((e) => e.id === itemId)) return false
+        const left = removeEntry(state[from], itemId, qty)
+        set(
+          from === 'cabin'
+            ? { cabin: left }
+            : { backpack: left, quickSlots: sanitizeQuickSlots(state.quickSlots, left) },
+        )
+        return true
       },
 
       removeAllOf: (itemId) => {
@@ -100,12 +138,12 @@ export const useBackpack = create<BackpackStore>()(
       collectInvoice: (invoice) => {
         const state = get()
         const alreadyOwned =
-          state.backpack.some((e) => e.id === 'notaFiscal') ||
-          state.cabin.some((e) => e.id === 'notaFiscal')
+          state.backpack.some((e) => e.id === 'notaFiscal') || state.cabin.some((e) => e.id === 'notaFiscal')
         const nextBackpack = alreadyOwned ? state.backpack : addEntry(state.backpack, 'notaFiscal', 1)
-        const nextQuick = nextBackpack.some((e) => e.id === 'notaFiscal') && !state.quickSlots.includes('notaFiscal')
-          ? toggleQuickSlot(state.quickSlots, 'notaFiscal')
-          : state.quickSlots
+        const nextQuick =
+          nextBackpack.some((e) => e.id === 'notaFiscal') && !state.quickSlots.includes('notaFiscal')
+            ? toggleQuickSlot(state.quickSlots, 'notaFiscal')
+            : state.quickSlots
         set({
           activeInvoice: invoice,
           backpack: nextBackpack,
@@ -137,8 +175,7 @@ export const useBackpack = create<BackpackStore>()(
         const nextDst = addEntry(dst, itemId, 1)
         const nextBackpack = from === 'backpack' ? nextSrc : nextDst
         const nextCabin = from === 'cabin' ? nextSrc : nextDst
-        const stillHasEquipped =
-          state.equippedId !== null && nextBackpack.some((e) => e.id === state.equippedId)
+        const stillHasEquipped = state.equippedId !== null && nextBackpack.some((e) => e.id === state.equippedId)
         set({
           backpack: nextBackpack,
           cabin: nextCabin,
@@ -155,8 +192,7 @@ export const useBackpack = create<BackpackStore>()(
           const curIdx = list.findIndex((e) => e.id === itemId)
           if (curIdx === -1) return { ok: false }
           const [moved] = list.splice(curIdx, 1)
-          const clamped =
-            toIndex === undefined ? list.length : Math.max(0, Math.min(toIndex, list.length))
+          const clamped = toIndex === undefined ? list.length : Math.max(0, Math.min(toIndex, list.length))
           list.splice(clamped, 0, moved)
           set(from === 'backpack' ? { backpack: list } : { cabin: list })
           return { ok: true }
@@ -168,9 +204,10 @@ export const useBackpack = create<BackpackStore>()(
         if (!canAddWeight(dst, to, itemId, entry.qty)) return { ok: false, reason: 'full' }
         const nextSrc = src.filter((e) => e.id !== itemId)
         const nextDst = dst.filter((e) => e.id !== itemId)
-        const clamped =
-          toIndex === undefined ? nextDst.length : Math.max(0, Math.min(toIndex, nextDst.length))
-        nextDst.splice(clamped, 0, entry)
+        const clamped = toIndex === undefined ? nextDst.length : Math.max(0, Math.min(toIndex, nextDst.length))
+        // What's there of it already joins it.
+        const there = dst.find((e) => e.id === itemId)?.qty ?? 0
+        nextDst.splice(clamped, 0, { ...entry, qty: entry.qty + there })
         const nextBackpack = from === 'backpack' ? nextSrc : nextDst
         const nextCabin = from === 'cabin' ? nextSrc : nextDst
         set({
@@ -178,9 +215,7 @@ export const useBackpack = create<BackpackStore>()(
           cabin: nextCabin,
           quickSlots: sanitizeQuickSlots(state.quickSlots, nextBackpack),
           equippedId:
-            state.equippedId !== null && nextBackpack.some((e) => e.id === state.equippedId)
-              ? state.equippedId
-              : null,
+            state.equippedId !== null && nextBackpack.some((e) => e.id === state.equippedId) ? state.equippedId : null,
         })
         return { ok: true }
       },
@@ -235,8 +270,7 @@ export const useBackpack = create<BackpackStore>()(
           typeof s.equippedId === 'string' && backpack.some((e) => e.id === s.equippedId)
             ? (s.equippedId as ItemId)
             : null
-        const activeInvoice =
-          s.activeInvoice && typeof s.activeInvoice === 'object' ? s.activeInvoice : null
+        const activeInvoice = s.activeInvoice && typeof s.activeInvoice === 'object' ? s.activeInvoice : null
         return { ...current, backpack, cabin, quickSlots, equippedId, activeInvoice }
       },
     },

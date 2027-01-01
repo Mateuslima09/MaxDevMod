@@ -36,6 +36,10 @@ export const GEARS_WORDS = {
     on: 'On',
     off: 'Off',
     hudNote: 'Shows your live gear, range (low/high box), and splitter (reduced/normal) directly over the game.',
+    g29Section: 'Logitech G29 Wheel',
+    g29Leds: 'RPM LEDs (G29)',
+    g29Note:
+      'Lights up the RPM shift LEDs on top of the Logitech G29 wheel according to the truck engine RPM (green, amber, red, and flashes at shift limit).',
     layoutSection: 'Position & Size',
     corner: 'Corner',
     bottomLeft: '↙',
@@ -79,6 +83,10 @@ export const GEARS_WORDS = {
     off: 'Desligado',
     hudNote:
       'Mostra a marcha atual, a caixa (baixa/alta) e se está na reduzida ou normal ao vivo na tela do jogo.',
+    g29Section: 'Volante Logitech G29',
+    g29Leds: 'LEDs de RPM (G29)',
+    g29Note:
+      'Acende as luzinhas de RPM no topo do volante Logitech G29 de acordo com o giro do motor (verde, amarelo, vermelho e pisca no limite de troca).',
     layoutSection: 'Posição e Tamanho',
     corner: 'Canto',
     bottomLeft: '↙',
@@ -334,6 +342,19 @@ export function GearsApp({ words }: { words: GearsWords }) {
             ]}
             chosen={cfg.showRpm ? 'on' : 'off'}
             choose={(v) => updateGearHud({ showRpm: v === 'on' })}
+          />
+        </Row>
+      </List>
+
+      <List header={words.g29Section} footer={words.g29Note}>
+        <Row label={words.g29Leds}>
+          <Segmented
+            options={[
+              ['on', words.on],
+              ['off', words.off],
+            ]}
+            chosen={cfg.g29RpmLeds ? 'on' : 'off'}
+            choose={(v) => updateGearHud({ g29RpmLeds: v === 'on' })}
           />
         </Row>
       </List>

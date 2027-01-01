@@ -1137,7 +1137,12 @@ Agora ele é, como na terceira: a pessoa anda até lá, a vista vira para as mã
 
 O plugin apertava a tecla 1 uma vez só ao sentar; se o jogo perdesse o toque, a tela ficava na câmera parada do lado de fora. Agora ele confere e aperta de novo.
 
+No log de um amigo (28/12/2026) nem assim bastou: cinco toques e mais de 2 s vendo o caminhão por fora. Desde 29/12/2026 a câmera espera no banco, com a tela escura (até 6 s), e só vai para fora quando a da cabine já aparece.
+
 - [ ] Entrar no caminhão várias vezes, pelas duas portas: a tela sempre termina dentro da cabine, sem precisar apertar 1.
+- [ ] Câmera interna em outra tecla nos controles do jogo (`cam1`, 29/12/2026): descer e entrar volta para dentro; o `plugin.log` diz em qual tecla ela está.
+- [ ] Em PC mais lento: a tela fica escura um pouco mais e abre já na cabine, nunca do lado de fora. O `plugin.log` diz "the cab's camera drawn after … ms".
+- [ ] Depois de entrar, descer de novo (F8) funciona de primeira.
 - [ ] Se falhar, o `plugin.log` mostra "still outside the cab".
 
 ## 52. Fechar o jogo a pé — novo (27/12/2026, ainda não instalado)
@@ -1155,3 +1160,11 @@ O plugin apertava a tecla 1 uma vez só ao sentar; se o jogo perdesse o toque, a
 - [ ] Sentado, V para primeira pessoa: a vista fica na altura de quem está sentado e o corpo não gira com o mouse.
 - [ ] Sentado, entrar no caminhão ou fechar o jogo: a cadeira some, sem erro.
 - [ ] Os outros oito gestos continuam iguais.
+
+## 54. Fumar, comer e beber sentado na cadeira — novo (31/12/2026)
+
+- [ ] Sentado, abrir a mochila (I) e escolher cigarro, comida ou bebida: continua sentado, a mão sai do braço da cadeira e leva à boca.
+- [ ] Acaba sozinho: a mão volta ao braço da cadeira e ele continua sentado; dá para pegar outra coisa.
+- [ ] Tecla de andar ou toque no G no meio: abaixa a mão primeiro e depois levanta.
+- [ ] O item e o cigarro ficam certos na mão, com fumaça e som, nos oito personagens.
+- [ ] Um amigo vê a mesma coisa (na versão antiga ele só vê sentado).

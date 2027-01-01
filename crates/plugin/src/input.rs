@@ -1398,7 +1398,8 @@ pub fn interaction_active() -> bool {
 /// player's choice) toggled on.
 fn interaction_key_held() -> bool {
     // A paper to sign, or the right-side backpack overlay, has the mouse while it's up, no key held.
-    if bridge::paper_out() || bridge::backpack_right_out() {
+    // (And the hotel room's computer, sat at.)
+    if bridge::paper_out() || bridge::backpack_right_out() || crate::till_screen::using() {
         return true;
     }
     if toggle_mode() { TOGGLED.load(Ordering::Acquire) } else { interaction_key_down() }

@@ -305,12 +305,13 @@ let previaConfig = {
     volumeUp: { key: 51, withInteractionKey: true }, volumeDown: { key: 49, withInteractionKey: true },
     playPause: { key: 50, withInteractionKey: true }, phone: { key: 52, withInteractionKey: true, pad: { button: 16777220, device: 203702381 } },
     character: { key: 53, withInteractionKey: true }, hints: { key: 54, withInteractionKey: true },
-    roughRoad: { key: 55, withInteractionKey: true }, backpack: { key: 73, withInteractionKey: false },
+    roughRoad: { key: 55, withInteractionKey: true }, backpack: { key: 73, withInteractionKey: false }, needs: { key: 56, withInteractionKey: true }, shop: { key: 69, withInteractionKey: true }, pump: { key: 66, withInteractionKey: true }, hotel: { key: 72, withInteractionKey: true },
+    quick1: { key: 98, withInteractionKey: false }, quick2: { key: 99, withInteractionKey: false }, quick3: { key: 100, withInteractionKey: false }, quick4: { key: 101, withInteractionKey: false },
   },
   character: { enabled: true, key: 119, cameraKey: 86, gestureKey: 71, hints: true, seats: true, seatKey: 69, seatBubble: true, bed: true, passengerDoor: true, seatsWhileMoving: false },
   voice: { pushToTalk: false, key: 20, pad: null },
   multiplayer: { enabled: false, voiceVolume: 100, voiceCard: true, nameTags: true, nearest: 10, room: "", roomPassword: "" },
-  cursorSize: "small", brakeFade: true, brakeSmoke: true, brakeHud: true, policeInspection: true, rainDropsDryS: 0, gearHud: { enabled: true }, suspensionAuto: true,
+  cursorSize: "small", brakeFade: true, brakeSmoke: true, brakeHud: true, policeInspection: true, rainDropsDryS: 0, gearHud: { enabled: true }, suspensionAuto: true, needs: { drunk: true },
   hintsItems: { getOut: true, screen: true, phone: true, character: true, backpack: true, hideBar: true, camera: true, place: "bottom", size: 0 },
 };
 

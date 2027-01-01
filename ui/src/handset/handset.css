@@ -5082,6 +5082,11 @@ body,
   color: #86efac;
 }
 
+.nupay-kind-shop {
+  background: rgb(217 72 43 / 0.16);
+  color: #d9482b;
+}
+
 /* ===== Minha Empresa / Garagem (GarageApp.tsx) ===== */
 .ios-icon-garage {
   background: linear-gradient(155deg, #1d4ed8 0%, #0f172a 100%);

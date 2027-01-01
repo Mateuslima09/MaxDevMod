@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { useLive } from '../cabin/state/store'
 import { postToHost } from '../shared/host'
 import { ItemIcon } from './backpack/icons'
-import { ITEM_CATALOG, type ItemId } from './backpack/items'
+import { ITEM_CATALOG, isSnack, type ItemId } from './backpack/items'
 import { useBackpack } from './backpack/store'
 import { type PoliceFineRecord, useCnh } from './cnh/store'
 import './inspection.css'
@@ -50,7 +50,8 @@ export function Inspection({ language = 'pt' }: { language?: 'pt' | 'en' }) {
     const ids = new Set<ItemId>()
     for (const e of backpack) ids.add(e.id)
     for (const e of cabin) ids.add(e.id)
-    return Array.from(ids)
+    // (Nobody hands the officer a snack.)
+    return Array.from(ids).filter((id) => !isSnack(id))
   }, [backpack, cabin])
 
   const cargoKg = job?.active ? Math.round(job.cargoMass) : 0
